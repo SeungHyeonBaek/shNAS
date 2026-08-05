@@ -1,4 +1,4 @@
-const VERSION='mynas-shell-v13';
+const VERSION='mynas-shell-v14';
 const SHELL=['/assets/app.css','/assets/app.js','/assets/manifest.json'];
 const shellPath=path=>SHELL.includes(path);
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL))));

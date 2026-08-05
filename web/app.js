@@ -859,9 +859,9 @@ $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const gen
 $('#passwordForm').addEventListener('submit',async e=>{e.preventDefault();const generation=sessionGeneration;try{await post('/api/v2/me/password',{current_password:$('#currentPassword').value,new_password:$('#newPassword').value},{sessionGeneration:generation});if(generation!==sessionGeneration)return;toast(t('toast.passwordChanged'));showLogin();$('#password').focus()}catch(e){if(generation===sessionGeneration)$('#passwordError').textContent=e.message+(e.requestId?` (${e.requestId})`:'')}});
 function crumbs(){
  const p=path?path.split('/'):[];const crumbFolder=teamFolders.find(f=>'team:'+f.id===scope);const rootLabel=crumbFolder?crumbFolder.name:(scope==='home'?'Home':'Shared');$('#crumbs').innerHTML=`<button data-path="">${esc(rootLabel)}</button>`+p.map((x,i)=>`<span>/</span><button data-path="${esc(p.slice(0,i+1).join('/'))}">${esc(x)}</button>`).join('');$$('#crumbs button').forEach(b=>{b.onclick=()=>{path=b.dataset.path;syncRoute(true);loadFiles()};b.addEventListener('dragover',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();event.dataTransfer.dropEffect='move';b.classList.add('drop-target')});b.addEventListener('dragleave',()=>b.classList.remove('drop-target'));b.addEventListener('drop',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();b.classList.remove('drop-target');moveDragged(b.dataset.path)})})}
-function type(x){if(x.directory)return ['folder','▰'];if(x.type==='application/pdf')return ['pdf','▤'];if(/image|video|audio/.test(x.type))return ['media','◒'];return ['','◇']}
+function type(x){if(x.directory)return ['folder','▰'];if(x.type==='application/pdf')return ['pdf','▤'];if(mediaKind(x))return ['media','◒'];return ['','◇']}
 // Formats the server can downscale, or lift a frame from, into a cached JPEG.
-const THUMB_IMAGE_SUFFIXES=['.jpg','.jpeg','.png','.webp','.gif','.avif','.bmp','.heic','.heif','.tif','.tiff'];
+const THUMB_IMAGE_SUFFIXES=['.jpg','.jpeg','.png','.webp','.gif','.avif','.bmp','.svg','.ico','.heic','.heif','.tif','.tiff'];
 const THUMB_VIDEO_SUFFIXES=['.mp4','.mov','.webm','.mkv','.m4v','.avi'];
 const THUMB_SUFFIXES=[...THUMB_IMAGE_SUFFIXES,...THUMB_VIDEO_SUFFIXES];
 function isVideoName(name){
@@ -963,7 +963,8 @@ function renderFiles(){
  }
  $('#fileList').innerHTML=rows.map(x=>{
   const [c,i]=type(x);
-  const thumb=!privacyMode&&previewable(x)?`<span class="type media thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}" aria-hidden="true">${i}</span>`
+  const fallback=directImageViewable(x)?` data-thumb-preview="${esc(previewUrl(x))}"`:'';
+  const thumb=!privacyMode&&previewable(x)?`<span class="type media thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
    :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
   return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" draggable="true">`
    +`<input type="checkbox" aria-label="${esc(t('item.select',x.name))}" ${selected.has(x.path)?'checked':''}>`
@@ -1043,7 +1044,16 @@ function loadThumbnails(){
     cell.classList.add('has-thumb');
     cell.replaceChildren(image);
    };
-   image.onerror=()=>{delete cell.dataset.thumbLoaded};
+   let fallbackTried=false;
+   image.onerror=()=>{
+    const fallback=cell.dataset.thumbPreview;
+    if(fallback&&!fallbackTried){
+     fallbackTried=true;
+     image.src=fallback;
+     return;
+    }
+    delete cell.dataset.thumbLoaded;
+   };
    image.src=`/api/v2/files/thumbnail?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cell.dataset.thumb)}&v=${encodeURIComponent(cell.dataset.thumbRevision||0)}`;
   }
  },{rootMargin:'400px'});
@@ -1083,6 +1093,20 @@ function suffixOf(x){
  const name=(x.name||'').toLowerCase(),dot=name.lastIndexOf('.');
  return dot<0?'':name.slice(dot);
 }
+const IMAGE_VIEW_SUFFIXES=['.jpg','.jpeg','.png','.gif','.webp','.avif','.bmp','.svg','.ico','.tif','.tiff','.jp2','.j2k','.heic','.heif'];
+const VIDEO_VIEW_SUFFIXES=['.mp4','.mov','.webm','.mkv','.m4v','.avi','.flv','.wmv'];
+const AUDIO_VIEW_SUFFIXES=['.mp3','.wav','.ogg','.oga','.opus','.flac','.m4a','.aac'];
+function mediaKind(x){
+ const type=String(x?.type||'').toLowerCase();
+ if(type.startsWith('image/'))return 'image';
+ if(type.startsWith('video/'))return 'video';
+ if(type.startsWith('audio/'))return 'audio';
+ const suffix=suffixOf(x);
+ if(IMAGE_VIEW_SUFFIXES.includes(suffix))return 'image';
+ if(VIDEO_VIEW_SUFFIXES.includes(suffix))return 'video';
+ if(AUDIO_VIEW_SUFFIXES.includes(suffix))return 'audio';
+ return '';
+}
 function convertedKind(x){
  if(x.directory||!capabilities.document_preview||x.container)return null;
  const suffix=suffixOf(x);
@@ -1091,7 +1115,7 @@ function convertedKind(x){
  return null;
 }
 function directImageViewable(x){
- if(!(x.type||'').startsWith('image/'))return false;
+ if(mediaKind(x)!=='image')return false;
  // Browsers do not reliably decode TIFF/HEIC. Those formats go through the
  // authenticated sidecar and come back as a browser-safe JPEG instead.
  return !DOC_IMAGE_SUFFIXES.includes(suffixOf(x));
@@ -1135,7 +1159,7 @@ function archiveListable(x){
         DOC_ARCHIVE_SUFFIXES.includes(suffixOf(x));
 }
 function inlineViewable(x){
- return /^(image|video|audio)\//.test(x.type||'')||pdfViewable(x)||textViewable(x)||hwpViewable(x)||
+ return !!mediaKind(x)||pdfViewable(x)||textViewable(x)||hwpViewable(x)||
         !!convertedKind(x);
 }
 function openItem(x){
@@ -1191,9 +1215,10 @@ function prefetchNeighbours(){
 }
 function viewerMedia(x){
  const url=previewUrl(x);
- if((x.type||'').startsWith('image/'))return `<img class="viewer-image" alt="${esc(x.name)}" src="${url}">`;
- if((x.type||'').startsWith('video/'))return `<video class="viewer-image" controls preload="metadata" src="${url}"></video>`;
- if((x.type||'').startsWith('audio/'))return `<audio class="viewer-audio" controls src="${url}"></audio>`;
+ const kind=mediaKind(x);
+ if(kind==='image')return `<img class="viewer-image" alt="${esc(x.name)}" src="${url}">`;
+ if(kind==='video')return `<video class="viewer-image" controls preload="metadata" src="${url}"></video>`;
+ if(kind==='audio')return `<audio class="viewer-audio" controls src="${url}"></audio>`;
  return `<p class="viewer-text-status muted">${esc(t('preview.loadingText'))}</p>`;
 }
 function viewerDetails(x){
