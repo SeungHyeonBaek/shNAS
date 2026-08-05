@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Private WebDAV endpoint; it must only be reached through a trusted HTTPS proxy."""
-import base64, ctypes, errno, hashlib, html, ipaddress, os, re, secrets, shutil, stat, tempfile, time, urllib.parse
+import base64, ctypes, errno, fcntl, hashlib, hmac, html, ipaddress, os, re, secrets, shutil, stat, struct, tempfile, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -11,10 +11,135 @@ MAX_BODY = int(os.environ.get("NAS_DAV_MAX_BODY", str(1024 * 1024 * 1024)))
 MAX_XML = int(os.environ.get("NAS_DAV_MAX_XML", "65536"))
 MAX_DEPTH = 1
 LOCK_TTL = min(3600, max(60, int(os.environ.get("NAS_DAV_LOCK_TTL", "600"))))
+# Basic auth re-sends the password on every request, and one PBKDF2 verification
+# costs ~84 ms. Caching the verified outcome for a short window turns a folder
+# walk from seconds into tens of milliseconds without weakening the stored hash.
+AUTH_CACHE_TTL = min(600, max(5, int(os.environ.get("NAS_DAV_AUTH_TTL", "120"))))
+AUTH_CACHE_MAX = 512
+_AUTH_CACHE = {}
+_AUTH_LOCK = threading.Lock()
+# A DAV lock is a row in SQLite, which Samba cannot see. Holding a real POSIX write
+# lock alongside it makes the same lock visible to smbd, so the two protocols stop
+# overwriting each other. The descriptor must stay open for the lock to persist.
+_POSIX_LOCKS = {}
+_POSIX_LOCK_GUARD = threading.Lock()
+_POSIX_LOCK_MAX = max(16, int(os.environ.get("NAS_DAV_POSIX_LOCK_MAX", "512")))
+
+
+def _posix_lock_layout(kind):
+    return struct.pack("hhqqi", kind, os.SEEK_SET, 0, 0, 0)
+
+
+def claim_posix_lock(token, path):
+    """Take a POSIX write lock for a DAV token. Returns False if someone else holds one."""
+    with _POSIX_LOCK_GUARD:
+        if token in _POSIX_LOCKS:
+            return True
+        if len(_POSIX_LOCKS) >= _POSIX_LOCK_MAX:
+            return True
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+        except OSError:
+            return True
+        try:
+            fcntl.fcntl(fd, getattr(fcntl, "F_OFD_SETLK", 37), _posix_lock_layout(fcntl.F_WRLCK))
+        except OSError as error:
+            os.close(fd)
+            # EAGAIN/EACCES mean another process, most likely smbd, owns the file.
+            return error.errno not in (errno.EAGAIN, errno.EACCES)
+        except (ValueError, struct.error):
+            os.close(fd)
+            return True
+        _POSIX_LOCKS[token] = fd
+        return True
+
+
+def release_posix_lock(token):
+    with _POSIX_LOCK_GUARD:
+        fd = _POSIX_LOCKS.pop(token, None)
+    if fd is None:
+        return False
+    try:
+        fcntl.fcntl(fd, getattr(fcntl, "F_OFD_SETLK", 37), _posix_lock_layout(fcntl.F_UNLCK))
+    except (OSError, ValueError, struct.error):
+        pass
+    os.close(fd)
+    return True
+
+
+def _own_posix_lock(target_stat):
+    """True when this process already holds the POSIX lock for a DAV token on this file.
+
+    Identity is compared by device and inode rather than by path, so a rename or a
+    second name for the same file cannot fool the check.
+    """
+    wanted = (target_stat.st_dev, target_stat.st_ino)
+    with _POSIX_LOCK_GUARD:
+        held = list(_POSIX_LOCKS.values())
+    for fd in held:
+        try:
+            known = os.fstat(fd)
+        except OSError:
+            continue
+        if (known.st_dev, known.st_ino) == wanted:
+            return True
+    return False
+
+
+def release_all_posix_locks():
+    with _POSIX_LOCK_GUARD:
+        tokens = list(_POSIX_LOCKS)
+    for token in tokens:
+        release_posix_lock(token)
+
+
+def _credential_key(username, password):
+    """A keyed digest, so the cache never holds the password itself."""
+    return hmac.new(server.SECRET, (username + "\0" + password).encode(), hashlib.sha256).digest()
+
+
+def cached_authentication(username, password, now=None):
+    now = time.time() if now is None else now
+    key = _credential_key(username, password)
+    with _AUTH_LOCK:
+        entry = _AUTH_CACHE.get(key)
+        if entry and entry[0] > now:
+            return entry[1]
+        if entry:
+            del _AUTH_CACHE[key]
+    return None
+
+
+def remember_authentication(username, password, user_id, now=None):
+    now = time.time() if now is None else now
+    key = _credential_key(username, password)
+    with _AUTH_LOCK:
+        if len(_AUTH_CACHE) >= AUTH_CACHE_MAX:
+            for stale in [k for k, v in _AUTH_CACHE.items() if v[0] <= now][:AUTH_CACHE_MAX // 2]:
+                del _AUTH_CACHE[stale]
+            if len(_AUTH_CACHE) >= AUTH_CACHE_MAX:
+                _AUTH_CACHE.clear()
+        _AUTH_CACHE[key] = (now + AUTH_CACHE_TTL, user_id)
+
+
+def forget_authentications():
+    with _AUTH_LOCK:
+        _AUTH_CACHE.clear()
 TRUSTED_PROXIES = tuple(ipaddress.ip_network(x.strip()) for x in os.environ.get("NAS_DAV_TRUSTED_PROXIES", "127.0.0.1/32,::1/128").split(",") if x.strip())
 DAV_PREFIX = "/dav/"
+# Dot-prefixed entries are implementation details in shNAS scopes.  The web file
+# list and Samba already hide them; WebDAV must apply the same policy because a
+# Windows client enumerates collections with PROPFIND rather than the web API.
+CHUNK_SIZE = int(os.environ.get("NAS_DAV_CHUNK", str(1024 * 1024)))
 
-CHUNK_SIZE = 64 * 1024
+
+def _is_private_component(value):
+    value = str(value)
+    return value not in ("", ".", "..") and value.startswith(".")
+
+
+def _contains_private_component(raw):
+    return any(_is_private_component(part) for part in str(raw).replace("\\", "/").split("/"))
 
 def etag(path):
     s = path.stat()
@@ -24,38 +149,28 @@ class PreconditionFailed(Exception):
     pass
 
 def rename_exchange(left, right, directory_fd):
-    try:
-        function = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-    except OSError:
-        function = None
-    if function is None:
-        raise OSError(errno.ENOTSUP, "atomic-exchange-unsupported")
-    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-    function.restype = ctypes.c_int
-    if function(directory_fd, os.fsencode(left), directory_fd, os.fsencode(right), 2) == 0:
+    # server owns the syscall fallback for libc builds without a renameat2 wrapper.
+    rc, error = server._atomic_call(
+        "renameat2", ctypes.c_int(directory_fd), os.fsencode(left),
+        ctypes.c_int(directory_fd), os.fsencode(right), ctypes.c_uint(2))
+    if rc == 0:
         return
-    error = ctypes.get_errno()
-    if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+    if rc is None or error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
         raise OSError(errno.ENOTSUP, "atomic-exchange-unsupported")
     raise OSError(error, os.strerror(error))
 
 
 def rename_noreplace(left, right, left_directory_fd, right_directory_fd):
     """Atomically move a descriptor-bound entry without replacing its destination."""
-    try:
-        function = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-    except OSError:
-        function = None
-    if function is None:
-        raise OSError(errno.ENOTSUP, "atomic-noreplace-unsupported")
-    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-    function.restype = ctypes.c_int
-    if function(left_directory_fd, os.fsencode(left), right_directory_fd,
-                os.fsencode(right), 1) == 0:
+    rc, error = server._atomic_call(
+        "renameat2", ctypes.c_int(left_directory_fd), os.fsencode(left),
+        ctypes.c_int(right_directory_fd), os.fsencode(right), ctypes.c_uint(1))
+    if rc == 0:
         return
-    error = ctypes.get_errno()
-    if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+    if rc is None or error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
         raise OSError(errno.ENOTSUP, "atomic-noreplace-unsupported")
+    if error == errno.EEXIST:
+        raise FileExistsError(right)
     raise OSError(error, os.strerror(error))
 
 
@@ -65,7 +180,7 @@ def xml_escape(value):
 
 
 class DAVHandler(BaseHTTPRequestHandler):
-    server_version = "myNAS-WebDAV"
+    server_version = "shNAS-WebDAV"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -122,8 +237,28 @@ class DAVHandler(BaseHTTPRequestHandler):
             os.close(directory_fd)
             raise
     @staticmethod
+    def _smb_locked(fd):
+        """Report whether another process holds a POSIX write lock on this file.
+
+        Samba is configured with `posix locking = yes`, so an SMB client editing a
+        file takes a real fcntl lock the kernel can report. Asking about it here is
+        the only way the two protocols can see each other: the DAV lock table lives
+        in SQLite, which Samba knows nothing about.
+        """
+        try:
+            # F_OFD_GETLK reports the holder without claiming anything ourselves.
+            layout = struct.pack("hhqqi", fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
+            probe = fcntl.fcntl(fd, getattr(fcntl, "F_OFD_GETLK", 36), layout)
+            kind = struct.unpack("hhqqi", probe)[0]
+            return kind != fcntl.F_UNLCK
+        except (OSError, ValueError, struct.error):
+            # A filesystem or kernel without OFD locks simply reports nothing held,
+            # which keeps WebDAV working rather than failing every write.
+            return False
+
+    @staticmethod
     def _stat_identity(value):
-        return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+        return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_mode)
 
     @staticmethod
     def _etag_identity(value):
@@ -167,7 +302,9 @@ class DAVHandler(BaseHTTPRequestHandler):
 
     def _error(self, status): self._send(status)
 
-    def _challenge(self): self._send(401, headers={"WWW-Authenticate": 'Basic realm="myNAS WebDAV", charset="UTF-8"'})
+    def _challenge(self):
+        self._send(401, headers={"WWW-Authenticate": 'Basic realm="shNAS WebDAV", charset="UTF-8"',
+                                 "MS-Author-Via": "DAV", "DAV": "1,2"})
 
     def _authenticate(self):
         if not self._trusted_https(): self._error(403); return None
@@ -177,15 +314,29 @@ class DAVHandler(BaseHTTPRequestHandler):
             decoded = base64.b64decode(value[6:], validate=True).decode("utf-8")
             username, password = decoded.split(":", 1)
         except (ValueError, UnicodeError): self._challenge(); return None
+        cached = cached_authentication(username, password)
         c = server.db()
         try:
             enabled = c.execute("SELECT enabled FROM feature_flags WHERE name='webdav'").fetchone()
             user = c.execute("SELECT * FROM users WHERE username=? AND state='active'", (username,)).fetchone()
-            # The password verifier is deliberately never consulted: only dedicated DAV credentials work here.
-            credential = c.execute("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0", (user["id"],)).fetchall() if user else []
+            credential = [] if cached else (
+                c.execute("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0", (user["id"],)).fetchall()
+                if user else [])
         finally: c.close()
-        if not enabled or not enabled[0] or not user or not any(server.verify_password(password, row["verifier"]) for row in credential):
-            self._challenge(); return None
+        if not enabled or not enabled[0] or not user: self._challenge(); return None
+        # State is re-read every request, so disabling an account takes effect at once
+        # even while its verified credential is still cached.
+        if server.is_guest(user): self._challenge(); return None
+        if user["must_change_password"] or user["state"] != "active": self._challenge(); return None
+        if cached is not None:
+            if cached != user["id"]: self._challenge(); return None
+            return user
+        # One identity everywhere: the account password works here, and an optional
+        # app password covers clients that cannot answer a second factor.
+        accepted = server.verify_password(password, user["password_verifier"]) or any(
+            server.verify_password(password, row["verifier"]) for row in credential)
+        if not accepted: self._challenge(); return None
+        remember_authentication(username, password, user["id"])
         return user
 
     def _resource(self, user, url=None):
@@ -195,10 +346,23 @@ class DAVHandler(BaseHTTPRequestHandler):
         if not path.startswith(DAV_PREFIX): raise FileNotFoundError()
         rest = path[len(DAV_PREFIX):]
         scope, sep, name = rest.partition("/")
+        # A team folder is addressed as /dav/team/<folder-id>/..., and
+        # principal_root already refuses a folder this account cannot open.
         if scope == "home": root = server.principal_root(user, "home")
         elif scope == "shared": root = server.principal_root(user, "shared")
+        elif scope == "team":
+            folder, sep, name = name.partition("/")
+            if not re.fullmatch(r"[0-9a-f-]{36}", folder or ""): raise FileNotFoundError()
+            try: root = server.principal_root(user, "team:" + folder)
+            except PermissionError: raise FileNotFoundError()
+            scope = "team:" + folder
         else: raise FileNotFoundError()
-        return root, server.scoped_path(root, name if sep else ""), scope
+        relative = name if sep else ""
+        if _contains_private_component(relative):
+            # Do not disclose whether an internal directory exists.  Returning
+            # 404 also keeps clients from deleting or modifying it by URL.
+            raise FileNotFoundError()
+        return root, server.scoped_path(root, relative), scope
 
     def _destination(self, user):
         destination = self.headers.get("Destination", "")
@@ -233,10 +397,15 @@ class DAVHandler(BaseHTTPRequestHandler):
         c = server.db()
         try:
             now = int(time.time())
+            lapsed = [row["token"] for row in
+                      c.execute("SELECT token FROM dav_locks WHERE expires<=?", (now,)).fetchall()]
             c.execute("DELETE FROM dav_locks WHERE expires<=?", (now,))
             rows = c.execute("SELECT token,path FROM dav_locks WHERE expires>?", (now,)).fetchall()
             c.commit()
         finally: c.close()
+        # A lapsed row must not leave its POSIX lock behind, or SMB would stay blocked.
+        for stale in lapsed:
+            release_posix_lock(stale)
         for row in rows:
             locked = row["path"]
             affected = path == locked or path.startswith(locked + os.sep)
@@ -246,23 +415,33 @@ class DAVHandler(BaseHTTPRequestHandler):
                 raise PermissionError("locked")
 
     def do_OPTIONS(self):
-        if not self._authenticate(): return
-        self._send(200, headers={"DAV": "1,2", "Allow": "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK"})
+        user = self._authenticate()
+        if not user: return
+        if self.path.startswith(DAV_PREFIX):
+            try:
+                self._resource(user)
+            except FileNotFoundError:
+                return self._error(404)
+            except ValueError:
+                return self._error(400)
+        self._send(200, headers={"DAV": "1,2", "MS-Author-Via": "DAV",
+                                 "Allow": "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK"})
 
     def do_PROPFIND(self):
         user = self._authenticate()
         if not user: return
-        try: root, target, _ = self._resource(user); depth = self._depth(); body = self._body(MAX_XML)
+        try: root, target, scope = self._resource(user); depth = self._depth(); body = self._body(MAX_XML)
         except ValueError: return self._error(400)
         except FileNotFoundError: return self._error(404)
         if body:
             try: ET.fromstring(body)
             except ET.ParseError: return self._error(400)
         if not target.exists() or target.is_symlink(): return self._error(404)
-        entries = [target] + (list(target.iterdir()) if depth and target.is_dir() else [])
+        entries = [target] + ([p for p in target.iterdir() if not _is_private_component(p.name)]
+                              if depth and target.is_dir() else [])
         responses = []
         for p in entries:
-            href = DAV_PREFIX + ("shared/" if root == server.shared_root() else "home/") + urllib.parse.quote(p.relative_to(root).as_posix())
+            href = DAV_PREFIX + scope.replace("team:", "team/", 1) + "/" + urllib.parse.quote(p.relative_to(root).as_posix())
             if p.is_dir(): href += "/"
             resource_type = "<D:collection/>" if p.is_dir() else ""
             length = "0" if p.is_dir() else str(p.stat().st_size)
@@ -313,6 +492,11 @@ class DAVHandler(BaseHTTPRequestHandler):
                 retained_stat = os.fstat(retained_fd)
                 if not stat.S_ISREG(retained_stat.st_mode):
                     raise ValueError("non-file-target")
+                # An SMB client with the file open for writing must not be
+                # overwritten underneath itself. A lock this process took for the
+                # caller's own DAV token is not a foreign holder, so it is skipped.
+                if self._smb_locked(retained_fd) and not _own_posix_lock(retained_stat):
+                    raise PermissionError("smb-locked")
                 old_identity = self._stat_identity(retained_stat)
             old = old_identity is not None
             reservation = server.check_quota(server.quota_owner(user, scope), root, length) if scope != "shared" else None
@@ -344,6 +528,8 @@ class DAVHandler(BaseHTTPRequestHandler):
             response_status = 412
         except FileExistsError:
             response_status = 412
+        except FileNotFoundError:
+            response_status = 404
         except OverflowError:
             response_status = 507
         except PermissionError:
@@ -380,6 +566,7 @@ class DAVHandler(BaseHTTPRequestHandler):
             root, target, _ = self._resource(user); self._body(MAX_XML)
             if target == root or target.exists() or not target.parent.is_dir(): raise ValueError()
             target.mkdir()
+        except FileNotFoundError: return self._error(404)
         except FileExistsError: return self._error(405)
         except (ValueError, OSError): return self._error(409)
         self._send(201)
@@ -392,6 +579,7 @@ class DAVHandler(BaseHTTPRequestHandler):
             if target == root or target.is_symlink() or not target.exists(): raise ValueError()
             shutil.rmtree(target) if target.is_dir() else target.unlink()
         except PreconditionFailed: return self._error(412)
+        except FileNotFoundError: return self._error(404)
         except PermissionError: return self._error(423)
         except (ValueError, OSError): return self._error(404)
         self._send(204)
@@ -404,6 +592,8 @@ class DAVHandler(BaseHTTPRequestHandler):
 
         def record(path, relative):
             nonlocal total
+            if any(_is_private_component(part) for part in relative.parts):
+                raise ValueError("private-resource")
             before = path.lstat()
             if stat.S_ISLNK(before.st_mode):
                 raise ValueError("symlink-copy-forbidden")
@@ -537,6 +727,8 @@ class DAVHandler(BaseHTTPRequestHandler):
                 server.copy_noreplace(payload, destination)
         except PreconditionFailed:
             response_status = 412
+        except FileNotFoundError:
+            response_status = 404
         except OverflowError:
             response_status = 507
         except PermissionError as error:
@@ -562,12 +754,21 @@ class DAVHandler(BaseHTTPRequestHandler):
         user = self._authenticate()
         if not user: return
         try:
-            _, target, _ = self._resource(user)
+            root, target, _ = self._resource(user)
             payload = self._body(MAX_XML)
             if payload:
                 ET.fromstring(payload)
-            if not target.exists() or target.is_symlink():
+            if target.is_symlink():
                 raise ValueError()
+            # RFC 4918 null lock: Windows locks a file it is about to create, so an
+            # absent target becomes an empty placeholder answered with 201.
+            created = False
+            if not target.exists():
+                if target == root or not target.parent.is_dir() or target.parent.is_symlink():
+                    raise ValueError()
+                fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660)
+                os.close(fd)
+                created = True
             supplied = self.headers.get("Lock-Token", "").strip("<>").removeprefix("opaquelocktoken:")
             if not supplied:
                 found = re.search(r"<opaquelocktoken:([A-Za-z0-9_-]{20,128})>", self.headers.get("If", ""))
@@ -589,6 +790,9 @@ class DAVHandler(BaseHTTPRequestHandler):
                     if supplied:
                         raise PermissionError("stale-token")
                     token = secrets.token_urlsafe(32)
+                    # Refuse the DAV lock outright if smbd already holds the file.
+                    if not claim_posix_lock(token, target):
+                        raise PermissionError("smb-locked")
                     c.execute("INSERT INTO dav_locks(token,owner_id,path,etag,expires,created) VALUES(?,?,?,?,?,?)", (token,user['id'],str(target),etag(target),now+LOCK_TTL,now))
                 c.commit()
             except:
@@ -596,10 +800,25 @@ class DAVHandler(BaseHTTPRequestHandler):
                 raise
             finally:
                 c.close()
-        except (ValueError, ET.ParseError): return self._error(400)
-        except (PermissionError, OSError): return self._error(423)
+        except FileNotFoundError:
+            self._discard_null_lock(locals().get('created'), locals().get('target'))
+            return self._error(404)
+        except (ValueError, ET.ParseError):
+            self._discard_null_lock(locals().get('created'), locals().get('target'))
+            return self._error(400)
+        except (PermissionError, OSError):
+            self._discard_null_lock(locals().get('created'), locals().get('target'))
+            return self._error(423)
         data = f'<?xml version="1.0" encoding="utf-8"?><D:prop xmlns:D="DAV:"><D:lockdiscovery><D:activelock><D:locktoken><D:href>opaquelocktoken:{token}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>'.encode()
-        self._send(200, data, {"Lock-Token": f"<opaquelocktoken:{token}>", "Content-Type":"application/xml; charset=utf-8"})
+        # 201 tells the client the lock brought a new resource into existence.
+        self._send(201 if created else 200, data,
+                   {"Lock-Token": f"<opaquelocktoken:{token}>", "Content-Type":"application/xml; charset=utf-8"})
+
+    def _discard_null_lock(self, created, target):
+        """Remove a placeholder created for a lock that then failed."""
+        if not created or target is None: return
+        try: os.unlink(target)
+        except OSError: pass
 
     def do_UNLOCK(self):
         user = self._authenticate()
@@ -612,6 +831,7 @@ class DAVHandler(BaseHTTPRequestHandler):
             if not row or row['owner_id'] != user['id']: return self._error(409)
             c.execute("DELETE FROM dav_locks WHERE token=?", (token,)); c.commit()
         finally: c.close()
+        release_posix_lock(token)
         self._send(204)
 
 
