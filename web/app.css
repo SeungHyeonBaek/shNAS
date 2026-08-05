@@ -1007,9 +1007,7 @@ html:not([data-custom-theme="persona4"]) .search-panel[open]>summary{border-bott
 html:not([data-custom-theme="persona4"]) .filter-bar{margin:0;padding:12px;background:var(--panel)}
 html:not([data-custom-theme="persona4"]) .retention-bar{margin-top:16px;padding:10px 12px;border:1px solid var(--line);background:var(--panel)}
 html:not([data-custom-theme="persona4"]) #adminPage #retentionForm,
-html:not([data-custom-theme="persona4"]) #filesPage #retentionBar,
-html:not([data-custom-theme="persona4"]) #filesPage #searchPanel,
-html:not([data-custom-theme="persona4"]) #filesPage #searchPanel #searchForm{
+html:not([data-custom-theme="persona4"]) #filesPage #retentionBar{
  background:var(--panel)!important;
  background-image:none!important;
  border:1px solid var(--line)!important;
