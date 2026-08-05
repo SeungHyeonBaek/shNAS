@@ -139,7 +139,7 @@ body{overflow-x:hidden}
 #settingsPage .settings-grid{align-items:start}
 #settingsPage .setting-card{display:flex;flex-direction:column;height:100%}
 #settingsPage .segmented{flex-direction:column;gap:0}
-#settingsPage .segmented button{flex:0 0 auto;border:0;border-bottom:1px solid var(--line);text-align:left;padding:10px 12px}
+#settingsPage .segmented button{flex:0 0 auto;margin:0;border:0;border-bottom:1px solid var(--line);text-align:left;padding:10px 12px}
 #settingsPage .segmented button:last-child{border-bottom:0}
 #settingsPage .segmented button[aria-checked=true]::after{content:'';margin-left:auto}
 #settingsPage .stat-list>div{gap:18px}
