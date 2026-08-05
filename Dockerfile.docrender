@@ -1,0 +1,25 @@
+FROM python:3.12.11-alpine3.22
+RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas
+WORKDIR /app
+COPY docrender.py /app/docrender.py
+# Office conversion needs the three LibreOffice filters plus CJK and Latin fonts,
+# or Korean documents render as boxes. ImageMagick brings PSD/RAW/XPS decoding
+# through libraw and ghostscript; libarchive-tools lists RAR and 7z.
+RUN apk add --no-cache \
+      "libreoffice-writer=25.2.5.2-r0" \
+      "libreoffice-calc=25.2.5.2-r0" \
+      "libreoffice-impress=25.2.5.2-r0" \
+      "imagemagick=7.1.2.15-r0" \
+      "libheif-tools=1.19.8-r1" \
+      "libraw-tools=0.21.4-r0" \
+      "libarchive-tools=3.8.3-r0" \
+      "7zip=24.09-r0" \
+      "ghostscript=10.05.1-r0" \
+      "font-dejavu=2.37-r6" \
+      "ttf-liberation=2.1.5-r2" \
+      "font-noto=2025.05.01-r0" \
+      "font-noto-cjk=0_git20220127-r1"
+USER nas
+ENV DOCRENDER_HOST=0.0.0.0 DOCRENDER_PORT=8090
+EXPOSE 8090
+CMD ["python3", "/app/docrender.py"]

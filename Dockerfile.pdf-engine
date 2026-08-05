@@ -1,0 +1,10 @@
+ARG STIRLING_IMAGE=docker.stirlingpdf.com/stirlingtools/stirling-pdf:2.10.1
+FROM ${STIRLING_IMAGE}
+
+# The upstream full image includes OCRmyPDF but not Korean or Japanese data.
+# Keep language data in the immutable image so every ARM64/x86 deployment has
+# the same OCR capabilities and no runtime download is ever needed.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      tesseract-ocr-kor tesseract-ocr-jpn \
+ && rm -rf /var/lib/apt/lists/*

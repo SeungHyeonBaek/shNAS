@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+"""Private WebDAV endpoint; it must only be reached through a trusted HTTPS proxy."""
+import base64, ctypes, errno, hashlib, html, ipaddress, os, re, secrets, shutil, stat, tempfile, time, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import server
+
+MAX_BODY = int(os.environ.get("NAS_DAV_MAX_BODY", str(1024 * 1024 * 1024)))
+MAX_XML = int(os.environ.get("NAS_DAV_MAX_XML", "65536"))
+MAX_DEPTH = 1
+LOCK_TTL = min(3600, max(60, int(os.environ.get("NAS_DAV_LOCK_TTL", "600"))))
+TRUSTED_PROXIES = tuple(ipaddress.ip_network(x.strip()) for x in os.environ.get("NAS_DAV_TRUSTED_PROXIES", "127.0.0.1/32,::1/128").split(",") if x.strip())
+DAV_PREFIX = "/dav/"
+
+CHUNK_SIZE = 64 * 1024
+
+def etag(path):
+    s = path.stat()
+    return '"%x-%x"' % (s.st_mtime_ns, s.st_size)
+
+class PreconditionFailed(Exception):
+    pass
+
+def rename_exchange(left, right, directory_fd):
+    try:
+        function = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    except OSError:
+        function = None
+    if function is None:
+        raise OSError(errno.ENOTSUP, "atomic-exchange-unsupported")
+    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    function.restype = ctypes.c_int
+    if function(directory_fd, os.fsencode(left), directory_fd, os.fsencode(right), 2) == 0:
+        return
+    error = ctypes.get_errno()
+    if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+        raise OSError(errno.ENOTSUP, "atomic-exchange-unsupported")
+    raise OSError(error, os.strerror(error))
+
+
+def rename_noreplace(left, right, left_directory_fd, right_directory_fd):
+    """Atomically move a descriptor-bound entry without replacing its destination."""
+    try:
+        function = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    except OSError:
+        function = None
+    if function is None:
+        raise OSError(errno.ENOTSUP, "atomic-noreplace-unsupported")
+    function.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    function.restype = ctypes.c_int
+    if function(left_directory_fd, os.fsencode(left), right_directory_fd,
+                os.fsencode(right), 1) == 0:
+        return
+    error = ctypes.get_errno()
+    if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+        raise OSError(errno.ENOTSUP, "atomic-noreplace-unsupported")
+    raise OSError(error, os.strerror(error))
+
+
+
+def xml_escape(value):
+    return html.escape(str(value), quote=True)
+
+
+class DAVHandler(BaseHTTPRequestHandler):
+    server_version = "myNAS-WebDAV"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        return
+
+    def _trusted_https(self):
+        try:
+            peer = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        return any(peer in network for network in TRUSTED_PROXIES) and self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+
+    def _send(self, status, body=b"", headers=None):
+        headers = headers or {}
+        self.send_response(status)
+        if "Content-Length" not in headers: self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        for key, value in headers.items(): self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD" and body: self.wfile.write(body)
+
+    def _stream_file(self, status, path, headers):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            size = os.fstat(fd).st_size
+            self.send_response(status)
+            self.send_header("Content-Length", str(size))
+            self.send_header("Connection", "close")
+            for key, value in headers.items(): self.send_header(key, value)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            with os.fdopen(fd, "rb") as source:
+                fd = None
+                while chunk := source.read(CHUNK_SIZE):
+                    self.wfile.write(chunk)
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+    def _private_temp(self, parent):
+        directory_fd = os.dup(parent) if isinstance(parent, int) else os.open(
+            parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for _ in range(32):
+                name = ".dav-" + secrets.token_hex(16)
+                try:
+                    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+                    return directory_fd, fd, name
+                except FileExistsError:
+                    continue
+            raise OSError("temp-name-exhausted")
+        except:
+            os.close(directory_fd)
+            raise
+    @staticmethod
+    def _stat_identity(value):
+        return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+    @staticmethod
+    def _etag_identity(value):
+        return '"%x-%x"' % (value.st_mtime_ns, value.st_size)
+
+    @staticmethod
+    def _relative_parent(root_fd, relative):
+        parts = relative.parts
+        if not parts or any(part in ("", ".", "..") for part in parts):
+            raise ValueError("invalid-relative-path")
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        parent_fd = os.dup(root_fd)
+        try:
+            for component in parts[:-1]:
+                child_fd = os.open(component, flags, dir_fd=parent_fd)
+                os.close(parent_fd)
+                parent_fd = child_fd
+            return parent_fd, parts[-1]
+        except:
+            os.close(parent_fd)
+            raise
+
+    def _identity(self, path):
+        try:
+            value = path.lstat()
+        except FileNotFoundError:
+            return None
+        if stat.S_ISLNK(value.st_mode):
+            raise ValueError("symlink")
+        return self._stat_identity(value)
+
+    def _publish_existing(self, directory_fd, name, target_name, retained_fd, expected):
+        if self._stat_identity(os.fstat(retained_fd)) != expected:
+            raise PreconditionFailed()
+        rename_exchange(name, target_name, directory_fd)
+        displaced = self._stat_identity(os.stat(name, dir_fd=directory_fd, follow_symlinks=False))
+        if displaced != expected:
+            rename_exchange(name, target_name, directory_fd)
+            raise PreconditionFailed()
+
+
+    def _error(self, status): self._send(status)
+
+    def _challenge(self): self._send(401, headers={"WWW-Authenticate": 'Basic realm="myNAS WebDAV", charset="UTF-8"'})
+
+    def _authenticate(self):
+        if not self._trusted_https(): self._error(403); return None
+        value = self.headers.get("Authorization", "")
+        if not value.startswith("Basic "): self._challenge(); return None
+        try:
+            decoded = base64.b64decode(value[6:], validate=True).decode("utf-8")
+            username, password = decoded.split(":", 1)
+        except (ValueError, UnicodeError): self._challenge(); return None
+        c = server.db()
+        try:
+            enabled = c.execute("SELECT enabled FROM feature_flags WHERE name='webdav'").fetchone()
+            user = c.execute("SELECT * FROM users WHERE username=? AND state='active'", (username,)).fetchone()
+            # The password verifier is deliberately never consulted: only dedicated DAV credentials work here.
+            credential = c.execute("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0", (user["id"],)).fetchall() if user else []
+        finally: c.close()
+        if not enabled or not enabled[0] or not user or not any(server.verify_password(password, row["verifier"]) for row in credential):
+            self._challenge(); return None
+        return user
+
+    def _resource(self, user, url=None):
+        parsed = urllib.parse.urlsplit(url or self.path)
+        if parsed.query or parsed.fragment: raise ValueError("invalid-url")
+        path = urllib.parse.unquote(parsed.path)
+        if not path.startswith(DAV_PREFIX): raise FileNotFoundError()
+        rest = path[len(DAV_PREFIX):]
+        scope, sep, name = rest.partition("/")
+        if scope == "home": root = server.principal_root(user, "home")
+        elif scope == "shared": root = server.principal_root(user, "shared")
+        else: raise FileNotFoundError()
+        return root, server.scoped_path(root, name if sep else ""), scope
+
+    def _destination(self, user):
+        destination = self.headers.get("Destination", "")
+        if not destination or len(destination) > 4096: raise ValueError("destination")
+        parsed = urllib.parse.urlsplit(destination)
+        host = self.headers.get("Host", "")
+        if parsed.netloc and parsed.netloc.lower() != host.lower(): raise PermissionError("cross-authority")
+        return self._resource(user, parsed.path)
+
+    def _depth(self):
+        depth = self.headers.get("Depth", "infinity").lower()
+        if depth not in ("0", "1"): raise ValueError("depth")
+        return int(depth)
+
+    def _body(self, limit=MAX_BODY):
+        if self.headers.get("Transfer-Encoding"):
+            raise ValueError("chunked-not-supported")
+        raw = self.headers.get("Content-Length")
+        if raw is None: return b""
+        if not raw.isdecimal() or int(raw) > limit: raise ValueError("length")
+        return self.rfile.read(int(raw))
+
+    def _if_match(self, target, include_descendants=False):
+        condition = self.headers.get("If-Match")
+        if condition and condition != "*" and (not target.exists() or condition != etag(target)): raise PreconditionFailed()
+        if self.headers.get("If-None-Match") == "*" and target.exists(): raise PreconditionFailed()
+        token = self.headers.get("Lock-Token", "").strip("<>").removeprefix("opaquelocktoken:")
+        if_header = self.headers.get("If", "")
+        found = re.search(r"<opaquelocktoken:([A-Za-z0-9_-]{20,128})>", if_header)
+        token = token or (found.group(1) if found else "")
+        path = str(target)
+        c = server.db()
+        try:
+            now = int(time.time())
+            c.execute("DELETE FROM dav_locks WHERE expires<=?", (now,))
+            rows = c.execute("SELECT token,path FROM dav_locks WHERE expires>?", (now,)).fetchall()
+            c.commit()
+        finally: c.close()
+        for row in rows:
+            locked = row["path"]
+            affected = path == locked or path.startswith(locked + os.sep)
+            if include_descendants:
+                affected = affected or locked.startswith(path + os.sep)
+            if affected and token != row["token"]:
+                raise PermissionError("locked")
+
+    def do_OPTIONS(self):
+        if not self._authenticate(): return
+        self._send(200, headers={"DAV": "1,2", "Allow": "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK"})
+
+    def do_PROPFIND(self):
+        user = self._authenticate()
+        if not user: return
+        try: root, target, _ = self._resource(user); depth = self._depth(); body = self._body(MAX_XML)
+        except ValueError: return self._error(400)
+        except FileNotFoundError: return self._error(404)
+        if body:
+            try: ET.fromstring(body)
+            except ET.ParseError: return self._error(400)
+        if not target.exists() or target.is_symlink(): return self._error(404)
+        entries = [target] + (list(target.iterdir()) if depth and target.is_dir() else [])
+        responses = []
+        for p in entries:
+            href = DAV_PREFIX + ("shared/" if root == server.shared_root() else "home/") + urllib.parse.quote(p.relative_to(root).as_posix())
+            if p.is_dir(): href += "/"
+            resource_type = "<D:collection/>" if p.is_dir() else ""
+            length = "0" if p.is_dir() else str(p.stat().st_size)
+            responses.append(f"<D:response><D:href>{xml_escape(href)}</D:href><D:propstat><D:prop><D:resourcetype>{resource_type}</D:resourcetype><D:getcontentlength>{length}</D:getcontentlength><D:getetag>{xml_escape(etag(p))}</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+        data = ('<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' + ''.join(responses) + '</D:multistatus>').encode()
+        self._send(207, data, {"Content-Type": "application/xml; charset=utf-8"})
+
+    def do_GET(self): self._get(False)
+    def do_HEAD(self): self._get(True)
+    def _get(self, head):
+        user = self._authenticate()
+        if not user: return
+        try: _, target, _ = self._resource(user)
+        except (ValueError, FileNotFoundError): return self._error(404)
+        if not target.is_file() or target.is_symlink(): return self._error(404)
+        headers = {"Content-Type": "application/octet-stream", "ETag": etag(target)}
+        self._stream_file(200, target, headers)
+
+    def do_PUT(self):
+        user = self._authenticate()
+        if not user: return
+        reservation = None
+        name = None
+        directory_fd = None
+        retained_fd = None
+        published_fd = None
+        root_fd = None
+        parent_fd = None
+        response_status = None
+        try:
+            root, target, scope = self._resource(user)
+            self._if_match(target)
+            raw = self.headers.get("Content-Length")
+            if self.headers.get("Transfer-Encoding") or raw is None or not raw.isdecimal() or int(raw) > MAX_BODY:
+                raise ValueError("length")
+            length = int(raw)
+            if target == root:
+                raise ValueError()
+            root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            parent_fd, target_name = self._relative_parent(root_fd, target.relative_to(root))
+            try:
+                retained_fd = os.open(
+                    target_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=parent_fd)
+            except FileNotFoundError:
+                old_identity = None
+            else:
+                retained_stat = os.fstat(retained_fd)
+                if not stat.S_ISREG(retained_stat.st_mode):
+                    raise ValueError("non-file-target")
+                old_identity = self._stat_identity(retained_stat)
+            old = old_identity is not None
+            reservation = server.check_quota(server.quota_owner(user, scope), root, length) if scope != "shared" else None
+            directory_fd, fd, name = self._private_temp(parent_fd)
+            os.close(parent_fd)
+            parent_fd = None
+            written = 0
+            with os.fdopen(fd, "wb") as out:
+                while written < length:
+                    chunk = self.rfile.read(min(CHUNK_SIZE, length - written))
+                    if not chunk:
+                        raise ValueError("truncated-body")
+                    out.write(chunk)
+                    written += len(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            if old:
+                self._publish_existing(directory_fd, name, target_name, retained_fd, old_identity)
+            else:
+                os.link(name, target_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd,
+                        follow_symlinks=False)
+            published_fd = os.open(target_name, os.O_RDONLY | os.O_NOFOLLOW,
+                                   dir_fd=directory_fd)
+            os.unlink(name, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = None
+            name = None
+        except PreconditionFailed:
+            response_status = 412
+        except FileExistsError:
+            response_status = 412
+        except OverflowError:
+            response_status = 507
+        except PermissionError:
+            response_status = 423
+        except (ValueError, OSError):
+            response_status = 400
+        finally:
+            if name:
+                try: os.unlink(name, dir_fd=directory_fd)
+                except FileNotFoundError: pass
+            if directory_fd is not None:
+                os.close(directory_fd)
+            if parent_fd is not None:
+                os.close(parent_fd)
+            if root_fd is not None:
+                os.close(root_fd)
+            if retained_fd is not None:
+                os.close(retained_fd)
+            server.release_quota(reservation)
+        if response_status is not None:
+            if published_fd is not None:
+                os.close(published_fd)
+            return self._error(response_status)
+        try:
+            self._send(204 if old else 201,
+                       headers={"ETag": self._etag_identity(os.fstat(published_fd))})
+        finally:
+            os.close(published_fd)
+
+    def do_MKCOL(self):
+        user = self._authenticate()
+        if not user: return
+        try:
+            root, target, _ = self._resource(user); self._body(MAX_XML)
+            if target == root or target.exists() or not target.parent.is_dir(): raise ValueError()
+            target.mkdir()
+        except FileExistsError: return self._error(405)
+        except (ValueError, OSError): return self._error(409)
+        self._send(201)
+
+    def do_DELETE(self):
+        user = self._authenticate()
+        if not user: return
+        try:
+            root, target, _ = self._resource(user); self._if_match(target, include_descendants=True)
+            if target == root or target.is_symlink() or not target.exists(): raise ValueError()
+            shutil.rmtree(target) if target.is_dir() else target.unlink()
+        except PreconditionFailed: return self._error(412)
+        except PermissionError: return self._error(423)
+        except (ValueError, OSError): return self._error(404)
+        self._send(204)
+
+    def _copy_snapshot(self, source):
+        """Open every source file before reserving quota, rejecting links and races."""
+        snapshots = []
+        files = []
+        total = 0
+
+        def record(path, relative):
+            nonlocal total
+            before = path.lstat()
+            if stat.S_ISLNK(before.st_mode):
+                raise ValueError("symlink-copy-forbidden")
+            if stat.S_ISDIR(before.st_mode):
+                snapshots.append((path, relative, before))
+                with os.scandir(path) as entries:
+                    for entry in entries:
+                        record(Path(entry.path), relative / entry.name)
+                return
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("unsupported-copy-source")
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                opened = os.fstat(fd)
+                if (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns) != (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns):
+                    raise ValueError("source-mutated")
+            except:
+                os.close(fd)
+                raise
+            snapshots.append((path, relative, before))
+            files.append((relative, fd, opened))
+            total += opened.st_size
+
+        try:
+            record(source, Path("."))
+        except:
+            for _, fd, _ in files:
+                os.close(fd)
+            raise
+        return snapshots, files, total
+
+    def _copy_snapshot_to_stage(self, staging, snapshots, files):
+        file_map = {relative: (fd, source_stat) for relative, fd, source_stat in files}
+        payload = staging / "payload"
+        root_stat = snapshots[0][2]
+        if stat.S_ISDIR(root_stat.st_mode):
+            payload.mkdir(mode=stat.S_IMODE(root_stat.st_mode))
+            for _, relative, source_stat in snapshots[1:]:
+                target = payload / relative
+                if stat.S_ISDIR(source_stat.st_mode):
+                    target.mkdir(mode=stat.S_IMODE(source_stat.st_mode))
+                else:
+                    fd, opened = file_map[relative]
+                    with os.fdopen(os.dup(fd), "rb") as reader, target.open("xb") as writer:
+                        shutil.copyfileobj(reader, writer, CHUNK_SIZE)
+                        writer.flush()
+                        os.fsync(writer.fileno())
+                    os.chmod(target, stat.S_IMODE(opened.st_mode))
+        else:
+            _, fd, opened = files[0]
+            with os.fdopen(os.dup(fd), "rb") as reader, payload.open("xb") as writer:
+                shutil.copyfileobj(reader, writer, CHUNK_SIZE)
+                writer.flush()
+                os.fsync(writer.fileno())
+            os.chmod(payload, stat.S_IMODE(opened.st_mode))
+        return payload
+
+    def _verify_copy_snapshot(self, snapshots, files):
+        for path, _, expected in snapshots:
+            current = path.lstat()
+            if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (expected.st_dev, expected.st_ino, expected.st_size, expected.st_mtime_ns, expected.st_ctime_ns):
+                raise ValueError("source-mutated")
+        for _, fd, expected in files:
+            current = os.fstat(fd)
+            if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (expected.st_dev, expected.st_ino, expected.st_size, expected.st_mtime_ns, expected.st_ctime_ns):
+                raise ValueError("source-mutated")
+
+    def _close_copy_snapshot(self, files):
+        for _, fd, _ in files:
+            os.close(fd)
+
+    def _copy_move(self, move):
+        user = self._authenticate()
+        if not user: return
+        reservation = None
+        staged = None
+        files = []
+        response_status = 201
+        try:
+            root, source, scope = self._resource(user)
+            droot, destination, dscope = self._destination(user)
+            if self.headers.get("Depth", "infinity").lower() != "infinity":
+                raise ValueError("depth")
+            self._if_match(source, include_descendants=True)
+            self._if_match(destination, include_descendants=True)
+            if root != droot or source == root or source.is_symlink() or not source.exists() or destination.exists() or not destination.parent.is_dir():
+                raise ValueError()
+            if source.is_dir() and destination.is_relative_to(source):
+                raise ValueError()
+            if move:
+                root_fd = source_parent_fd = destination_parent_fd = source_fd = None
+                try:
+                    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    source_parent_fd, source_name = self._relative_parent(
+                        root_fd, source.relative_to(root))
+                    source_fd = os.open(
+                        source_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                        dir_fd=source_parent_fd)
+                    source_identity = self._stat_identity(os.fstat(source_fd))
+                    destination_parent_fd, destination_name = self._relative_parent(
+                        root_fd, destination.relative_to(root))
+                    try:
+                        os.stat(destination_name, dir_fd=destination_parent_fd,
+                                follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        raise FileExistsError()
+                    if self._stat_identity(os.stat(
+                            source_name, dir_fd=source_parent_fd,
+                            follow_symlinks=False)) != source_identity:
+                        raise PreconditionFailed()
+                    rename_noreplace(source_name, destination_name, source_parent_fd,
+                                     destination_parent_fd)
+                finally:
+                    if source_fd is not None:
+                        os.close(source_fd)
+                    if destination_parent_fd is not None:
+                        os.close(destination_parent_fd)
+                    if source_parent_fd is not None:
+                        os.close(source_parent_fd)
+                    if root_fd is not None:
+                        os.close(root_fd)
+            else:
+                snapshots, files, size = self._copy_snapshot(source)
+                if dscope != "shared":
+                    reservation = server.check_quota(server.quota_owner(user, dscope), droot, size)
+                staged = Path(tempfile.mkdtemp(prefix=".dav-copy-", dir=destination.parent))
+                payload = self._copy_snapshot_to_stage(staged, snapshots, files)
+                self._verify_copy_snapshot(snapshots, files)
+                server.copy_noreplace(payload, destination)
+        except PreconditionFailed:
+            response_status = 412
+        except OverflowError:
+            response_status = 507
+        except PermissionError as error:
+            response_status = 403 if str(error) == "cross-authority" else 423
+        except (ValueError, OSError):
+            response_status = 409
+        finally:
+            try:
+                self._close_copy_snapshot(files)
+                if staged:
+                    shutil.rmtree(staged)
+            finally:
+                server.release_quota(reservation)
+        self._send(response_status) if response_status == 201 else self._error(response_status)
+
+    def do_MOVE(self):
+        self._copy_move(True)
+
+    def do_COPY(self):
+        self._copy_move(False)
+
+    def do_LOCK(self):
+        user = self._authenticate()
+        if not user: return
+        try:
+            _, target, _ = self._resource(user)
+            payload = self._body(MAX_XML)
+            if payload:
+                ET.fromstring(payload)
+            if not target.exists() or target.is_symlink():
+                raise ValueError()
+            supplied = self.headers.get("Lock-Token", "").strip("<>").removeprefix("opaquelocktoken:")
+            if not supplied:
+                found = re.search(r"<opaquelocktoken:([A-Za-z0-9_-]{20,128})>", self.headers.get("If", ""))
+                supplied = found.group(1) if found else ""
+            if supplied and not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", supplied):
+                raise ValueError()
+            now = int(time.time())
+            c = server.db()
+            try:
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("DELETE FROM dav_locks WHERE expires<=?", (now,))
+                row = c.execute("SELECT token,owner_id FROM dav_locks WHERE path=?", (str(target),)).fetchone()
+                if row:
+                    if row["owner_id"] != user["id"] or supplied != row["token"]:
+                        raise PermissionError("locked")
+                    token = row["token"]
+                    c.execute("UPDATE dav_locks SET expires=?,etag=? WHERE token=?", (now + LOCK_TTL, etag(target), token))
+                else:
+                    if supplied:
+                        raise PermissionError("stale-token")
+                    token = secrets.token_urlsafe(32)
+                    c.execute("INSERT INTO dav_locks(token,owner_id,path,etag,expires,created) VALUES(?,?,?,?,?,?)", (token,user['id'],str(target),etag(target),now+LOCK_TTL,now))
+                c.commit()
+            except:
+                c.rollback()
+                raise
+            finally:
+                c.close()
+        except (ValueError, ET.ParseError): return self._error(400)
+        except (PermissionError, OSError): return self._error(423)
+        data = f'<?xml version="1.0" encoding="utf-8"?><D:prop xmlns:D="DAV:"><D:lockdiscovery><D:activelock><D:locktoken><D:href>opaquelocktoken:{token}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>'.encode()
+        self._send(200, data, {"Lock-Token": f"<opaquelocktoken:{token}>", "Content-Type":"application/xml; charset=utf-8"})
+
+    def do_UNLOCK(self):
+        user = self._authenticate()
+        if not user: return
+        token = self.headers.get("Lock-Token", "").strip("<>").removeprefix("opaquelocktoken:")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", token): return self._error(400)
+        c = server.db()
+        try:
+            row = c.execute("SELECT owner_id FROM dav_locks WHERE token=?", (token,)).fetchone()
+            if not row or row['owner_id'] != user['id']: return self._error(409)
+            c.execute("DELETE FROM dav_locks WHERE token=?", (token,)); c.commit()
+        finally: c.close()
+        self._send(204)
+
+
+def main():
+    server.initialize()
+    host = os.environ.get("NAS_DAV_HOST", "127.0.0.1")
+    ThreadingHTTPServer((host, int(os.environ.get("NAS_DAV_PORT", "8081"))), DAVHandler).serve_forever()
+
+if __name__ == "__main__": main()

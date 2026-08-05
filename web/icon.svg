@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="shNAS">
+ <rect width="192" height="192" rx="36" fill="#252621"/>
+ <path d="M45 55h102v24H72v14h75v44H45v-24h75v-14H45z" fill="#c7e36b"/>
+ <circle cx="151" cy="55" r="8" fill="#f3c84b"/>
+</svg>

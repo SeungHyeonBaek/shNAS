@@ -1,0 +1,12 @@
+{
+  "id": "/",
+  "name": "myNAS 개인 파일 보관소",
+  "short_name": "myNAS",
+  "description": "개인 파일 보관소",
+  "lang": "ko-KR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f2e9",
+  "theme_color": "#252621"
+}
