@@ -14,7 +14,18 @@
       --lime:#c9f32b;
       --panel:#fffdf7;
       --danger:#b64036;
+      --shadow-ink:#252621;
       --shadow:5px 5px 0 var(--ink);
+    }
+    html[data-theme="dark"]{
+      --paper:#20211d;
+      --ink:#f3efe4;
+      --muted:#b7b2a6;
+      --line:#4a4a42;
+      --panel:#292a25;
+      --danger:#e17a6a;
+      --shadow-ink:#0d0f0c;
+      color-scheme:dark;
     }
     *{box-sizing:border-box}
     html{background:var(--paper)}
@@ -26,6 +37,11 @@
     svg{display:block;width:19px;height:19px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
     .sprite{position:absolute;width:0;height:0;overflow:hidden}
     .concept-label{position:fixed;right:18px;bottom:16px;z-index:10;padding:5px 8px;background:var(--ink);color:var(--paper);font-size:10px;font-weight:800;letter-spacing:.14em}
+
+    /* Keep the hard offset button language from the sign-in screen. */
+    .icon-button,.menu-mark,.avatar-button{border-color:var(--ink);box-shadow:3px 3px 0 var(--shadow-ink);transition:background-color .08s ease,color .08s ease,border-color .08s ease,box-shadow .08s ease,transform .08s ease}
+    .icon-button:hover,.menu-mark:hover,.avatar-button:hover{box-shadow:4px 4px 0 var(--shadow-ink);transform:translate(-1px,-1px)}
+    .icon-button:active,.menu-mark:active,.avatar-button:active{box-shadow:0 0 0 var(--shadow-ink);transform:translate(3px,3px)}
 
     .app{min-height:100dvh;display:grid;grid-template-columns:212px minmax(0,1fr)}
     .rail{position:fixed;inset:0 auto 0 0;width:212px;display:flex;flex-direction:column;align-items:stretch;background:var(--panel);border-right:1px solid var(--ink);z-index:5}
@@ -53,7 +69,7 @@
     .search input{width:100%;min-width:0;min-height:40px;border:0;outline:0;background:transparent;color:var(--ink)}
     .icon-button{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;min-height:40px;padding:0;position:relative;flex:0 0 auto}
     .icon-button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-    .avatar-button{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--ink);background:var(--lime);color:#1d2408;font-size:13px;font-weight:800;box-shadow:3px 3px 0 var(--ink)}
+    .avatar-button{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--ink);background:var(--lime);color:#1d2408;font-size:13px;font-weight:800}
     .avatar-button:hover{background:#b8e41e;color:#1d2408}
 
     .workspace{min-width:0;padding:28px clamp(20px,3.4vw,44px) 48px}
@@ -70,7 +86,7 @@
     .toolbar-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
     .toolbar-group{display:flex;align-items:center;gap:8px}
     .toolbar-divider{width:1px;height:24px;background:var(--line);margin:0 2px}
-    .toolbar-actions .lime{background:var(--lime);border-color:var(--lime);color:#1d2408}
+    .toolbar-actions .lime{background:var(--lime);border-color:var(--ink);color:#1d2408}
     .toolbar-actions .lime:hover{background:#b8e41e;color:#1d2408}
 
     .archive{margin-top:22px;padding:0;background:transparent}
@@ -103,6 +119,9 @@
     .type.folder{color:#8e721a}
     .type.media{color:#52799b}
     .type.pdf{color:#ad5348}
+    html[data-theme="dark"] .type.folder{color:#d8b84c}
+    html[data-theme="dark"] .type.media{color:#8eb9d3}
+    html[data-theme="dark"] .type.pdf{color:#ed8d80}
     .file-copy{display:grid;gap:2px;min-width:0}
     .file-copy b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
     .file-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
@@ -176,6 +195,7 @@
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.8h5V7M6 7l1 12.2a1.5 1.5 0 001.5 1.3h7a1.5 1.5 0 001.5-1.3L18 7M10.5 11v6M13.5 11v6"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M12 3.2v2.3M12 18.5v2.3M4.4 7.6l2 1.15M17.6 15.25l2 1.15M4.4 16.4l2-1.15M17.6 8.75l2-1.15"/></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.2 8.2 0 019.8 4 8.5 8.5 0 1020 14.2z"/></symbol>
       <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 5.5H7A1.5 1.5 0 005.5 7v10A1.5 1.5 0 007 18.5h7M11 12h9M16.5 8.5L20 12l-3.5 3.5"/></symbol>
       <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L21 21"/></symbol>
@@ -208,7 +228,7 @@
         <button><svg aria-hidden="true"><use href="#i-settings"/></svg><span>설정</span></button>
       </nav>
       <div class="rail-end">
-        <button><svg aria-hidden="true"><use href="#i-sun"/></svg><span>화면 모드</span></button>
+        <button id="themeToggle" data-theme-toggle aria-pressed="false" aria-label="다크 모드로 전환"><svg aria-hidden="true"><use id="themeIcon" href="#i-moon"/></svg><span id="themeLabel">다크 모드</span></button>
         <button><svg aria-hidden="true"><use href="#i-logout"/></svg><span>로그아웃</span></button>
       </div>
     </aside>
@@ -304,5 +324,32 @@
     <button><svg aria-hidden="true"><use href="#i-settings"/></svg><span>설정</span></button>
     <button><svg aria-hidden="true"><use href="#i-upload"/></svg><span>업로드</span></button>
   </nav>
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const toggle = document.querySelector('[data-theme-toggle]');
+      const icon = document.querySelector('#themeIcon');
+      const label = document.querySelector('#themeLabel');
+      const badge = document.querySelector('.concept-label');
+      const queryTheme = new URLSearchParams(location.search).get('theme');
+      const storedTheme = localStorage.getItem('shnas-concept-theme');
+      const initialTheme = queryTheme === 'dark' || queryTheme === 'light' ? queryTheme : (storedTheme === 'dark' ? 'dark' : 'light');
+
+      function setTheme(theme, persist = true) {
+        root.dataset.theme = theme;
+        if (persist) localStorage.setItem('shnas-concept-theme', theme);
+        const dark = theme === 'dark';
+        icon.setAttribute('href', dark ? '#i-sun' : '#i-moon');
+        label.textContent = dark ? '라이트 모드' : '다크 모드';
+        toggle.setAttribute('aria-pressed', String(dark));
+        toggle.setAttribute('aria-label', dark ? '라이트 모드로 전환' : '다크 모드로 전환');
+        badge.textContent = dark ? 'DARK CONCEPT / THEME PREVIEW' : 'LIGHT CONCEPT / THEME PREVIEW';
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#20211d' : '#252621');
+      }
+
+      setTheme(initialTheme, false);
+      toggle.addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+    })();
+  </script>
 </body>
 </html>
