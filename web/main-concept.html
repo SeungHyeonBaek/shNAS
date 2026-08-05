@@ -17,7 +17,7 @@
       --shadow-ink:#252621;
       --shadow:5px 5px 0 var(--ink);
     }
-    html[data-theme="dark"]{
+    html[data-theme="dark"],body:has(#themeToggle:checked){
       --paper:#20211d;
       --ink:#f3efe4;
       --muted:#b7b2a6;
@@ -48,13 +48,21 @@
     .brand{display:flex;align-items:center;width:100%;min-height:76px;padding:20px;border:0;border-bottom:1px solid var(--ink);background:transparent;text-align:left;font-size:17px;font-weight:900;letter-spacing:-.02em}
     .brand:hover{background:transparent;color:var(--ink)}
     .rail nav{display:grid;gap:2px;width:100%;padding:16px 12px}
-    .rail nav button,.rail-end button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;min-height:42px;padding:9px 12px;border:0;font-size:14px;text-align:left}
-    .rail nav button svg,.rail-end button svg{width:19px;height:19px}
+    .rail nav button,.rail-end button,.theme-control label{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;min-height:42px;padding:9px 12px;border:0;font-size:14px;text-align:left}
+    .rail nav button svg,.rail-end button svg,.theme-control label svg{width:19px;height:19px}
     .rail nav button.active{background:var(--ink);color:var(--paper);font-weight:700}
     .rail nav button.active::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;background:var(--lime)}
     .rail-end{display:grid;gap:2px;width:100%;margin-top:auto;padding:12px}
     .rail-end button{font-size:13px;color:var(--muted)}
     .rail-end button:hover{color:var(--paper)}
+    .theme-control{position:relative}
+    .theme-control input{position:absolute;width:1px;height:1px;margin:-1px;opacity:0;pointer-events:none}
+    .theme-control label{color:var(--muted);cursor:pointer}
+    .theme-control label:hover{background:var(--ink);color:var(--paper)}
+    .theme-control input:focus-visible+label{outline:3px solid var(--lime);outline-offset:2px}
+    .theme-icon-light,.theme-copy-light{display:none}
+    .theme-control input:checked+label .theme-icon-dark,.theme-control input:checked+label .theme-copy-dark{display:none}
+    .theme-control input:checked+label .theme-icon-light,.theme-control input:checked+label .theme-copy-light{display:block}
 
     main{grid-column:2;min-width:0;min-height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
     .topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:110px;padding:20px clamp(20px,3.4vw,44px);border-bottom:1px solid var(--ink);background:var(--paper)}
@@ -119,9 +127,9 @@
     .type.folder{color:#8e721a}
     .type.media{color:#52799b}
     .type.pdf{color:#ad5348}
-    html[data-theme="dark"] .type.folder{color:#d8b84c}
-    html[data-theme="dark"] .type.media{color:#8eb9d3}
-    html[data-theme="dark"] .type.pdf{color:#ed8d80}
+    html[data-theme="dark"] .type.folder,body:has(#themeToggle:checked) .type.folder{color:#d8b84c}
+    html[data-theme="dark"] .type.media,body:has(#themeToggle:checked) .type.media{color:#8eb9d3}
+    html[data-theme="dark"] .type.pdf,body:has(#themeToggle:checked) .type.pdf{color:#ed8d80}
     .file-copy{display:grid;gap:2px;min-width:0}
     .file-copy b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
     .file-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
@@ -218,7 +226,7 @@
     </defs>
   </svg>
 
-  <span class="concept-label">STATIC CONCEPT / NO ACTIONS</span>
+  <span class="concept-label">THEME PREVIEW / LIGHT ↔ DARK</span>
   <div class="app">
     <aside class="rail">
       <button class="brand">shNAS</button>
@@ -228,7 +236,15 @@
         <button><svg aria-hidden="true"><use href="#i-settings"/></svg><span>설정</span></button>
       </nav>
       <div class="rail-end">
-        <button id="themeToggle" data-theme-toggle aria-pressed="false" aria-label="다크 모드로 전환"><svg aria-hidden="true"><use id="themeIcon" href="#i-moon"/></svg><span id="themeLabel">다크 모드</span></button>
+        <div class="theme-control">
+          <input id="themeToggle" type="checkbox">
+          <label for="themeToggle">
+            <span class="theme-icon-dark"><svg aria-hidden="true"><use href="#i-moon"/></svg></span>
+            <span class="theme-icon-light"><svg aria-hidden="true"><use href="#i-sun"/></svg></span>
+            <span class="theme-copy-dark">다크 모드</span>
+            <span class="theme-copy-light">라이트 모드</span>
+          </label>
+        </div>
         <button><svg aria-hidden="true"><use href="#i-logout"/></svg><span>로그아웃</span></button>
       </div>
     </aside>
@@ -324,32 +340,5 @@
     <button><svg aria-hidden="true"><use href="#i-settings"/></svg><span>설정</span></button>
     <button><svg aria-hidden="true"><use href="#i-upload"/></svg><span>업로드</span></button>
   </nav>
-  <script>
-    (() => {
-      const root = document.documentElement;
-      const toggle = document.querySelector('[data-theme-toggle]');
-      const icon = document.querySelector('#themeIcon');
-      const label = document.querySelector('#themeLabel');
-      const badge = document.querySelector('.concept-label');
-      const queryTheme = new URLSearchParams(location.search).get('theme');
-      const storedTheme = localStorage.getItem('shnas-concept-theme');
-      const initialTheme = queryTheme === 'dark' || queryTheme === 'light' ? queryTheme : (storedTheme === 'dark' ? 'dark' : 'light');
-
-      function setTheme(theme, persist = true) {
-        root.dataset.theme = theme;
-        if (persist) localStorage.setItem('shnas-concept-theme', theme);
-        const dark = theme === 'dark';
-        icon.setAttribute('href', dark ? '#i-sun' : '#i-moon');
-        label.textContent = dark ? '라이트 모드' : '다크 모드';
-        toggle.setAttribute('aria-pressed', String(dark));
-        toggle.setAttribute('aria-label', dark ? '라이트 모드로 전환' : '다크 모드로 전환');
-        badge.textContent = dark ? 'DARK CONCEPT / THEME PREVIEW' : 'LIGHT CONCEPT / THEME PREVIEW';
-        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#20211d' : '#252621');
-      }
-
-      setTheme(initialTheme, false);
-      toggle.addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
-    })();
-  </script>
 </body>
 </html>
