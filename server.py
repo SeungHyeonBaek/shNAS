@@ -4335,6 +4335,7 @@ class Handler(BaseHTTPRequestHandler):
    "worker-src 'self' blob:; connect-src 'self' blob:; frame-src 'self' blob:; "
    "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
  def security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+ def concept_security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
  def body(self,limit=1048576):
   n=int(self.headers.get('Content-Length','0'))
   if n<0 or n>limit: raise ValueError('요청 크기가 올바르지 않습니다')
@@ -4653,6 +4654,10 @@ class Handler(BaseHTTPRequestHandler):
     self.send_header('Cache-Control','private, no-store'); self.end_headers()
     if self.command!='HEAD': self.wfile.write(body)
     return
+   if u.path=='/main-concept.html':
+    p=safe_path('main-concept.html',STATIC)
+    if not p.is_file(): return self.send_error(404)
+    return self.serve_file(p,cache='no-store',security_fn=self.concept_security)
    if u.path in ('/','/assets/app.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
     static={'/':'index.html','/assets/app.css':'app.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
     if u.path=='/' and legacy_client_preferred(self.headers.get('User-Agent',''),q.get('client',[''])[0]):
