@@ -1,4 +1,4 @@
-const VERSION='shnas-shell-v24';
+const VERSION='shnas-shell-v23';
 const SHELL=['/assets/app.css','/assets/persona4-theme.css','/assets/app.js','/assets/manifest.json'];
 const shellPath=path=>SHELL.includes(path);
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL))));
