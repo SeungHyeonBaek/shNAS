@@ -8,12 +8,21 @@ services:
     depends_on:
       docrender:
         condition: service_healthy
+      office:
+        condition: service_healthy
+      pdf-engine:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${NAS_WEB_PORT:-8080}:8080"
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_DOCRENDER_URL: http://docrender:8090
       NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
+      NAS_OFFICE_PUBLIC_URL: ${NAS_OFFICE_PUBLIC_URL:?set NAS_OFFICE_PUBLIC_URL in .env}
+      NAS_OFFICE_INTERNAL_URL: ${NAS_OFFICE_INTERNAL_URL:-http://office}
+      NAS_OFFICE_CALLBACK_BASE: ${NAS_OFFICE_CALLBACK_BASE:-http://web:8080}
+      NAS_OFFICE_JWT_SECRET: ${NAS_OFFICE_JWT_SECRET:?set NAS_OFFICE_JWT_SECRET in .env}
+      NAS_PDF_ENGINE_URL: http://pdf-engine:8080
       NAS_MAX_UPLOAD: ${NAS_MAX_UPLOAD:-10737418240}
       NAS_DEFAULT_QUOTA_BYTES: ${NAS_DEFAULT_QUOTA_BYTES:-107374182400}
       NAS_SESSION_TTL: ${NAS_SESSION_TTL:-43200}
@@ -30,6 +39,9 @@ services:
       start_period: 5s
     volumes:
       - ${NAS_DATA_ROOT:-/srv/mynas-data}:/data
+    networks:
+      - default
+      - document-engine
 
   docrender:
     build:
@@ -58,6 +70,75 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:rw,nosuid,size=768m
+
+  office:
+    image: onlyoffice/documentserver:latest
+    container_name: shnas-office
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/shnas-office-entrypoint.sh"]
+    environment:
+      JWT_ENABLED: "true"
+      JWT_HEADER: "Authorization"
+      JWT_SECRET: ${NAS_OFFICE_JWT_SECRET:?set NAS_OFFICE_JWT_SECRET in .env}
+      USE_UNAUTHORIZED_STORAGE: "false"
+      NAS_OFFICE_MAX_BYTES: ${NAS_OFFICE_MAX_BYTES:-1073741824}
+      NAS_OFFICE_MAX_UNCOMPRESSED: ${NAS_OFFICE_MAX_UNCOMPRESSED:-2GB}
+      NAS_OFFICE_MAX_CHANGES: ${NAS_OFFICE_MAX_CHANGES:-1GB}
+      NAS_OFFICE_NGINX_MAX_SIZE: ${NAS_OFFICE_NGINX_MAX_SIZE:-1g}
+    ports:
+      - "127.0.0.1:${NAS_OFFICE_PORT:-56533}:80"
+    volumes:
+      - ./office-entrypoint.sh:/usr/local/bin/shnas-office-entrypoint.sh:ro
+      - office-fonts:/usr/share/fonts/truetype/custom
+      - office-cache:/var/lib/onlyoffice
+      - office-db:/var/lib/postgresql
+      - office-logs:/var/log/onlyoffice
+      - office-data:/var/www/onlyoffice/Data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  pdf-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile.pdf-engine
+    container_name: shnas-pdf-engine
+    restart: unless-stopped
+    environment:
+      DISABLE_ADDITIONAL_FEATURES: "false"
+      JAVA_CUSTOM_OPTS: "-Xms128m -Xmx2200m"
+      PUID: "1000"
+      PGID: "1000"
+      SECURITY_ENABLELOGIN: "false"
+      STIRLING_AOT_ENABLE: "false"
+      STIRLING_JVM_PROFILE: balanced
+      STIRLING_TEMPFILES_DIRECTORY: /tmp/stirling-pdf
+      SYSTEM_DEFAULTLOCALE: en-US
+      SYSTEM_ENABLEANALYTICS: "false"
+      SYSTEM_ENABLEPOSTHOG: "false"
+      SYSTEM_ENABLESCARF: "false"
+      SYSTEM_GOOGLEVISIBILITY: "false"
+      TEMP: /tmp/stirling-pdf
+      TMP: /tmp/stirling-pdf
+      TMPDIR: /tmp/stirling-pdf
+      UMASK: "022"
+    expose:
+      - "8080"
+    volumes:
+      - pdf-engine-logs:/logs
+      - pdf-engine-pipeline:/pipeline
+      - pdf-engine-config:/configs
+    networks:
+      - document-engine
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/info/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
 
   webdav:
     build: .
@@ -198,3 +279,15 @@ services:
 volumes:
   samba-state:
   maintenance-authority:
+  office-fonts:
+  office-cache:
+  office-db:
+  office-logs:
+  office-data:
+  pdf-engine-logs:
+  pdf-engine-pipeline:
+  pdf-engine-config:
+
+networks:
+  document-engine:
+    name: ${COMPOSE_PROJECT_NAME:-shnas}_document-engine
