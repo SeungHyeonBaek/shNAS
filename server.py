@@ -428,6 +428,16 @@ def _db_migrations():
    "INSERT OR IGNORE INTO shared_path_owners(path,owner_id,created) SELECT final_path,owner_id,updated FROM upload_sessions WHERE scope='shared' AND state='complete' AND final_path IS NOT NULL AND final_path<>''",
    "INSERT OR IGNORE INTO shared_path_owners(path,owner_id,created) SELECT path,owner_id,created FROM shared_expiries WHERE owner_id IS NOT NULL"
   ])
+ if not c.execute('SELECT 1 FROM schema_migrations WHERE version=43').fetchone():
+  apply_migration(43,[
+   "CREATE TABLE encrypted_vault_folders(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL CHECK(length(name)>0 AND length(name)<=255),salt BLOB NOT NULL,iterations INTEGER NOT NULL,check_nonce BLOB NOT NULL,check_ciphertext BLOB NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
+   "CREATE UNIQUE INDEX encrypted_vault_folders_owner_name_idx ON encrypted_vault_folders(user_id,name COLLATE NOCASE)",
+   "CREATE INDEX encrypted_vault_folders_owner_idx ON encrypted_vault_folders(user_id,updated,id)",
+   "INSERT INTO encrypted_vault_folders(id,user_id,name,salt,iterations,check_nonce,check_ciphertext,created,updated) SELECT user_id,user_id,'개인 보안 폴더',salt,iterations,check_nonce,check_ciphertext,created,updated FROM encrypted_vaults",
+   "ALTER TABLE encrypted_vault_items ADD COLUMN vault_id TEXT",
+   "UPDATE encrypted_vault_items SET vault_id=user_id WHERE vault_id IS NULL",
+   "CREATE INDEX encrypted_vault_items_vault_idx ON encrypted_vault_items(vault_id,state,created)"
+  ])
  migrate_mutation_identities(c)
  rewrap_totp_credentials(c)
  return c
@@ -1220,6 +1230,50 @@ def total_usage(now=None):
  try: reserved=c.execute('SELECT COALESCE(SUM(bytes),0) FROM quota_reservations').fetchone()[0]
  finally: c.close()
  return stored_bytes(now)+int(reserved or 0)
+def storage_summary(user, scope):
+ """Return one consistent capacity view for the requested storage scope.
+
+ The physical filesystem and the logical quota are different things.  Keep both
+ available in the response, while making ``used`` and ``free`` describe the
+ scope the caller is currently browsing.  ``free`` is the effective amount that
+ can be written after both the scope limit and the appliance limit are applied.
+ """
+ root=principal_root(user,scope)
+ disk=shutil.disk_usage(root)
+ physical_total=int(disk.total); physical_used=int(disk.used); physical_free=int(disk.free)
+ appliance_total=min(physical_total,TOTAL_QUOTA_BYTES) if TOTAL_QUOTA_BYTES else physical_total
+ appliance_used=total_usage() if TOTAL_QUOTA_BYTES else physical_used
+ appliance_free=min(max(0,appliance_total-appliance_used),physical_free)
+ appliance_policy='global-quota' if TOTAL_QUOTA_BYTES else 'physical'
+ resolved=root.resolve()
+ teams=team_root().resolve()
+ quota_bytes=0
+ quota_free=None
+ if scope=='shared' or resolved==shared_root().resolve():
+  used=appliance_used
+  total=appliance_total
+  free=appliance_free
+  policy='global-unmetered'
+ elif isinstance(scope,str) and scope.startswith('team:') and (resolved==teams or teams in resolved.parents):
+  used=usage(root)
+  quota_bytes=team_folder_quota(resolved)
+  quota_free=max(0,quota_bytes-used) if quota_bytes else None
+  total=quota_bytes or appliance_total
+  free=min(quota_free,appliance_free) if quota_bytes else appliance_free
+  policy='team-quota' if quota_bytes else 'team-unmetered'
+ else:
+  owner=quota_owner(user,scope)
+  used=usage(root)+vault_usage(owner['id'])
+  quota_bytes=int(owner['quota_bytes'] or 0)
+  quota_free=max(0,quota_bytes-used) if quota_bytes else None
+  total=quota_bytes or appliance_total
+  free=min(quota_free,appliance_free) if quota_bytes else appliance_free
+  policy='per-user-quota' if quota_bytes else 'home-unmetered'
+ return {'v':1,'scope':scope,'total':int(total),'used':int(used),'free':int(free),
+         'quota_bytes':int(quota_bytes),'quota_free_bytes':quota_free,'policy':policy,
+         'physical_total':physical_total,'physical_used':physical_used,'physical_free':physical_free,
+         'appliance':{'total':int(appliance_total),'used':int(appliance_used),'free':int(appliance_free),
+                      'policy':appliance_policy}}
 def check_quota(user, root, increase):
  # A server-wide ceiling applies to every scope, including the pooled ones, so no
  # combination of accounts and shared folders can outgrow the appliance budget.
@@ -1393,8 +1447,12 @@ def _aesgcm(key):
   from cryptography.hazmat.primitives.ciphers.aead import AESGCM
  except ImportError: raise RuntimeError('totp-encryption-unavailable')
  return AESGCM(key)
-def _legacy_totp_aead():
- return _aesgcm(hashlib.pbkdf2_hmac('sha256',SECRET,b'shNAS/totp/aes-256-gcm/v1',310000,32))
+def _legacy_totp_aead(namespace='myNAS'):
+ # v1 credentials were issued before the product rename. Keep the historical
+ # namespace as the default while allowing the intermediate shNAS spelling.
+ if namespace not in ('myNAS','shNAS'): raise ValueError('invalid-totp-namespace')
+ salt=(namespace+'/totp/aes-256-gcm/v1').encode()
+ return _aesgcm(hashlib.pbkdf2_hmac('sha256',SECRET,salt,310000,32))
 def _totp_keyring():
  try:
   raw=json.loads(os.environ.get('NAS_TOTP_KEYRING',''))
@@ -1419,13 +1477,17 @@ def unprotect_secret(secret, key_version=None):
  if key_version is not None and version!=int(key_version): raise SecretTamperedError('totp-key-version-mismatch')
  keys,_=_totp_keyring()
  if version not in keys: raise RuntimeError('totp-key-unavailable')
- try: return _aesgcm(keys[version]).decrypt(blob[5:17],blob[17:],b'shNAS-totp-v2\0'+blob[1:5])
- except Exception as error: raise SecretTamperedError('totp-secret-invalid') from error
+ for namespace in (b'shNAS-totp-v2\0',b'myNAS-totp-v2\0'):
+  try: return _aesgcm(keys[version]).decrypt(blob[5:17],blob[17:],namespace+blob[1:5])
+  except Exception: pass
+ raise SecretTamperedError('totp-secret-invalid')
 def _unprotect_legacy_totp(secret):
  blob=bytes(secret)
  if len(blob)<1+12+16 or blob[0]!=1: raise SecretTamperedError('totp-secret-invalid')
- try: return _legacy_totp_aead().decrypt(blob[1:13],blob[13:],b'shNAS-totp-v1')
- except Exception as error: raise SecretTamperedError('totp-secret-invalid') from error
+ for namespace,aad in (('myNAS',b'myNAS-totp-v1'),('shNAS',b'shNAS-totp-v1')):
+  try: return _legacy_totp_aead(namespace).decrypt(blob[1:13],blob[13:],aad)
+  except Exception: pass
+ raise SecretTamperedError('totp-secret-invalid')
 def rewrap_totp_credentials(c):
  rows=c.execute('SELECT user_id,totp_secret,pending_totp_secret,totp_key_version,pending_totp_key_version FROM security_credentials WHERE totp_secret IS NOT NULL OR pending_totp_secret IS NOT NULL').fetchall()
  if not rows:return
@@ -2799,7 +2861,7 @@ VAULT_CHUNK_OVERHEAD=12+16
 VAULT_MAX_ITERATIONS=1000000
 VAULT_MIN_ITERATIONS=100000
 VAULT_MAX_METADATA=8192
-def vault_root(user_id, create=False):
+def vault_owner_root(user_id, create=False):
  if not isinstance(user_id,str) or not re.fullmatch(r'[0-9a-f-]{20,64}',user_id): raise ValueError('invalid-vault-owner')
  base=ROOT/'.vaults'; target=base/user_id
  if base.exists() and base.is_symlink(): raise ValueError('vault-storage-invalid')
@@ -2810,9 +2872,23 @@ def vault_root(user_id, create=False):
  elif not target.exists(): return target
  if target.is_symlink() or not target.is_dir(): raise ValueError('vault-storage-invalid')
  return target
-def vault_parts_root(user_id,item_id,create=False):
+def vault_root(user_id, vault_id=None, create=False):
+ owner=vault_owner_root(user_id,create=create)
+ if vault_id is None:return owner
+ if not isinstance(vault_id,str) or not re.fullmatch(r'[0-9a-f-]{20,64}',vault_id): raise ValueError('invalid-vault-id')
+ # The first vault predates multi-vault storage and intentionally keeps its
+ # original path so migration never has to copy user ciphertext.
+ if vault_id==user_id:return owner
+ target=owner/vault_id
+ if create:
+  if owner.is_symlink() or not owner.is_dir(): raise ValueError('vault-storage-invalid')
+  target.mkdir(mode=0o700,exist_ok=True); os.chmod(target,0o700)
+ elif not target.exists(): return target
+ if target.is_symlink() or not target.is_dir(): raise ValueError('vault-storage-invalid')
+ return target
+def vault_parts_root(user_id,vault_id,item_id,create=False):
  if not isinstance(item_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,128}',item_id): raise ValueError('invalid-vault-item')
- root=vault_root(user_id,create=create)
+ root=vault_root(user_id,vault_id,create=create)
  parts=root/'.parts'/item_id
  if create:
   parts.parent.mkdir(mode=0o700,exist_ok=True); parts.mkdir(mode=0o700,exist_ok=True)
@@ -2833,23 +2909,91 @@ def vault_expected_ciphertext(plaintext_size,chunk_size,chunk_count):
  if isinstance(chunk_count,bool) or not isinstance(chunk_count,int) or chunk_count!=expected: raise ValueError('invalid-vault-chunk-count')
  return sum(min(chunk_size,max(0,plaintext_size-index*chunk_size))+VAULT_CHUNK_OVERHEAD for index in range(chunk_count))
 def vault_item_dto(row):
- return {'id':row['id'],'name_nonce':vault_b64(row['name_nonce']),'name_ciphertext':vault_b64(row['name_ciphertext']),
+ return {'id':row['id'],'vault_id':row['vault_id'] if 'vault_id' in row.keys() and row['vault_id'] else row['user_id'],'name_nonce':vault_b64(row['name_nonce']),'name_ciphertext':vault_b64(row['name_ciphertext']),
          'plaintext_size':int(row['plaintext_size']),'chunk_size':int(row['chunk_size']),'chunk_count':int(row['chunk_count']),
          'ciphertext_size':int(row['ciphertext_size']),'state':row['state'],'created':int(row['created']),'modified':int(row['updated'])}
+def vault_folder_dto(row,items):
+ return {'id':row['id'],'name':row['name'],'salt':vault_b64(row['salt']),'iterations':int(row['iterations']),
+         'check_nonce':vault_b64(row['check_nonce']),'check_ciphertext':vault_b64(row['check_ciphertext']),
+         'created':int(row['created']),'updated':int(row['updated']),'items':items}
+def vault_folder_name(value, default=''):
+ if value is None:value=default
+ if not isinstance(value,str):raise ValueError('invalid-vault-name')
+ value=value.strip()
+ if len(value)>255:raise ValueError('invalid-vault-name')
+ try:return valid_name(value)
+ except ValueError:raise ValueError('invalid-vault-name')
+def vault_folder_row(user_id,vault_id):
+ if not isinstance(vault_id,str) or not re.fullmatch(r'[0-9a-f-]{20,64}',vault_id):raise ValueError('invalid-vault-id')
+ c=db()
+ try:row=c.execute('SELECT * FROM encrypted_vault_folders WHERE id=? AND user_id=?',(vault_id,user_id)).fetchone()
+ finally:c.close()
+ if not row:raise FileNotFoundError('vault-not-found')
+ return row
+def default_vault_id(user_id):
+ c=db()
+ try:rows=c.execute('SELECT id FROM encrypted_vault_folders WHERE user_id=? ORDER BY created,id',(user_id,)).fetchall()
+ finally:c.close()
+ if len(rows)!=1:raise ValueError('vault-id-required')
+ return rows[0]['id']
+def rename_vault_folder(user_id,vault_id,name):
+ name=vault_folder_name(name)
+ now=int(time.time());c=db()
+ try:
+  c.execute('BEGIN IMMEDIATE')
+  changed=c.execute('UPDATE encrypted_vault_folders SET name=?,updated=? WHERE id=? AND user_id=?',(name,now,vault_id,user_id)).rowcount
+  if not changed:c.rollback();raise FileNotFoundError('vault-not-found')
+  audit_tx(c,user_id,'security.vault.renamed',name,{'vault_id':vault_id});c.commit()
+ except:
+  c.rollback();raise
+ finally:c.close()
+ return {'id':vault_id,'name':name,'updated':now}
+def delete_vault_folder(user_id,vault_id):
+ c=db();rows=[]
+ try:
+  c.execute('BEGIN IMMEDIATE')
+  folder=c.execute('SELECT id,name FROM encrypted_vault_folders WHERE id=? AND user_id=?',(vault_id,user_id)).fetchone()
+  if not folder:c.rollback();raise FileNotFoundError('vault-not-found')
+  rows=c.execute('SELECT id,storage,reservation_id,vault_id FROM encrypted_vault_items WHERE user_id=? AND vault_id=?',(user_id,vault_id)).fetchall()
+  c.execute('DELETE FROM encrypted_vault_items WHERE user_id=? AND vault_id=?',(user_id,vault_id))
+  c.execute('DELETE FROM encrypted_vault_folders WHERE id=? AND user_id=?',(vault_id,user_id))
+  if vault_id==user_id:c.execute('DELETE FROM encrypted_vaults WHERE user_id=?',(user_id,))
+  for row in rows:
+   if row['reservation_id']:c.execute('DELETE FROM quota_reservations WHERE id=?',(row['reservation_id'],))
+  audit_tx(c,user_id,'security.vault.deleted',folder['name'],{'vault_id':vault_id});c.commit()
+ finally:
+  c.close()
+ try:
+  root=vault_root(user_id,vault_id)
+  if vault_id==user_id:
+   # The legacy singleton used the owner's directory directly. Preserve any
+   # newer sibling vault directories when that first vault is removed.
+   for child in root.iterdir():
+    if child.name=='.parts':shutil.rmtree(child,ignore_errors=True)
+    elif child.is_file() and re.fullmatch(r'[A-Za-z0-9_-]{20,160}\.bin',child.name):child.unlink(missing_ok=True)
+  else:shutil.rmtree(root,ignore_errors=True)
+ except (OSError,ValueError):pass
+ invalidate_stored_bytes()
+ return {'id':vault_id,'deleted':True}
 def vault_listing(user):
  c=db()
  try:
-  vault=c.execute('SELECT salt,iterations,check_nonce,check_ciphertext,created,updated FROM encrypted_vaults WHERE user_id=?',(user['id'],)).fetchone()
-  items=c.execute("SELECT id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,state,created,updated FROM encrypted_vault_items WHERE user_id=? AND state='complete' ORDER BY updated DESC,id DESC",(user['id'],)).fetchall()
+  folders=c.execute('SELECT id,user_id,name,salt,iterations,check_nonce,check_ciphertext,created,updated FROM encrypted_vault_folders WHERE user_id=? ORDER BY updated DESC,id DESC',(user['id'],)).fetchall()
+  items=c.execute("SELECT id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,state,created,updated FROM encrypted_vault_items WHERE user_id=? AND state='complete' ORDER BY updated DESC,id DESC",(user['id'],)).fetchall()
  finally: c.close()
- if not vault:return {'exists':False,'items':[]}
- return {'exists':True,'salt':vault_b64(vault['salt']),'iterations':int(vault['iterations']),
-         'check_nonce':vault_b64(vault['check_nonce']),'check_ciphertext':vault_b64(vault['check_ciphertext']),
-         'created':int(vault['created']),'updated':int(vault['updated']),'items':[vault_item_dto(row) for row in items]}
-def vault_storage_path(user_id, storage):
+ grouped={row['id']:[] for row in folders}
+ for row in items: grouped.setdefault(row['vault_id'] or row['user_id'],[]).append(vault_item_dto(row))
+ vaults=[vault_folder_dto(row,grouped.get(row['id'],[])) for row in folders]
+ result={'exists':bool(vaults),'vaults':vaults,'items':[]}
+ # Keep the former singleton response fields for older cached clients during
+ # the rollout. New clients use the explicit vaults array.
+ if vaults:
+  first=vaults[0]; result.update({key:first[key] for key in ('salt','iterations','check_nonce','check_ciphertext','created','updated','items')})
+ return result
+def vault_storage_path(user_id, vault_id, storage):
  if not isinstance(storage,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,160}\.bin',storage):
   raise ValueError('invalid-vault-storage')
- root=vault_root(user_id)
+ root=vault_root(user_id,vault_id)
  target=root/storage
  if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
  return target
@@ -2857,9 +3001,9 @@ def vault_part_size(row, index):
  if not isinstance(index,int) or index<0 or index>=int(row['chunk_count']): raise ValueError('invalid-vault-part')
  plain=min(int(row['chunk_size']),max(0,int(row['plaintext_size'])-index*int(row['chunk_size'])))
  return plain+VAULT_CHUNK_OVERHEAD
-def vault_part_path(user_id, item_id, index, create=False):
+def vault_part_path(user_id, vault_id, item_id, index, create=False):
  if not isinstance(index,int) or index<0: raise ValueError('invalid-vault-part')
- parts=vault_parts_root(user_id,item_id,create=create)
+ parts=vault_parts_root(user_id,vault_id,item_id,create=create)
  target=parts/(str(index)+'.part')
  if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
  return target
@@ -2868,14 +3012,14 @@ def vault_file_sha256(path):
  with path.open('rb') as handle:
   for block in iter(lambda:handle.read(1024*1024),b''): digest.update(block)
  return digest.hexdigest()
-def remove_vault_files(user_id, row):
- try: vault_storage_path(user_id,row['storage']).unlink(missing_ok=True)
+def remove_vault_files(user_id, vault_id, row):
+ try: vault_storage_path(user_id,vault_id,row['storage']).unlink(missing_ok=True)
  except (OSError,ValueError): pass
- try: shutil.rmtree(vault_parts_root(user_id,row['id']),ignore_errors=True)
+ try: shutil.rmtree(vault_parts_root(user_id,vault_id,row['id']),ignore_errors=True)
  except (OSError,ValueError): pass
 def sweep_encrypted_vaults(now=None):
  now=int(time.time()) if now is None else now; c=db()
- try: rows=c.execute("SELECT id,user_id,storage,reservation_id FROM encrypted_vault_items WHERE state='uploading' AND expires<=?",(now,)).fetchall()
+ try: rows=c.execute("SELECT id,user_id,vault_id,storage,reservation_id FROM encrypted_vault_items WHERE state='uploading' AND expires<=?",(now,)).fetchall()
  finally: c.close()
  removed=0
  for row in rows:
@@ -2887,8 +3031,8 @@ def sweep_encrypted_vaults(now=None):
   finally: c.close()
   if not changed: continue
   try:
-   vault_root(row['user_id']).joinpath(row['storage']).unlink(missing_ok=True)
-   shutil.rmtree(vault_parts_root(row['user_id'],row['id']),ignore_errors=True)
+   vault_storage_path(row['user_id'],row['vault_id'] or row['user_id'],row['storage']).unlink(missing_ok=True)
+   shutil.rmtree(vault_parts_root(row['user_id'],row['vault_id'] or row['user_id'],row['id']),ignore_errors=True)
   except (OSError,ValueError): pass
   removed+=1
  return removed
@@ -3873,6 +4017,7 @@ def purge_user(admin, user_id):
    'DELETE FROM recovery_codes WHERE user_id=?',
    'DELETE FROM security_credentials WHERE user_id=?',
    'DELETE FROM encrypted_vault_items WHERE user_id=?',
+   'DELETE FROM encrypted_vault_folders WHERE user_id=?',
    'DELETE FROM encrypted_vaults WHERE user_id=?',
    'DELETE FROM dav_passwords WHERE owner_id=?',
    'DELETE FROM dav_locks WHERE owner_id=?',
@@ -4336,6 +4481,9 @@ class Handler(BaseHTTPRequestHandler):
    "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
  def security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
  def concept_security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+ def persona_security(self):
+  self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer')
+  self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
  def body(self,limit=1048576):
   n=int(self.headers.get('Content-Length','0'))
   if n<0 or n>limit: raise ValueError('요청 크기가 올바르지 않습니다')
@@ -4616,6 +4764,14 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   u=urllib.parse.urlsplit(self.path); q=urllib.parse.parse_qs(u.query)
   try:
+   if u.path.startswith('/assets/persona4/'):
+    relative=u.path[len('/assets/persona4/'):]
+    if not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}',relative) or PurePosixPath(relative).suffix.lower() not in {'.png'}:
+     return self.send_error(404)
+    try: p=safe_path(relative,STATIC/'assets'/'persona4')
+    except ValueError: return self.send_error(404)
+    if not p.is_file(): return self.send_error(404)
+    return self.serve_file(p,cache='public, max-age=31536000, immutable',security_fn=self.persona_security)
    # Vendored viewer runtime (pdf.js). Served as an immutable subtree so the
    # document renderer never needs a third-party origin in the CSP.
    if u.path.startswith('/assets/vendor/'):
@@ -4658,8 +4814,12 @@ class Handler(BaseHTTPRequestHandler):
     p=safe_path('main-concept.html',STATIC)
     if not p.is_file(): return self.send_error(404)
     return self.serve_file(p,cache='no-store',security_fn=self.concept_security)
-   if u.path in ('/','/assets/app.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
-    static={'/':'index.html','/assets/app.css':'app.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
+   if u.path=='/persona4-concept.html':
+    p=safe_path('persona4-concept.html',STATIC)
+    if not p.is_file(): return self.send_error(404)
+    return self.serve_file(p,cache='no-store',security_fn=self.persona_security)
+   if u.path in ('/','/assets/app.css','/assets/persona4-theme.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
+    static={'/':'index.html','/assets/app.css':'app.css','/assets/persona4-theme.css':'persona4-theme.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
     if u.path=='/' and legacy_client_preferred(self.headers.get('User-Agent',''),q.get('client',[''])[0]):
      self.send_response(303); self.send_header('Location','/legacy'); self.send_header('Content-Length','0'); self.security(); self.end_headers(); return
     p=safe_path(static[u.path],STATIC)
@@ -4720,16 +4880,18 @@ class Handler(BaseHTTPRequestHandler):
    if u.path=='/api/v2/vault':
     x=self.user(v2=True,files=True)
     if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
     return self.json({'v':1,**vault_listing(x)},v2=True)
    match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})',u.path)
    if match:
     x=self.user(v2=True,files=True)
     if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
     ident=match.group(1); c=db()
     try: row=c.execute("SELECT * FROM encrypted_vault_items WHERE id=? AND user_id=? AND state='complete'",(ident,x['id'])).fetchone()
     finally: c.close()
     if not row:return self.error2('vault-item-not-found',404)
-    try: target=vault_storage_path(x['id'],row['storage'])
+    try: target=vault_storage_path(x['id'],row['vault_id'] or row['user_id'],row['storage'])
     except ValueError:return self.error2('vault-storage-invalid',500)
     if not target.is_file() or target.is_symlink(): return self.error2('vault-item-not-found',404)
     return self.serve_file(target,False,name='vault.bin',cache='private, no-store')
@@ -4861,11 +5023,7 @@ class Handler(BaseHTTPRequestHandler):
      path=q.get('path',[''])[0]; touch_metadata(x,q.get('scope',['home'])[0],path)
      return self.serve_file(scoped_path(root,path),u.path.endswith('/download'))
     if u.path.endswith('/storage'):
-     s=shutil.disk_usage(root)
-     total=min(s.total,TOTAL_QUOTA_BYTES) if TOTAL_QUOTA_BYTES else s.total
-     stored=total_usage() if TOTAL_QUOTA_BYTES else s.used
-     free=max(0,total-stored) if TOTAL_QUOTA_BYTES else s.free
-     return self.json({'total':total,'used':stored,'free':min(free,s.free),'policy':'global-unmetered' if root.resolve()==shared_root().resolve() else 'per-user-quota'},v2=True)
+     return self.json(storage_summary(x,q.get('scope',['home'])[0]),v2=True)
     return self.json({'version':'2.1','scope':q.get('scope',['home'])[0]},v2=True)
    if re.fullmatch(r'/api/v2/uploads/resumable/[A-Za-z0-9_-]{20,128}',u.path):
     x=self.user(v2=True,files=True)
@@ -5238,12 +5396,25 @@ class Handler(BaseHTTPRequestHandler):
    if u.path=='/api/v2/files/text-save-as': return self.editor_save_as(u,'text')
    d=self.body()
    if u.path in ('/api/login','/api/v2/login'): return self.login(d,u.path.startswith('/api/v2'))
+   vault_rename_match=re.fullmatch(r'/api/v2/vault/([0-9a-f-]{20,64})/rename',u.path)
+   if vault_rename_match:
+    x=self.user(True,True,True)
+    if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
+    if set(d)-{'v','name'} or d.get('v')!=1:return self.error2('invalid-vault-dto',400)
+    try: result=rename_vault_folder(x['id'],vault_rename_match.group(1),d.get('name'))
+    except sqlite3.IntegrityError:return self.error2('vault-name-conflict',409)
+    except FileNotFoundError:return self.error2('vault-not-found',404)
+    except ValueError as error:return self.error2(str(error),400)
+    return self.json({'v':1,**result},v2=True)
    if u.path=='/api/v2/vault':
     x=self.user(True,True,True)
     if not x:return
-    if set(d)-{'v','salt','iterations','check_nonce','check_ciphertext'} or d.get('v')!=1:
+    if is_guest(x):return self.error2('forbidden',403)
+    if set(d)-{'v','name','salt','iterations','check_nonce','check_ciphertext'} or d.get('v')!=1:
      return self.error2('invalid-vault-dto',400)
     try:
+     name=vault_folder_name(d.get('name'),'개인 보안 폴더')
      salt=vault_unb64(d.get('salt'),16,512)
      check_nonce=vault_unb64(d.get('check_nonce'),12,12)
      check_ciphertext=vault_unb64(d.get('check_ciphertext'),16,VAULT_MAX_METADATA)
@@ -5251,38 +5422,42 @@ class Handler(BaseHTTPRequestHandler):
     iterations=d.get('iterations')
     if isinstance(iterations,bool) or not isinstance(iterations,int) or not VAULT_MIN_ITERATIONS<=iterations<=VAULT_MAX_ITERATIONS:
      return self.error2('invalid-vault-iterations',400)
-    try: vault_root(x['id'],create=True)
+    vault_id=str(uuid.uuid4())
+    try: vault_root(x['id'],vault_id,create=True)
     except (OSError,ValueError): return self.error2('vault-storage-invalid',500)
     now=int(time.time()); c=db()
     try:
-     c.execute('INSERT INTO encrypted_vaults(user_id,salt,iterations,check_nonce,check_ciphertext,created,updated) VALUES(?,?,?,?,?,?,?)',
-               (x['id'],salt,iterations,check_nonce,check_ciphertext,now,now))
-     audit_tx(c,x['id'],'security.vault.created')
+     c.execute('INSERT INTO encrypted_vault_folders(id,user_id,name,salt,iterations,check_nonce,check_ciphertext,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
+               (vault_id,x['id'],name,salt,iterations,check_nonce,check_ciphertext,now,now))
+     audit_tx(c,x['id'],'security.vault.created',name,{'vault_id':vault_id})
      c.commit()
     except sqlite3.IntegrityError:
-     c.rollback(); return self.error2('vault-already-exists',409)
+     c.rollback(); return self.error2('vault-name-conflict',409)
     finally:c.close()
-    return self.json({'v':1,**vault_listing(x)},201,v2=True)
+    return self.json({'v':1,'id':vault_id,'name':name,**vault_listing(x)},201,v2=True)
    if u.path=='/api/v2/vault/items':
     x=self.user(True,True,True)
     if not x:return
-    if set(d)-{'v','name_nonce','name_ciphertext','plaintext_size','chunk_size','chunk_count'} or d.get('v')!=1:
+    if is_guest(x):return self.error2('forbidden',403)
+    if set(d)-{'v','vault_id','name_nonce','name_ciphertext','plaintext_size','chunk_size','chunk_count'} or d.get('v')!=1:
      return self.error2('invalid-vault-item-dto',400)
+    try: vault_id=d.get('vault_id') or default_vault_id(x['id']); vault_folder_row(x['id'],vault_id)
+    except (FileNotFoundError,ValueError) as error:return self.error2(str(error),404 if isinstance(error,FileNotFoundError) else 400)
     try:
      name_nonce=vault_unb64(d.get('name_nonce'),12,12)
      name_ciphertext=vault_unb64(d.get('name_ciphertext'),16,VAULT_MAX_METADATA)
      expected=vault_expected_ciphertext(d.get('plaintext_size'),d.get('chunk_size'),d.get('chunk_count'))
-     vault_root(x['id'],create=True)
+     vault_root(x['id'],vault_id,create=True)
     except ValueError as error:return self.error2(str(error),400)
     except OSError:return self.error2('vault-storage-invalid',500)
     reservation=None; ident=secrets.token_urlsafe(24); now=int(time.time()); expires=now+86400
     try:
      reservation=check_quota(x,home_root(x['id']),expected)
-     vault_parts_root(x['id'],ident,create=True)
+     vault_parts_root(x['id'],vault_id,ident,create=True)
      c=db()
      try:
-      c.execute('INSERT INTO encrypted_vault_items(id,user_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,storage,state,reservation_id,created,updated,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                (ident,x['id'],name_nonce,name_ciphertext,int(d['plaintext_size']),int(d['chunk_size']),int(d['chunk_count']),0,ident+'.bin','uploading',reservation,now,now,expires))
+      c.execute('INSERT INTO encrypted_vault_items(id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,storage,state,reservation_id,created,updated,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (ident,x['id'],vault_id,name_nonce,name_ciphertext,int(d['plaintext_size']),int(d['chunk_size']),int(d['chunk_count']),0,ident+'.bin','uploading',reservation,now,now,expires))
       c.commit()
      finally:c.close()
     except sqlite3.IntegrityError:
@@ -5291,13 +5466,14 @@ class Handler(BaseHTTPRequestHandler):
      release_quota(reservation); return self.error2('vault-storage-invalid',500)
     except BaseException:
      release_quota(reservation); raise
-    return self.json({'v':1,'id':ident,'state':'uploading','plaintext_size':int(d['plaintext_size']),
+    return self.json({'v':1,'id':ident,'vault_id':vault_id,'state':'uploading','plaintext_size':int(d['plaintext_size']),
                       'chunk_size':int(d['chunk_size']),'chunk_count':int(d['chunk_count']),
                       'ciphertext_size':expected,'expires':expires},201,v2=True)
    complete_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/complete',u.path)
    if complete_match:
     x=self.user(True,True,True)
     if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
     if set(d)!={'v'} or d.get('v')!=1:return self.error2('invalid-vault-item-dto',400)
     ident=complete_match.group(1); c=db()
     try: row=c.execute('SELECT * FROM encrypted_vault_items WHERE id=? AND user_id=?',(ident,x['id'])).fetchone()
@@ -5306,14 +5482,14 @@ class Handler(BaseHTTPRequestHandler):
     if row['state']=='complete':return self.json({'v':1,'id':ident,'state':'complete','ciphertext_size':int(row['ciphertext_size'])},v2=True)
     if row['expires']<=int(time.time()):return self.error2('vault-item-expired',409)
     try:
-     root=vault_root(x['id']); parts=vault_parts_root(x['id'],ident)
+     vault_id=row['vault_id'] or row['user_id']; root=vault_root(x['id'],vault_id); parts=vault_parts_root(x['id'],vault_id,ident)
      expected=vault_expected_ciphertext(int(row['plaintext_size']),int(row['chunk_size']),int(row['chunk_count']))
     except (OSError,ValueError):return self.error2('vault-storage-invalid',500)
-    total=0; temp=parts/('.complete-'+secrets.token_urlsafe(12)+'.bin'); target=vault_storage_path(x['id'],row['storage'])
+    total=0; temp=parts/('.complete-'+secrets.token_urlsafe(12)+'.bin'); target=vault_storage_path(x['id'],vault_id,row['storage'])
     try:
      with temp.open('xb') as output:
       for index in range(int(row['chunk_count'])):
-       part=vault_part_path(x['id'],ident,index)
+       part=vault_part_path(x['id'],vault_id,ident,index)
        size=vault_part_size(row,index)
        if not part.is_file() or part.is_symlink() or part.stat().st_size!=size:return self.error2('vault-item-incomplete',409)
        with part.open('rb') as source:
@@ -6150,6 +6326,7 @@ class Handler(BaseHTTPRequestHandler):
     release_quota(reservation)
   x=self.user(True,v2=u.path.startswith('/api/v2/'),files=True)
   if not x:return
+  if u.path.startswith('/api/v2/vault/') and is_guest(x):return self.error2('forbidden',403)
   vault_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})',u.path)
   if vault_match:
    ident=vault_match.group(1); part_values=q.get('part',[])
@@ -6159,7 +6336,8 @@ class Handler(BaseHTTPRequestHandler):
    finally:c.close()
    if not row:return self.error2('vault-item-not-found',404)
    if row['state']!='uploading':return self.error2('vault-item-not-uploading',409)
-   try: expected=vault_part_size(row,index); parts=vault_parts_root(x['id'],ident,create=True);target=vault_part_path(x['id'],ident,index)
+   try:
+    vault_id=row['vault_id'] or row['user_id']; expected=vault_part_size(row,index); parts=vault_parts_root(x['id'],vault_id,ident,create=True);target=vault_part_path(x['id'],vault_id,ident,index)
    except (OSError,ValueError) as error:return self.error2(str(error) or 'vault-storage-invalid',500)
    try:n=int(self.headers.get('Content-Length','-1'))
    except ValueError:n=-1
@@ -6272,6 +6450,12 @@ class Handler(BaseHTTPRequestHandler):
   u=urllib.parse.urlsplit(self.path)
   x=self.user(True,v2=u.path.startswith('/api/v2/'),files=not u.path.startswith('/api/v2/admin/'))
   if not x:return
+  vault_folder_delete_match=re.fullmatch(r'/api/v2/vault/([0-9a-f-]{20,64})',u.path)
+  if vault_folder_delete_match:
+   if is_guest(x):return self.error2('forbidden',403)
+   try:return self.json({'v':1,**delete_vault_folder(x['id'],vault_folder_delete_match.group(1))},v2=True)
+   except FileNotFoundError:return self.error2('vault-not-found',404)
+   except ValueError as error:return self.error2(str(error),400)
   vault_delete_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})',u.path)
   if vault_delete_match:
    ident=vault_delete_match.group(1); c=db()
@@ -6282,7 +6466,7 @@ class Handler(BaseHTTPRequestHandler):
     if row['reservation_id']:c.execute('DELETE FROM quota_reservations WHERE id=?',(row['reservation_id'],))
     audit_tx(c,x['id'],'security.vault.item.deleted',ident);c.commit()
    finally:c.close()
-   remove_vault_files(x['id'],row);invalidate_stored_bytes()
+   remove_vault_files(x['id'],row['vault_id'] or row['user_id'],row);invalidate_stored_bytes()
    return self.json({'v':1,'deleted':True,'id':ident},v2=True)
   if re.fullmatch(r'/api/v2/snapshots/schedule/[0-9a-f-]{36}',u.path):
    try: return self.json({'v':1,**delete_snapshot_schedule(x,u.path.rsplit('/',1)[-1])},v2=True)
