@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#252621">
+  <title>shNAS — main concept</title>
+  <style>
+    :root{
+      --paper:#f5f2e9;
+      --ink:#252621;
+      --muted:#6c6b63;
+      --line:#d8d4c9;
+      --lime:#c9f32b;
+      --panel:#fffdf7;
+      --danger:#b64036;
+      --shadow:8px 8px 0 var(--ink);
+    }
+    *{box-sizing:border-box}
+    html{background:var(--paper)}
+    body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Noto Sans KR",sans-serif}
+    button,input{font:inherit}
+    button{min-height:40px;border:1px solid var(--ink);background:transparent;color:inherit;padding:8px 12px;cursor:default}
+    button:hover{background:var(--ink);color:var(--paper)}
+    .concept-label{position:fixed;right:18px;bottom:16px;z-index:10;padding:5px 8px;background:var(--ink);color:var(--paper);font-size:10px;font-weight:800;letter-spacing:.14em}
+    .app{min-height:100vh;display:grid;grid-template-columns:92px minmax(0,1fr)}
+    .rail{position:fixed;inset:0 auto 0 0;width:92px;display:flex;flex-direction:column;align-items:center;background:var(--panel);border-right:1px solid var(--ink);z-index:2}
+    .brand{width:100%;padding:24px 0 20px;border-bottom:1px solid var(--ink);font-size:17px;font-weight:950;letter-spacing:-.07em;text-align:center}
+    .rail nav{display:grid;gap:8px;width:100%;padding:20px 10px}
+    .rail nav button{display:grid;place-items:center;gap:4px;width:100%;min-height:60px;border:0;font-size:19px}
+    .rail nav button span{font-size:10px;font-weight:800;letter-spacing:.03em}
+    .rail nav button.active{background:var(--ink);color:var(--paper)}
+    .rail-end{display:grid;gap:8px;width:100%;margin-top:auto;padding:10px}
+    .rail-end button{border:0;font-size:10px;font-weight:800}
+    main{grid-column:2;min-width:0;padding:0 clamp(22px,4vw,64px) 64px}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:96px;border-bottom:1px solid var(--ink)}
+    .topbar-left{display:flex;align-items:center;gap:14px}
+    .menu-mark{display:none;width:40px;height:40px;padding:0;font-size:19px}
+    .kicker{margin:0 0 7px;color:var(--muted);font-size:10px;font-weight:900;letter-spacing:.15em}
+    .topbar h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:.9;letter-spacing:-.07em}
+    .topbar-actions{display:flex;align-items:center;gap:8px}
+    .search{display:flex;align-items:center;gap:8px;min-width:220px;border:1px solid var(--ink);padding:0 10px;background:var(--panel)}
+    .search input{width:100%;min-height:38px;border:0;outline:0;background:transparent;color:var(--ink)}
+    .avatar{display:grid;place-items:center;width:42px;height:42px;min-height:42px;padding:0;background:var(--lime);color:#1d2408;border:1px solid var(--ink);font-size:13px;font-weight:900;box-shadow:3px 3px 0 var(--ink)}
+    .hero{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:28px;min-height:228px;margin-top:34px;padding:30px 34px;background:var(--ink);color:var(--paper);overflow:hidden;box-shadow:var(--shadow)}
+    .hero::after{content:"";position:absolute;right:-40px;top:-70px;width:290px;height:370px;background:var(--lime);transform:rotate(21deg);transform-origin:center;opacity:.98}
+    .hero-copy{position:relative;z-index:1;align-self:end;max-width:700px}
+    .hero .kicker{color:#b9bcac}
+    .hero h2{margin:0;font-size:clamp(48px,8vw,104px);line-height:.82;letter-spacing:-.1em;font-weight:950}
+    .hero p{max-width:440px;margin:20px 0 0;color:#d9d7cb}
+    .hero-index{position:relative;z-index:1;align-self:start;justify-self:end;color:var(--ink);font-size:74px;font-weight:950;line-height:.8;letter-spacing:-.1em}
+    .hero-index small{display:block;margin-top:14px;font-size:10px;line-height:1.2;letter-spacing:.14em}
+    .overview{display:grid;grid-template-columns:1.3fr .85fr .85fr;gap:14px;margin:32px 0}
+    .stat-card{min-height:132px;padding:18px;background:var(--panel);border:1px solid var(--ink)}
+    .stat-card.primary{background:var(--lime);box-shadow:5px 5px 0 var(--ink)}
+    .stat-card h3{margin:0;font-size:12px;letter-spacing:.02em}
+    .stat-value{display:block;margin-top:16px;font-size:33px;line-height:1;font-weight:950;letter-spacing:-.07em}
+    .stat-card p{margin:9px 0 0;color:var(--muted);font-size:12px}
+    .stat-card.primary p{color:#39420e}
+    .meter{height:8px;margin-top:16px;background:#9dbd15;border:1px solid var(--ink)}
+    .meter i{display:block;width:36%;height:100%;background:var(--ink)}
+    .workspace{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:28px;align-items:start}
+    .archive{background:var(--panel);border:1px solid var(--ink)}
+    .archive-head{display:flex;align-items:end;justify-content:space-between;gap:16px;padding:20px 22px;border-bottom:2px solid var(--ink)}
+    .archive-head h3{margin:0;font-size:24px;letter-spacing:-.06em}
+    .archive-head p{margin:4px 0 0;color:var(--muted);font-size:12px}
+    .archive-tools{display:flex;gap:7px}
+    .archive-tools button.primary{background:var(--lime);color:#1d2408;font-weight:900;box-shadow:3px 3px 0 var(--ink)}
+    .tabs{display:flex;border-bottom:1px solid var(--ink)}
+    .tabs button{flex:1;border:0;border-right:1px solid var(--ink);text-align:left;font-size:12px;font-weight:800}
+    .tabs button:last-child{border-right:0}
+    .tabs button.active{background:var(--ink);color:var(--paper)}
+    .file-head,.file-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 120px 30px;gap:12px;align-items:center}
+    .file-head{padding:12px 18px;color:var(--muted);font-size:10px;font-weight:900;letter-spacing:.12em;border-bottom:1px solid var(--line)}
+    .file-row{min-height:66px;padding:10px 18px;border-bottom:1px solid var(--line)}
+    .file-row:last-child{border-bottom:0}
+    .file-row:hover{background:#ece9df}
+    .file-name{display:flex;align-items:center;gap:12px;min-width:0}
+    .file-icon{display:grid;place-items:center;width:32px;height:32px;border:1px solid currentColor;color:#65734a;font-size:13px;font-weight:900}
+    .file-icon.folder{color:#8e721a}
+    .file-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .file-name small,.file-row>span{color:var(--muted);font-size:12px}
+    .file-row>span{white-space:nowrap}
+    .more{width:30px;min-height:30px;padding:0;border:0;font-size:18px}
+    .side-note{position:relative;padding:22px 20px;background:var(--lime);border:1px solid var(--ink);box-shadow:5px 5px 0 var(--ink)}
+    .side-note::before{content:"";display:block;width:28px;height:4px;margin-bottom:22px;background:var(--ink)}
+    .side-note h3{margin:0;font-size:21px;line-height:1;letter-spacing:-.06em}
+    .side-note p{margin:14px 0 24px;color:#39420e;font-size:13px}
+    .side-note dl{margin:0}
+    .side-note dl div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #849e12;font-size:12px}
+    .side-note dt{color:#39420e}.side-note dd{margin:0;font-weight:900}
+    @media (max-width:900px){
+      .overview{grid-template-columns:1fr 1fr}.overview .primary{grid-column:1/-1}
+      .workspace{grid-template-columns:1fr}.side-note{display:none}
+    }
+    @media (max-width:640px){
+      .app{display:block}.rail{position:static;width:100%;height:62px;display:flex;flex-direction:row;border-right:0;border-bottom:1px solid var(--ink)}
+      .brand{width:76px;padding:0;border-bottom:0;border-right:1px solid var(--ink)}.rail nav{display:flex;gap:2px;width:auto;padding:4px}.rail nav button{min-width:54px;min-height:52px;padding:4px 6px}.rail nav button span{font-size:9px}.rail-end{display:flex;gap:0;margin:0 0 0 auto;width:auto;padding:4px}.rail-end button{min-width:48px}
+      main{padding:0 14px 48px}.topbar{min-height:76px;gap:10px}.topbar-left{gap:8px}.menu-mark{display:block}.topbar h1{font-size:31px}.topbar-actions{gap:5px}.search{min-width:0;width:40px;height:40px;padding:0;justify-content:center}.search span{display:block;font-size:18px}.search input{display:none}.avatar{width:38px;height:38px;min-height:38px}
+      .hero{grid-template-columns:1fr;min-height:250px;margin-top:20px;padding:24px 22px}.hero::after{right:0;top:0;width:70px;height:100%;transform:none;clip-path:polygon(35% 0,100% 0,100% 100%,0 100%)}.hero-copy{max-width:100%}.hero h2{font-size:64px}.hero p{max-width:250px}.hero-index{display:none}
+      .overview{grid-template-columns:1fr 1fr;gap:8px;margin:24px 0}.stat-card{min-height:118px;padding:14px}.stat-card.primary{grid-column:1/-1}.stat-value{font-size:27px;margin-top:13px}
+      .archive-head{display:block;padding:16px}.archive-tools{margin-top:14px}.archive-tools button{flex:1}.tabs button{padding:8px 10px}.file-head{display:none}.file-row{grid-template-columns:minmax(0,1fr) 30px;gap:8px;padding:12px 14px}.file-row>span{display:none}.file-name{gap:9px}.file-icon{width:29px;height:29px}
+      .concept-label{right:10px;bottom:10px}
+    }
+  </style>
+</head>
+<body>
+  <span class="concept-label">STATIC CONCEPT / NO ACTIONS</span>
+  <div class="app">
+    <aside class="rail">
+      <div class="brand">shNAS</div>
+      <nav aria-label="concept navigation">
+        <button class="active"><span>⌂</span><span>보관함</span></button>
+        <button><span>▱</span><span>휴지통</span></button>
+        <button><span>⌘</span><span>설정</span></button>
+      </nav>
+      <div class="rail-end"><button>☼</button><button>↪</button></div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <div class="topbar-left"><button class="menu-mark">≡</button><div><p class="kicker">PRIVATE VAULT</p><h1>보관함</h1></div></div>
+        <div class="topbar-actions"><label class="search"><span>⌕</span><input placeholder="파일 검색" aria-label="파일 검색"></label><button class="avatar">SB</button></div>
+      </header>
+
+      <section class="hero">
+        <div class="hero-copy"><p class="kicker">YOUR PERSONAL ARCHIVE</p><h2>파일을<br>정리하다.</h2><p>필요한 것만 남기고, 나머지는 조용히 보관합니다.</p></div>
+        <div class="hero-index">01<small>MAIN<br>STORAGE</small></div>
+      </section>
+
+      <section class="overview" aria-label="concept summary">
+        <article class="stat-card primary"><h3>저장공간 사용량</h3><strong class="stat-value">39.5 GB <small>/ 100 GB</small></strong><div class="meter"><i></i></div><p>현재 보관함은 여유롭습니다.</p></article>
+        <article class="stat-card"><h3>항목</h3><strong class="stat-value">128</strong><p>파일 103 · 폴더 25</p></article>
+        <article class="stat-card"><h3>최근 업데이트</h3><strong class="stat-value">오늘</strong><p>15:12 · roadmap.md</p></article>
+      </section>
+
+      <section class="workspace">
+        <section class="archive">
+          <header class="archive-head"><div><h3>내 파일</h3><p>마지막으로 정리한 항목들</p></div><div class="archive-tools"><button>새 폴더</button><button class="primary">업로드</button></div></header>
+          <div class="tabs"><button class="active">Home</button><button>Shared</button></div>
+          <div class="file-head"><span>이름</span><span>크기</span><span>수정일</span><span></span></div>
+          <div class="file-row"><div class="file-name"><span class="file-icon folder">↳</span><div><b>Projects</b><small>폴더 · 12개 항목</small></div></div><span>—</span><span>오늘 15:12</span><button class="more">···</button></div>
+          <div class="file-row"><div class="file-name"><span class="file-icon">MD</span><div><b>roadmap.md</b><small>Markdown 문서</small></div></div><span>4.8 KB</span><span>오늘 15:12</span><button class="more">···</button></div>
+          <div class="file-row"><div class="file-name"><span class="file-icon">PDF</span><div><b>quarterly-report.pdf</b><small>PDF 문서</small></div></div><span>2.4 MB</span><span>어제 18:40</span><button class="more">···</button></div>
+          <div class="file-row"><div class="file-name"><span class="file-icon folder">↳</span><div><b>Photos</b><small>폴더 · 36개 항목</small></div></div><span>—</span><span>어제 12:08</span><button class="more">···</button></div>
+        </section>
+        <aside class="side-note"><h3>조용한<br>보관함</h3><p>파일은 정돈되고, 화면은 복잡하지 않게.</p><dl><div><dt>동기화</dt><dd>READY</dd></div><div><dt>보안</dt><dd>ACTIVE</dd></div><div><dt>백업</dt><dd>오늘 03:00</dd></div></dl></aside>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
