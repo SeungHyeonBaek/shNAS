@@ -940,3 +940,152 @@ html[data-theme="dark"] .pdf-tool select option{background:#292a25;color:#f3efe4
  .pdf-tool{max-height:86dvh}
  .pdf-field-pair,.pdf-language{grid-template-columns:1fr}
 }
+
+/* Main concept alignment --------------------------------------------------
+   The functional shell keeps its existing DOM and behavior. This final
+   layer only brings the default file workspace up to the same visual system
+   as main-concept.html; Persona 4 is intentionally excluded below because
+   persona4-theme.css owns that surface. */
+:root{--shadow-ink:var(--ink)}
+html[data-theme="dark"]{--shadow-ink:#f3efe4}
+button{transition:background-color .12s ease,color .12s ease,border-color .12s ease,box-shadow .12s ease,transform .12s ease}
+html:not([data-custom-theme="persona4"]) .icon-button,
+html:not([data-custom-theme="persona4"]) .brand,
+html:not([data-custom-theme="persona4"]) .avatar-button{
+ border-color:var(--ink);
+ box-shadow:3px 3px 0 var(--shadow-ink);
+}
+html:not([data-custom-theme="persona4"]) .icon-button:hover,
+html:not([data-custom-theme="persona4"]) .avatar-button:hover{
+ box-shadow:4px 4px 0 var(--shadow-ink);
+ transform:translate(-1px,-1px);
+}
+html:not([data-custom-theme="persona4"]) .icon-button:active,
+html:not([data-custom-theme="persona4"]) .avatar-button:active{
+ box-shadow:0 0 0 var(--shadow-ink);
+ transform:translate(3px,3px);
+}
+html:not([data-custom-theme="persona4"]) .brand{
+ min-height:76px;
+ border-bottom-color:var(--ink);
+ box-shadow:none;
+}
+html:not([data-custom-theme="persona4"]) .rail{border-right-color:var(--ink)}
+html:not([data-custom-theme="persona4"]) .rail nav button[aria-current="page"]{position:relative}
+html:not([data-custom-theme="persona4"]) .rail nav button[aria-current="page"]::before{
+ position:absolute;left:0;top:9px;bottom:9px;width:3px;content:"";background:var(--lime)
+}
+html:not([data-custom-theme="persona4"]) main>header,
+html:not([data-custom-theme="persona4"]) header{
+ border-bottom-color:var(--ink);
+ background:var(--paper);
+}
+html:not([data-custom-theme="persona4"]) .head-actions .search{
+ border-color:var(--ink);
+ background:var(--panel);
+}
+html:not([data-custom-theme="persona4"]) .workspace{padding:28px clamp(20px,3.4vw,44px) 48px}
+html:not([data-custom-theme="persona4"]) .scope-tabs{width:max-content;max-width:100%;margin-bottom:18px;overflow-x:auto;scrollbar-width:none}
+html:not([data-custom-theme="persona4"]) .scope-tabs::-webkit-scrollbar{display:none}
+html:not([data-custom-theme="persona4"]) .scope-tabs button{min-width:78px;border-color:var(--ink);border-right:0;font-weight:700}
+html:not([data-custom-theme="persona4"]) .scope-tabs button:last-child{border-right:1px solid var(--ink)}
+html:not([data-custom-theme="persona4"]) .scope-tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+html:not([data-custom-theme="persona4"]) .toolbar{gap:16px}
+html:not([data-custom-theme="persona4"]) #crumbs{font-size:13px}
+html:not([data-custom-theme="persona4"]) #crumbs button{font-weight:700;color:var(--muted)}
+html:not([data-custom-theme="persona4"]) #crumbs button:last-child{color:var(--ink)}
+html:not([data-custom-theme="persona4"]) .toolbar>div:last-child{gap:8px}
+html:not([data-custom-theme="persona4"]) .toolbar .icon-button.lime,
+html:not([data-custom-theme="persona4"]) .toolbar .upload.lime{
+ background:var(--lime);border-color:var(--ink);color:#1d2408;box-shadow:3px 3px 0 var(--shadow-ink)
+}
+html:not([data-custom-theme="persona4"]) .toolbar .icon-button.lime:hover,
+html:not([data-custom-theme="persona4"]) .toolbar .upload.lime:hover{background:#b8e41e;color:#1d2408}
+html:not([data-custom-theme="persona4"]) .search-panel{margin:16px 0 0;border:1px solid var(--ink);background:var(--panel)}
+html:not([data-custom-theme="persona4"]) .search-panel>summary{padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer}
+html:not([data-custom-theme="persona4"]) .search-panel[open]>summary{border-bottom:1px solid var(--ink)}
+html:not([data-custom-theme="persona4"]) .filter-bar{margin:0;padding:12px;background:color-mix(in srgb,var(--lime) 22%,var(--panel))}
+html:not([data-custom-theme="persona4"]) .retention-bar{margin-top:16px;padding:10px 12px;border:1px solid var(--ink);background:color-mix(in srgb,var(--lime) 22%,var(--panel))}
+html:not([data-custom-theme="persona4"]) #filesPage .archive{margin-top:22px;border-top:0}
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head{padding:0 0 14px;border-bottom:0}
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head h2{font-size:20px;line-height:1.2;letter-spacing:-.02em}
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head #count{margin-left:10px;font-size:13px;font-variant-numeric:tabular-nums}
+html:not([data-custom-theme="persona4"]) #filesPage .density{border-color:var(--line)}
+html:not([data-custom-theme="persona4"]) #filesPage .density button{color:var(--muted)}
+html:not([data-custom-theme="persona4"]) #filesPage .density button[aria-checked="true"]{background:var(--ink);color:var(--paper)}
+html:not([data-custom-theme="persona4"]) #filesPage .list-header,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row{
+ display:grid;
+ grid-template-columns:32px minmax(150px,1fr) 90px 100px 130px 44px;
+ align-items:center;
+ gap:10px;
+ min-width:0;
+}
+html:not([data-custom-theme="persona4"]) #filesPage .list-header{
+ padding:8px 4px;
+ border-bottom:1px solid var(--line);
+ color:var(--muted);
+}
+html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort{
+ min-height:32px;padding:4px 2px;border:0;color:var(--muted);font-size:12px;font-weight:700;text-align:left
+}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row{
+ min-height:66px;padding:10px 6px;border-bottom:1px solid var(--line);transition:background-color .12s ease,transform .12s ease
+}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:focus-within{
+ background:color-mix(in srgb,var(--ink) 5%,transparent);transform:translateX(4px)
+}
+html:not([data-custom-theme="persona4"]) #filesPage .file-name{
+ min-width:0;width:100%;padding:5px 6px;border:0;background:transparent;text-align:left
+}
+html:not([data-custom-theme="persona4"]) #filesPage .file-name:hover{background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px}
+html:not([data-custom-theme="persona4"]) #filesPage .type{
+ width:40px;height:40px;border:1px solid currentColor;border-radius:3px;font-size:11px;font-weight:900
+}
+html:not([data-custom-theme="persona4"]) #filesPage .type svg{width:19px;height:19px}
+html:not([data-custom-theme="persona4"]) #filesPage .file-copy{display:grid;gap:2px;min-width:0}
+html:not([data-custom-theme="persona4"]) #filesPage .file-copy b{font-weight:700}
+html:not([data-custom-theme="persona4"]) #filesPage .file-copy small,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .kind,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .size,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .modified{
+ color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums
+}
+html:not([data-custom-theme="persona4"]) #filesPage .file-copy small{font-size:12px}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .modified{display:grid;gap:1px}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .modified small{font-size:11px}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .more{width:36px;height:32px;min-height:32px;padding:0;border:1px solid transparent;opacity:0}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover .more,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:focus-within .more{opacity:1}
+html:not([data-custom-theme="persona4"]) #filesPage .empty{margin-top:10px;border:1px dashed var(--ink);background:var(--panel)}
+html:not([data-custom-theme="persona4"]) .setting-card,
+html:not([data-custom-theme="persona4"]) .dashboard article{box-shadow:4px 4px 0 var(--shadow-ink)}
+html:not([data-custom-theme="persona4"]) .notice{border-color:#987929;background:#fff2c5}
+
+@media (max-width:900px){
+ html:not([data-custom-theme="persona4"]) #filesPage .list-header,
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row{grid-template-columns:32px minmax(140px,1fr) 90px 120px 44px}
+ html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort[data-sort="size"],
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row .size{display:none}
+}
+@media (max-width:768px){
+ html:not([data-custom-theme="persona4"]) .workspace{padding:18px 16px 24px}
+ html:not([data-custom-theme="persona4"]) #filesPage .archive{margin-top:16px}
+ html:not([data-custom-theme="persona4"]) #filesPage .archive-head{align-items:flex-end;padding:12px 0;gap:10px}
+ html:not([data-custom-theme="persona4"]) #filesPage .archive-head h2{font-size:19px}
+ html:not([data-custom-theme="persona4"]) #filesPage .list-header,
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row{grid-template-columns:26px minmax(100px,1fr) 74px 40px;gap:7px}
+ html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort[data-sort="modified"],
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row .modified{display:none}
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row{min-height:60px;padding-block:8px}
+ html:not([data-custom-theme="persona4"]) #filesPage .type{width:34px;height:34px}
+ html:not([data-custom-theme="persona4"]) #filesPage .file-name{gap:8px;padding-inline:2px}
+ html:not([data-custom-theme="persona4"]) #filesPage .file-copy small{font-size:11px}
+}
+@media (max-width:420px){
+ html:not([data-custom-theme="persona4"]) .workspace{padding:16px 13px 22px}
+ html:not([data-custom-theme="persona4"]) #filesPage .list-header,
+ html:not([data-custom-theme="persona4"]) #filesPage .file-row{grid-template-columns:24px minmax(88px,1fr) 66px 34px}
+ html:not([data-custom-theme="persona4"]) #filesPage .type{width:30px;height:30px}
+}

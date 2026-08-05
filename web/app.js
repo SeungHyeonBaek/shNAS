@@ -86,9 +86,9 @@ const STRINGS={
   'tip.deleteSelected':'선택 항목 삭제','tip.theme':'색상 모드','tip.refresh':'새로고침','tip.capacity':'저장 용량','scope.label':'저장소 범위','scope.readOnly':'읽기 전용','tip.more':'추가 작업',
   'action.upload':'업로드','action.logout':'로그아웃','action.save':'저장','action.cancel':'취소','action.close':'닫기',
   'theme.system':'시스템','theme.light':'라이트','theme.dark':'다크',
-  'quota.calculating':'사용량을 계산 중입니다.','quota.used':v=>`${v} 사용`,'quota.free':v=>`${v} 남음`,'quota.sharedPolicy':'Shared: 전체 저장소, 할당량 미적용','quota.homePolicy':'Home: 개인 할당량',
+  'quota.calculating':'사용량을 계산 중입니다.','quota.used':v=>`${v} 사용`,'quota.free':v=>`${v} 남음`,'quota.sharedPolicy':'Shared: 전체 저장소, 할당량 미적용','quota.homePolicy':'Home: 개인 할당량','quota.homeUnlimitedPolicy':'Home: 할당량 없음','quota.teamPolicy':'공유 폴더: 폴더별 할당량','quota.teamUnlimitedPolicy':'공유 폴더: 할당량 없음',
   'stat.items':'항목','stat.folders':'폴더','stat.selected':'선택',
-  'settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.system':'시스템 설정 사용',
+  'settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.customTheme':'커스텀 테마','settings.customThemeHint':'기존 색상 모드와 별도로 화면 구성과 분위기를 바꿉니다.','customTheme.default':'shNAS 기본','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'커스텀 테마를 적용했습니다.','settings.system':'시스템 설정 사용',
   'settings.saved':'설정을 저장했습니다.',
   'toast.signedOut':'로그아웃했습니다.','toast.passwordChanged':'비밀번호가 변경되었습니다. 다시 로그인하세요.','password.requirement':(n,c)=>`${n}자 이상, 대문자·소문자·숫자·기호 중 ${c}종류 이상을 섞어 주세요.`,'error.password-too-short':'비밀번호가 너무 짧습니다. 8자 이상 사용하세요.','error.password-too-simple':'영문자와 숫자를 함께 쓰는 등 두 종류 이상을 섞어 주세요.','error.password-too-common':'너무 흔한 비밀번호입니다.','error.password-contains-username':'사용자 이름을 포함할 수 없습니다.','toast.uploadDisabled':'이 서버에서는 업로드를 사용할 수 없습니다.',
   'item.open':name=>`${name} 열기`,'item.select':name=>`${name} 선택`,'item.menu':name=>`${name} 추가 작업`,
@@ -122,7 +122,7 @@ const STRINGS={
   'page.settings':'설정','settings.subtitle':'언어와 색상 모드는 이 브라우저에만 저장됩니다.','sync.title':'데스크톱 동기화','sync.subtitle':'Windows, macOS, Linux에서 폴더를 shNAS와 동기화합니다.','sync.download':'동기화 도구 다운로드',
   'settings.account':'계정','settings.signedInAs':'로그인 계정','settings.role':'역할','settings.quota':'할당량',
   'settings.changePassword':'비밀번호 변경','settings.storage':'저장소','settings.storageMine':'내 저장 공간','settings.storageAppliance':'저장소 (전체)','settings.diskTotal':'전체','settings.diskFree':'여유','settings.policy':'정책',
-  'role.admin':'관리자','role.user':'사용자','policy.quota':'사용자별 할당량','policy.unmetered':'공유 저장소, 할당량 미적용',
+  'role.admin':'관리자','role.user':'사용자','policy.quota':'사용자별 할당량','policy.unmetered':'공유 저장소, 할당량 미적용','policy.appliance':'NAS 전체 용량',
   'signup.cta':'계정 만들기','signup.title':'계정 신청','signup.subtitle':'관리자가 승인하면 로그인할 수 있습니다.',
   'signup.submit':'신청하기','signup.backToLogin':'로그인으로 돌아가기','field.confirmPassword':'비밀번호 확인',
   'signup.mismatch':'비밀번호가 일치하지 않습니다.','signup.tooShort':'비밀번호는 8자 이상이어야 합니다.',
@@ -193,10 +193,10 @@ const STRINGS={
   'tip.upload':'Upload files','tip.uploadMedia':'Upload photos or video','tip.uploadFolder':'Upload a folder','tip.sortAsc':'Sort A to Z','tip.sortDesc':'Sort Z to A',
   'tip.deleteSelected':'Delete selected','tip.theme':'Color mode','tip.refresh':'Refresh','tip.capacity':'Storage capacity','scope.label':'Storage scope','scope.readOnly':'Read only','tip.more':'More actions',
   'action.upload':'Upload','action.logout':'Sign out','action.save':'Save','action.cancel':'Cancel','action.close':'Close',
-  'theme.system':'System','theme.light':'Light','theme.dark':'Dark',
-  'quota.calculating':'Calculating usage.','quota.used':v=>`${v} used`,'quota.free':v=>`${v} free`,'quota.sharedPolicy':'Shared: whole storage, no quota','quota.homePolicy':'Home: personal quota',
+ 'theme.system':'System','theme.light':'Light','theme.dark':'Dark',
+  'quota.calculating':'Calculating usage.','quota.used':v=>`${v} used`,'quota.free':v=>`${v} free`,'quota.sharedPolicy':'Shared: whole storage, no quota','quota.homePolicy':'Home: personal quota','quota.homeUnlimitedPolicy':'Home: no quota','quota.teamPolicy':'Shared folder: folder quota','quota.teamUnlimitedPolicy':'Shared folder: no quota',
   'stat.items':'Items','stat.folders':'Folders','stat.selected':'Selected',
-  'settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.system':'Follow system',
+  'settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.customTheme':'Custom theme','settings.customThemeHint':'Changes the screen composition and atmosphere separately from color mode.','customTheme.default':'shNAS default','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'Custom theme applied.','settings.system':'Follow system',
   'settings.saved':'Settings saved.',
   'toast.signedOut':'Signed out.','toast.passwordChanged':'Password changed. Please sign in again.','password.requirement':(n,c)=>`Use at least ${n} characters mixing ${c} of upper case, lower case, digits, or symbols.`,'error.password-too-short':'That password is too short. Use at least 8 characters.','error.password-too-simple':'Mix at least two kinds, for example letters and digits.','error.password-too-common':'That password is too common.','error.password-contains-username':'It cannot contain your username.','toast.uploadDisabled':'Uploads are not available on this server.',
   'item.open':name=>`Open ${name}`,'item.select':name=>`Select ${name}`,'item.menu':name=>`More actions for ${name}`,
@@ -230,7 +230,7 @@ const STRINGS={
   'page.settings':'Settings','settings.subtitle':'Language and color mode are stored in this browser only.','sync.title':'Desktop sync','sync.subtitle':'Sync a folder with shNAS from Windows, macOS or Linux.','sync.download':'Download sync tool',
   'settings.account':'Account','settings.signedInAs':'Signed in as','settings.role':'Role','settings.quota':'Quota',
   'settings.changePassword':'Change password','settings.storage':'Storage','settings.storageMine':'My storage','settings.storageAppliance':'Storage (appliance)','settings.diskTotal':'Total','settings.diskFree':'Free','settings.policy':'Policy',
-  'role.admin':'Administrator','role.user':'User','policy.quota':'Per-user quota','policy.unmetered':'Shared storage, no quota',
+  'role.admin':'Administrator','role.user':'User','policy.quota':'Per-user quota','policy.unmetered':'Shared storage, no quota','policy.appliance':'NAS capacity',
   'signup.cta':'Create an account','signup.title':'Request an account','signup.subtitle':'You can sign in once an administrator approves.',
   'signup.submit':'Send request','signup.backToLogin':'Back to sign in','field.confirmPassword':'Confirm password',
   'signup.mismatch':'Passwords do not match.','signup.tooShort':'Use at least 8 characters.',
@@ -264,6 +264,9 @@ const STRINGS={
 Object.assign(STRINGS.ko,{
  'trash.scopeLabel':'보관 위치','trash.expiryAt':v=>`자동 삭제 예정: ${v}`,'trash.expiryIn':v=>`${v} 후 자동 삭제`,'trash.expiryPast':'정리 대기 중','menu.trash':()=>scope==='shared'?'영구 삭제':'휴지통으로 이동','confirm.trash':()=>scope==='shared'?'이 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.':'이 항목을 휴지통으로 이동할까요? 휴지통에서 복원하거나 영구 삭제할 수 있습니다.','confirm.trashMany':n=>scope==='shared'?`${n}개 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`:`${n}개 항목을 휴지통으로 이동할까요?`,'toast.trashed':()=>scope==='shared'?'공유 파일을 영구 삭제했습니다.':'휴지통으로 이동했습니다.','toast.trashedMany':()=>scope==='shared'?'선택 항목을 영구 삭제했습니다.':'선택 항목을 휴지통으로 이동했습니다.'
 });
+Object.assign(STRINGS.ko,{'error.vault-name-conflict':'같은 이름의 보안폴더가 이미 있습니다.','error.vault-not-found':'보안폴더를 찾을 수 없습니다.','error.invalid-vault-name':'보안폴더 이름을 확인하세요.','error.vault-id-required':'보안폴더를 지정하세요.'});
+Object.assign(STRINGS.ko,{'vault.downloadFolderUnavailable':'보안폴더 전체 내려받기는 지원하지 않습니다. 폴더를 열어 파일을 내려받으세요.'});
+Object.assign(STRINGS.ko,{'vault.moveUnavailable':'보안폴더는 현재 Home 최상위에만 둘 수 있습니다.'});
 Object.assign(STRINGS.en,{
  'trash.scopeLabel':'Storage location','trash.expiryAt':v=>`Scheduled deletion: ${v}`,'trash.expiryIn':v=>`Automatically deleted in ${v}`,'trash.expiryPast':'Pending cleanup','menu.trash':()=>scope==='shared'?'Delete permanently':'Move to trash','confirm.trash':()=>scope==='shared'?'Delete this item permanently? This cannot be undone.':'Move this item to the trash? You can restore it or delete it permanently later.','confirm.trashMany':n=>scope==='shared'?`Delete ${n} item${n===1?'':'s'} permanently? This cannot be undone.`:`Move ${n} item${n===1?'':'s'} to the trash?`,'toast.trashed':()=>scope==='shared'?'Shared file permanently deleted.':'Moved to trash.','toast.trashedMany':()=>scope==='shared'?'Permanently deleted the selected items.':'Moved the selected items to the trash.'
 });
@@ -282,6 +285,9 @@ Object.assign(STRINGS.en,{
  'error.totp-enrollment-missing':'There is no pending authenticator enrollment.','error.totp-enrollment-expired':'The authenticator enrollment expired. Start again.','error.totp-not-enabled':'The authenticator is not enabled.',
  'guest.filePasswordTitle':'Enter file password','guest.filePasswordHint':name=>`Enter the four-digit password set for editing or changing ${name}.`,'guest.filePasswordCreateTitle':'Set file password','guest.filePasswordCreateHint':name=>`Set a four-digit password for editing or changing ${name} later.`,'guest.filePassword':'Four-digit file password','guest.filePasswordSet':'Continue','guest.filePasswordCreate':'Set password','guest.filePasswordCancel':'Cancel','guest.filePasswordInvalid':'Enter exactly four digits.','guest.filePasswordRequired':'This file needs its four-digit password.','guest.filePasswordWrong':'That file password is not valid.','guest.filePasswordThrottled':'Too many attempts. Try again later.','guest.folderForbidden':'Guests cannot create or move folders.','menu.fileRequest':'Create file request','request.title':'File request','request.subtitle':'Create a link that lets external users upload files into this folder.','request.created':'File request link created.','request.password':'Upload password (optional)','request.target':'Upload target','request.required':'Required','error.invalid-guest-file-password':'The file password must be four digits.','error.guest-file-password-invalid':'That file password is not valid.','error.guest-file-password-throttled':'Too many attempts. Try again later.','error.guest-folder-forbidden':'Guests cannot create or move folders.','error.shared-owner-required':'Only the uploader or an administrator can change this file.'
 });
+Object.assign(STRINGS.en,{'error.vault-name-conflict':'A secure folder with that name already exists.','error.vault-not-found':'The secure folder was not found.','error.invalid-vault-name':'Check the secure folder name.','error.vault-id-required':'Choose a secure folder.'});
+Object.assign(STRINGS.en,{'vault.downloadFolderUnavailable':'Secure folder download is unavailable. Open it and download files inside.'});
+Object.assign(STRINGS.en,{'vault.moveUnavailable':'Secure folders currently stay at the top level of Home.'});
 Object.assign(STRINGS.ko,{
  'backup.runNow':'지금 실행','backup.restoreTitle':'복구와 점검','backup.restoreSubtitle':'외부 백업을 검증하거나 현재 보관함으로 복구합니다.','backup.restoreAction':'복구 요청','backup.restoreEmpty':'복구 요청이 없습니다.','backup.restoreTarget':'백업 대상','backup.restoreSnapshot':'스냅샷 ID','backup.restoreMode':'작업','backup.restoreVerify':'복구 가능성만 점검','backup.restoreCommit':'현재 보관함으로 복구','backup.restoreVerifyHint':'검증은 현재 파일을 바꾸지 않습니다.','backup.restoreConfirm':'현재 보관함을 백업 시점으로 교체합니다. 먼저 검증을 실행했는지 확인하세요. 계속할까요?','backup.restoreQueued':'복구 요청을 등록했습니다.','backup.restoreState.queued':'대기','backup.restoreState.running':'진행 중','backup.restoreState.succeeded':'완료','backup.restoreState.failed':'실패','backup.restoreState.verify':'검증','error.backup-schedule-disabled':'일시 중지된 예약은 먼저 재개하세요.','error.invalid-snapshot-id':'스냅샷 ID를 확인하세요.','error.invalid-restore-mode':'복구 작업을 확인하세요.'
 });
@@ -293,13 +299,13 @@ Object.assign(STRINGS.en,{'backup.runQueued':'Backup queued.'});
 Object.assign(STRINGS.ko,{
  'privacy.title':'프라이버시 모드','privacy.subtitle':'목록의 썸네일과 오프라인 기록을 숨기고 화면을 잠그면 보안 보관함도 잠급니다.','privacy.enabled':'켜짐','privacy.disabled':'꺼짐','privacy.hint':'공용 화면이나 다른 사람이 함께 보는 기기에서 사용하세요. 파일 내용은 서버 권한과 별개로 보안 폴더에서 암호화됩니다.','privacy.saved':'프라이버시 모드를 변경했습니다.','privacy.failed':'프라이버시 모드를 저장하지 못했습니다.',
  'device.current':'현재 기기','device.thisDevice':'이 기기','device.unknown':'알 수 없는 기기','device.sessions':n=>`세션 ${n}개`,'device.lastSeen':v=>`최근 사용 ${v}`,'device.created':v=>`등록 ${v}`,'device.id':v=>`식별자 ${v}`,'device.none':'등록된 기기가 없습니다.','device.session':'로그인 세션','device.revoked':'해제됨',
- 'vault.title':'개인 보안 폴더','vault.subtitle':'파일명과 파일 내용은 브라우저에서 암호화됩니다. 관리자도 암호화 전 파일을 볼 수 없습니다.','vault.locked':'잠김','vault.unlocked':'잠금 해제됨','vault.notCreated':'아직 만들지 않았습니다.','vault.create':'보안 폴더 만들기','vault.unlock':'보안 폴더 열기','vault.lock':'잠그기','vault.passphrase':'보안 폴더 암호','vault.confirmPassphrase':'암호 확인','vault.createAction':'만들고 열기','vault.unlockAction':'열기','vault.passphraseHint':'암호를 잊으면 복구할 수 없습니다. 10자 이상을 권장합니다.','vault.wrongPassphrase':'암호가 맞지 않거나 보관함이 손상되었습니다.','vault.created':'개인 보안 폴더를 만들었습니다.','vault.lockedToast':'개인 보안 폴더를 잠갔습니다.','vault.empty':'파일이 없습니다.','vault.itemCount':n=>`${n}개 파일`,'vault.upload':'파일 추가','vault.download':'내려받기','vault.delete':'삭제','vault.uploading':'암호화하여 올리는 중입니다.','vault.uploaded':'보안 폴더에 저장했습니다.','vault.confirmDelete':name=>`${name}을(를) 보안 폴더에서 삭제할까요?`,'vault.invalidCrypto':'이 브라우저는 보안 암호화를 지원하지 않습니다.','vault.fileFailed':name=>`${name}을(를) 처리하지 못했습니다.`,'vault.noAccess':'보안 폴더는 계정 소유자만 열 수 있습니다.',
+ 'vault.title':'개인 보안 폴더','vault.subtitle':'파일명과 파일 내용은 브라우저에서 암호화됩니다. 관리자도 암호화 전 파일을 볼 수 없습니다.','vault.locked':'잠김','vault.unlocked':'잠금 해제됨','vault.notCreated':'아직 만들지 않았습니다.','vault.create':'보안 폴더 만들기','vault.unlock':'보안 폴더 열기','vault.lock':'잠그기','vault.folderName':'폴더 이름','vault.passphrase':'보안 폴더 암호','vault.confirmPassphrase':'암호 확인','vault.createAction':'만들기','vault.unlockAction':'열기','vault.passphraseHint':'암호를 잊으면 복구할 수 없습니다. 10자 이상을 권장합니다.','vault.wrongPassphrase':'암호가 맞지 않거나 보관함이 손상되었습니다.','vault.created':'개인 보안 폴더를 만들었습니다.','vault.renamed':'보안폴더 이름을 바꿨습니다.','vault.deleted':'보안폴더를 삭제했습니다.','vault.lockedToast':'개인 보안 폴더를 잠갔습니다.','vault.empty':'파일이 없습니다.','vault.itemCount':n=>`${n}개 파일`,'vault.upload':'파일 추가','vault.download':'내려받기','vault.delete':'삭제','vault.uploading':'암호화하여 올리는 중입니다.','vault.uploaded':'보안 폴더에 저장했습니다.','vault.confirmDelete':name=>`${name}을(를) 보안 폴더에서 삭제할까요?`,'vault.confirmFolderDelete':name=>`${name} 보안폴더와 안의 암호화 파일을 모두 삭제할까요?`,'vault.invalidCrypto':'이 브라우저는 보안 암호화를 지원하지 않습니다.','vault.fileFailed':name=>`${name}을(를) 처리하지 못했습니다.`,'vault.noAccess':'보안 폴더는 계정 소유자만 열 수 있습니다.',
  'error.vault-already-exists':'개인 보안 폴더가 이미 있습니다.','error.invalid-vault-dto':'보안 폴더 정보를 확인하세요.','error.invalid-vault-iterations':'보안 폴더 암호 설정이 올바르지 않습니다.','error.vault-storage-invalid':'보안 폴더 저장소를 사용할 수 없습니다.','error.invalid-vault-item-dto':'보안 파일 정보를 확인하세요.','error.vault-item-conflict':'보안 파일 작업이 충돌했습니다.','error.vault-item-not-found':'보안 파일을 찾을 수 없습니다.','error.vault-item-not-uploading':'보안 파일 업로드가 아닙니다.','error.invalid-vault-part':'보안 파일 조각을 확인하세요.','error.invalid-vault-part-size':'보안 파일 조각 크기가 올바르지 않습니다.','error.vault-part-conflict':'같은 보안 파일 조각이 이미 있습니다.','error.invalid-vault-part-hash':'보안 파일 조각 검증값이 올바르지 않습니다.','error.vault-part-hash-mismatch':'보안 파일 조각 검증에 실패했습니다.','error.vault-item-expired':'보안 파일 업로드 시간이 만료되었습니다.','error.vault-item-incomplete':'보안 파일 업로드가 완료되지 않았습니다.','error.vault-publish-failed':'보안 파일을 저장하지 못했습니다.','pwa.offlineReady':'오프라인에서도 앱 껍데기를 사용할 수 있습니다.'
 });
 Object.assign(STRINGS.en,{
  'privacy.title':'Privacy mode','privacy.subtitle':'Hide thumbnails and offline records, and lock the secure folder when the page is hidden.','privacy.enabled':'On','privacy.disabled':'Off','privacy.hint':'Use this on a shared screen or device. The secure folder is encrypted separately from normal server permissions.','privacy.saved':'Privacy mode updated.','privacy.failed':'Could not save privacy mode.',
  'device.current':'Current device','device.thisDevice':'This device','device.unknown':'Unknown device','device.sessions':n=>`${n} session${n===1?'':'s'}`,'device.lastSeen':v=>`Last used ${v}`,'device.created':v=>`Registered ${v}`,'device.id':v=>`Identifier ${v}`,'device.none':'No registered devices.','device.session':'Login session','device.revoked':'Revoked',
- 'vault.title':'Personal secure folder','vault.subtitle':'Names and file contents are encrypted in your browser. Administrators cannot read the plaintext.','vault.locked':'Locked','vault.unlocked':'Unlocked','vault.notCreated':'Not created yet.','vault.create':'Create secure folder','vault.unlock':'Open secure folder','vault.lock':'Lock','vault.passphrase':'Secure folder passphrase','vault.confirmPassphrase':'Confirm passphrase','vault.createAction':'Create and open','vault.unlockAction':'Open','vault.passphraseHint':'A forgotten passphrase cannot be recovered. Ten or more characters are recommended.','vault.wrongPassphrase':'The passphrase is wrong or the vault is damaged.','vault.created':'Personal secure folder created.','vault.lockedToast':'Personal secure folder locked.','vault.empty':'No files yet.','vault.itemCount':n=>`${n} file${n===1?'':'s'}`,'vault.upload':'Add files','vault.download':'Download','vault.delete':'Delete','vault.uploading':'Encrypting and uploading.','vault.uploaded':'Saved in the secure folder.','vault.confirmDelete':name=>`Delete ${name} from the secure folder?`,'vault.invalidCrypto':'This browser does not support secure encryption.','vault.fileFailed':name=>`Could not process ${name}.`,'vault.noAccess':'Only the account owner can open the secure folder.',
+ 'vault.title':'Personal secure folder','vault.subtitle':'Names and file contents are encrypted in your browser. Administrators cannot read the plaintext.','vault.locked':'Locked','vault.unlocked':'Unlocked','vault.notCreated':'Not created yet.','vault.create':'Create secure folder','vault.unlock':'Open secure folder','vault.lock':'Lock','vault.folderName':'Folder name','vault.passphrase':'Secure folder passphrase','vault.confirmPassphrase':'Confirm passphrase','vault.createAction':'Create','vault.unlockAction':'Open','vault.passphraseHint':'A forgotten passphrase cannot be recovered. Ten or more characters are recommended.','vault.wrongPassphrase':'The passphrase is wrong or the vault is damaged.','vault.created':'Personal secure folder created.','vault.renamed':'Secure folder renamed.','vault.deleted':'Secure folder deleted.','vault.lockedToast':'Personal secure folder locked.','vault.empty':'No files yet.','vault.itemCount':n=>`${n} file${n===1?'':'s'}`,'vault.upload':'Add files','vault.download':'Download','vault.delete':'Delete','vault.uploading':'Encrypting and uploading.','vault.uploaded':'Saved in the secure folder.','vault.confirmDelete':name=>`Delete ${name} from the secure folder?`,'vault.confirmFolderDelete':name=>`Delete secure folder ${name} and all encrypted files inside?`,'vault.invalidCrypto':'This browser does not support secure encryption.','vault.fileFailed':name=>`Could not process ${name}.`,'vault.noAccess':'Only the account owner can open the secure folder.',
  'error.vault-already-exists':'The personal secure folder already exists.','error.invalid-vault-dto':'Check the secure folder details.','error.invalid-vault-iterations':'The secure folder encryption settings are invalid.','error.vault-storage-invalid':'The secure folder storage is unavailable.','error.invalid-vault-item-dto':'Check the secure file details.','error.vault-item-conflict':'The secure file operation conflicted.','error.vault-item-not-found':'The secure file was not found.','error.vault-item-not-uploading':'That secure file is not being uploaded.','error.invalid-vault-part':'Check the secure file part.','error.invalid-vault-part-size':'The secure file part has the wrong size.','error.vault-part-conflict':'That secure file part already exists.','error.invalid-vault-part-hash':'The secure file checksum is invalid.','error.vault-part-hash-mismatch':'The secure file part failed verification.','error.vault-item-expired':'The secure file upload expired.','error.vault-item-incomplete':'The secure file upload is incomplete.','error.vault-publish-failed':'Could not save the secure file.','pwa.offlineReady':'The app shell is available offline.'
 });
 Object.assign(STRINGS.ko,{
@@ -391,13 +397,20 @@ function loadSettings(){
   settingsGrid.insertAdjacentHTML('beforeend',`<article id="desktopSyncCard" class="setting-card"><h3 data-i18n="sync.title"></h3><p class="muted" data-i18n="sync.subtitle"></p><a class="button-link lime" href="/assets/shnas-sync.py" download><svg aria-hidden="true"><use href="#i-download"/></svg><span data-i18n="sync.download"></span></a></article>`);
  }
  if(settingsGrid&&!$('#privacyModeCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="privacyModeCard" class="setting-card"><h3 data-i18n="privacy.title"></h3><p class="muted" data-i18n="privacy.subtitle"></p><button id="privacyModeToggle" type="button" aria-pressed="false"></button><p class="muted" data-i18n="privacy.hint"></p></article>`);
- if(settingsGrid&&!$('#encryptedVaultCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="encryptedVaultCard" class="setting-card"><h3 data-i18n="vault.title"></h3><p class="muted" data-i18n="vault.subtitle"></p><p id="vaultState" class="muted"></p><button id="vaultOpen" type="button" class="lime"></button></article>`);
+ const themeCard=$('#themeChoice')?.closest('.setting-card');
+ if(settingsGrid&&themeCard&&!$('#customThemeCard'))themeCard.insertAdjacentHTML('afterend',`<article id="customThemeCard" class="setting-card"><h3 data-i18n="settings.customTheme"></h3><p class="muted" data-i18n="settings.customThemeHint"></p><label class="custom-theme-select"><span class="sr-only" data-i18n="settings.customTheme"></span><select id="customThemeChoice" aria-label="Custom theme"></select></label></article>`);
  applyLocale();
  const render=()=>{
   // Only two languages ship, so an explicit choice is clearer than a system option.
   $('#localeChoice').innerHTML=segmented(t('settings.language'),[
    {value:'ko',label:t('lang.ko')},{value:'en',label:t('lang.en')}],locale);
-  $('#themeChoice').innerHTML=segmented(t('settings.theme'),THEMES.map(v=>({value:v,label:t('theme.'+v)})),localStorage.getItem('shnas-theme')||'system');
+  $('#themeChoice').innerHTML=segmented(t('settings.theme'),THEMES.map(v=>({value:v,label:t('theme.'+v)})),preferredTheme());
+  const customChoice=$('#customThemeChoice');
+  if(customChoice){
+   customChoice.innerHTML=CUSTOM_THEMES.map(v=>`<option value="${esc(v)}">${esc(t('customTheme.'+v))}</option>`).join('');
+   customChoice.value=preferredCustomTheme();
+   customChoice.onchange=()=>{setCustomTheme(customChoice.value);toast(t('customTheme.saved'))};
+  }
   const bind=(host,apply)=>$$(`${host} button`).forEach(button=>button.onclick=()=>{
    $$(`${host} button`).forEach(other=>other.setAttribute('aria-checked',String(other===button)));
    apply(button.dataset.value);
@@ -425,9 +438,10 @@ function loadSettings(){
  if(me?.role==='admin'){
   setStorageHeading('settings.storageAppliance');
   json('/api/v2/storage?scope=home').then(d=>{
-   $('#settingsDiskTotal').textContent=fmt(d.total);
-   $('#settingsDiskFree').textContent=fmt(d.free);
-   $('#settingsPolicy').textContent=t('policy.'+(d.policy==='global-unmetered'?'unmetered':'quota'));
+   const storage=d.appliance||d;
+   $('#settingsDiskTotal').textContent=fmt(storage.total);
+   $('#settingsDiskFree').textContent=fmt(storage.free);
+   $('#settingsPolicy').textContent=t('policy.appliance');
   }).catch(()=>{
    ['#settingsDiskTotal','#settingsDiskFree','#settingsPolicy'].forEach(id=>{if($(id))$(id).textContent='—'});
   });
@@ -447,15 +461,14 @@ function loadSettings(){
   try{const saved=await post('/api/v2/me/privacy',{v:1,enabled:next});privacyMode=!!saved.enabled;if(me)me.privacy_mode=privacyMode;applyPrivacyShell();syncPrivacyControls();toast(t('privacy.saved'))}
   catch(error){toast(t('privacy.failed'),true)}finally{button.disabled=false}
  };
- $('#vaultOpen').onclick=openVaultModal;
- loadVaultSummary();
 }
 function syncPrivacyControls(){
  const button=$('#privacyModeToggle');if(!button)return;
  button.setAttribute('aria-pressed',String(privacyMode));button.textContent=t(privacyMode?'privacy.enabled':'privacy.disabled');button.classList.toggle('lime',privacyMode);
 }
-const VAULT_CLIENT_CHUNK=4*1024*1024,VAULT_CHECK_TEXT='shNAS-vault-check-v1';
+const VAULT_CLIENT_CHUNK=4*1024*1024,VAULT_CHECK_TEXT='shNAS-vault-check-v1',VAULT_HOME_PATH='__shnas_secure_folder__';
 const vaultEncoder=new TextEncoder(),vaultDecoder=new TextDecoder();
+let vaultDialogSession=false,vaultSessionId='',vaultFolders=[];
 function bytesB64(bytes){let binary='';const data=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);for(let index=0;index<data.length;index+=0x8000)binary+=String.fromCharCode(...data.subarray(index,index+0x8000));return btoa(binary)}
 function b64Bytes(value){const binary=atob(value);const bytes=new Uint8Array(binary.length);for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);return bytes}
 function bytesHex(bytes){return [...(bytes instanceof Uint8Array?bytes:new Uint8Array(bytes))].map(value=>value.toString(16).padStart(2,'0')).join('')}
@@ -473,19 +486,27 @@ async function vaultDecrypt(key,payload,aad){
 }
 function vaultSummaryState(){
  const state=$('#vaultState');if(!state)return;
- if(!vaultMeta?.exists){state.textContent=t('vault.notCreated');const button=$('#vaultOpen');if(button)button.textContent=t('vault.create');return}
+ if(!vaultMeta){state.textContent=t('vault.notCreated');return}
  state.textContent=`${t(vaultKey?'vault.unlocked':'vault.locked')} · ${t('vault.itemCount',vaultMeta.items?.length||0)}`;
- const button=$('#vaultOpen');if(button)button.textContent=t(vaultKey?'vault.lock':'vault.unlock');
 }
 async function loadVaultSummary(){
- if(!me||me.guest||!$('#vaultState'))return;
- try{const data=await json('/api/v2/vault');if(data.v!==1||typeof data.exists!=='boolean'||!Array.isArray(data.items))throw Error(t('error.badResponse',t('vault.title')));vaultMeta=data;if(!data.exists)vaultKey=null;vaultSummaryState()}
- catch(error){$('#vaultState').textContent=error.message;$('#vaultOpen').textContent=t('vault.unlock')}
+ if(!me||me.guest){vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();syncVaultHomeAction();return null}
+ try{
+  const data=await json('/api/v2/vault');
+  if(data.v!==1||!Array.isArray(data.vaults))throw Error(t('error.badResponse',t('vault.title')));
+  vaultFolders=data.vaults;
+  vaultMeta=vaultSessionId?vaultFolders.find(folder=>folder.id===vaultSessionId)||null:null;
+  vaultSummaryState();syncVaultHomeAction();return data;
+ }catch(error){
+  vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();vaultSummaryState();syncVaultHomeAction();
+  const state=$('#vaultState');if(state)state.textContent=error.message;
+  return null;
+ }
 }
 function renderVaultModal(){
- if(!vaultMeta?.exists){
-  modal(`<h2 id="modalTitle">${esc(t('vault.create'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultCreateForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="new-password" minlength="10" required></label><label>${esc(t('vault.confirmPassphrase'))}<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.createAction'))}</button></form>`);
-  $('#vaultCreateForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus');if(form.passphrase.value!==form.confirm.value){status.textContent=t('vault.confirmPassphrase');return}if(form.passphrase.value.length<10){status.textContent=t('vault.passphraseHint');return}try{const salt=crypto.getRandomValues(new Uint8Array(16)),iterations=210000,key=await deriveVaultKey(form.passphrase.value,salt,iterations),check=await vaultEncrypt(key,vaultEncoder.encode(VAULT_CHECK_TEXT),'check');const data=await post('/api/v2/vault',{v:1,salt:bytesB64(salt),iterations,check_nonce:bytesB64(check.slice(0,12)),check_ciphertext:bytesB64(check.slice(12))});vaultMeta=data;vaultKey=key;vaultNames.clear();toast(t('vault.created'));renderVaultModal();vaultSummaryState()}catch(error){status.textContent=error.message}};
+ if(!vaultMeta){
+  modal(`<h2 id="modalTitle">${esc(t('vault.create'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultCreateForm" class="form"><label>${esc(t('vault.folderName'))}<input name="name" type="text" maxlength="255" autocomplete="off" required></label><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="new-password" minlength="10" required></label><label>${esc(t('vault.confirmPassphrase'))}<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.createAction'))}</button></form>`);
+  $('#vaultCreateForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),folderName=form.elements.name.value.trim(),passphrase=form.elements.passphrase.value,confirmation=form.elements.confirm.value;if(!folderName){status.textContent=t('vault.folderName');return}if(passphrase!==confirmation){status.textContent=t('vault.confirmPassphrase');return}if(passphrase.length<10){status.textContent=t('vault.passphraseHint');return}try{const salt=crypto.getRandomValues(new Uint8Array(16)),iterations=210000,key=await deriveVaultKey(passphrase,salt,iterations),check=await vaultEncrypt(key,vaultEncoder.encode(VAULT_CHECK_TEXT),'check');await post('/api/v2/vault',{v:1,name:folderName,salt:bytesB64(salt),iterations,check_nonce:bytesB64(check.slice(0,12)),check_ciphertext:bytesB64(check.slice(12))});vaultMeta=null;vaultSessionId='';vaultKey=null;vaultNames.clear();vaultDialogSession=false;$('#modal').close();toast(t('vault.created'));await loadVaultSummary();if(currentPage==='files'&&scope==='home'&&!path)loadFiles()}catch(error){status.textContent=error.message}};
   return;
  }
  if(!vaultKey){
@@ -494,7 +515,7 @@ function renderVaultModal(){
   return;
  }
  const rows=(vaultMeta.items||[]).map(item=>{const known=vaultNames.get(item.id);return `<article class="vault-file-row" data-vault-id="${esc(item.id)}"><div><b data-vault-name>${esc(known?.name||t('label.unknown'))}</b><small>${esc(fmt(item.plaintext_size))}</small></div><div class="vault-file-actions"><button type="button" data-vault-download="${esc(item.id)}">${esc(t('vault.download'))}</button><button type="button" class="danger" data-vault-delete="${esc(item.id)}">${esc(t('vault.delete'))}</button></div></article>`}).join('');
- modal(`<h2 id="modalTitle">${esc(t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultFileList" class="vault-file-list">${rows||`<p class="empty-inline">${esc(t('vault.empty'))}</p>`}</div>`);
+ modal(`<h2 id="modalTitle">${esc(vaultMeta.name||t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultFileList" class="vault-file-list">${rows||`<p class="empty-inline">${esc(t('vault.empty'))}</p>`}</div>`);
  $('#vaultFileInput').onchange=event=>{const files=[...event.target.files];event.target.value='';uploadVaultFiles(files)};
  $('#vaultLock').onclick=()=>lockVault(true);
  for(const button of $$('[data-vault-download]'))button.onclick=()=>downloadVaultItem(vaultMeta.items.find(item=>item.id===button.dataset.vaultDownload));
@@ -506,17 +527,58 @@ async function resolveVaultNames(){
  for(const item of vaultMeta.items){try{const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]);const data=JSON.parse(vaultDecoder.decode(await vaultDecrypt(vaultKey,payload,'meta:'+item.id)));if(typeof data.name==='string')vaultNames.set(item.id,{name:data.name,type:data.type||''})}catch{}}
  for(const [id,data] of vaultNames){const row=$$('.vault-file-row').find(node=>node.dataset.vaultId===id);const name=row?.querySelector('[data-vault-name]');if(name)name.textContent=data.name}
 }
-async function openVaultModal(){
- if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
- await loadVaultSummary();renderVaultModal();
+function ensureVaultHomeButton(){
+ const host=$('#filesPage .toolbar>div:last-child');
+ if(!host)return;
+ let button=$('#newVaultFolder');
+ if(!button){
+  button=document.createElement('button');
+  button.id='newVaultFolder';button.type='button';button.className='icon-button hidden';button.dataset.tipKey='vault.create';
+  button.innerHTML='<svg aria-hidden="true"><use href="#i-folder-lock"></use></svg>';
+  button.onclick=createVaultFromHome;
+  const folder=$('#newFolder');
+  if(folder)folder.insertAdjacentElement('afterend',button);else host.prepend(button);
+ }
+ applyTips(host);
 }
-async function refreshVault(){await loadVaultSummary();if($('#modal').open&&vaultKey)renderVaultModal()}
+function syncVaultHomeAction(){
+ ensureVaultHomeButton();
+ const button=$('#newVaultFolder');if(!button)return;
+ const show=!!me&&!me.guest&&currentPage==='files'&&scope==='home'&&!path;
+ button.classList.toggle('hidden',!show);
+}
+function vaultHomeItem(data){
+ return {name:data.name||t('vault.title'),path:VAULT_HOME_PATH+'/'+data.id,directory:true,size:0,
+         modified:Number(data.updated)||0,revision:'vault-'+data.id+'-'+(Number(data.updated)||0),
+         type:'inode/directory',entries:Array.isArray(data.items)?data.items.length:0,
+         encrypted_vault:true,vault_id:data.id,locked:true};
+}
+async function createVaultFromHome(){
+ if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
+ if(!me||me.guest||scope!=='home'||path)return;
+ vaultSessionId='';vaultMeta=null;lockVault(false);
+ await loadVaultSummary();
+ renderVaultModal();vaultDialogSession=true;
+}
+async function openVaultFolder(vault){
+ if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
+ if(!vault?.vault_id)return;
+ vaultSessionId=vault.vault_id;vaultMeta=null;lockVault(false);
+ const data=await loadVaultSummary();
+ vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||null;
+ if(!vaultMeta){vaultSessionId='';syncVaultHomeAction();return}
+ renderVaultModal();vaultDialogSession=true;
+}
+// Kept as a compatibility alias for older in-page callers; entering the folder
+// always starts from the locked state and therefore asks for the passphrase.
+function openVaultModal(){return openVaultFolder(vaultFolders[0]?{vault_id:vaultFolders[0].id}:null)}
+async function refreshVault(){const data=await loadVaultSummary();vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||vaultMeta;if($('#modal').open&&vaultKey)renderVaultModal()}
 function setVaultStatus(message,bad=false){const node=$('#vaultModalStatus');if(node){node.textContent=message;node.classList.toggle('error',bad)}}
 async function uploadVaultFile(file){
  const idHint=file.name;let created=null;
  try{
   const itemId=crypto.randomUUID(),meta=await vaultEncrypt(vaultKey,vaultEncoder.encode(JSON.stringify({name:file.name,type:file.type||'application/octet-stream',modified:file.lastModified||0})),'meta:'+itemId),chunkCount=Math.max(1,Math.ceil(file.size/VAULT_CLIENT_CHUNK));
-  created=await post('/api/v2/vault/items',{v:1,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:VAULT_CLIENT_CHUNK,chunk_count:chunkCount});
+  created=await post('/api/v2/vault/items',{v:1,vault_id:vaultMeta.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:VAULT_CLIENT_CHUNK,chunk_count:chunkCount});
   for(let index=0;index<chunkCount;index++){
    const start=index*VAULT_CLIENT_CHUNK,plain=await file.slice(start,Math.min(file.size,start+VAULT_CLIENT_CHUNK)).arrayBuffer(),payload=await vaultEncrypt(vaultKey,plain,`part:${created.id}:${index}:${file.size}`),hash=await crypto.subtle.digest('SHA-256',payload);
    await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}?part=${index}`,{method:'PUT',body:payload,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':bytesHex(new Uint8Array(hash))}});
@@ -546,7 +608,7 @@ async function deleteVaultItem(item){
  if(!item||!confirm(t('vault.confirmDelete',vaultNames.get(item.id)?.name||t('label.unknown'))))return;
  try{await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE'});vaultNames.delete(item.id);await refreshVault()}catch(error){toast(error.message,true)}
 }
-function lockVault(showToast=false){vaultKey=null;vaultNames.clear();if($('#modal').open&&$('#vaultFileList'))renderVaultModal();vaultSummaryState();if(showToast)toast(t('vault.lockedToast'))}
+function lockVault(showToast=false){vaultKey=null;vaultNames.clear();if($('#modal').open&&$('#vaultFileList'))renderVaultModal();vaultSummaryState();syncVaultHomeAction();if(showToast)toast(t('vault.lockedToast'))}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
 let retainSeconds=Number(localStorage.getItem('shnas-retain')||0)||0;
@@ -664,7 +726,7 @@ function syncSort(){
 function bindListHeader(){
  const master=$('#selectAll');
  if(master)master.onchange=()=>{
-  const rows=$$('.file-row');
+  const rows=$$('.file-row').filter(row=>row.querySelector('input'));
   selected.clear();
   if(master.checked)for(const row of rows)selected.add(row.dataset.path);
   for(const row of rows)row.querySelector('input').checked=master.checked;
@@ -691,24 +753,241 @@ function bindDensity(){
 }
 bindDensity();
 const THEMES=['system','light','dark'];
+const themeQuery=new URLSearchParams(location.search).get('theme');
+function preferredTheme(){
+ const stored=localStorage.getItem('shnas-theme')||'system';
+ return THEMES.includes(themeQuery)?themeQuery:(THEMES.includes(stored)?stored:'system');
+}
 function effectiveTheme(mode){
  const prefersDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches===true;
  return mode==='dark'||(mode==='system'&&prefersDark)?'dark':'light';
 }
 function setTheme(next){
  const value=THEMES.includes(next)?next:'system';
+ const effective=effectiveTheme(value);
  localStorage.setItem('shnas-theme',value);
  document.documentElement.dataset.themeMode=value;
- document.documentElement.dataset.theme=effectiveTheme(value);
- document.documentElement.style.colorScheme=`only ${effectiveTheme(value)}`;
- document.dispatchEvent(new CustomEvent('shnas:theme',{detail:{mode:value,effective:effectiveTheme(value)}}));
+ document.documentElement.dataset.theme=effective;
+ document.documentElement.style.colorScheme=`only ${effective==='dark'?'dark':'light'}`;
+ document.dispatchEvent(new CustomEvent('shnas:theme',{detail:{mode:value,effective}}));
 }
 const themeMedia=window.matchMedia?.('(prefers-color-scheme: dark)');
 themeMedia?.addEventListener?.('change',()=>{
  if((localStorage.getItem('shnas-theme')||'system')==='system')setTheme('system');
 });
+const CUSTOM_THEMES=['default','persona4'];
+const customThemeQuery=themeQuery==='persona4'?'persona4':null;
+function preferredCustomTheme(){
+ const stored=localStorage.getItem('shnas-custom-theme')||'default';
+ return customThemeQuery|| (CUSTOM_THEMES.includes(stored)?stored:'default');
+}
+function setCustomTheme(next){
+ const value=CUSTOM_THEMES.includes(next)?next:'default';
+ localStorage.setItem('shnas-custom-theme',value);
+ document.documentElement.dataset.customTheme=value;
+ document.documentElement.classList.toggle('p4-theme',value==='persona4');
+ document.dispatchEvent(new CustomEvent('shnas:custom-theme',{detail:{theme:value}}));
+ if(typeof ensurePersona4Frame==='function')ensurePersona4Frame();
+ if(typeof syncPersona4Frame==='function')syncPersona4Frame();
+}
 let currentPage='files';
 let csrf='',me=null,capabilities={media:false,resumable_upload:false,notifications:false,totp:false},scope='home',path='',items=[],selected=new Set(),grid=false,gallery=false,ascending=true,sortKey='name',listGeneration=0,listAbort=null,quotaAbort=null,uploads=[],sessionGeneration=0,drawerFocus=null,transitioning=false,totpHandoffActive=false,privacyMode=false,vaultKey=null,vaultMeta=null;
+
+const P4_CAST={
+ yuu:{name:'YU',role:'LEAD INVESTIGATOR',quote:'All files present. Let\'s make the truth visible.',hero:'/assets/persona4/ch-yuu.png',icon:'/assets/persona4/icon_yuu.png'},
+ yousuke:{name:'YOSUKE',role:'SIGNAL SCOUT',quote:'Junes is ready. The share link is live.',hero:'/assets/persona4/ch-yousuke.png',icon:'/assets/persona4/icon_yousuke.png'},
+ chie:{name:'CHIE',role:'ARCHIVE GUARDIAN',quote:'Kick the clutter out. Keep the good stuff.',hero:'/assets/persona4/ch-chie.png',icon:'/assets/persona4/icon_chie.png'},
+ yukiko:{name:'YUKIKO',role:'VAULT CURATOR',quote:'A quiet archive is a happy archive.',hero:'/assets/persona4/ch-yukiko.png',icon:'/assets/persona4/icon_yukiko.png'},
+ rise:{name:'RISE',role:'REMOTE SUPPORT',quote:'I can see the signal. You\'re good to go.',hero:'/assets/persona4/ch-rise.png',icon:'/assets/persona4/icon_rise.png'}
+};
+let p4SelectedCharacter='yuu',p4SyncQueued=false,p4Observer=null;
+
+function ensurePersona4Frame(){
+ const filesPage=$('#filesPage');
+ if(!filesPage)return;
+ ensurePersona4Subpages();
+ if(!$('#persona4Frame')){
+  filesPage.insertAdjacentHTML('afterbegin',`<section id="persona4Frame" class="p4-home-frame" aria-labelledby="p4FrameHeading">
+   <header class="p4-case-banner">
+    <div class="p4-case-copy">
+     <p class="p4-eyebrow">CASE FILE 04 / NAS ROOT</p>
+     <h2 id="p4FrameHeading">PERSONA <span>// FILES</span></h2>
+     <p id="p4FrameNote" class="p4-case-note">A living archive for the files that should not disappear into the fog.</p>
+     <div class="p4-case-actions">
+      <button id="p4UploadEvidence" type="button" class="p4-action-primary"><b>＋</b> Upload Evidence</button>
+      <button id="p4FindEvidence" type="button" class="p4-action-secondary"><b>⌕</b> Find in Archive</button>
+     </div>
+    </div>
+    <div class="p4-case-art">
+     <span class="p4-hero-badge"><small id="p4HeroRole">LEAD INVESTIGATOR</small><b id="p4HeroLabel">YU</b></span>
+     <img id="p4HeroImage" src="/assets/persona4/ch-yuu.png" alt="Yu Narukami">
+    </div>
+   </header>
+   <section class="p4-quick-grid" aria-label="Archive shortcuts">
+    <button type="button" class="p4-quick-card p4-quick-yellow" data-p4-action="home"><span class="p4-card-index">01</span><strong id="p4HomeValue">FOG ARCHIVE</strong><small id="p4HomeMeta">—</small><i>↗</i></button>
+    <button type="button" class="p4-quick-card p4-quick-aqua" data-p4-action="shared"><span class="p4-card-index">02</span><strong>JUNES SHARE</strong><small id="p4SharedMeta">OPEN CHANNEL</small><i>↗</i></button>
+    <button type="button" class="p4-quick-card p4-quick-red" data-p4-action="recent"><span class="p4-card-index">03</span><strong>TV LISTINGS</strong><small id="p4RecentMeta">RECENT SIGNALS</small><i>↗</i></button>
+    <button type="button" class="p4-quick-card p4-quick-black" data-p4-action="capacity"><span class="p4-card-index">04</span><strong>PERSONA DATA</strong><small id="p4CapacityMeta">CAPACITY SCAN</small><i>↗</i></button>
+   </section>
+   <div class="p4-section-head">
+    <div><p class="p4-eyebrow">TRANSMISSION LOG / LIVE FILE SYSTEM</p><h3>ACTIVE INVESTIGATION</h3></div>
+    <div class="p4-section-actions"><button id="p4NewFolder" type="button">＋ New Folder</button><button id="p4Sort" type="button">↕ Sort: Recent</button></div>
+   </div>
+   <aside class="p4-side-grid">
+    <section class="p4-side-card p4-team-card">
+     <div class="p4-side-heading"><div><p class="p4-eyebrow">INVESTIGATION TEAM</p><h4>THE SOCIAL LINK</h4></div><span class="p4-live-dot">LIVE</span></div>
+     <div class="p4-cast-grid">
+      <button type="button" class="p4-cast-card" data-p4-character="yuu" aria-selected="true"><img src="/assets/persona4/icon_yuu.png" alt="Yu"><span>YU</span></button>
+      <button type="button" class="p4-cast-card" data-p4-character="yousuke" aria-selected="false"><img src="/assets/persona4/icon_yousuke.png" alt="Yosuke"><span>YOSUKE</span></button>
+      <button type="button" class="p4-cast-card" data-p4-character="chie" aria-selected="false"><img src="/assets/persona4/icon_chie.png" alt="Chie"><span>CHIE</span></button>
+      <button type="button" class="p4-cast-card" data-p4-character="yukiko" aria-selected="false"><img src="/assets/persona4/icon_yukiko.png" alt="Yukiko"><span>YUKIKO</span></button>
+      <button type="button" class="p4-cast-card" data-p4-character="rise" aria-selected="false"><img src="/assets/persona4/icon_rise.png" alt="Rise"><span>RISE</span></button>
+     </div>
+     <p id="p4SelectedRole" class="p4-selected-role">LEAD INVESTIGATOR</p><strong id="p4SelectedName">YU</strong><p id="p4SelectedQuote" class="p4-selected-quote">All files present. Let's make the truth visible.</p>
+    </section>
+    <section class="p4-side-card p4-storage-card">
+     <div class="p4-side-heading"><div><p class="p4-eyebrow">STORAGE STATUS</p><h4>FOG GAUGE</h4></div><span class="p4-side-code">SYS/04</span></div>
+     <strong id="p4StorageValue" class="p4-storage-value">—</strong><div class="p4-storage-track"><i id="p4StorageFill"></i></div><p id="p4StorageMeta" class="p4-side-note">Checking available space...</p>
+     <div class="p4-storage-grid"><span><b id="p4StorageItems">—</b><small>ITEMS</small></span><span><b id="p4StorageFolders">—</b><small>FOLDERS</small></span></div>
+    </section>
+    <section class="p4-side-card p4-weather-card">
+     <p class="p4-eyebrow">TV WORLD / 23:59</p><h4>FOG INDEX</h4><div class="p4-weather-value"><b>LOW</b><span>VISIBILITY</span></div><div class="p4-weather-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="p4-side-note">The channel is clear. Keep your evidence close.</p>
+    </section>
+   </aside>
+  </section>`);
+  const frame=$('#persona4Frame');
+  if(frame&&!$('#p4ContentGrid')){
+   const content=document.createElement('div');content.id='p4ContentGrid';content.className='p4-content-grid';
+   const live=document.createElement('div');live.id='p4LiveColumn';live.className='p4-live-column';
+   const side=document.createElement('aside');side.id='p4SideColumn';side.className='p4-side-column';
+   const first=frame.nextElementSibling;
+   filesPage.insertBefore(content,first);
+   content.append(live,side);
+   for(const selector of ['.scope-tabs','.toolbar','#searchPanel','#retentionBar','#offline','#listError','.archive']){
+    const node=filesPage.querySelector(selector);
+    if(node)live.append(node);
+   }
+   const sideGrid=frame.querySelector('.p4-side-grid');
+   if(sideGrid)side.append(sideGrid);
+  }
+  ensurePersona4Console();
+  $('#p4UploadEvidence').onclick=()=>$('#fileInput')?.click();
+  $('#p4FindEvidence').onclick=()=>{
+   const themeSearch=$('#p4SearchInput');
+   if(themeSearch){themeSearch.focus();themeSearch.select();return}
+   const panel=$('#searchPanel');
+   if(panel){panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>panel.querySelector('input')?.focus(),80)}
+   else $('#search')?.focus();
+  };
+  $('#p4NewFolder').onclick=()=>$('#newFolder')?.click();
+  $('#p4Sort').onclick=()=>{
+   if(sortKey!=='modified'){sortKey='modified';ascending=false}else ascending=!ascending;
+   syncSort();renderFiles();toast(`Sort: ${ascending?'oldest first':'recent first'}`);
+  };
+  for(const button of $$('[data-p4-action]'))button.onclick=()=>{
+   const action=button.dataset.p4Action;
+   if(action==='home'){if(me?.guest)selectScope('shared');else navigateHome()}
+   if(action==='shared')selectScope('shared');
+   if(action==='recent')$('#showRecent')?.click();
+   if(action==='capacity')$('#capacityToggle')?.click();
+  };
+  for(const button of $$('[data-p4-character]'))button.onclick=()=>setP4Character(button.dataset.p4Character);
+  const watched=['#count','#quota','#scopeLabel','#meter','#statItems','#statFolders','#trashList'];
+  p4Observer=new MutationObserver(()=>{if(!p4SyncQueued){p4SyncQueued=true;requestAnimationFrame(()=>{p4SyncQueued=false;syncPersona4Frame()})}});
+  for(const selector of watched){const node=$(selector);if(node)p4Observer.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['style']})}
+ }
+ syncPersona4Frame();
+}
+function setP4Character(key){
+ const cast=P4_CAST[key]||P4_CAST.yuu;p4SelectedCharacter=P4_CAST[key]?key:'yuu';
+ const hero=$('#p4HeroImage');if(hero){hero.src=cast.hero;hero.alt=`${cast.name} Persona 4 character`}
+ if($('#p4HeroRole'))$('#p4HeroRole').textContent=cast.role;
+ if($('#p4HeroLabel'))$('#p4HeroLabel').textContent=cast.name;
+ if($('#p4SelectedRole'))$('#p4SelectedRole').textContent=cast.role;
+ if($('#p4SelectedName'))$('#p4SelectedName').textContent=cast.name;
+ if($('#p4SelectedQuote'))$('#p4SelectedQuote').textContent=cast.quote;
+ for(const button of $$('[data-p4-character]'))button.setAttribute('aria-selected',String(button.dataset.p4Character===p4SelectedCharacter));
+}
+function syncPersona4Frame(){
+ const frame=$('#persona4Frame'),active=document.documentElement.dataset.customTheme==='persona4'&&currentPage==='files';
+ if(!frame)return;
+ const brand=$('#home');
+ if(brand){
+  if(!brand.dataset.p4DefaultText)brand.dataset.p4DefaultText=brand.textContent||'shNAS';
+  brand.textContent=active?'MIDNIGHT ARCHIVE':brand.dataset.p4DefaultText;
+  brand.setAttribute('aria-label',active?'shNAS home':t('nav.home'));
+ }
+ const title=$('#title');
+ if(title){
+  if(active){if(!title.dataset.p4OriginalI18n)title.dataset.p4OriginalI18n=title.dataset.i18n||'page.files';title.removeAttribute('data-i18n');title.textContent='FILES'}
+  else if(title.dataset.p4OriginalI18n){title.dataset.i18n=title.dataset.p4OriginalI18n;title.textContent=t(title.dataset.i18n)}
+ }
+ const heading=$('#fileHeading');
+ if(heading){
+  if(active){if(!heading.dataset.p4OriginalI18n)heading.dataset.p4OriginalI18n=heading.dataset.i18n||'files.heading';heading.removeAttribute('data-i18n');heading.textContent='EVIDENCE LOCKER'}
+  else if(heading.dataset.p4OriginalI18n){heading.dataset.i18n=heading.dataset.p4OriginalI18n;heading.textContent=t(heading.dataset.i18n)}
+ }
+ frame.classList.toggle('p4-current',active);
+ const count=$('#count')?.textContent||'—',label=$('#scopeLabel')?.textContent||'ARCHIVE';
+ const isShared=scope==='shared'||scope.startsWith('team:');
+ if($('#p4ConsoleCount'))$('#p4ConsoleCount').textContent=`${count} / ${label}`;
+ const p4Search=$('#p4SearchInput'),originalSearch=$('#search');
+ if(p4Search&&originalSearch&&document.activeElement!==p4Search)p4Search.value=originalSearch.value;
+ for(const button of $$('[data-p4-console-scope]')){
+  const active=button.dataset.p4ConsoleScope===scope;
+  button.setAttribute('aria-selected',String(active));
+  button.classList.toggle('hidden',button.dataset.p4ConsoleScope==='home'&&!!me?.guest);
+ }
+ for(const [target,source] of [['#p4ConsoleGallery','#galleryToggle'],['#p4ConsoleGrid','#viewToggle'],['#p4ConsoleCapacity','#capacityToggle']]){
+  const targetNode=$(target),sourceNode=$(source);
+  if(targetNode&&sourceNode)targetNode.setAttribute('aria-pressed',sourceNode.getAttribute('aria-pressed')||'false');
+ }
+ if($('#p4HomeValue'))$('#p4HomeValue').textContent=isShared?'SHARED ARCHIVE':'FOG ARCHIVE';
+ if($('#p4HomeMeta'))$('#p4HomeMeta').textContent=`${count} / ${label}`;
+ if($('#p4SharedMeta'))$('#p4SharedMeta').textContent=isShared?'CURRENT CHANNEL':'OPEN CHANNEL';
+ if($('#p4RecentMeta'))$('#p4RecentMeta').textContent=sortKey==='modified'?'SORTED BY RECENT':'RECENT SIGNALS';
+ const quota=$('#quota')?.textContent||'—',quotaText=$('#quotaText')?.textContent||'Capacity scan pending';
+ if($('#p4CapacityMeta'))$('#p4CapacityMeta').textContent=quota;
+ if($('#p4StorageValue'))$('#p4StorageValue').textContent=quota;
+ if($('#p4StorageMeta'))$('#p4StorageMeta').textContent=quotaText;
+ const meter=$('#meter'),fill=$('#p4StorageFill');if(fill)fill.style.width=meter?.style.width||'0%';
+ if($('#p4StorageItems'))$('#p4StorageItems').textContent=$('#statItems')?.textContent||'—';
+ if($('#p4StorageFolders'))$('#p4StorageFolders').textContent=$('#statFolders')?.textContent||'—';
+ const trashRows=$$('#trashList .trash-row').length;
+ if($('#p4TrashCount'))$('#p4TrashCount').textContent=String(trashRows).padStart(2,'0');
+ if($('#p4TrashState'))$('#p4TrashState').textContent=trashRows?'RECOVERY QUEUE ACTIVE':'QUEUE CLEAR';
+ if($('#p4SettingsMode'))$('#p4SettingsMode').textContent=(document.documentElement.dataset.themeMode||'system').toUpperCase();
+ if($('#p4SettingsCustom'))$('#p4SettingsCustom').textContent=(document.documentElement.dataset.customTheme||'default')==='persona4'?'P4 ACTIVE':'DEFAULT';
+ setP4Character(p4SelectedCharacter);
+}
+
+function ensurePersona4Subpages(){
+ const trash=$('#trashPage');
+ if(trash&&!$('#p4TrashDecor'))trash.insertAdjacentHTML('afterbegin',`<section id="p4TrashDecor" class="p4-subpage-cover p4-trash-cover" aria-labelledby="p4TrashTitle"><div><p class="p4-eyebrow">RECOVERY LOG / TV WORLD</p><h2 id="p4TrashTitle">LOST SIGNALS</h2><p>Deleted evidence stays recoverable until the archive decides it is time to let go.</p></div><div class="p4-cover-readout"><strong id="p4TrashCount">00</strong><small>ITEMS IN QUEUE</small><b id="p4TrashState">QUEUE CLEAR</b></div></section>`);
+ const settings=$('#settingsPage');
+ if(settings&&!$('#p4SettingsDecor'))settings.insertAdjacentHTML('afterbegin',`<section id="p4SettingsDecor" class="p4-subpage-cover p4-settings-cover" aria-labelledby="p4SettingsTitle"><div><p class="p4-eyebrow">SYSTEM CONFIG / MIDNIGHT ARCHIVE</p><h2 id="p4SettingsTitle">CONTROL ROOM</h2><p>Tune the language, light and custom TV World layer that shapes this archive.</p></div><div class="p4-cover-stats"><span><b id="p4SettingsMode">SYSTEM</b><small>COLOR MODE</small></span><span><b id="p4SettingsCustom">P4 ACTIVE</b><small>CUSTOM LAYER</small></span><span><b>LOCAL</b><small>PROFILE</small></span></div></section>`);
+ const admin=$('#adminPage');
+ if(admin&&!$('#p4AdminDecor'))admin.insertAdjacentHTML('afterbegin',`<section id="p4AdminDecor" class="p4-subpage-cover p4-admin-cover" aria-labelledby="p4AdminTitle"><div><p class="p4-eyebrow">OPERATOR CONSOLE / SYSTEM ROOT</p><h2 id="p4AdminTitle">OPERATIONS</h2><p>Keep the archive healthy, the channels deliberate and the fog outside.</p></div><div class="p4-cover-stamp">NAS<br><b>04</b></div></section>`);
+}
+
+function ensurePersona4Console(){
+ const live=$('#p4LiveColumn');
+ if(!live||$('#p4Console'))return;
+ live.insertAdjacentHTML('afterbegin',`<section id="p4Console" class="p4-console" aria-labelledby="p4ConsoleHeading">
+  <div class="p4-console-bar">
+   <div class="p4-console-scope"><p class="p4-eyebrow">STORAGE CHANNEL</p><div class="p4-console-tabs" role="tablist" aria-label="Storage channel"><button type="button" data-p4-console-scope="home" aria-selected="true">HOME // VAULT</button><button type="button" data-p4-console-scope="shared" aria-selected="false">SHARED // JUNES</button></div></div>
+   <div class="p4-console-tools"><label class="p4-search-shell" for="p4SearchInput"><span aria-hidden="true">⌕</span><input id="p4SearchInput" type="search" autocomplete="off" placeholder="SEARCH EVIDENCE..."></label><button id="p4ConsoleGallery" type="button" aria-pressed="false">GALLERY</button><button id="p4ConsoleGrid" type="button" aria-pressed="false">GRID</button><button id="p4ConsoleCapacity" type="button" aria-pressed="false">CAPACITY</button></div>
+  </div>
+  <div class="p4-console-heading"><div><p class="p4-eyebrow">TRANSMISSION LOG / RECENT ACTIVITY</p><h3 id="p4ConsoleHeading">EVIDENCE LOCKER</h3><small id="p4ConsoleCount">—</small></div><div class="p4-console-actions"><button id="p4ConsoleNewFolder" type="button">＋ NEW FOLDER</button><button id="p4ConsoleSort" type="button">↕ SORT: RECENT</button></div></div>
+ </section>`);
+ for(const button of $$('[data-p4-console-scope]'))button.onclick=()=>selectScope(button.dataset.p4ConsoleScope);
+ $('#p4SearchInput').oninput=event=>{const original=$('#search');if(!original)return;original.value=event.currentTarget.value;original.dispatchEvent(new Event('input',{bubbles:true}))};
+ $('#p4ConsoleGallery').onclick=()=>{$('#galleryToggle')?.click();syncPersona4Frame()};
+ $('#p4ConsoleGrid').onclick=()=>{$('#viewToggle')?.click();syncPersona4Frame()};
+ $('#p4ConsoleCapacity').onclick=()=>{$('#capacityToggle')?.click();syncPersona4Frame()};
+ $('#p4ConsoleNewFolder').onclick=()=>$('#newFolder')?.click();
+ $('#p4ConsoleSort').onclick=()=>$('#p4Sort')?.click();
+}
 
 // Keep only the installable shell and a small set of read-only responses offline.
 // IndexedDB also preserves File handles so a refresh can resume a large upload
@@ -752,7 +1031,7 @@ function toast(text,bad=false){const n=document.createElement('div');n.className
 function errorInfo(data){const error=data?.error,code=typeof error==='object'?error?.code:error,message=typeof error==='object'?error?.message:error;const localized=t('error.'+code,true);return {code,message:(localized==='error.'+code?null:localized)||message||t('error.generic'),requestId:data?.request_id||data?.requestId||error?.request_id||error?.requestId||''}}
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';$('#meter').style.width='0%' }
 function clearPrincipalState(clearCsrf=true){
- offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultKey=null;vaultMeta=null;privacyMode=false;document.body.classList.remove('privacy-mode');
+ offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;vaultNames.clear();privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  sessionGeneration++;listGeneration++;listAbort?.abort();quotaAbort?.abort();listAbort=quotaAbort=null;uploads.forEach(u=>u.controller?.abort());uploads=[];$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);
@@ -930,7 +1209,7 @@ function sortedItems(){
 }
 let lastPicked='';
 function syncSelectionUi(){
- const rows=$$('.file-row').length,chosen=selected.size;
+ const rows=$$('.file-row').filter(node=>node.querySelector('input')).length,chosen=selected.size;
  const master=$('#selectAll');
  if(master){
   master.checked=!!rows&&chosen===rows;
@@ -946,6 +1225,7 @@ function fileMeta(x){
  return fmt(x.size);
 }
 function renderFiles(){
+ ensureVaultHomeButton();
  crumbs();
  applyScopeAccess();
  const rows=sortedItems();
@@ -963,16 +1243,20 @@ function renderFiles(){
  }
  $('#fileList').innerHTML=rows.map(x=>{
   const [c,i]=type(x);
+  const label=x.name;
   const fallback=directImageViewable(x)?` data-thumb-preview="${esc(previewUrl(x))}"`:'';
-  const thumb=!privacyMode&&previewable(x)?`<span class="type media thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
+  const thumb=x.encrypted_vault?`<span class="type folder vault-lock" aria-label="${esc(t('vault.locked'))}"><svg aria-hidden="true"><use href="#i-lock"></use></svg></span>`
+   :!privacyMode&&previewable(x)?`<span class="type media thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
    :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
-  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" draggable="true">`
-   +`<input type="checkbox" aria-label="${esc(t('item.select',x.name))}" ${selected.has(x.path)?'checked':''}>`
-   +`<button class="file-name" aria-label="${esc(t('item.open',x.name))}">${thumb}<b>${esc(x.name)}</b></button>`
+  const select=`<input type="checkbox" aria-label="${esc(t('item.select',label))}" ${selected.has(x.path)?'checked':''}>`;
+  const more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg aria-hidden="true"><use href="#i-more"/></svg></button>`;
+  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" draggable="true">`
+   +`${select}`
+   +`<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<b>${esc(label)}</b></button>`
    +`<span class="kind">${esc(kindLabel(x))}</span>`
    +`<span class="size">${esc(fileMeta(x))}</span>`
    +`<span class="modified">${esc(dateShort(x.modified))}${x.expires?`<small class="expiry" title="${esc(t('expiry.at',dateTime(x.expires)))}"><span>${esc(t('expiry.in',remainingLabel(x.expires)))}</span><span class="expiry-at">${esc(t('expiry.listAt',dateTime(x.expires)))}</span></small>`:(scope==='shared'&&!x.directory?`<small class="expiry expiry-none">${esc(t('expiry.none'))}</small>`:'')}</span>`
-   +`<button class="more icon-button" data-tip="${esc(t('item.menu',x.name))}" aria-label="${esc(t('item.menu',x.name))}"><svg aria-hidden="true"><use href="#i-more"/></svg></button></article>`;
+   +more+'</article>';
  }).join('');
  for(const row of $$('.file-row')){
   const x=items.find(a=>a.path===row.dataset.path);
@@ -999,14 +1283,15 @@ function renderFiles(){
    lastPicked=x.path;
    syncSelectionUi();
   };
-  row.querySelector('.file-name').onclick=()=>openItem(x);
+  row.querySelector('.file-name').onclick=()=>x.encrypted_vault?openVaultFolder(x):openItem(x);
   row.querySelector('.more').onclick=event=>actions(x,event.currentTarget);
- bindRowDrag(row,x);
+ if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
  }
  syncSelectionUi();
  syncSort();
  loadThumbnails();
  if(!$('#viewer').classList.contains('hidden'))renderViewer();
+ syncVaultHomeAction();
 }
 // How long a shared upload has left before the sweeper removes it.
 function remainingLabel(expires){
@@ -1065,8 +1350,8 @@ function routeUrl(value,pattern){try{const url=new URL(value,location.origin);re
 function mediaResult(data,id=''){const state=data?.state;if(state==='failed'){if(!exactDto(data,['state','error'])||typeof data.error!=='string'||!data.error)throw Error(t('preview.badFailure'));return data}const fields=state==='succeeded'?['state','derivative_id','artifact_url']:['state','derivative_id'];if(!['queued','running','cancelled','succeeded'].includes(state)||!exactDto(data,fields)||typeof data.derivative_id!=='string'||!data.derivative_id||(id&&data.derivative_id!==id))throw Error(t('preview.badResponse'));if(state==='succeeded'&&!routeUrl(data.artifact_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}\/artifact$/))throw Error(t('preview.badUrl'));return data}
 async function derivativeUrl(mediaPath,preset){const created=await post('/api/v2/media/derivatives',{v:1,scope,path:mediaPath,preset});if(!exactDto(created,['state','derivative_id','poll_url'])||created.state!=='queued'||typeof created.derivative_id!=='string'||!created.derivative_id)throw Error(t('preview.badCreate'));const poll=routeUrl(created.poll_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}$/);if(!poll||!poll.endsWith(`/${created.derivative_id}`))throw Error(t('preview.badPoll'));for(let attempt=0;attempt<30;attempt++){const status=await json(poll);if(status?.state==='succeeded')return mediaResult(status,created.derivative_id).artifact_url;if(status?.state==='failed')throw Error(mediaResult(status).error);const result=mediaResult(status,created.derivative_id);if(result.state==='cancelled')throw Error(t('preview.cancelled'));await new Promise(resolve=>setTimeout(resolve,1000))}throw Error(t('preview.timeout'));}
 async function loadGallery(){const generation=sessionGeneration;$('#count').textContent=t('gallery.loading');try{const d=await json(`/api/v2/media/gallery?scope=${encodeURIComponent(scope)}&limit=100`,{sessionGeneration:generation});if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||!(d.next_cursor===null||typeof d.next_cursor==='string'))throw Error(t('error.badResponse',t('tip.gallery')));const rows=d.items;if(!rows.every(x=>x&&Object.keys(x).length===7&&['id','path','kind','size','modified','created','url'].every(key=>Object.hasOwn(x,key))&&typeof x.path==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error(t('error.badResponse',t('tip.gallery')));if(generation!==sessionGeneration||!gallery)return;$('#count').textContent=t('gallery.count',rows.length);$('#empty').classList.toggle('hidden',!!rows.length);$('#fileList').className='file-list media-gallery';$('#fileList').innerHTML=rows.map(x=>`<button class="media-card" data-media-path="${esc(x.path)}" data-media-kind="${esc(x.kind)}" aria-label="${esc(t('item.open',x.path.split('/').pop()))}"><span class="media-loading" role="status">${esc(t('gallery.preparing'))}</span><b>${esc(x.path.split('/').pop())}</b></button>`).join('');for(const card of $$('[data-media-path]')){const source=card.dataset.mediaPath,name=source.split('/').pop();derivativeUrl(source,'thumbnail').then(url=>{if(generation!==sessionGeneration||!gallery)return;const loading=card.querySelector('.media-loading');if(loading)loading.outerHTML=`<img loading="lazy" alt="" src="${esc(url)}">`}).catch(()=>{const loading=card.querySelector('.media-loading');if(loading){loading.className='media-error';loading.textContent=t('gallery.previewFailed')}});card.onclick=async()=>{try{const url=await derivativeUrl(source,'preview');modal(`<h2 id="modalTitle">${esc(name)}</h2><img class="preview-media" alt="${esc(name)} 미리보기" src="${esc(url)}"><div class="modal-actions"><button id="previewDownload">${esc(t('menu.download'))}</button></div>`);$('#previewDownload').onclick=()=>location.href=`/api/v2/files/download?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(source)}`}catch(e){toast(t('preview.loadFailed',e.message),true)}}}}catch(e){$('#listError').textContent=t('gallery.loadFailed',e.message);$('#listError').classList.remove('hidden')}}
-async function loadFiles(){const generation=sessionGeneration,request=++listGeneration;listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;try{selected.clear();const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=d.items||[];renderFiles();$('#listError').classList.add('hidden')}catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration)return;items=[];renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}}
-async function loadQuota(){const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();clearQuota();try{const d=await json(requestedScope==='shared'?'/api/v2/storage?scope=shared':'/api/v2/me',{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||requestedScope!==scope||controller!==quotaAbort)return;if(requestedScope==='shared'){$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(d.used));$('#quotaPolicy').textContent=t('quota.sharedPolicy');return}me=d.user;const {usage_bytes:used,quota_bytes:quota}=me,pct=quota?Math.min(100,used/quota*100):0;$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(Math.max(0,quota-used)));$('#quotaPolicy').textContent=t('quota.homePolicy');$('#meter').style.width=`${pct}%`}catch(e){if(e.name!=='AbortError'&&generation===sessionGeneration&&requestedScope===scope&&controller===quotaAbort){clearQuota();toast(e.message,true)}}}
+async function loadFiles(){const generation=sessionGeneration,request=++listGeneration;listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;try{selected.clear();const vaultSummary=requestedScope==='home'&&!requestedPath&&!me?.guest?await loadVaultSummary():null;const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=d.items||[];if(vaultSummary?.vaults?.length)items.unshift(...vaultSummary.vaults.map(vaultHomeItem));renderFiles();$('#listError').classList.add('hidden')}catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration)return;items=[];renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}}
+async function loadQuota(){const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();clearQuota();try{const d=await json(`/api/v2/storage?scope=${encodeURIComponent(requestedScope)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||requestedScope!==scope||controller!==quotaAbort)return;const used=Math.max(0,Number(d.used)||0),quota=Math.max(0,Number(d.quota_bytes)||0),free=Math.max(0,Number(d.free)||0);if(requestedScope==='shared'){$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.sharedPolicy');return}if(requestedScope==='home'&&me){me.usage_bytes=used;me.quota_bytes=quota}const pct=quota?Math.min(100,used/quota*100):0;if(requestedScope.startsWith('team:')){if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.teamPolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.teamUnlimitedPolicy')}$('#meter').style.width=`${pct}%`;return}if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.homePolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.homeUnlimitedPolicy')}$('#meter').style.width=`${pct}%`}catch(e){if(e.name!=='AbortError'&&generation===sessionGeneration&&requestedScope===scope&&controller===quotaAbort){clearQuota();toast(e.message,true)}}}
 function previewUrl(x,kind='preview'){
  // A member inside an archive carries its container, so the viewer reads it through
  // the member endpoint instead of a storage path.
@@ -1163,6 +1448,7 @@ function inlineViewable(x){
         !!convertedKind(x);
 }
 function openItem(x){
+ if(x.encrypted_vault){openVaultFolder(x);return}
  if(x.directory){path=x.path;syncRoute(true);loadFiles();return}
  // An archive opens in the viewer and is browsed there, so a single file can be
  // taken out of it without unpacking anything into storage.
@@ -2092,8 +2378,24 @@ function rowMenu(html,anchor){
  return menu;
 }
 let activeActionFile=null;
+async function renameVaultFolder(entry,name){
+ try{await post(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}/rename`,{v:1,name});closeRowMenu();toast(t('vault.renamed'));await loadVaultSummary();loadFiles()}
+ catch(error){toast(error.message,true)}
+}
+async function deleteVaultFolder(entry){
+ if(!confirm(t('vault.confirmFolderDelete',entry.name)))return;
+ try{await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE'});selected.delete(entry.path);closeRowMenu();toast(t('vault.deleted'));await loadVaultSummary();loadFiles();loadQuota()}
+ catch(error){toast(error.message,true)}
+}
 function actions(x,anchor){
  activeActionFile=x;
+ if(x.encrypted_vault){
+  rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="rename">${esc(t('menu.rename'))}</button><button id="details">${esc(t('viewer.details'))}</button><button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);
+  $('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,async value=>renameVaultFolder(x,value));
+  $('#details').onclick=()=>{closeRowMenu();showDetails(x)};
+  $('#delete').onclick=()=>deleteVaultFolder(x);
+  return;
+ }
  rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="rename">${esc(t('menu.rename'))}</button><button id="move">${esc(t('menu.move'))}</button><button id="copy">${esc(t('menu.copy'))}</button><button id="details">${esc(t('viewer.details'))}</button>${x.directory?`<button id="request">${esc(t('menu.fileRequest'))}</button>`:`<button id="metadata">${esc(t(x.favorite?'menu.favoriteOff':'menu.favoriteOn'))}</button><button id="tags">${esc(t('menu.tags'))}</button><button id="versions">${esc(t('menu.versions'))}</button><button id="share">${esc(t('menu.share'))}</button><button id="download">${esc(t('menu.download'))}</button>${officeEditable(x)?`<button id="office">${esc(t('menu.edit'))}</button>`:''}${/\.zip$/i.test(x.name)?`<button id="extract">${esc(t('menu.extract'))}</button>`:''}`}<button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);$('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,async v=>renameFile(x,v));$('#details').onclick=()=>{closeRowMenu();showDetails(x)};if($('#request'))$('#request').onclick=()=>shareForm(x,true);$('#move').onclick=()=>folderPicker('move',[x.path]);$('#copy').onclick=()=>folderPicker('copy',[x.path]);if($('#metadata'))$('#metadata').onclick=()=>saveMetadata(x,x.tags||[],!x.favorite);if($('#tags'))$('#tags').onclick=()=>promptForm(t('prompt.tags'),(x.tags||[]).join(', '),v=>saveMetadata(x,v.split(',').map(tag=>tag.trim()).filter(Boolean),!!x.favorite));if($('#download'))$('#download').onclick=()=>location.href=`/api/v2/files/download?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(x.path)}`;if($('#office'))$('#office').onclick=()=>openOffice(x);if($('#versions'))$('#versions').onclick=()=>versionHistory(x);if($('#share'))$('#share').onclick=()=>shareForm(x);if($('#extract'))$('#extract').onclick=async()=>{closeRowMenu();toast(t('extract.running'));try{const d=await post('/api/v2/files/extract',{v:1,scope,path:x.path});toast(t('extract.done',d.entries));loadFiles();loadQuota()}catch(e){toast(e.message,true)}};$('#delete').onclick=async()=>{if(confirm(t('confirm.trash')))try{await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(x.path)}`,{method:'DELETE'});closeRowMenu();toast(t('toast.trashed'));loadFiles();loadQuota()}catch(e){toast(e.message,true)}}}
 const PDF_IMAGE_EXTENSIONS=['jpg','jpeg','png','webp','gif','bmp','tif','tiff','heic','heif','avif'];
 const PDF_DOCUMENT_EXTENSIONS=['doc','docx','odt','rtf','xls','xlsx','ods','csv','ppt','pptx','odp','txt','md','html','htm','svg','epub','eml'];
@@ -2451,9 +2753,9 @@ function pumpUploads(){
   if(u.status==='queued'&&u.generation===sessionGeneration&&u.file)startUpload(u);
  }
 }
-function navigateHome(){scope='home';path='';selected.clear();$('#search').value='';setPage('files');$$('[data-scope]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.scope==='home')));$('#scopeLabel').textContent='PRIVATE VAULT';syncRoute();loadFiles();loadQuota()}
+function navigateHome(){lockVault(false);scope='home';path='';selected.clear();$('#search').value='';setPage('files');$$('[data-scope]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.scope==='home')));$('#scopeLabel').textContent='PRIVATE VAULT';syncRoute();loadFiles();loadQuota()}
 function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly)}function selectScope(next,focus=false){scope=next;path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(headerSearch,280)};
-function setPage(page){const admin=page==='admin',trash=page==='trash',settings=page==='settings';if(admin&&me?.role!=='admin')return;if(me?.guest&&!['files','settings'].includes(page))return;$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);currentPage=page;$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadGroups();loadFolders();loadBackups();loadMonitor();loadDisks();loadFeatures();loadGuestAccess();loadRetention();loadAdvisor()}if(trash){renderTrashScopes();loadTrash()}if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute()}
+function setPage(page){const admin=page==='admin',trash=page==='trash',settings=page==='settings';if(admin&&me?.role!=='admin')return;if(me?.guest&&!['files','settings'].includes(page))return;if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);currentPage=page;$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadGroups();loadFolders();loadBackups();loadMonitor();loadDisks();loadFeatures();loadGuestAccess();loadRetention();loadAdvisor()}if(trash){renderTrashScopes();loadTrash()}if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute();syncVaultHomeAction()}
 $$('[data-page]').forEach(b=>b.onclick=()=>setPage(b.dataset.page));$('#home').onclick=navigateHome;
 async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small></div><div>${esc(u.role)}</div><div>${fmt(u.quota_bytes)}</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
 $('#closeModal').onclick=()=>$('#modal').close();
@@ -2939,7 +3241,8 @@ $('#downloadSelected').onclick=async()=>{
  if(!selected.size)return toast(t('select.needed'),true);
  const chosen=items.filter(entry=>selected.has(entry.path));
  const files=chosen.filter(entry=>!entry.directory);
- const folders=chosen.filter(entry=>entry.directory);
+ const folders=chosen.filter(entry=>entry.directory&&!entry.encrypted_vault);
+ const secureFolders=chosen.filter(entry=>entry.encrypted_vault);
  const scopeLabel=scope==='home'?'files':scope.replace(/[^A-Za-z0-9]+/g,'-');
  try{
   if(files.length){
@@ -2950,6 +3253,7 @@ $('#downloadSelected').onclick=async()=>{
    }
   }
   if(folders.length)await downloadArchive(folders.map(entry=>entry.path),scopeLabel);
+  if(secureFolders.length)toast(t('vault.downloadFolderUnavailable'),true);
   if(!files.length&&!folders.length)toast(t('select.needed'),true);
  }catch(e){toast(e.message,true)}
 };
@@ -3352,14 +3656,22 @@ document.addEventListener('keydown',e=>{
  e.preventDefault();action();
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&privacyMode)lockVault(false)});
-document.addEventListener('shnas:locale',()=>{syncSort();setTheme(localStorage.getItem('shnas-theme')||'system');const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings()});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(localStorage.getItem('shnas-theme')||'system');window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
+const persona4SetPage=setPage;
+setPage=function(page){
+ persona4SetPage(page);
+ if(page!=='files')delete $('#title').dataset.p4OriginalI18n;
+ syncPersona4Frame();
+};
+ensurePersona4Frame();
+document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();syncPersona4Frame()});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
 function clearTotpHandoff(){if(!totpHandoffActive)return;totpHandoffActive=false;const secret=$('#totpSecret');if(secret)secret.value='';$('#modalBody').replaceChildren();post('/api/v2/security/totp/cancel',{}).catch(()=>{}).then(()=>{if(!$('#settingsPage').classList.contains('hidden'))loadSecurity()})}
 $('#modal').addEventListener('close',clearTotpHandoff);
+$('#modal').addEventListener('close',()=>{if(vaultDialogSession){vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 window.addEventListener('online',()=>uploads.filter(u=>u.file&&['failed','queued','offline'].includes(u.status)&&u.generation===sessionGeneration).forEach(startUpload));
 if('serviceWorker'in navigator){let swReloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swReloading)return;swReloading=true;location.reload()});navigator.serviceWorker.register('/assets/sw.js',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
 $('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{$('#fileList').className='file-list';renderFiles()}};
-$('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);loadFiles();loadQuota()}};
-$('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);folderPicker('move',[...selected])};
+$('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{const entry=items.find(item=>item.path===p);if(entry?.encrypted_vault)await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation});else await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);selected.clear();loadVaultSummary();loadFiles();loadQuota()}};
+$('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);if([...selected].some(value=>items.find(entry=>entry.path===value)?.encrypted_vault))return toast(t('vault.moveUnavailable'),true);folderPicker('move',[...selected])};
 function userActions(u){const self=u.id===me?.id;modal(`<h2 id="modalTitle">${esc(u.username)}</h2><form id="quotaForm" class="form"><label>${esc(t('admin.quotaBytes'))}<input name="quota" type="number" min="1024" step="1024" value="${u.quota_bytes}"></label><button class="lime">${esc(t('admin.saveQuota'))}</button></form>${self?'':`<form id="stateForm" class="form"><label>${esc(t('admin.state'))}<select name="state"><option value="active">active</option><option value="disabled">disabled</option></select></label><button>${esc(t('admin.changeState'))}</button></form><button id="retire" class="danger">${esc(t('admin.retire'))}</button><button id="purge" class="danger">${esc(t('admin.purge'))}</button>`}`);$('#quotaForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/quota`,{quota_bytes:Number(e.target.quota.value)});loadUsers();toast(t('admin.quotaSaved'))}catch(err){toast(err.message,true)}};if(!self){$('#stateForm').state.value=['active','disabled'].includes(u.state)?u.state:'disabled';$('#stateForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/state`,{state:e.target.state.value});$('#modal').close();loadUsers();toast(t('admin.stateChanged'))}catch(err){toast(err.message,true)}};$('#retire').onclick=async()=>{if(confirm(t('admin.confirmRetire')))try{await request(`/api/v2/admin/users/${u.id}`,{method:'DELETE'});$('#modal').close();loadUsers()}catch(e){toast(e.message,true)}}}
  if($('#purge'))$('#purge').onclick=()=>{modal(`<h2 id="modalTitle">${esc(t('admin.purge'))}</h2>`+`<p>${esc(t('admin.purgeWarning',u.username))}</p>`+`<form id="purgeForm" class="form"><label>${esc(t('admin.purgeConfirm'))}`+`<input name="confirm" autocomplete="off" required></label>`+`<button class="danger" type="submit">${esc(t('admin.purge'))}</button>`+`<p id="purgeError" class="error" role="alert"></p></form>`);$('#purgeForm').onsubmit=async event=>{event.preventDefault();if(event.currentTarget.confirm.value.trim()!==u.username){$('#purgeError').textContent=t('admin.purgeMismatch');return}try{await request('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/purge',{method:'DELETE'});$('#modal').close();toast(t('admin.purged'));loadUsers();loadGroups();loadFolders()}catch(error){$('#purgeError').textContent=error.message}};};
 }

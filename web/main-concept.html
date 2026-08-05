@@ -38,6 +38,10 @@
     svg{display:block;width:19px;height:19px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
     .sprite{position:absolute;width:0;height:0;overflow:hidden}
     .concept-label{position:fixed;right:18px;bottom:16px;z-index:10;padding:5px 8px;background:var(--ink);color:var(--paper);font-size:10px;font-weight:800;letter-spacing:.14em}
+    .custom-theme-status{display:grid;gap:3px;margin:8px 12px 4px;padding:10px 11px;border:1px solid var(--line);background:color-mix(in srgb,var(--lime) 18%,var(--panel));font-size:11px}
+    .custom-theme-status span{color:var(--muted);font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .custom-theme-status strong{font-size:11px;line-height:1.25}
+    .custom-theme-status small{color:var(--muted);font-size:10px}
 
     /* Keep the hard offset button language from the sign-in screen. */
     .icon-button,.menu-mark,.avatar-button{border-color:var(--ink);box-shadow:3px 3px 0 var(--shadow-ink);transition:background-color .08s ease,color .08s ease,border-color .08s ease,box-shadow .08s ease,transform .08s ease}
@@ -229,7 +233,7 @@
     </defs>
   </svg>
 
-  <span class="concept-label">THEME PREVIEW / LIGHT ↔ DARK</span>
+  <span class="concept-label">LIVE UI / BASE THEME · TV WORLD READY</span>
   <div class="app">
     <aside class="rail">
       <button class="brand">shNAS</button>
@@ -247,6 +251,11 @@
             <span class="theme-copy-dark">다크 모드</span>
             <span class="theme-copy-light">라이트 모드</span>
           </label>
+        </div>
+        <div class="custom-theme-status" aria-label="커스텀 테마 상태">
+          <span>커스텀 테마</span>
+          <strong>Persona 4 / TV World</strong>
+          <small>설정에서 전환 가능</small>
         </div>
         <button><svg aria-hidden="true"><use href="#i-logout"/></svg><span>로그아웃</span></button>
       </div>
