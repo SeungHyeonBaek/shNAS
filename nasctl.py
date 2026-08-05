@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline operational contracts for myNAS.
+"""Offline operational contracts for shNAS.
 
 This module deliberately contains no server, crypto, or device control plane.  It
 provides durable local filesystem and SQLite state transitions used by later
@@ -82,7 +82,7 @@ def _backup_key(keyring, version):
 def _derive_snapshot_key(kek, snapshot_id):
     if not isinstance(kek, (bytes, bytearray)) or len(kek) < 32:
         raise ValueError("invalid-injected-kek")
-    return hmac.new(bytes(kek), b"mynas-backup-v1\x00" + snapshot_id.encode("ascii"),
+    return hmac.new(bytes(kek), b"shnas-backup-v1\x00" + snapshot_id.encode("ascii"),
                     hashlib.sha256).digest()
 
 
@@ -111,7 +111,7 @@ class BackupTarget:
 
     def __init__(self, location, headers=None, timeout=15, ssl_context=None):
         parsed = urlparse(str(location))
-        if parsed.scheme not in ("", "file", "https"):
+        if parsed.scheme not in ("", "file", "disk", "https"):
             raise ValueError("backup-target-must-be-local-or-https")
         if parsed.scheme == "https" and ssl_context is not None and ssl_context.verify_mode == ssl.CERT_NONE:
             raise ValueError("backup-target-requires-tls-verification")
@@ -120,7 +120,7 @@ class BackupTarget:
         self.location, self.headers, self.timeout = str(location), dict(headers or {}), timeout
         self.ssl_context = ssl_context
         self.remote = parsed.scheme == "https"
-        self.root = Path(parsed.path if parsed.scheme == "file" else location) if not self.remote else None
+        self.root = Path(parsed.path if parsed.scheme in ("file", "disk") else location) if not self.remote else None
         if not self.remote:
             self.root.mkdir(parents=True, exist_ok=True)
 
@@ -185,6 +185,282 @@ class BackupTarget:
         if len(payload) > limit:
             raise ValueError("backup-object-too-large")
         return payload
+SMB_GROUP = os.environ.get("NAS_SMB_GROUP", "shnas")
+SMB_GID = int(os.environ.get("NAS_SMB_GID", "1000"))
+SMB_UID_BASE = int(os.environ.get("NAS_SMB_UID_BASE", "3000"))
+SMB_UID_SPAN = int(os.environ.get("NAS_SMB_UID_SPAN", "60000"))
+
+
+IDENTITY_SCHEMA = 2
+IDENTITY_FILE = "identities.json"
+
+
+def smb_uid(user_id, mappings=None):
+    """Resolve the POSIX uid for an account id.
+
+    A uid that is already recorded in the identity ledger is authoritative: files on
+    disk and the Samba passdb are already built around it, so re-deriving one would
+    orphan data.  Only genuinely new accounts fall back to the derived value.
+    """
+    if not isinstance(user_id, str) or not user_id:
+        raise ValueError("invalid-account-id")
+    for mapping in (mappings or {}).values():
+        if mapping.get("id") == user_id and isinstance(mapping.get("uid"), int):
+            return mapping["uid"]
+    digest = hashlib.sha256(("shnas-smb-uid\0" + user_id).encode()).digest()
+    return SMB_UID_BASE + int.from_bytes(digest[:4], "big") % SMB_UID_SPAN
+
+
+def project_id(user_id, mappings=None):
+    """Resolve the XFS project id for an account id, preferring the recorded value."""
+    if not isinstance(user_id, str) or not user_id:
+        raise ValueError("invalid-account-id")
+    for mapping in (mappings or {}).values():
+        if mapping.get("id") == user_id and isinstance(mapping.get("project_id"), int):
+            return mapping["project_id"]
+    digest = hashlib.sha256(("shnas-project-id\0" + user_id).encode()).digest()
+    return 1 + int.from_bytes(digest[:4], "big") % (2 ** 31 - 1)
+
+
+def _identity_path(state_root):
+    return Path(state_root) / IDENTITY_FILE
+
+
+def read_identities(state_root):
+    """Load the identity ledger, tolerating a first run with no file yet."""
+    try:
+        with open(_identity_path(state_root), encoding="utf-8") as reader:
+            record = json.load(reader)
+    except FileNotFoundError:
+        return {"mappings": {}, "schema": IDENTITY_SCHEMA}
+    if not isinstance(record, dict) or not isinstance(record.get("mappings"), dict):
+        raise ValueError("invalid-identity-ledger")
+    if record.get("schema") != IDENTITY_SCHEMA:
+        raise ValueError("unsupported-identity-schema")
+    return record
+
+
+def write_identities(state_root, record):
+    """Persist the identity ledger atomically so a crash cannot truncate it."""
+    path = _identity_path(state_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".new", dir=path.parent)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as writer:
+            json.dump(record, writer, sort_keys=True, separators=(",", ":"))
+            writer.flush()
+            os.fsync(writer.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+        _fsync_dir(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return record
+
+
+def smb_accounts(connection, mappings=None):
+    """List the accounts that should exist inside the Samba container."""
+    rows = connection.execute(
+        "SELECT id,username,state FROM users WHERE state IN ('active','password_change_required') "
+        "ORDER BY username").fetchall()
+    accounts = []
+    for row in rows:
+        name = row["username"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,31}", name.lower()):
+            continue
+        accounts.append({"id": row["id"], "username": name.lower(),
+                         "uid": smb_uid(row["id"], mappings)})
+    return accounts
+
+
+def render_smb_environment(accounts, secrets_by_username):
+    """Render the declarative ACCOUNT_/UID_/GROUPS_ lines the Samba image consumes."""
+    lines = ["GROUP_%s=%d" % (SMB_GROUP, SMB_GID)]
+    for account in accounts:
+        name = account["username"]
+        secret = secrets_by_username.get(name)
+        if not secret:
+            continue
+        if "\n" in secret or "\r" in secret:
+            raise ValueError("invalid-smb-secret")
+        lines.append("ACCOUNT_%s=%s" % (name, secret))
+        lines.append("UID_%s=%d" % (name, account["uid"]))
+        lines.append("GROUPS_%s=%s" % (name, SMB_GROUP))
+    return "\n".join(lines) + "\n"
+
+
+def reconcile_smb_ownership(root, accounts, chown=None):
+    """Point each home directory at its derived uid and the shared group."""
+    chown = chown or os.chown
+    root = Path(root)
+    applied = []
+    for account in accounts:
+        home = root / "homes" / account["id"]
+        if not home.is_dir() or home.is_symlink():
+            continue
+        chown(home, account["uid"], SMB_GID)
+        for entry in home.rglob("*"):
+            if entry.is_symlink():
+                continue
+            chown(entry, account["uid"], SMB_GID)
+        applied.append(account["username"])
+    shared = root / "shared"
+    if shared.is_dir() and not shared.is_symlink():
+        chown(shared, SMB_GID, SMB_GID)
+    return applied
+
+
+def ensure_cooperative_access(root, accounts, chmod=None):
+    """Grant the shared group access to each home before ownership moves off uid 1000.
+
+    The web container runs as the group owner rather than as the account, so a home
+    left at mode 700 would lock the application out the moment the uid changes.
+    """
+    chmod = chmod or os.chmod
+    root = Path(root)
+    adjusted = []
+    for account in accounts:
+        home = root / "homes" / account["id"]
+        if not home.is_dir() or home.is_symlink():
+            continue
+        for entry in [home] + [path for path in home.rglob("*") if not path.is_symlink()]:
+            mode = stat.S_IMODE(entry.stat().st_mode)
+            wanted = mode | 0o060 | (0o010 if entry.is_dir() else 0)
+            if wanted != mode:
+                chmod(entry, wanted)
+                adjusted.append(str(entry))
+    return adjusted
+
+
+def _open_state_database(data_root):
+    path = Path(data_root) / ".shnas.db"
+    connection = sqlite3.connect(str(path))
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def sync_identities(data_root, state_root):
+    """Record a uid and project id for every account that does not have one yet.
+
+    Existing entries are never rewritten.  A uid change would orphan every file the
+    account already owns, so new accounts are added and the rest are left intact.
+    If the old account id has disappeared and its old home is gone, a same-name
+    account recreation is safe to rebind to the existing uid/project identity.
+    """
+    record = read_identities(state_root)
+    mappings = dict(record["mappings"])
+    connection = _open_state_database(data_root)
+    try:
+        rows = connection.execute("SELECT id,username,state FROM users ORDER BY username").fetchall()
+    finally:
+        connection.close()
+    current_ids = {row["id"] for row in rows}
+    added = []
+    rebound = []
+    for row in rows:
+        name = row["username"].lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,31}", name):
+            continue
+        existing = mappings.get(name)
+        if existing and existing.get("id") == row["id"]:
+            continue
+        if existing:
+            old_id = existing.get("id")
+            old_home = Path(data_root) / "homes" / str(old_id)
+            if old_id not in current_ids and not old_home.exists():
+                mappings[name] = {
+                    "id": row["id"],
+                    "uid": existing.get("uid", smb_uid(row["id"], mappings)),
+                    "project_id": existing.get("project_id", project_id(row["id"], mappings)),
+                }
+                rebound.append(name)
+                continue
+            raise ValueError("identity-username-reused")
+        mappings[name] = {"id": row["id"], "uid": smb_uid(row["id"], mappings),
+                          "project_id": project_id(row["id"], mappings)}
+        added.append(name)
+    if added or rebound:
+        write_identities(state_root, {"mappings": mappings, "schema": IDENTITY_SCHEMA})
+    return {"synchronized": True, "added": added, "rebound": rebound}
+
+
+def reconcile_identities(data_root, state_root, container=None, runner=None):
+    """Align home-directory ownership with the recorded uid for each active account."""
+    record = read_identities(state_root)
+    connection = _open_state_database(data_root)
+    try:
+        accounts = smb_accounts(connection, record["mappings"])
+    finally:
+        connection.close()
+    # Group access must land before ownership moves, or the application loses its
+    # only path into a home the instant the uid changes.
+    relaxed = ensure_cooperative_access(data_root, accounts)
+    applied = reconcile_smb_ownership(data_root, accounts)
+    return {"reconciled": True, "accounts": applied, "relaxed": len(relaxed)}
+
+
+def reconcile_quotas(data_root, state_root, runner=None):
+    """Apply each account's DB quota to its XFS project and report observed usage."""
+    runner = runner or subprocess.run
+    record = read_identities(state_root)
+    # Project quotas need an XFS mount with prjquota enabled. The deployment can sit
+    # on plain ext4, where enforcement is simply unavailable; say so once instead of
+    # failing the timer every minute or pretending the limits were applied.
+    if not _project_quota_supported(data_root, runner):
+        return {"mount": str(data_root), "quotas": {}, "reconciled": False,
+                "skipped": "project-quota-unsupported"}
+    connection = _open_state_database(data_root)
+    try:
+        rows = connection.execute(
+            "SELECT id,username,state,quota_bytes FROM users ORDER BY username").fetchall()
+    finally:
+        connection.close()
+    data_root = Path(data_root)
+    quotas = {}
+    for row in rows:
+        name = row["username"].lower()
+        mapping = record["mappings"].get(name)
+        if not mapping or mapping.get("id") != row["id"]:
+            continue
+        home = data_root / "homes" / row["id"]
+        if not home.is_dir() or home.is_symlink():
+            continue
+        identifier = mapping["project_id"]
+        limit = int(row["quota_bytes"]) if row["state"] != "retired" else 0
+        _run_quota_command(runner, ["project", "-s", "-p", str(home), str(identifier)], data_root)
+        _run_quota_command(runner, ["limit", "-p", "bhard=" + str(limit), str(identifier)], data_root)
+        quotas[name] = {"hard_bytes": limit, "project_id": identifier}
+    return {"mount": str(data_root), "quotas": quotas, "reconciled": True}
+
+
+def _run_quota_command(runner, arguments, mount):
+    """Run one xfs_quota subcommand against a mount, failing loudly on setup errors."""
+    command = ["xfs_quota", "-x", "-c", " ".join(arguments), str(mount)]
+    try:
+        completed = runner(command, check=False, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as error:
+        raise RuntimeError("quota-tool-unavailable") from error
+    # xfs_quota reports setup failures on stderr while still exiting 0, so a silent
+    # no-op would otherwise look like a successfully applied quota.
+    output = (completed.stderr or "") + (completed.stdout or "")
+    if completed.returncode != 0 or "xfs_quota:" in output:
+        raise RuntimeError("quota-command-failed: " + " ".join(output.split())[:200])
+    return completed.stdout
+
+
+def _project_quota_supported(data_root, runner):
+    """Whether the mount holding data_root can enforce XFS project quotas."""
+    try:
+        _run_quota_command(runner, ["print"], data_root)
+    except RuntimeError:
+        return False
+    except OSError:
+        return False
+    return True
+
+
 MAINTENANCE_SERVICES = (
     "web", "webdav", "samba", "worker", "media-worker", "archive-dedup-worker",
 )
@@ -195,7 +471,8 @@ MAINTENANCE_WRITERS = MAINTENANCE_SERVICES
 class MaintenanceFence:
     """Deployment-owned exclusive maintenance proof; never a worker lease."""
 
-    def __init__(self, path, owner, process_probe, now=None, ttl=MAINTENANCE_TTL):
+    def __init__(self, path, owner, process_probe, now=None, ttl=MAINTENANCE_TTL,
+                 on_release=None):
         self.path = Path(path)
         self.owner = owner
         self.process_probe = process_probe
@@ -203,6 +480,7 @@ class MaintenanceFence:
         self.ttl = ttl
         self.fd = None
         self.proof = None
+        self.on_release = on_release if callable(on_release) else None
 
     def acquire(self):
         if (not isinstance(self.owner, str) or not self.owner or len(self.owner) > 128 or
@@ -243,8 +521,16 @@ class MaintenanceFence:
         return self.proof
     def renew(self):
         """Renew this deployment-owned proof after confirming every writer is quiescent."""
-        self.assert_quiescent()
+        if self.fd is None or self.proof is None:
+            return self.assert_quiescent()
         now = int(self.now())
+        # Backup and restore call renew for each copied file/chunk. Re-running a
+        # Docker inventory command for every small chunk makes a large repository
+        # spend most of its time in the CLI. The proof is checked at acquisition
+        # and again before its expiry window; small test TTLs always re-check.
+        if self.ttl > 10 and now < self.proof["expires"] - self.ttl // 3:
+            return self.proof
+        self.assert_quiescent()
         self.proof["expires"] = now + self.ttl
         os.ftruncate(self.fd, 0)
         os.lseek(self.fd, 0, os.SEEK_SET)
@@ -260,16 +546,23 @@ class MaintenanceFence:
             os.close(self.fd)
             self.fd = None
             self.proof = None
+        callback = self.on_release
+        self.on_release = None
+        if callback is not None:
+            callback()
 
     def __enter__(self):
-        return self.acquire()
+        # orchestrate_maintenance() returns an already acquired fence. Make the
+        # context-manager form idempotent so it cannot lock the same proof twice.
+        return self if self.fd is not None and self.proof is not None else self.acquire()
 
     def __exit__(self, *_):
         self.release()
 
 
-def maintenance_fence(path, owner, process_probe, now=None, ttl=MAINTENANCE_TTL):
-    return MaintenanceFence(path, owner, process_probe, now, ttl)
+def maintenance_fence(path, owner, process_probe, now=None, ttl=MAINTENANCE_TTL,
+                      on_release=None):
+    return MaintenanceFence(path, owner, process_probe, now, ttl, on_release)
 
 class ComposeMaintenanceAdapter:
     """Deployment-orchestration adapter for stopping and probing every writer."""
@@ -310,11 +603,11 @@ class ComposeMaintenanceAdapter:
         writer_ids = {}
         for service in MAINTENANCE_WRITERS:
             ids = self._container_ids(
-                project_label, "com.docker.compose.service=" + service, "com.mynas.writer=true")
+                project_label, "com.docker.compose.service=" + service, "com.shnas.writer=true")
             if len(ids) != 1:
                 raise PermissionError("maintenance-writer-inventory:" + service)
             writer_ids[service] = ids[0]
-        labelled = set(self._container_ids(project_label, "com.mynas.writer=true"))
+        labelled = set(self._container_ids(project_label, "com.shnas.writer=true"))
         if labelled != set(writer_ids.values()):
             raise PermissionError("maintenance-writer-inventory:unexpected")
         return writer_ids
@@ -331,15 +624,42 @@ class ComposeMaintenanceAdapter:
 
     def stop_writers(self):
         self.writer_ids = self._writer_ids()
-        result = self._run("stop", *MAINTENANCE_WRITERS)
+        try:
+            result = self._run("stop", *MAINTENANCE_WRITERS)
+            if result.returncode:
+                raise RuntimeError("maintenance-stop-failed")
+            current = self._writer_ids()
+            if current != self.writer_ids:
+                raise PermissionError("maintenance-writer-inventory:changed")
+            for service, container_id in current.items():
+                if self._running(container_id):
+                    raise PermissionError("maintenance-writer-live:" + service)
+            return self
+        except Exception as error:
+            # Compose can stop a prefix of the services before returning an
+            # error. Restore the exact inventory before handing the failure back.
+            try:
+                self.start_writers()
+            except Exception as recovery_error:
+                raise RuntimeError("maintenance-recovery-failed") from recovery_error
+            raise
+
+    def start_writers(self):
+        """Start the same writer containers that were stopped for maintenance."""
+        if not isinstance(self.writer_ids, dict):
+            return self
+        current = self._writer_ids()
+        if current != self.writer_ids:
+            raise PermissionError("maintenance-writer-inventory:changed")
+        result = self._run("start", *MAINTENANCE_WRITERS)
         if result.returncode:
-            raise RuntimeError("maintenance-stop-failed")
+            raise RuntimeError("maintenance-start-failed")
         current = self._writer_ids()
         if current != self.writer_ids:
             raise PermissionError("maintenance-writer-inventory:changed")
         for service, container_id in current.items():
-            if self._running(container_id):
-                raise PermissionError("maintenance-writer-live:" + service)
+            if not self._running(container_id):
+                raise RuntimeError("maintenance-writer-not-running:" + service)
         return self
 
     def process_probe(self, service):
@@ -357,7 +677,8 @@ def orchestrate_maintenance(root, owner, adapter=None, now=None, ttl=MAINTENANCE
     if not isinstance(adapter, ComposeMaintenanceAdapter):
         raise ValueError("invalid-maintenance-adapter")
     adapter.stop_writers()
-    fence = maintenance_fence(_maintenance_path(root), owner, adapter.process_probe, now, ttl)
+    fence = maintenance_fence(_maintenance_path(root), owner, adapter.process_probe, now, ttl,
+                              on_release=adapter.start_writers)
     try:
         return fence.acquire()
     except Exception:
@@ -373,7 +694,7 @@ def _require_maintenance(fence):
 
 def _maintenance_path(root):
     authority = os.environ.get("NAS_MAINTENANCE_AUTHORITY")
-    return Path(authority) / "proof.lock" if authority else Path(root).resolve().parent / ".mynas-maintenance.lock"
+    return Path(authority) / "proof.lock" if authority else Path(root).resolve().parent / ".shnas-maintenance.lock"
 
 
 def _source_fence(root):
@@ -412,7 +733,14 @@ def _snapshot_files(root, staging):
             yield relative, copied
 
 def _read_authenticated_manifest(target, snapshot_id, keyring):
-    wrapped = json.loads(target.get("manifests/" + snapshot_id))
+    try:
+        wrapped = json.loads(target.get("manifests/" + snapshot_id))
+    except OSError as error:
+        raise ValueError("backup-manifest-missing") from error
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+        raise ValueError("backup-manifest-corrupt") from error
+    if not isinstance(wrapped, dict):
+        raise ValueError("backup-manifest-corrupt")
     version = wrapped.get("key_version")
     key = _backup_key(keyring, version)
     format_version = wrapped.get("format_version", 1)
@@ -449,7 +777,7 @@ def create_backup(source, target, keyring, active_key_version, kek, snapshot_id=
 
     target = target if isinstance(target, BackupTarget) else BackupTarget(target)
 
-    with tempfile.TemporaryDirectory(prefix="mynas-backup-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="shnas-backup-") as temporary:
         fenced()
         files = list(_snapshot_files(source, Path(temporary)))
         inventory = []
@@ -501,7 +829,7 @@ def _restore_candidate(destination, candidate_name):
     """Return a validated, sibling-only restore staging path."""
     if (not isinstance(candidate_name, str) or Path(candidate_name).is_absolute() or
             Path(candidate_name).name != candidate_name or
-            not re.fullmatch(r"\.mynas-restore-candidate(?:-[0-9a-f]{32})?", candidate_name)):
+            not re.fullmatch(r"\.shnas-restore-candidate(?:-[0-9a-f]{32})?", candidate_name)):
         raise ValueError("invalid-restore-candidate")
     candidate = destination.parent / candidate_name
     if candidate.parent != destination.parent or candidate == destination:
@@ -521,11 +849,14 @@ def _remove_restore_candidate(candidate):
 
 
 def restore_backup(target, snapshot_id, destination, keyring, kek, maintenance_path=None,
-                   owner=None, process_probe=None, candidate_name=None, maintenance=None):
+                   owner=None, process_probe=None, candidate_name=None, maintenance=None,
+                   verify_only=False):
     """Verify every authenticated chunk into a sibling candidate, then cut over."""
     _require_backup_crypto()
     if not isinstance(snapshot_id, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", snapshot_id):
         raise ValueError("invalid-snapshot-id")
+    if not isinstance(verify_only, bool):
+        raise ValueError("invalid-restore-mode")
     target = target if isinstance(target, BackupTarget) else BackupTarget(target)
     manifest = _read_authenticated_manifest(target, snapshot_id, keyring)
     format_version = manifest["version"]
@@ -538,7 +869,7 @@ def restore_backup(target, snapshot_id, destination, keyring, kek, maintenance_p
     destination = Path(destination).resolve()
     if candidate_name is not None:
         raise ValueError("invalid-restore-candidate")
-    candidate = _restore_candidate(destination, ".mynas-restore-candidate-" + uuid.uuid4().hex)
+    candidate = _restore_candidate(destination, ".shnas-restore-candidate-" + uuid.uuid4().hex)
     owns_maintenance = maintenance is None
     if owns_maintenance:
         maintenance = MaintenanceFence(maintenance_path or _maintenance_path(destination), owner,
@@ -566,7 +897,16 @@ def restore_backup(target, snapshot_id, destination, keyring, kek, maintenance_p
                             raise ValueError("invalid-backup-chunk")
                         name = ("chunks/" + kek_generation + "/" + digest if format_version >= 2
                                 else "chunks/" + digest)
-                        envelope = json.loads(target.get(name))
+                        # A damaged object is a corrupt backup, not a decoding accident:
+                        # report it as such so the caller can act on it.
+                        try:
+                            envelope = json.loads(target.get(name))
+                        except OSError as error:
+                            raise ValueError("backup-chunk-missing") from error
+                        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                            raise ValueError("backup-chunk-corrupt") from error
+                        if not isinstance(envelope, dict):
+                            raise ValueError("backup-chunk-corrupt")
                         aad_data = {"v": format_version, "type": "chunk", "hash": digest}
                         if format_version >= 2:
                             aad_data["generation"] = kek_generation
@@ -579,6 +919,9 @@ def restore_backup(target, snapshot_id, destination, keyring, kek, maintenance_p
             if hashlib.sha256(_canonical(manifest["files"])).hexdigest() != manifest.get("inventory_hash"):
                 raise ValueError("backup-manifest-hash-mismatch")
             fsync_tree(candidate)
+            if verify_only:
+                _remove_restore_candidate(candidate)
+                return "verified"
             return _restore_cutover_locked(destination, candidate, maintenance)
         except Exception:
             _remove_restore_candidate(candidate)
@@ -592,7 +935,7 @@ def restore_backup(target, snapshot_id, destination, keyring, kek, maintenance_p
 AEAD_ALGORITHM = "AES-256-GCM"
 AEAD_NONCE_BYTES = 12
 AEAD_TAG_BYTES = 16
-JOURNAL_PREFIX = ".mynas-restore-"
+JOURNAL_PREFIX = ".shnas-restore-"
 JOURNAL_SUFFIX = ".json"
 
 
@@ -1145,16 +1488,6 @@ def run_notification_event_worker_once(connection, owner, transport=None, now=No
 
 
 
-def prepare_notification_jobs(connection):
-    """Reject the retired alternate queue; server notification events are canonical."""
-    raise RuntimeError("alternate-notification-runtime-disabled")
-
-
-def enqueue_notification_job(connection, delivery_key, config, message, now=None):
-    """Reject producers targeting the retired alternate notification queue."""
-    raise RuntimeError("alternate-notification-runtime-disabled")
-
-
 def _notification_request(url, payload, timeout):
     request = urllib.request.Request(url, json.dumps(payload, separators=(",", ":")).encode(),
                                      {"Content-Type": "application/json"}, method="POST")
@@ -1181,19 +1514,6 @@ def dispatch_notification(config, message, timeout=10):
     return "sent"
 
 
-def run_notification_worker_once(connection, owner, transport=dispatch_notification, now=None, ttl=60):
-    """Reject execution of the retired alternate notification queue."""
-    raise RuntimeError("alternate-notification-runtime-disabled")
-
-
-def heartbeat_notification_job(connection, delivery_key, owner, fence, now=None, ttl=60):
-    """Reject lease operations on the retired alternate notification queue."""
-    raise RuntimeError("alternate-notification-runtime-disabled")
-
-
-def recover_notification_jobs(connection, now=None):
-    """Reject recovery of the retired alternate notification queue."""
-    raise RuntimeError("alternate-notification-runtime-disabled")
 ARCHIVE_CHUNK_BYTES = 1024 * 1024
 ARCHIVE_MAX_MEMBERS = 10000
 ARCHIVE_MAX_BYTES = 1024 * 1024 * 1024
@@ -1461,6 +1781,52 @@ def _fd_hash(fd, offset=0, length=None):
     return digest.hexdigest()
 
 
+HEIF_WORKER_SUFFIXES = (".heic", ".heif")
+
+
+def _decode_heif_source(source_fd, source_path):
+    """Turn a HEIF still into a JPEG file descriptor ffmpeg can read.
+
+    ffmpeg 6.1 ships no HEIF container demuxer, so an iPhone photo has to pass
+    through libheif first. Returns (fd, workspace) where both are None when the
+    source is not HEIF and the original descriptor should be used as is.
+    """
+    if not source_path.lower().endswith(HEIF_WORKER_SUFFIXES):
+        return None, None
+    workspace = tempfile.mkdtemp(prefix="heif-")
+    try:
+        produced = os.path.join(workspace, "frame.jpg")
+        for tool in ("heif-dec", "heif-convert"):
+            try:
+                result = subprocess.run(
+                    [tool, "-q", "88", "/proc/self/fd/" + str(source_fd), produced],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE, timeout=60, pass_fds=(source_fd,))
+            except FileNotFoundError:
+                continue
+            except subprocess.TimeoutExpired:
+                break
+            finally:
+                os.lseek(source_fd, 0, os.SEEK_SET)
+            if result.returncode != 0:
+                continue
+            # A multi-image file makes heif-dec append an index, so the real output
+            # name is discovered rather than assumed.
+            candidate = produced if os.path.isfile(produced) else None
+            if candidate is None:
+                siblings = sorted(os.path.join(workspace, name)
+                                  for name in os.listdir(workspace))
+                candidate = next((name for name in siblings
+                                  if os.path.isfile(name) and os.path.getsize(name)), None)
+            if candidate and os.path.getsize(candidate):
+                return os.open(candidate, os.O_RDONLY), workspace
+        shutil.rmtree(workspace, ignore_errors=True)
+        raise ValueError("heif-decode-failed")
+    except Exception:
+        shutil.rmtree(workspace, ignore_errors=True)
+        raise
+
+
 def _archive_members_fd(fd, archive_name, max_members, max_bytes):
     result, total, names = [], 0, set()
     kind = _archive_format(archive_name)
@@ -1637,7 +2003,7 @@ def find_duplicates(root, owner_for_path=None, scope_for_path=None):
 def probe_dedup(path):
     directory = Path(path) if Path(path).is_dir() else Path(path).parent
     try:
-        with tempfile.TemporaryDirectory(prefix=".mynas-dedup-probe-", dir=directory) as temporary:
+        with tempfile.TemporaryDirectory(prefix=".shnas-dedup-probe-", dir=directory) as temporary:
             first, second = Path(temporary) / "a", Path(temporary) / "b"
             first.write_bytes(b"x" * 4096); second.write_bytes(b"x" * 4096)
             source_fd, _ = _open_regular(first)
@@ -1927,17 +2293,32 @@ def _media_descriptor_path(root, value):
 
 def dispatch_media_derivative_job(payload, fence):
     """Generate a bounded JPEG through retained source and artifact-root descriptors."""
-    required = {"v", "submitter_id", "scope", "source", "derivative_id", "artifact", "preset"}
+    required = {"v", "submitter_id", "scope", "source", "derivative_id", "artifact", "preset",
+                "source_bytes", "source_sha256"}
     if not isinstance(payload, dict) or set(payload) != required or payload.get("v") != 1:
         raise ValueError("invalid-media-job")
     submitter, scope, derivative_id = payload["submitter_id"], payload["scope"], payload["derivative_id"]
+    team = isinstance(scope, str) and re.fullmatch(r"team:[0-9a-f-]{36}", scope)
     if (not isinstance(submitter, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", submitter) or
-            scope not in ("home", "shared") or not isinstance(derivative_id, str) or
+            (scope not in ("home", "shared") and not team) or not isinstance(derivative_id, str) or
             not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", derivative_id) or
             payload.get("preset") not in ("thumbnail", "preview")):
         raise ValueError("invalid-media-job")
-    source_prefix = "homes/" + submitter + "/" if scope == "home" else "shared/"
-    artifact_prefix = "homes/" + submitter + "/derivatives/" if scope == "home" else "shared/derivatives/"
+    source_bytes, source_sha256 = payload["source_bytes"], payload["source_sha256"]
+    if (not isinstance(source_bytes, int) or isinstance(source_bytes, bool) or source_bytes < 0 or
+            not isinstance(source_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", source_sha256)):
+        raise ValueError("invalid-media-job")
+    # A team scope stores its files under teams/<folder-id>/ and keeps artifacts alongside.
+    if team:
+        folder = scope[5:]
+        source_prefix = "teams/" + folder + "/"
+        artifact_prefix = "teams/" + folder + "/derivatives/"
+    elif scope == "home":
+        source_prefix = "homes/" + submitter + "/"
+        artifact_prefix = "homes/" + submitter + "/derivatives/"
+    else:
+        source_prefix = "shared/"
+        artifact_prefix = "shared/derivatives/"
     expected_artifact = artifact_prefix + derivative_id + ".jpg"
     if not isinstance(payload["source"], str) or not payload["source"].startswith(source_prefix):
         raise ValueError("media-source-owner-mismatch")
@@ -1956,6 +2337,13 @@ def dispatch_media_derivative_job(payload, fence):
         source_info = os.fstat(source_fd)
         if not stat.S_ISREG(source_info.st_mode) or source_info.st_size > 2 * 1024 ** 3:
             raise ValueError("invalid-media-source")
+        try:
+            # _fd_hash walks the shared offset, so restore it before ffmpeg reads the same fd.
+            observed_digest = _fd_hash(source_fd)
+        finally:
+            os.lseek(source_fd, 0, os.SEEK_SET)
+        if source_info.st_size != source_bytes or observed_digest != source_sha256:
+            raise ValueError("media-source-identity-mismatch")
         source_fingerprint = _fd_fingerprint(source_fd)
         artifact_parent_fd, artifact_name = _open_archive_relative_parent(
             artifact_root_fd, payload["artifact"])
@@ -1966,7 +2354,12 @@ def dispatch_media_derivative_job(payload, fence):
             existing_fd = None
         if existing_fd is not None:
             try:
-                if os.pread(existing_fd, 3, 0) != b"\xff\xd8\xff":
+                existing = os.fstat(existing_fd)
+                # A reused artifact must satisfy the same bounds as a freshly generated one.
+                if (not stat.S_ISREG(existing.st_mode) or existing.st_size <= 4 or
+                        existing.st_size > 25 * 1024 ** 2 or
+                        os.pread(existing_fd, 3, 0) != b"\xff\xd8\xff" or
+                        os.pread(existing_fd, 2, existing.st_size - 2) != b"\xff\xd9"):
                     raise ValueError("invalid-media-artifact")
             finally:
                 os.close(existing_fd)
@@ -1977,15 +2370,25 @@ def dispatch_media_derivative_job(payload, fence):
         try:
             limit = "320" if payload["preset"] == "thumbnail" else "1280"
             tool = os.environ.get("NAS_MEDIA_TOOL", "ffmpeg")
-            command = [tool, "-nostdin", "-v", "error", "-y",
-                       "-i", "/proc/self/fd/" + str(source_fd), "-map", "0:v:0",
-                       "-frames:v", "1", "-vf",
-                       "scale=" + limit + ":" + limit + ":force_original_aspect_ratio=decrease",
-                       "-c:v", "mjpeg", "-q:v", "3", "-f", "image2",
-                       "/proc/self/fd/" + str(output_fd)]
-            subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.PIPE, timeout=120, check=True,
-                           pass_fds=(source_fd, output_fd))
+            # ffmpeg has no HEIF container demuxer, so an iPhone photo is decoded by
+            # libheif first and only then handed to the scaler.
+            decode_fd, decode_workspace = _decode_heif_source(source_fd, payload["source"])
+            read_fd = decode_fd if decode_fd is not None else source_fd
+            try:
+                command = [tool, "-nostdin", "-v", "error", "-y",
+                           "-i", "/proc/self/fd/" + str(read_fd), "-map", "0:v:0",
+                           "-frames:v", "1", "-vf",
+                           "scale=" + limit + ":" + limit + ":force_original_aspect_ratio=decrease",
+                           "-c:v", "mjpeg", "-q:v", "3", "-f", "image2",
+                           "/proc/self/fd/" + str(output_fd)]
+                subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, timeout=120, check=True,
+                               pass_fds=(read_fd, output_fd))
+            finally:
+                if decode_fd is not None:
+                    os.close(decode_fd)
+                if decode_workspace is not None:
+                    shutil.rmtree(decode_workspace, ignore_errors=True)
             os.fsync(output_fd)
         finally:
             os.close(output_fd)
@@ -2048,14 +2451,23 @@ def run_media_worker_once(connection, owner, dispatch=dispatch_media_derivative_
                                             now=int(time.time())) else "lost"
 
 
-def media_worker_loop(database, owner, poll_seconds=30):
+def media_worker_loop(database, owner, poll_seconds=30, batch=64):
+    """Drain the queue before sleeping so a folder of photos does not take an hour.
+
+    `run_media_worker_once` handles a single job, so polling once per interval made
+    thumbnail latency scale with the number of pending files.
+    """
     if not isinstance(poll_seconds, int) or not 1 <= poll_seconds <= 300:
         raise ValueError("invalid-worker-poll")
+    if not isinstance(batch, int) or not 1 <= batch <= 1024:
+        raise ValueError("invalid-worker-batch")
     while True:
         connection = sqlite3.connect(database)
         connection.row_factory = sqlite3.Row
         try:
-            run_media_worker_once(connection, owner)
+            for _ in range(batch):
+                if run_media_worker_once(connection, owner) is None:
+                    break
         finally:
             connection.close()
         time.sleep(poll_seconds)
@@ -2158,9 +2570,37 @@ def dispatch_backup_job(payload, fence=None, maintenance=None):
         raise PermissionError("fenced-job-required")
     # Queue leases prove only job ownership. They cannot authorize storage writes.
     _require_maintenance(maintenance)
+    heartbeat = (lambda: True) if isinstance(fence, MaintenanceFence) else fence
     return create_backup(payload["source"], payload["target"], keyring, version,
                          _backup_secret(payload.get("kek_env")),
-                         payload.get("snapshot_id"), maintenance=maintenance, heartbeat=fence)
+                         payload.get("snapshot_id"), maintenance=maintenance, heartbeat=heartbeat)
+
+
+def dispatch_restore_request(payload, root, maintenance=None):
+    """Restore or verify one controller-owned request using environment key refs."""
+    if not isinstance(payload, dict) or set(payload) - {
+            "target", "snapshot_id", "keyring_env", "kek_env", "mode"}:
+        raise ValueError("invalid-restore-request")
+    target = payload.get("target")
+    snapshot_id = payload.get("snapshot_id")
+    mode = payload.get("mode", "restore")
+    if (not isinstance(target, str) or not isinstance(snapshot_id, str) or
+            not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", snapshot_id) or
+            mode not in ("restore", "verify")):
+        raise ValueError("invalid-restore-request")
+    if (payload.get("keyring_env") != os.environ.get("NAS_BACKUP_KEYRING_ENV") or
+            payload.get("kek_env") != os.environ.get("NAS_BACKUP_KEK_ENV")):
+        raise ValueError("invalid-backup-secret-ref")
+    try:
+        keyring_data = json.loads(_backup_secret(payload.get("keyring_env")))
+        keyring = {int(key_version): _unb64(value)
+                   for key_version, value in keyring_data.items()}
+    except (ValueError, TypeError, json.JSONDecodeError) as error:
+        raise ValueError("invalid-backup-keyring") from error
+    kek = _backup_secret(payload.get("kek_env"))
+    _require_maintenance(maintenance)
+    return restore_backup(target, snapshot_id, root, keyring, kek,
+                          maintenance=maintenance, verify_only=(mode == "verify"))
 
 
 def run_backup_worker_once(connection, owner, dispatch=dispatch_backup_job, now=None, ttl=3600,
@@ -2194,6 +2634,50 @@ def run_backup_worker_once(connection, owner, dispatch=dispatch_backup_job, now=
     return "succeeded" if complete_worker_job(connection, row["id"], owner, fence) else "lost"
 
 
+def recover_restore_requests(connection, now=None):
+    """Return interrupted controller requests to the queue after a restart."""
+    now = int(time.time() if now is None else now)
+    try:
+        connection.execute(
+            "UPDATE restore_requests SET state='queued',owner=NULL,started=NULL,updated=? "
+            "WHERE state='running'", (now,))
+        connection.commit()
+    except sqlite3.OperationalError:
+        return 0
+    return connection.total_changes
+
+
+def run_restore_request_once(connection, root, owner, maintenance=None, now=None,
+                             dispatch=dispatch_restore_request):
+    """Process one queued restore request under the active maintenance proof."""
+    now = int(time.time() if now is None else now)
+    try:
+        row = connection.execute(
+            "SELECT id,target,snapshot_id,mode,keyring_env,kek_env FROM restore_requests "
+            "WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if not row:
+        return None
+    updated = connection.execute(
+        "UPDATE restore_requests SET state='running',owner=?,started=?,updated=? "
+        "WHERE id=? AND state='queued'", (owner, now, now, row["id"]))
+    connection.commit()
+    if updated.rowcount != 1:
+        return None
+    payload = {key: row[key] for key in ("target", "snapshot_id", "mode", "keyring_env", "kek_env")}
+    try:
+        result = dispatch(payload, root, maintenance)
+        state, detail = "succeeded", str(result or "completed")
+    except Exception as error:
+        state, detail = "failed", str(error)
+    connection.execute(
+        "UPDATE restore_requests SET state=?,detail=?,finished=?,updated=? WHERE id=? AND owner=?",
+        (state, detail[:512], int(time.time()), int(time.time()), row["id"], owner))
+    connection.commit()
+    return state
+
+
 def notification_worker_loop(database, owner, poll_seconds=30):
     if not isinstance(poll_seconds, int) or not 1 <= poll_seconds <= 300:
         raise ValueError("invalid-worker-poll")
@@ -2206,25 +2690,125 @@ def notification_worker_loop(database, owner, poll_seconds=30):
             connection.close()
         time.sleep(poll_seconds)
 
+def due_backup_schedules(connection, now=None):
+    """Schedules whose next run has arrived; the server owns the schema."""
+    now = int(time.time() if now is None else now)
+    tables = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if "backup_schedules" not in tables:
+        return []
+    return [dict(row) for row in connection.execute(
+        "SELECT id,scope,target,interval_seconds,keep_count FROM backup_schedules "
+        "WHERE enabled=1 AND next_run<=? ORDER BY next_run,id", (now,)).fetchall()]
+
+
+def restore_work_pending(connection):
+    try:
+        row = connection.execute(
+            "SELECT 1 FROM restore_requests WHERE state IN ('queued','running') LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return bool(row)
+
+
+def backup_work_pending(connection, now=None):
+    """Return whether the controller needs to enter a writer-quiescent window."""
+    now = int(time.time() if now is None else now)
+    if due_backup_schedules(connection, now):
+        return True
+    if restore_work_pending(connection):
+        return True
+    try:
+        row = connection.execute(
+            "SELECT 1 FROM worker_jobs WHERE worker='backup' AND "
+            "((state='queued' AND retry_at<=? AND attempts<max_attempts) OR "
+            "(state='running' AND lease_expires<=?)) LIMIT 1", (now, now)).fetchone()
+    except sqlite3.OperationalError:
+        # Older or partially migrated databases have no retry columns yet. The
+        # schedule check above remains safe, and migrations will repair the queue.
+        return False
+    return bool(row)
+
+
+def _advance_backup_schedule(connection, schedule, state, detail="", now=None):
+    now = int(time.time() if now is None else now)
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute(
+            "INSERT INTO backup_runs(id,schedule_id,scope,target,state,detail,started,finished) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (str(uuid.uuid4()), schedule["id"], schedule["scope"], schedule["target"],
+             state, str(detail)[:512], now, now))
+        connection.execute(
+            "UPDATE backup_schedules SET last_run=?,last_state=?,next_run=? WHERE id=?",
+            (now, state, now + int(schedule["interval_seconds"]), schedule["id"]))
+        stale = [row[0] for row in connection.execute(
+            "SELECT id FROM backup_runs WHERE schedule_id=? ORDER BY started DESC,id "
+            "LIMIT -1 OFFSET ?", (schedule["id"], int(schedule["keep_count"]))).fetchall()]
+        for old in stale:
+            connection.execute("DELETE FROM backup_runs WHERE id=?", (old,))
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
+def run_due_backup_schedules(connection, root, maintenance=None, now=None, dispatch=None):
+    """Enqueue one backup per due schedule and record the attempt."""
+    dispatch = dispatch or dispatch_backup_job
+    processed = []
+    for schedule in due_backup_schedules(connection, now):
+        payload = {
+            "source": str(root),
+            "target": schedule["target"],
+            "active_key_version": int(os.environ.get("NAS_BACKUP_KEY_VERSION", "1")),
+            "keyring_env": os.environ.get("NAS_BACKUP_KEYRING_ENV"),
+            "kek_env": os.environ.get("NAS_BACKUP_KEK_ENV"),
+        }
+        try:
+            if dispatch is dispatch_backup_job:
+                dispatch(payload, fence=maintenance, maintenance=maintenance)
+            else:
+                dispatch(payload, maintenance=maintenance)
+            state, detail = "succeeded", ""
+        except Exception as error:
+            state, detail = "failed", str(error)
+        _advance_backup_schedule(connection, schedule, state, detail, now)
+        processed.append({"id": schedule["id"], "state": state})
+    return processed
+
+
 def maintenance_controller_loop(database, root, owner, compose_file=None, project=None,
                                 poll_seconds=30):
-    """Own orchestration authority and execute maintenance work in this process."""
+    """Execute backup work while keeping normal writers available when idle."""
     if not isinstance(poll_seconds, int) or not 1 <= poll_seconds <= 300:
         raise ValueError("invalid-worker-poll")
     adapter = ComposeMaintenanceAdapter(
         compose_file or os.environ.get("NAS_COMPOSE_FILE", "compose.yaml"),
         project or os.environ.get("COMPOSE_PROJECT_NAME"))
-    with orchestrate_maintenance(root, owner, adapter) as maintenance:
-        while True:
-            connection = sqlite3.connect(database, timeout=15)
-            connection.row_factory = sqlite3.Row
-            try:
-                run_backup_worker_once(connection, owner, maintenance=maintenance,
-                                       process_probe=adapter.process_probe)
-            finally:
-                connection.close()
-            maintenance.renew()
-            time.sleep(min(poll_seconds, max(1, maintenance.ttl // 3)))
+    while True:
+        connection = sqlite3.connect(database, timeout=15)
+        connection.row_factory = sqlite3.Row
+        try:
+            pending = backup_work_pending(connection)
+        finally:
+            connection.close()
+        if pending:
+            with orchestrate_maintenance(root, owner, adapter) as maintenance:
+                connection = sqlite3.connect(database, timeout=15)
+                connection.row_factory = sqlite3.Row
+                try:
+                    if restore_work_pending(connection):
+                        recover_restore(root, maintenance)
+                        recover_restore_requests(connection)
+                    run_due_backup_schedules(connection, root, maintenance=maintenance)
+                    run_restore_request_once(connection, root, owner, maintenance=maintenance)
+                    run_backup_worker_once(connection, owner, maintenance=maintenance,
+                                           process_probe=adapter.process_probe)
+                finally:
+                    connection.close()
+                maintenance.renew()
+        time.sleep(poll_seconds)
 
 
 def _cli_maintenance(root, owner, compose_file=None, project=None):
@@ -2261,16 +2845,32 @@ if __name__ == "__main__":
         command_parser.add_argument("--owner", default=os.environ.get("NAS_WORKER_ID", command))
         command_parser.add_argument("--compose-file", default=os.environ.get("NAS_COMPOSE_FILE", "compose.yaml"))
         command_parser.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME"))
+    for command in ("sync-identities", "reconcile-identities", "reconcile-quotas"):
+        command_parser = subparsers.add_parser(command)
+        command_parser.add_argument("--data-root", default=os.environ.get("NAS_DATA_ROOT", "/srv/shnas-data"))
+        command_parser.add_argument("--state-root", default=os.environ.get("NAS_STATE_ROOT", "/var/lib/shnas"))
+        if command == "reconcile-identities":
+            command_parser.add_argument("--container", default=os.environ.get("NAS_SAMBA_CONTAINER", "shnas-samba"))
     args = parser.parse_args()
-    database = os.environ.get("NAS_DB", "/data/.mynas.db")
+    database = os.environ.get("NAS_DB", "/data/.shnas.db")
     owner = os.environ.get("NAS_WORKER_ID", getattr(args, "command", "worker") + "-" + uuid.uuid4().hex)
     loops = {"notification-worker": notification_worker_loop,
              "archive-dedup-worker": archive_dedup_worker_loop, "media-worker": media_worker_loop}
     if args.command in loops:
-        loops[args.command](database, owner)
+        # A short media poll keeps thumbnails responsive; other workers stay lazy.
+        default_poll = "3" if args.command == "media-worker" else "30"
+        poll = int(os.environ.get("NAS_WORKER_POLL_SECONDS", default_poll))
+        loops[args.command](database, owner, poll_seconds=poll)
     elif args.command == "maintenance":
         maintenance_controller_loop(database, args.root, args.owner,
                                     args.compose_file, args.project)
+    elif args.command == "sync-identities":
+        print(json.dumps(sync_identities(args.data_root, args.state_root), sort_keys=True))
+    elif args.command == "reconcile-identities":
+        print(json.dumps(reconcile_identities(args.data_root, args.state_root,
+                                              args.container), sort_keys=True))
+    elif args.command == "reconcile-quotas":
+        print(json.dumps(reconcile_quotas(args.data_root, args.state_root), sort_keys=True))
     else:
         root = args.destination if args.command == "restore" else args.root
         with _cli_maintenance(root, args.owner, args.compose_file, args.project) as maintenance:
