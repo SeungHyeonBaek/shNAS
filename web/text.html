@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>shNAS Text</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="special-editor-body text-editor-body">
+<header class="special-editor-head">
+  <button id="editorBack" class="office-back" type="button">보관함으로</button>
+  <h1 id="editorTitle" class="office-title"></h1>
+  <p id="editorStatus" class="office-status" role="status">파일을 불러오는 중입니다.</p>
+  <button id="editorPrint" class="editor-print" type="button">인쇄</button>
+  <button id="editorSaveAs" class="editor-save" type="button">다른 이름으로 저장</button>
+  <button id="editorSave" class="lime editor-save" type="button">저장</button>
+</header>
+<main id="editorHost" class="special-editor-host text-editor-host">
+  <textarea id="textEditor" class="text-editor" spellcheck="false" aria-label="텍스트 편집기"></textarea>
+</main>
+<script type="module" src="/assets/text.js"></script>
+</body>
+</html>

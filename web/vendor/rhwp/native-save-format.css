@@ -1,0 +1,9 @@
+.shnas-save-format-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:var(--overlay-bg,#0003)}
+.shnas-save-format-card{width:min(92vw,420px);padding:20px;background:var(--ui-surface,#fff);color:var(--ui-text,#333);border:1px solid var(--ui-border,#b4b4b4);box-shadow:var(--shadow-dialog,4px 4px 12px #0003)}
+.shnas-save-format-card h2{margin:0 0 8px;font-size:16px;font-weight:700}
+.shnas-save-format-card p{margin:0 0 16px;color:var(--ui-text-secondary,#555);font-size:12px;line-height:1.5}
+.shnas-save-format-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.shnas-save-format-options button{min-height:42px;padding:8px 12px;background:var(--ui-surface-raised,#fafafa);color:var(--ui-text,#333);border:1px solid var(--ui-border,#b4b4b4);font:inherit;cursor:pointer}
+.shnas-save-format-options button:hover,.shnas-save-format-options button:focus-visible{background:var(--ui-accent-bg,#e7eaf4);border-color:var(--accent-hover,#a0b0d8);outline:0}
+.shnas-save-format-cancel{display:block;width:100%;margin-top:12px;padding:6px;border:0;background:transparent;color:var(--ui-text-muted,#666);font:inherit;cursor:pointer}
+.shnas-save-format-cancel:hover,.shnas-save-format-cancel:focus-visible{color:var(--ui-text,#333);text-decoration:underline;outline:0}

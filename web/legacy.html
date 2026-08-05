@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>shNAS</title><link rel="stylesheet" href="/assets/legacy.css"></head>
+<body>
+<div id="gate" class="gate">
+ <h1 class="brand">shNAS</h1>
+ <form id="loginForm" class="panel">
+  <label id="labelUser" for="username">사용자 이름</label><input id="username" autocomplete="username">
+  <label id="labelPass" for="password">비밀번호</label><input id="password" type="password" autocomplete="current-password">
+  <label id="labelTotp" for="totp" class="hidden">인증 앱 코드</label><input id="totp" class="hidden" autocomplete="one-time-code">
+  <button id="loginButton" type="submit">로그인</button>
+  <p id="loginError" class="error"></p>
+ </form>
+</div>
+<div id="app" class="hidden">
+ <div class="bar">
+  <span class="brand-small">shNAS</span>
+  <span id="quota" class="quota"></span>
+  <button id="langToggle" type="button">EN</button>
+  <button id="logout" type="button">로그아웃</button>
+ </div>
+ <div class="bar">
+  <button id="scopeHome" type="button">Home</button>
+  <button id="scopeShared" type="button">Shared</button>
+  <button id="up" type="button">상위 폴더</button>
+  <button id="reload" type="button">새로고침</button>
+ </div>
+ <p id="crumbs" class="crumbs"></p>
+ <form id="uploadForm" class="bar" enctype="multipart/form-data">
+  <input id="file" type="file">
+  <button id="uploadButton" type="submit">업로드</button>
+ </form>
+ <form id="folderForm" class="bar">
+  <input id="folderName" placeholder="새 폴더 이름">
+  <button id="folderButton" type="submit">폴더 만들기</button>
+ </form>
+ <p id="status" class="status"></p>
+ <table id="list" class="list"><tbody id="rows"></tbody></table>
+</div>
+<script src="/assets/legacy.js"></script>
+</body></html>
