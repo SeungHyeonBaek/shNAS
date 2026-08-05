@@ -216,6 +216,8 @@
       <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.8z"/></symbol>
       <symbol id="i-copies" viewBox="0 0 24 24"><rect x="4" y="4" width="10" height="12" rx="1.2"/><path d="M8 8h8.5A1.5 1.5 0 0118 9.5V20"/></symbol>
       <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 014.5 6h4l2 2.5h7A1.5 1.5 0 0119 10v7.5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 013 17.5z"/><path d="M11 13.5h4M13 11.5v4"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="1.8"/><path d="M8 10V7.5a4 4 0 018 0V10M12 14v2.5"/></symbol>
+      <symbol id="i-folder-lock" viewBox="0 0 24 24"><path d="M2.8 7.5A1.5 1.5 0 014.3 6h4l2 2.5h6.2A1.5 1.5 0 0118 10v2.2"/><path d="M3 9.5v8A1.5 1.5 0 004.5 19h7"/><rect x="12" y="13" width="8" height="7" rx="1.2"/><path d="M14 13v-1.2a2 2 0 014 0V13M16 16v1.3"/></symbol>
       <symbol id="i-folder-up" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 014.5 6h4l2 2.5h7A1.5 1.5 0 0119 10v7.5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 013 17.5z"/><path d="M13 17v-5M10.8 14.2L13 12l2.2 2.2"/></symbol>
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7.5 8.5L12 4l4.5 4.5M4 16v2.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V16"/></symbol>
       <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 014.5 6h4l2 2.5h7A1.5 1.5 0 0119 10v7.5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 013 17.5z"/></symbol>
@@ -282,6 +284,7 @@
             </div>
             <span class="toolbar-divider" aria-hidden="true"></span>
             <button class="icon-button" aria-label="새 폴더"><svg aria-hidden="true"><use href="#i-folder-plus"/></svg></button>
+            <button class="icon-button" aria-label="새 보안폴더"><svg aria-hidden="true"><use href="#i-folder-lock"/></svg></button>
             <button class="icon-button lime" aria-label="파일 업로드"><svg aria-hidden="true"><use href="#i-upload"/></svg></button>
             <button class="icon-button" aria-label="폴더 업로드"><svg aria-hidden="true"><use href="#i-folder-up"/></svg></button>
           </div>
@@ -290,7 +293,7 @@
         <section class="archive" aria-labelledby="fileHeading">
           <div class="archive-head">
             <div>
-              <div class="archive-title"><h2 id="fileHeading">항목</h2><span class="archive-count">128개</span></div>
+              <div class="archive-title"><h2 id="fileHeading">항목</h2><span class="archive-count">129개</span></div>
               <p>개인 보관함에 저장된 파일</p>
             </div>
             <div class="archive-actions">
@@ -308,6 +311,11 @@
               <input class="row-check" type="checkbox" aria-label="Projects 선택">
               <button class="file-name"><span class="type folder"><svg aria-hidden="true"><use href="#i-folder"/></svg></span><span class="file-copy"><b>Projects</b><small>폴더 · 12개 항목</small></span></button>
               <span class="kind">폴더</span><span class="size">—</span><span class="modified"><span>오늘 15:12</span><small>방금 동기화</small></span><button class="more" aria-label="Projects 더 보기"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+            </div>
+            <div class="file-row">
+              <input class="row-check" type="checkbox" aria-label="보안폴더 선택">
+              <button class="file-name"><span class="type folder vault-lock"><svg aria-hidden="true"><use href="#i-lock"/></svg></span><span class="file-copy"><b>보안폴더</b><small>암호화 폴더 · 잠금 상태</small></span></button>
+              <span class="kind">보안폴더</span><span class="size">3개 항목</span><span class="modified"><span>오늘 14:06</span><small>암호화 보관</small></span><button class="more" aria-label="보안폴더 더 보기"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
             </div>
             <div class="file-row">
               <input class="row-check" type="checkbox" aria-label="roadmap.md 선택">
