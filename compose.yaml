@@ -5,10 +5,15 @@ services:
       com.mynas.writer: "true"
     container_name: mynas-web
     restart: unless-stopped
+    depends_on:
+      docrender:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${NAS_WEB_PORT:-8080}:8080"
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
+      NAS_DOCRENDER_URL: http://docrender:8090
+      NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
       NAS_MAX_UPLOAD: ${NAS_MAX_UPLOAD:-10737418240}
       NAS_DEFAULT_QUOTA_BYTES: ${NAS_DEFAULT_QUOTA_BYTES:-107374182400}
       NAS_SESSION_TTL: ${NAS_SESSION_TTL:-43200}
@@ -25,6 +30,34 @@ services:
       start_period: 5s
     volumes:
       - ${NAS_DATA_ROOT:-/srv/mynas-data}:/data
+
+  docrender:
+    build:
+      context: .
+      dockerfile: Dockerfile.docrender
+    container_name: shnas-docrender
+    restart: unless-stopped
+    environment:
+      DOCRENDER_HOST: "0.0.0.0"
+      DOCRENDER_PORT: "8090"
+      DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
+      DOCRENDER_MAX_BODY: ${NAS_DOCRENDER_MAX_BODY:-268435456}
+      DOCRENDER_TIMEOUT: ${NAS_DOCRENDER_TIMEOUT:-120}
+      DOCRENDER_PREVIEW_EDGE: ${NAS_DOCRENDER_PREVIEW_EDGE:-1600}
+      DOCRENDER_ARCHIVE_MAX_ENTRIES: ${NAS_DOCRENDER_ARCHIVE_MAX_ENTRIES:-20000}
+    expose:
+      - "8090"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,size=768m
 
   webdav:
     build: .
