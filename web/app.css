@@ -48,7 +48,7 @@ body{overflow-x:hidden}
 .stat-list dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
 .field-label{font-weight:700;margin:0 0 8px}
 .settings-block{margin-top:20px}
-.segmented{display:flex;border:1px solid var(--line);overflow:hidden}
+.segmented{display:flex;gap:0;border:1px solid var(--line);overflow:hidden}
 .segmented button{flex:1 1 0;min-width:0;border:0;border-right:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .segmented button:last-child{border-right:0}
 .segmented button[aria-checked=true]{background:var(--ink);color:var(--paper);font-weight:700}
@@ -138,8 +138,8 @@ body{overflow-x:hidden}
 #settingsPage .settings-grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 #settingsPage .settings-grid{align-items:start}
 #settingsPage .setting-card{display:flex;flex-direction:column;height:100%}
-#settingsPage .segmented{flex-direction:column}
-#settingsPage .segmented button{flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line);text-align:left;padding:10px 12px}
+#settingsPage .segmented{flex-direction:column;gap:0}
+#settingsPage .segmented button{flex:0 0 auto;border:0;border-bottom:1px solid var(--line);text-align:left;padding:10px 12px}
 #settingsPage .segmented button:last-child{border-bottom:0}
 #settingsPage .segmented button[aria-checked=true]::after{content:'';margin-left:auto}
 #settingsPage .stat-list>div{gap:18px}
@@ -307,6 +307,11 @@ button:disabled:hover{box-shadow:1px 1px 0 var(--line);transform:none}
 /* Feature rows: label plus a single on/off control. */
 #featureList .lifecycle-row,#activityList .lifecycle-row{grid-template-columns:minmax(0,1fr) auto auto}
 #featureList button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#1d2408;font-weight:800}
+
+/* Long event streams stay useful without pushing the rest of the page below the fold. */
+#activityList,#auditList{max-height:min(420px,46vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--ink) var(--panel)}
+#activityList .lifecycle-row,#auditList .lifecycle-row{padding-block:10px}
+@media (max-width:600px){#activityList,#auditList{max-height:300px}#activityList .lifecycle-row,#auditList .lifecycle-row{padding-block:9px}}
 
 /* Advanced search sits above the list, collapsed until it is needed. */
 .search-panel{margin:18px 0 0}
