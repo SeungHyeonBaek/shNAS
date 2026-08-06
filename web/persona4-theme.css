@@ -168,7 +168,7 @@ html[data-custom-theme="persona4"] .gate::after{
   height:94%;
   content:"";
   opacity:.94;
-  background:url('/assets/persona4/ch-yuu.png') center bottom/contain no-repeat;
+  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1') center bottom/contain no-repeat;
   filter:drop-shadow(10px 10px 0 rgba(17,19,21,.25));
   pointer-events:none;
 }
@@ -1271,6 +1271,7 @@ html[data-custom-theme="persona4"] .rail nav{position:relative;display:grid;gap:
 html[data-custom-theme="persona4"] .rail nav::before{display:block;margin:0 9px 4px;color:#8f938f;content:"INVESTIGATION MENU";font-size:9px;font-weight:900;letter-spacing:.16em}
 html[data-custom-theme="persona4"] .rail nav button{
   position:relative;
+  z-index:0;
   min-height:54px;
   padding:9px 13px;
   border:0!important;
@@ -1393,8 +1394,8 @@ html[data-custom-theme="persona4"] main>header .head-actions>#viewToggle,
 html[data-custom-theme="persona4"] main>header .head-actions>#capacityToggle{display:none!important}
 html[data-custom-theme="persona4"] .p4-console-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;padding:0 0 12px;border-bottom:2px solid var(--p4-black)}
 html[data-custom-theme="persona4"] .p4-console-scope{min-width:0}
-html[data-custom-theme="persona4"] .p4-console-tabs{display:flex;gap:0}
-html[data-custom-theme="persona4"] .p4-console-tabs button{min-height:35px;padding:7px 11px;border-right:0;background:var(--p4-paper);box-shadow:none;font-size:9px;letter-spacing:.09em}
+html[data-custom-theme="persona4"] .p4-console-tabs{display:flex;flex-wrap:wrap;max-width:100%;gap:0;overflow-x:auto;scrollbar-width:thin}
+html[data-custom-theme="persona4"] .p4-console-tabs button{min-height:35px;padding:7px 11px;border-right:0;background:var(--p4-paper);box-shadow:none;font-size:9px;letter-spacing:.09em;white-space:nowrap}
 html[data-custom-theme="persona4"] .p4-console-tabs button:last-child{border-right:2px solid var(--p4-black)}
 html[data-custom-theme="persona4"] .p4-console-tabs button[aria-selected="true"]{background:var(--p4-black);color:var(--p4-yellow)}
 html[data-custom-theme="persona4"] .p4-console-tabs button:hover:not(:disabled){background:var(--p4-aqua);color:var(--p4-black);box-shadow:none;transform:none}
@@ -1418,12 +1419,460 @@ html[data-custom-theme="persona4"] #filesPage .archive-head{justify-content:flex
 html[data-custom-theme="persona4"] #filesPage .archive-head>div:first-child{display:none}
 @media (max-width:768px){
   html[data-custom-theme="persona4"] .p4-console-bar{align-items:stretch;flex-direction:column;gap:10px}
-  html[data-custom-theme="persona4"] .p4-console-tabs{width:100%}
-  html[data-custom-theme="persona4"] .p4-console-tabs button{flex:1}
+  html[data-custom-theme="persona4"] .p4-console-tabs{width:100%;flex-wrap:nowrap}
+  html[data-custom-theme="persona4"] .p4-console-tabs button{flex:0 0 auto;min-width:96px}
   html[data-custom-theme="persona4"] .p4-console-tools{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto)}
   html[data-custom-theme="persona4"] .p4-search-shell{width:auto}
   html[data-custom-theme="persona4"] .p4-console-heading{align-items:flex-start;flex-direction:column}
   html[data-custom-theme="persona4"] .p4-console-heading h3{font-size:34px}
   html[data-custom-theme="persona4"] .p4-console-actions{width:100%}
   html[data-custom-theme="persona4"] .p4-console-actions button{flex:1}
+}
+
+/* Keep every archive action on the themed command surface. The old controls
+ * stay mounted for the runtime, but the Persona console now exposes their
+ * dashboard, search, upload and scan entry points instead of silently hiding
+ * them. The drawer trigger is a mobile-only navigation control. */
+html[data-custom-theme="persona4"] #menu{display:none!important}
+html[data-custom-theme="persona4"] #p4LiveColumn>.search-panel{display:block!important;margin:12px 0 0}
+html[data-custom-theme="persona4"] #p4LiveColumn>.search-panel.hidden{display:none!important}
+html[data-custom-theme="persona4"] .p4-console-tools{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+html[data-custom-theme="persona4"] .p4-console-tools .p4-search-shell{flex:1 1 210px;width:auto;min-width:180px}
+html[data-custom-theme="persona4"] .p4-console-tools>button{flex:0 0 auto;min-width:54px;padding:6px 7px;font-size:8px;letter-spacing:.04em}
+html[data-custom-theme="persona4"] .p4-console-crumbs{display:flex;align-items:center;gap:4px;min-width:130px;max-width:210px;overflow:auto;scrollbar-width:none;color:var(--p4-muted);font-size:9px;font-weight:900;letter-spacing:.05em;white-space:nowrap}
+html[data-custom-theme="persona4"] .p4-console-crumbs::-webkit-scrollbar{display:none}
+html[data-custom-theme="persona4"] .p4-console-crumbs button{min-height:26px;padding:4px 6px;border:0;background:transparent;color:var(--p4-black);font-size:9px;font-weight:900;white-space:nowrap}
+html[data-custom-theme="persona4"] .p4-console-crumbs button:hover{background:var(--p4-aqua);box-shadow:none;transform:none}
+html[data-custom-theme="persona4"] .p4-console-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+html[data-custom-theme="persona4"] .p4-console-actions button{flex:0 0 auto;min-width:74px;padding:6px 8px;font-size:8px;letter-spacing:.04em}
+html[data-custom-theme="persona4"] .p4-console-actions button:first-child{background:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #p4ConsoleVault{background:var(--p4-aqua)}
+html[data-custom-theme="persona4"] .p4-console-actions button:last-child{background:var(--p4-paper)}
+@media (max-width:768px){
+  html[data-custom-theme="persona4"] #menu{display:inline-flex!important;align-items:center;justify-content:center;width:38px;height:38px;min-height:38px;padding:0}
+  html[data-custom-theme="persona4"] .p4-console-tools{display:flex;justify-content:stretch}
+  html[data-custom-theme="persona4"] .p4-console-tools .p4-search-shell{flex:1 1 100%;width:100%;min-width:0}
+  html[data-custom-theme="persona4"] .p4-console-crumbs{width:100%;max-width:none;min-height:28px;order:2}
+  html[data-custom-theme="persona4"] .p4-console-tools>button{flex:1 1 calc(25% - 6px);min-width:0;font-size:8px;padding-inline:4px}
+  html[data-custom-theme="persona4"] .p4-console-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  html[data-custom-theme="persona4"] .p4-console-actions button{min-width:0;width:100%}
+}
+
+/* Concept rail party + diamond file marks. These use the same compact visual
+ * language as the standalone Persona 4 concept while leaving the real row
+ * controls and thumbnail behavior intact. */
+.p4-rail-team{display:none}
+html[data-custom-theme="persona4"] .p4-rail-team{display:block;position:relative;z-index:1;width:calc(100% - 34px);margin:17px 17px 0;padding:13px 11px 15px;background:var(--p4-paper);color:var(--p4-black);clip-path:polygon(0 0,100% 10%,100% 90%,0 100%)}
+html[data-custom-theme="persona4"] .p4-rail-team small{display:block;color:#665f4e;font-size:9px;font-weight:900;letter-spacing:.13em}
+html[data-custom-theme="persona4"] .p4-rail-team strong{display:block;margin-top:2px;font:900 22px/.92 Impact,Haettenschweiler,P4Title,sans-serif;font-style:italic;letter-spacing:.01em;text-transform:uppercase}
+html[data-custom-theme="persona4"] .p4-team-icons{display:flex;margin-top:12px;padding-left:2px}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member{display:grid;place-items:center;width:31px;height:31px;min-width:31px;min-height:31px;margin-left:-4px;padding:0;overflow:hidden;border:2px solid var(--p4-paper);border-radius:0;background:var(--p4-black);box-shadow:none;color:var(--p4-black);font-size:0;transform:rotate(45deg)}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member:first-child{margin-left:8px}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member img{width:100%;height:100%;display:block;object-fit:cover;transform:rotate(-45deg) scale(1.35)}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member[aria-selected="true"]{background:var(--p4-aqua);border-color:var(--p4-black);box-shadow:0 0 0 2px var(--p4-yellow)}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member:hover:not(:disabled){background:var(--p4-purple);color:var(--p4-paper);transform:rotate(45deg) translate(-2px,-2px);box-shadow:0 0 0 2px var(--p4-yellow)}
+
+html[data-custom-theme="persona4"]{--p4-file-icon-size:34px}
+html[data-custom-theme="persona4"][data-density="compact"]{--p4-file-icon-size:28px}
+html[data-custom-theme="persona4"][data-density="roomy"]{--p4-file-icon-size:48px}
+html[data-custom-theme="persona4"] #filesPage .file-row{min-height:calc(var(--p4-file-icon-size) + 28px)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type:not(.thumb){position:relative;display:grid;place-items:center;width:var(--p4-file-icon-size);height:var(--p4-file-icon-size);border:2px solid var(--p4-black);border-radius:0;box-shadow:3px 3px 0 var(--p4-black);font-size:0;transform:rotate(45deg);overflow:visible}
+html[data-custom-theme="persona4"] #filesPage .file-row .type:not(.thumb)::before{position:absolute;inset:0;display:grid;place-items:center;content:attr(data-p4-mark);color:currentColor;font:900 7px/.9 P4Body,"Noto Sans KR",sans-serif;letter-spacing:.02em;transform:rotate(-45deg)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type:not(.thumb)>svg{display:none}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-folder{background:var(--p4-yellow);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-image,
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-video,
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-audio{background:var(--p4-aqua);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-document,
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-archive{background:var(--p4-red);color:var(--p4-paper)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-code{background:var(--p4-purple);color:var(--p4-paper)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-text{background:var(--p4-paper-dark);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.p4-kind-other{background:var(--p4-paper);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.vault-lock{background:var(--p4-aqua);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-list.grid .file-row .type:not(.thumb){width:var(--p4-file-icon-size);height:var(--p4-file-icon-size);margin-left:5px}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.thumb{width:var(--p4-file-icon-size);height:var(--p4-file-icon-size);border:2px solid var(--p4-black);border-radius:0;box-shadow:3px 3px 0 var(--p4-black);transform:rotate(45deg);overflow:hidden}
+html[data-custom-theme="persona4"] #filesPage .file-row .type.thumb>*{transform:rotate(-45deg) scale(1.35)}
+@media (max-width:768px){
+  html[data-custom-theme="persona4"] .p4-rail-team{margin-top:13px}
+  html[data-custom-theme="persona4"] #filesPage .file-row .type:not(.thumb),
+  html[data-custom-theme="persona4"] #filesPage .file-list.grid .file-row .type:not(.thumb),
+  html[data-custom-theme="persona4"] #filesPage .file-row .type.thumb{width:var(--p4-file-icon-size);height:var(--p4-file-icon-size)}
+}
+@media (max-width:390px){
+  html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member{width:28px;height:28px;min-width:28px;min-height:28px}
+}
+
+/* Account cards have longer values and two deliberate actions. Keep the
+ * angular card shape, but let its contents wrap inside the safe area. */
+html[data-custom-theme="persona4"] #settingsPage .setting-card .card-actions{position:relative;z-index:2;min-width:0;width:100%;align-items:stretch}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser){min-width:0;clip-path:polygon(0 0,98% 0,100% 5%,100% 95%,98% 100%,0 100%)}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .stat-list,
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .stat-list>div{min-width:0}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .stat-list>div{align-items:flex-start;gap:8px}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .stat-list dt{min-width:0;flex:1 1 45%}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .stat-list dd{min-width:0;max-width:58%;overflow-wrap:anywhere;white-space:normal;text-align:right}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .card-actions button{min-width:0;max-width:100%;flex:1 1 140px;white-space:normal;overflow-wrap:anywhere}
+html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser)::after{right:-50px;bottom:-52px;opacity:.38}
+@media (max-width:600px){
+  html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .card-actions{display:grid;grid-template-columns:1fr;gap:8px}
+  html[data-custom-theme="persona4"] #settingsPage .setting-card:has(#settingsUser) .card-actions button{width:100%;flex:none}
+}
+
+/* TV World motion pass ----------------------------------------------------
+ * The interface enters like a Persona 4 lobby: the signal sweeps in first,
+ * the terminal follows, then the party indicators settle into an idle loop.
+ * All motion is decorative and the underlying controls remain unchanged. */
+@keyframes p4-auth-signal-in{
+  from{opacity:0;transform:translate3d(-28px,0,0) skewX(-4deg)}
+  to{opacity:1;transform:translate3d(0,0,0) skewX(0)}
+}
+@keyframes p4-auth-panel-in{
+  from{opacity:0;transform:translate3d(42px,22px,0) rotate(1.5deg)}
+  to{opacity:1;transform:translate3d(0,0,0) rotate(0)}
+}
+@keyframes p4-auth-scan{
+  from{transform:translate3d(0,-18px,0)}
+  to{transform:translate3d(0,18px,0)}
+}
+@keyframes p4-auth-hero-breathe{
+  0%,100%{transform:translate3d(0,0,0) scale(1)}
+  50%{transform:translate3d(-7px,-5px,0) scale(1.012)}
+}
+@keyframes p4-auth-cast-in{
+  from{opacity:0;transform:translate3d(0,18px,0) rotate(45deg) scale(.72)}
+  to{opacity:1;transform:translate3d(0,0,0) rotate(45deg) scale(1)}
+}
+@keyframes p4-auth-cast-idle{
+  0%,100%{transform:rotate(45deg) translate3d(0,0,0)}
+  50%{transform:rotate(45deg) translate3d(0,-5px,0)}
+}
+@keyframes p4-auth-blink{
+  0%,42%,100%{opacity:1}
+  46%,49%{opacity:.25}
+}
+@keyframes p4-ui-rise{
+  from{opacity:0;transform:translate3d(0,20px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+@keyframes p4-ui-scan{
+  from{transform:translateX(-120%)}
+  to{transform:translateX(120%)}
+}
+
+.p4-auth-lobby{display:none}
+html[data-custom-theme="persona4"] #login.gate{
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  min-height:100dvh;
+  padding:clamp(78px,9vh,112px) clamp(18px,7vw,110px);
+  overflow:hidden;
+  background:
+    linear-gradient(116deg,transparent 0 47%,rgba(120,230,211,.18) 47.2% 47.8%,transparent 48%),
+    linear-gradient(132deg,var(--p4-black) 0 57%,var(--p4-purple) 57.2% 76%,var(--p4-yellow) 76.2% 100%);
+}
+html[data-custom-theme="persona4"] #login.gate::before{
+  inset:-20%;
+  z-index:-2;
+  opacity:.16;
+  background:
+    repeating-linear-gradient(135deg,transparent 0 20px,var(--p4-aqua) 21px 23px,transparent 24px 50px),
+    repeating-linear-gradient(0deg,transparent 0 5px,rgba(247,243,231,.45) 6px 7px);
+  mix-blend-mode:screen;
+  animation:p4-auth-scan 8s linear infinite alternate;
+}
+html[data-custom-theme="persona4"] #login.gate::after{
+  right:clamp(260px,26vw,430px);
+  bottom:-7%;
+  z-index:-1;
+  width:min(43vw,550px);
+  height:94%;
+  opacity:.7;
+  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1') center bottom/contain no-repeat;
+  filter:drop-shadow(10px 12px 0 rgba(0,0,0,.38));
+  animation:p4-auth-hero-breathe 7s ease-in-out infinite;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby{
+  position:absolute;
+  inset:0;
+  z-index:0;
+  display:block;
+  overflow:hidden;
+  pointer-events:none;
+  color:var(--p4-paper);
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby::before{
+  position:absolute;
+  inset:0;
+  content:"";
+  opacity:.22;
+  background:
+    linear-gradient(90deg,transparent 0 14%,rgba(120,230,211,.32) 14.1% 14.25%,transparent 14.35% 31%,rgba(243,195,27,.32) 31.1% 31.25%,transparent 31.35%),
+    repeating-linear-gradient(0deg,transparent 0 7px,rgba(247,243,231,.18) 8px 9px);
+  mask-image:linear-gradient(90deg,#000 0 72%,transparent 94%);
+  animation:p4-auth-scan 6s ease-in-out infinite alternate;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby::after{
+  position:absolute;
+  left:-7vw;
+  bottom:-21vw;
+  width:66vw;
+  height:34vw;
+  min-height:180px;
+  content:"";
+  border:2px solid rgba(120,230,211,.32);
+  transform:skewX(-28deg) rotate(-12deg);
+  box-shadow:0 0 0 14px rgba(243,195,27,.08),0 0 0 28px rgba(120,230,211,.06);
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy{
+  position:absolute;
+  left:clamp(24px,7vw,110px);
+  top:clamp(24%,170px,31%);
+  z-index:1;
+  animation:p4-auth-signal-in .75s cubic-bezier(.2,.8,.2,1) both;
+}
+html[data-custom-theme="persona4"] #login .mark{z-index:4;color:var(--p4-yellow);border-bottom-color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #login .mark::before{color:var(--p4-aqua)}
+html[data-custom-theme="persona4"] #login .p4-auth-eyebrow{
+  margin:0 0 12px;
+  color:var(--p4-aqua);
+  font-size:10px;
+  font-weight:900;
+  letter-spacing:.2em;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2{
+  margin:0;
+  font:900 clamp(58px,8vw,112px)/.78 Impact,Haettenschweiler,P4Title,sans-serif;
+  font-style:italic;
+  letter-spacing:-.055em;
+  text-shadow:5px 5px 0 rgba(0,0,0,.5);
+}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2 span{color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy>p:last-child{margin:18px 0 0;color:#c9c6bb;font-size:11px;font-weight:900;letter-spacing:.11em}
+html[data-custom-theme="persona4"] #login .p4-auth-readout{
+  position:absolute;
+  left:clamp(24px,7vw,110px);
+  bottom:clamp(112px,15vh,170px);
+  z-index:1;
+  display:grid;
+  gap:4px;
+  padding:11px 14px;
+  border-left:3px solid var(--p4-yellow);
+  background:rgba(17,19,21,.68);
+  box-shadow:5px 5px 0 rgba(0,0,0,.22);
+  animation:p4-auth-signal-in .8s .18s cubic-bezier(.2,.8,.2,1) both;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-readout small{color:#c9c6bb;font-size:8px;font-weight:900;letter-spacing:.14em}
+html[data-custom-theme="persona4"] #login .p4-auth-readout strong{color:var(--p4-aqua);font:900 25px/.9 Impact,Haettenschweiler,P4Title,sans-serif;font-style:italic;letter-spacing:.04em;animation:p4-auth-blink 3.6s 1.2s ease-in-out infinite}
+html[data-custom-theme="persona4"] #login .p4-auth-readout span{color:var(--p4-yellow);font-size:8px;font-weight:900;letter-spacing:.1em}
+html[data-custom-theme="persona4"] #login .p4-auth-cast{
+  position:absolute;
+  left:clamp(24px,7vw,110px);
+  bottom:clamp(25px,5vh,56px);
+  z-index:1;
+  animation:p4-auth-signal-in .8s .32s cubic-bezier(.2,.8,.2,1) both;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-cast>small{display:block;margin-bottom:14px;color:#c9c6bb;font-size:8px;font-weight:900;letter-spacing:.16em}
+html[data-custom-theme="persona4"] #login .p4-auth-cast>div{display:flex;padding-left:14px}
+html[data-custom-theme="persona4"] #login .p4-auth-cast span{display:grid;place-items:center;width:43px;height:43px;margin-left:-8px;border:2px solid var(--p4-paper);background:var(--p4-black);box-shadow:0 0 0 2px var(--p4-yellow);transform:rotate(45deg);animation:p4-auth-cast-in .6s cubic-bezier(.2,.8,.2,1) both,p4-auth-cast-idle 4.2s 1.3s ease-in-out infinite}
+html[data-custom-theme="persona4"] #login .p4-auth-cast span:nth-child(2){animation-delay:.1s,1.5s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast span:nth-child(3){animation-delay:.2s,1.7s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast span:nth-child(4){animation-delay:.3s,1.9s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast span:nth-child(5){animation-delay:.4s,2.1s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast img{width:100%;height:100%;object-fit:cover;transform:rotate(-45deg) scale(1.34)}
+html[data-custom-theme="persona4"] #login .p4-auth-floor-code{position:absolute;right:clamp(20px,5vw,80px);bottom:24px;z-index:1;display:grid;gap:3px;text-align:right;animation:p4-auth-signal-in .8s .4s cubic-bezier(.2,.8,.2,1) both}
+html[data-custom-theme="persona4"] #login .p4-auth-floor-code b{color:var(--p4-yellow);font:900 31px/.8 Impact,Haettenschweiler,P4Title,sans-serif;font-style:italic}
+html[data-custom-theme="persona4"] #login .p4-auth-floor-code span{color:#c9c6bb;font-size:8px;font-weight:900;letter-spacing:.12em}
+html[data-custom-theme="persona4"] #login .panel{
+  flex:0 1 430px;
+  margin:0;
+  z-index:3;
+  animation:p4-auth-panel-in .72s .12s cubic-bezier(.2,.8,.2,1) both;
+}
+html[data-custom-theme="persona4"] #login #signupForm{animation-delay:.08s}
+html[data-custom-theme="persona4"] #login .panel::after{position:absolute;right:23px;bottom:13px;content:"ACCESS TERMINAL // 04";color:var(--p4-muted);font-size:7px;font-weight:900;letter-spacing:.13em}
+html[data-custom-theme="persona4"] #login .panel>button[type="submit"]{position:relative;overflow:hidden}
+html[data-custom-theme="persona4"] #login .panel>button[type="submit"]::after{position:absolute;inset:0;content:"";background:linear-gradient(115deg,transparent 0 42%,rgba(255,255,255,.55) 47%,transparent 53%);transform:translateX(-120%);animation:p4-ui-scan 3.8s 1.6s ease-in-out infinite}
+html[data-custom-theme="persona4"] #login .panel>button[type="submit"]:hover::after{animation:none;transform:translateX(120%)}
+
+/* Give the in-app shell the same short signal sweep on first reveal. */
+html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-case-banner{animation:p4-ui-rise .62s cubic-bezier(.2,.8,.2,1) both}
+html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-quick-card{animation:p4-ui-rise .52s cubic-bezier(.2,.8,.2,1) both}
+html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-quick-card:nth-child(2){animation-delay:.08s}
+html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-quick-card:nth-child(3){animation-delay:.16s}
+html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-quick-card:nth-child(4){animation-delay:.24s}
+html[data-custom-theme="persona4"] #p4Console{animation:p4-ui-rise .55s .2s cubic-bezier(.2,.8,.2,1) both}
+html[data-custom-theme="persona4"] .p4-side-column .p4-side-card{animation:p4-ui-rise .55s .28s cubic-bezier(.2,.8,.2,1) both}
+html[data-custom-theme="persona4"] .p4-side-column .p4-side-card:nth-child(2){animation-delay:.38s}
+html[data-custom-theme="persona4"] .p4-side-column .p4-side-card:nth-child(3){animation-delay:.48s}
+html[data-custom-theme="persona4"] .p4-live-dot{animation:p4-auth-blink 3.6s ease-in-out infinite}
+
+@media (max-width:900px){
+  html[data-custom-theme="persona4"] #login.gate{display:block;padding:94px 14px 30px}
+  html[data-custom-theme="persona4"] #login.gate::after{right:5%;bottom:-2%;width:62vw;height:45%;opacity:.34}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy{left:20px;top:95px}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2{font-size:clamp(47px,14vw,78px)}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy>p:last-child{margin-top:10px;font-size:8px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout{left:auto;right:18px;top:106px;bottom:auto;padding:8px 10px}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast{left:18px;bottom:17px;transform:scale(.78);transform-origin:left bottom}
+  html[data-custom-theme="persona4"] #login .p4-auth-floor-code{display:none}
+  html[data-custom-theme="persona4"] #login .panel{width:min(100%,430px);margin:185px auto 0}
+}
+@media (max-width:430px){
+  html[data-custom-theme="persona4"] #login.gate{padding-inline:10px}
+  html[data-custom-theme="persona4"] #login .panel{padding:25px 20px;margin-top:174px}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast{transform:scale(.62);bottom:8px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout{top:99px;right:12px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout strong{font-size:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  html[data-custom-theme="persona4"] #login.gate::before,
+  html[data-custom-theme="persona4"] #login.gate::after,
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby::before,
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy,
+  html[data-custom-theme="persona4"] #login .p4-auth-readout,
+  html[data-custom-theme="persona4"] #login .p4-auth-cast,
+  html[data-custom-theme="persona4"] #login .p4-auth-cast span,
+  html[data-custom-theme="persona4"] #login .p4-auth-floor-code,
+  html[data-custom-theme="persona4"] #login .panel,
+  html[data-custom-theme="persona4"] #login .panel>button[type="submit"]::after,
+  html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-case-banner,
+  html[data-custom-theme="persona4"] .p4-home-frame.p4-current .p4-quick-card,
+  html[data-custom-theme="persona4"] #p4Console,
+  html[data-custom-theme="persona4"] .p4-side-column .p4-side-card,
+  html[data-custom-theme="persona4"] .p4-live-dot{animation:none!important;transition:none!important}
+}
+
+/* Keep the bright TV World lobby while the archive shell uses the earlier
+ * Persona case-file layout. These variables are scoped to login only. */
+@keyframes p4-login-cloud-drift{
+  from{background-position:0 0}
+  to{background-position:90px 0}
+}
+html[data-custom-theme="persona4"] #login.gate{
+  --p4-yellow:#ffd12f;
+  --p4-yellow-light:#ffe980;
+  --p4-black:#172039;
+  --p4-black-soft:#202d4b;
+  --p4-paper:#fffef4;
+  --p4-paper-dark:#e4f0e8;
+  --p4-muted:#4e6571;
+  --p4-line:#afc7c9;
+  --p4-aqua:#65d4e5;
+  --p4-red:#e84b4e;
+  --p4-purple:#5552a4;
+  --p4-sky:#79d9e6;
+  --p4-cloud:#f8ffff;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  min-height:100dvh;
+  padding:clamp(78px,9vh,112px) clamp(18px,7vw,110px);
+  overflow:hidden;
+  background:
+    linear-gradient(132deg,transparent 0 44%,rgba(255,255,255,.52) 44.2% 47%,transparent 47.2%),
+    linear-gradient(112deg,var(--p4-sky) 0 57%,var(--p4-yellow) 57.2% 100%);
+}
+html[data-custom-theme="persona4"] #login.gate::before{
+  inset:-20%;
+  z-index:-2;
+  opacity:.23;
+  background:
+    radial-gradient(ellipse at 16% 32%,rgba(248,255,255,.84) 0 5%,transparent 5.4%),
+    radial-gradient(ellipse at 38% 70%,rgba(248,255,255,.48) 0 8%,transparent 8.4%),
+    repeating-linear-gradient(135deg,transparent 0 28px,var(--p4-cloud) 29px 32px,transparent 33px 70px);
+  mix-blend-mode:soft-light;
+  animation:p4-login-cloud-drift 11s linear infinite alternate;
+}
+html[data-custom-theme="persona4"] #login.gate::after{
+  right:-11vw;
+  bottom:-8%;
+  z-index:0;
+  width:122vw;
+  height:100%;
+  opacity:.68;
+  background-image:var(--p4-auth-hero,url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1'));
+  background-position:center center;
+  background-size:auto 100%;
+  background-repeat:no-repeat;
+  filter:drop-shadow(9px 11px 0 rgba(23,32,57,.3));
+}
+html[data-custom-theme="persona4"] #login .mark{z-index:4;color:var(--p4-black);border-bottom-color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .mark::before{color:var(--p4-red)}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby{z-index:1;color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby::before{opacity:.18;background:repeating-linear-gradient(0deg,transparent 0 6px,var(--p4-cloud) 7px 9px),linear-gradient(90deg,transparent 0 14%,rgba(23,32,57,.35) 14.1% 14.25%,transparent 14.35% 31%,rgba(23,32,57,.25) 31.1% 31.25%,transparent 31.35%);mix-blend-mode:multiply}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2{color:var(--p4-black);text-shadow:5px 5px 0 rgba(255,255,255,.64)}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2 span{color:var(--p4-red)}
+html[data-custom-theme="persona4"] #login .p4-auth-eyebrow{color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy>p:last-child{color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .p4-auth-readout{background:var(--p4-black);box-shadow:5px 5px 0 var(--p4-red)}
+html[data-custom-theme="persona4"] #login .p4-auth-readout small{color:#c9c6bb}
+html[data-custom-theme="persona4"] #login .p4-auth-cast>small{color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .p4-auth-floor-code b{color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .p4-auth-floor-code span{color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .panel{
+  flex:0 1 430px;
+  margin:0;
+  z-index:3;
+  border:3px solid var(--p4-black);
+  background:var(--p4-paper);
+  box-shadow:10px 10px 0 var(--p4-black);
+  clip-path:polygon(0 0,96% 0,100% 8%,100% 100%,4% 100%,0 92%);
+}
+html[data-custom-theme="persona4"] #login .panel::before{border-color:var(--p4-red);box-shadow:0 0 0 4px var(--p4-sky)}
+html[data-custom-theme="persona4"] #login .panel h1{color:var(--p4-black);text-shadow:2px 2px 0 var(--p4-sky)}
+html[data-custom-theme="persona4"] #login .panel h1::after{background:var(--p4-red);width:112px;transform:skewX(-10deg)}
+html[data-custom-theme="persona4"] #login .panel input{border:2px solid var(--p4-black);background:rgba(121,217,230,.12)}
+html[data-custom-theme="persona4"] #login .panel fieldset{background:var(--p4-yellow);border-color:var(--p4-black)}
+html[data-custom-theme="persona4"] #login .panel>button[type="submit"]{background:var(--p4-red);border-color:var(--p4-black);color:var(--p4-paper);box-shadow:5px 5px 0 var(--p4-black)}
+html[data-custom-theme="persona4"] #login .panel>button[type="submit"]:hover{background:var(--p4-black);color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #login .p4-auth-cast>div{padding-left:14px}
+html[data-custom-theme="persona4"] #login .p4-auth-cast,
+html[data-custom-theme="persona4"] #login .p4-auth-cast button{pointer-events:auto}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button{
+  display:grid;
+  place-items:center;
+  width:43px;
+  height:43px;
+  min-width:43px;
+  min-height:43px;
+  margin-left:-8px;
+  padding:0;
+  overflow:hidden;
+  border:2px solid var(--p4-paper);
+  border-radius:0;
+  background:var(--p4-black);
+  box-shadow:0 0 0 2px var(--p4-yellow);
+  transform:rotate(45deg);
+  animation:p4-auth-cast-in .6s cubic-bezier(.2,.8,.2,1) both,p4-auth-cast-idle 4.2s 1.3s ease-in-out infinite;
+}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:nth-child(2){animation-delay:.1s,1.5s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:nth-child(3){animation-delay:.2s,1.7s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:nth-child(4){animation-delay:.3s,1.9s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:nth-child(5){animation-delay:.4s,2.1s}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:hover:not(:disabled),
+html[data-custom-theme="persona4"] #login .p4-auth-cast button[aria-pressed="true"]{background:var(--p4-red);box-shadow:0 0 0 3px var(--p4-black),0 0 0 5px var(--p4-yellow)}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button:focus-visible{outline:3px solid var(--p4-aqua);outline-offset:5px}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button img{width:100%;height:100%;object-fit:cover;transform:rotate(-45deg) scale(1.34)}
+@media (max-width:900px){
+  html[data-custom-theme="persona4"] #login.gate{display:block;padding:94px 14px 30px}
+  html[data-custom-theme="persona4"] #login.gate::after{right:-10%;bottom:-3%;width:120vw;height:62%;opacity:.3;background-position:center center;background-size:auto 100%}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy{left:20px;top:95px}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy h2{font-size:clamp(47px,14vw,78px)}
+  html[data-custom-theme="persona4"] #login .p4-auth-lobby-copy>p:last-child{margin-top:10px;font-size:8px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout{left:auto;right:18px;top:106px;bottom:auto;padding:8px 10px}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast{left:18px;bottom:17px;transform:scale(.78);transform-origin:left bottom}
+  html[data-custom-theme="persona4"] #login .p4-auth-floor-code{display:none}
+  html[data-custom-theme="persona4"] #login .panel{width:min(100%,430px);margin:185px auto 0}
+}
+@media (max-width:430px){
+  html[data-custom-theme="persona4"] #login.gate{padding-inline:10px}
+  html[data-custom-theme="persona4"] #login .panel{padding:25px 20px;margin-top:174px}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast{transform:scale(.62);bottom:8px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout{top:99px;right:12px}
+  html[data-custom-theme="persona4"] #login .p4-auth-readout strong{font-size:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  html[data-custom-theme="persona4"] #login.gate::before,
+  html[data-custom-theme="persona4"] #login .p4-auth-cast button{animation:none!important}
 }

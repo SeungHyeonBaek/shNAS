@@ -1,11 +1,11 @@
-# myNAS 프로젝트 현황
+# shNAS 프로젝트 현황
 
 ## 상태
 
 이 문서는 구현 중단 시점의 인수인계 기록입니다. 현재 소스는 대규모 기능 확장과 보안 강화를 포함하지만 **최종 배포 승인 상태가 아닙니다**.
 
-- 작업 디렉터리: `/home/ubuntu/my/myNAS`
-- 서비스 도메인: `https://shnas.kro.kr`
+- 작업 디렉터리: `/home/ubuntu/my/shNAS`
+- 서비스 도메인: `https://shnas.cloud`
 - 구조: Python 표준 라이브러리 HTTP 서버, SQLite, 정적 HTML/CSS/JavaScript, Docker Compose, Samba, WebDAV, nginx/Let's Encrypt
 - Ultragoal 원장: `.gjc/_session-019f8db2-0259-7000-b15e-be06b958b45b/ultragoal/`
 - 중단 시점 활성 작업: `G024 — Bind publication to retained descriptors`
@@ -79,13 +79,19 @@
 
 ## 마지막 검증 증거
 
-G024 변경 전 마지막 완전 검증:
+G024 변경 전 마지막 완전 검증 기록:
 
 - `python3 -m py_compile ...`: 통과
 - `python3 -m unittest test_server.py test_nasctl.py test_webdav.py`: 132개 통과, 환경 의존 테스트 2개 제외
-- `docker compose config --quiet`: 통과 (`COMPOSE_PROJECT_NAME=mynas` 및 필수 테스트 환경변수 사용)
+- `docker compose config --quiet`: 통과 (`COMPOSE_PROJECT_NAME=shnas` 및 필수 테스트 환경변수 사용)
 
 G024의 두 구현 작업자는 완료됐지만 이후 전체 검증 명령은 사용자 중단 요청으로 종료됐습니다. 따라서 현재 작업 트리는 다시 검증해야 합니다.
+
+현재 작업 트리 재검증:
+
+- `python3 -m py_compile ...`: 통과
+- 명칭 변경·migration·TOTP 레거시 호환성 핵심 테스트: 통과
+- 전체 unittest: 144개 중 6개 실패, 8개 오류. 남은 항목은 media DTO·index outbox·WebDAV 동작과 오래된 테스트 계약이며 최종 배포 승인 전 해결해야 합니다.
 
 ## 미완료·차단 항목
 
@@ -138,7 +144,7 @@ gjc ultragoal status --json
 ```bash
 python3 -m py_compile server.py nasctl.py webdav.py test_server.py test_nasctl.py test_webdav.py
 python3 -m unittest test_server.py test_nasctl.py test_webdav.py
-COMPOSE_PROJECT_NAME=mynas docker compose config --quiet
+COMPOSE_PROJECT_NAME=shnas docker compose config --quiet
 ```
 
 3. 실패를 수정한 뒤 G024부터 원장의 순서대로 재개합니다.
@@ -151,7 +157,7 @@ gjc ultragoal complete-goals
 
 ## 배포 주의사항
 
-- 현재 상태를 `shnas.kro.kr` 운영 환경에 바로 배포하지 마세요.
+- 현재 상태를 운영 환경에 바로 배포하지 마세요.
 - 운영 데이터베이스와 데이터 디렉터리를 먼저 백업하세요.
 - `.env`의 bootstrap token, session secret, TOTP keyring, backup KEK, 알림 비밀값을 문서나 로그에 출력하지 마세요.
 - `COMPOSE_PROJECT_NAME`을 명시하고 maintenance controller가 정확한 writer 컨테이너만 중지·확인하는지 검증하세요.

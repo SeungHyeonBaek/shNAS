@@ -1,6 +1,7 @@
 import hashlib
 import base64
 import errno
+import http.cookies
 import http.client
 import io
 import json
@@ -28,7 +29,7 @@ class ServerTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.old_root, self.old_db = server.ROOT, server.DB
         server.ROOT = Path(self.tmp.name).resolve()
-        server.DB = server.ROOT / ".mynas.db"
+        server.DB = server.ROOT / ".shnas.db"
 
     def tearDown(self):
         server.ROOT, server.DB = self.old_root, self.old_db
@@ -63,6 +64,14 @@ class PathSecurityTests(ServerTestCase):
 
 
 class IdentityTests(ServerTestCase):
+    def test_trusted_device_cookie_is_scoped_per_account(self):
+        cookies = http.cookies.SimpleCookie()
+        cookies.load(f"{server.DEVICE_COOKIE}=legacy; {server.device_cookie_name('alice')}=alice-device; {server.device_cookie_name('bob')}=bob-device")
+        self.assertEqual(server.device_cookie_value(cookies, "alice"), "alice-device")
+        self.assertEqual(server.device_cookie_value(cookies, "bob"), "bob-device")
+        self.assertEqual(server.device_cookie_name("alice"), server.device_cookie_name("alice"))
+        self.assertNotEqual(server.device_cookie_name("alice"), server.device_cookie_name("bob"))
+
     def test_password_is_salted_verifier_not_plaintext(self):
         verifier = server.pbkdf2("correct horse battery staple")
         self.assertNotIn("correct horse", verifier)
@@ -237,7 +246,7 @@ class IdentityTests(ServerTestCase):
                 server.copy_noreplace(source, destination)
         self.assertEqual((destination / "nested" / "external.txt").read_text(), "external")
         self.assertFalse((destination / "nested" / "copy.txt").exists())
-        self.assertEqual(list(root.glob(".mynas-copy-*")), [])
+        self.assertEqual(list(root.glob(".shnas-copy-*")), [])
     def test_login_failures_are_globally_pruned_and_bounded(self):
         old_cap = server.FAILED_MAX_KEYS
         server.FAILED.clear()
@@ -294,7 +303,7 @@ class LifecycleStorageTests(ServerTestCase):
         c.execute("UPDATE users SET state='active',must_change_password=0 WHERE id=?", (owner["id"],))
         owner = c.execute("SELECT * FROM users WHERE id=?", (owner["id"],)).fetchone()
         other_id = "other-user"
-        c.execute("INSERT INTO users VALUES(?,?,?,?,?,?,?,?,?)", (other_id, "other-user", "user", server.pbkdf2("other-user-password"), 1024 * 1024, "active", 0, 0, int(time.time())))
+        c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES(?,?,?,?,?,?,?,?,?)", (other_id, "other-user", "user", server.pbkdf2("other-user-password"), 1024 * 1024, "active", 0, 0, int(time.time())))
         c.commit()
         other = c.execute("SELECT * FROM users WHERE id=?", (other_id,)).fetchone()
         c.close()
@@ -871,7 +880,7 @@ class HttpSurfaceTests(ServerTestCase):
         self.assertEqual(dict((key.lower(), value) for key, value in headers)["content-type"], "image/jpeg")
         self.assertEqual(dict((key.lower(), value) for key, value in headers)["cache-control"], "private, no-store")
         c = server.db()
-        c.execute("INSERT INTO users VALUES(?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES(?,?,?,?,?,?,?,?,?)",
                   ("media-other", "media-other", "user", server.pbkdf2("other-password"), 1024,
                    "active", 0, 0, int(time.time())))
         c.commit()
@@ -971,6 +980,46 @@ class HttpSurfaceTests(ServerTestCase):
         self.assertEqual(data["policy"], "global-unmetered")
         self.assertIn("used", data)
 
+    def test_scoped_storage_reports_home_and_team_usage_separately(self):
+        cookie, csrf = self.login()
+        owner_id = self._owner_id()
+        (server.home_root(owner_id) / "home.bin").write_bytes(b"home")
+        status, home, _ = self.request(
+            "GET", "/api/v2/storage?scope=home", None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(home["policy"], "per-user-quota")
+        self.assertEqual(home["used"], 4)
+        self.assertEqual(home["quota_bytes"], server.default_quota("admin"))
+
+        status, created, _ = self.request(
+            "POST", "/api/v2/folders", {"v": 1, "name": "Capacity folder"},
+            {"Cookie": cookie, "X-CSRF-Token": csrf})
+        self.assertEqual(status, 201)
+        folder_id = created["id"]
+        folder_root = server.team_folder_root(folder_id)
+        (folder_root / "team.bin").write_bytes(b"team-data")
+        status, quota, _ = self.request(
+            "POST", "/api/v2/folders/quota",
+            {"v": 1, "folder_id": folder_id, "quota_bytes": 20},
+            {"Cookie": cookie, "X-CSRF-Token": csrf})
+        self.assertEqual(status, 200)
+        self.assertEqual(quota["usage_bytes"], 9)
+
+        status, team, _ = self.request(
+            "GET", "/api/v2/storage?scope=team:" + folder_id,
+            None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(team["policy"], "team-quota")
+        self.assertEqual(team["used"], 9)
+        self.assertEqual(team["quota_bytes"], 20)
+        self.assertEqual(team["total"], 20)
+        self.assertEqual(team["free"], 11)
+
+        status, home_again, _ = self.request(
+            "GET", "/api/v2/storage?scope=home", None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(home_again["used"], 4)
+
     def test_negative_content_length_is_rejected(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)
         conn.request("POST", "/api/v2/login", b"", {
@@ -1066,7 +1115,7 @@ class HttpSurfaceTests(ServerTestCase):
         self.assertEqual(status, 409)
         self.assertEqual(data["error"]["code"], "self-retire-unsupported")
         c = server.db()
-        c.execute("INSERT INTO users VALUES(?,?,?,?,?,?,?,?,?)", ("other-admin", "other-admin", "admin", server.pbkdf2("other-admin-pass"), 1024, "active", 0, 0, int(time.time())))
+        c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES(?,?,?,?,?,?,?,?,?)", ("other-admin", "other-admin", "admin", server.pbkdf2("other-admin-pass"), 1024, "active", 0, 0, int(time.time())))
         c.commit()
         c.close()
         status, _, _ = self.request("POST", "/api/v2/admin/users/other-admin/state", {"state": "disabled"},
@@ -1111,7 +1160,7 @@ class PreparationMigrationTests(ServerTestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(errors, [])
-        self.assertEqual(versions, [26, 26])
+        self.assertEqual(versions, [45, 45])
     def test_notification_migration_preserves_legacy_id_and_live_lease(self):
         server.initialize()
         c = server.db()
@@ -1151,7 +1200,7 @@ class PreparationMigrationTests(ServerTestCase):
             for name, state_decl, owner_decl, lease_decl, index_sql in cases:
                 with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                     server.ROOT = Path(directory).resolve()
-                    server.DB = server.ROOT / ".mynas.db"
+                    server.DB = server.ROOT / ".shnas.db"
                     server.initialize()
                     c = server.db()
                     c.execute("DROP TABLE notification_events")
@@ -1343,21 +1392,20 @@ class SecuritySearchTests(ServerTestCase):
             with self.assertRaises(server.SecretTamperedError):
                 server.unprotect_secret(encrypted[:-1] + bytes([encrypted[-1] ^ 1]), 7)
 
-    def test_legacy_totp_is_rewrapped_and_rotated_without_changing_secret(self):
+    def test_totp_is_rewrapped_and_rotated_without_changing_secret(self):
         server.initialize()
-        secret = b"legacy-totp-secret!!"
-        nonce = b"n" * 12
-        legacy = b"\x01" + nonce + server._legacy_totp_aead().encrypt(nonce, secret, b"myNAS-totp-v1")
-        c = server.db()
-        owner = c.execute("SELECT id FROM users").fetchone()["id"]
-        c.execute("INSERT INTO security_credentials(user_id,totp_secret,totp_last_counter,created) VALUES(?,?,?,?)",
-                  (owner, legacy, -1, int(time.time())))
-        c.commit()
-        c.close()
+        secret = b"shnas-totp-secret!!"
         key_one = base64.b64encode(b"1" * 32).decode()
         key_two = base64.b64encode(b"2" * 32).decode()
         with mock.patch.dict(os.environ, {"NAS_TOTP_KEYRING": json.dumps({"1": key_one}),
                                           "NAS_TOTP_ACTIVE_KEY_VERSION": "1"}):
+            encrypted = server.protect_secret(secret, 1)
+            c = server.db()
+            owner = c.execute("SELECT id FROM users").fetchone()["id"]
+            c.execute("INSERT INTO security_credentials(user_id,totp_secret,totp_key_version,totp_last_counter,created) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET totp_secret=excluded.totp_secret,totp_key_version=excluded.totp_key_version,totp_last_counter=excluded.totp_last_counter",
+                      (owner, encrypted, 1, -1, int(time.time())))
+            c.commit()
+            c.close()
             server.initialize()
             c = server.db()
             migrated = c.execute("SELECT totp_secret,totp_key_version FROM security_credentials").fetchone()
