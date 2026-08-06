@@ -1138,3 +1138,7 @@ html:not([data-custom-theme="persona4"]) .notice{border-color:#987929;background
  .upload-panel-summary>small{font-size:10px}
  .mobile-upload-status{max-width:calc(100vw - 20px);white-space:normal}
 }
+
+/* Secure-folder transfer rows. */
+.upload-row[data-kind=vault]{border-left:3px solid var(--lime)}
+.upload-row[data-kind=vault] .upload-state{font-weight:700}

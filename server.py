@@ -6656,7 +6656,8 @@ class Handler(BaseHTTPRequestHandler):
      return self.error2('vault-part-conflict',409)
     temp=None
     c=db()
-    try:c.execute('UPDATE encrypted_vault_items SET updated=? WHERE id=? AND user_id=? AND state=\'uploading\'',(int(time.time()),ident,x['id']));c.commit()
+    now=int(time.time())
+    try:c.execute('UPDATE encrypted_vault_items SET updated=?,expires=? WHERE id=? AND user_id=? AND state=\'uploading\'',(now,now+86400,ident,x['id']));c.commit()
     finally:c.close()
     return self.json({'v':1,'id':ident,'part':index,'size':expected},v2=True)
    finally:
