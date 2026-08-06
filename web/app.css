@@ -424,6 +424,10 @@ body.viewer-open{overflow:hidden}
 .viewer-controls .icon-button{border:1px solid var(--line)}
 .viewer-body{display:flex;align-items:center;justify-content:center;padding:clamp(12px,3vw,32px);overflow:hidden;min-height:0;min-width:0}
 .viewer-body-details{place-items:start center;padding-top:clamp(18px,5vh,48px)}
+.viewer-pptx-stage{align-items:flex-start!important;justify-content:flex-start!important;overflow:auto!important;padding:18px!important;background:#171815}
+.pptx-preview-host{width:100%;min-height:100%;display:block}
+.pptx-preview-host .pptx-preview-wrapper{max-width:100%;margin:0 auto;box-shadow:0 8px 24px #0008}
+.pptx-preview-host .pptx-preview-slide-wrapper{box-shadow:0 4px 16px #0006}
 .viewer-image{max-width:100%;max-height:calc(100dvh - var(--viewer-chrome,120px));width:auto;height:auto;object-fit:contain;display:block;flex:0 1 auto;min-width:0;min-height:0}
 img.viewer-image{image-orientation:from-image}
 .viewer-pdf{width:min(100%,1100px);height:calc(100dvh - var(--viewer-chrome,120px));display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;border:1px solid var(--ink)}
@@ -903,11 +907,16 @@ body.privacy-mode .file-row:hover .file-name b,body.privacy-mode .file-row:focus
 .vault-file-list{display:grid;gap:0;max-height:min(48vh,440px);overflow:auto;border:1px solid var(--line);background:var(--paper)}
 .vault-file-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--line)}
 .vault-file-row:last-child{border-bottom:0}
-.vault-file-row>div:first-child{display:grid;gap:3px;min-width:0}
+.vault-file-main{display:flex;align-items:center;gap:10px;min-width:0}
+.vault-file-copy{display:grid;gap:3px;min-width:0}
+.vault-file-thumb{display:grid;place-items:center;width:48px;height:48px;flex:none;overflow:hidden;border:1px solid var(--line);background:var(--paper);color:var(--muted);font-size:20px}
+.vault-file-thumb img{display:block;width:100%;height:100%;object-fit:cover}
 .vault-file-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vault-file-row small{color:var(--muted);font-size:12px}
 .vault-file-actions{display:flex;gap:6px;flex:none}
 .vault-file-actions button{min-height:30px;padding:4px 8px;font-size:12px}
+.vault-upload-progress{display:grid;gap:6px;margin-top:10px;padding:9px 10px;border:1px solid var(--line);background:var(--paper);font-size:12px;font-weight:700}
+.vault-upload-progress progress{width:100%;height:8px;accent-color:var(--lime)}
 .empty-inline{margin:0;padding:24px;text-align:center;color:var(--muted)}
 @media (max-width:600px){
  .vault-file-row{align-items:flex-start;flex-direction:column;gap:8px}
@@ -1088,4 +1097,44 @@ html:not([data-custom-theme="persona4"]) .notice{border-color:#987929;background
  html:not([data-custom-theme="persona4"]) #filesPage .list-header,
  html:not([data-custom-theme="persona4"]) #filesPage .file-row{grid-template-columns:24px minmax(88px,1fr) 66px 34px}
  html:not([data-custom-theme="persona4"]) #filesPage .type{width:30px;height:30px}
+}
+.mobile-media{display:none!important}
+.type.vault-lock{overflow:hidden}
+.type.vault-lock img{display:block;width:100%;height:100%;object-fit:cover}
+
+/* Mobile upload progress stays available even when the detailed queue is collapsed. */
+.mobile-upload-status{display:none}
+.secure-upload-progress{display:none}
+@media (max-width:768px){
+ .mobile-upload-status{display:flex;align-items:center;gap:7px;position:fixed;right:10px;bottom:calc(74px + env(safe-area-inset-bottom) + 6px);z-index:25;min-height:38px;padding:7px 11px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);box-shadow:4px 4px 0 var(--ink);font-size:12px;font-weight:800;white-space:nowrap}
+ .mobile-upload-status svg{width:17px;height:17px;flex:0 0 auto}
+ .mobile-upload-status.hidden{display:none!important}
+ .secure-upload-progress{display:grid;gap:5px;position:fixed;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom) + 54px);z-index:26;padding:10px 12px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);box-shadow:5px 5px 0 var(--ink);font-size:12px}
+ .secure-upload-progress.hidden{display:none!important}
+ .secure-upload-progress b{font-size:12px}
+ .secure-upload-progress span,.secure-upload-progress small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+ .secure-upload-progress progress{width:100%;height:7px;accent-color:var(--lime)}
+ body.uploads-open .upload-panel{bottom:calc(74px + env(safe-area-inset-bottom) + 48px)!important}
+}
+
+
+/* Upload telemetry and expandable per-file queue. */
+.upload-panel{width:min(94vw,460px)}
+.upload-panel-title{flex:1;min-width:0;overflow:visible;white-space:normal}
+.upload-panel-summary{display:grid;width:100%;min-height:38px;gap:2px;padding:0;border:0!important;background:transparent!important;color:inherit!important;box-shadow:none!important;transform:none!important;text-align:left;cursor:pointer}
+.upload-panel-summary:hover,.upload-panel-summary:focus-visible{background:transparent!important;transform:none!important}
+.upload-panel-summary>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:850}
+.upload-panel-summary>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10.5px;font-weight:650;font-variant-numeric:tabular-nums}
+.upload-panel.collapsed .upload-panel-head{border-bottom-color:transparent}
+.upload-queue{max-height:min(56vh,520px);overscroll-behavior:contain;scrollbar-gutter:stable}
+.upload-row{grid-template-areas:"name action cancel" "state action cancel" "bar pct pct" "metrics metrics metrics"}
+.upload-row .upload-file-metrics{grid-area:metrics;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.mobile-upload-copy{display:grid;min-width:0;gap:1px;text-align:left}
+.mobile-upload-copy b,.mobile-upload-copy small{display:block;max-width:min(72vw,330px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mobile-upload-copy b{font-size:12px}.mobile-upload-copy small{font-size:9.5px;color:var(--muted);font-weight:650;font-variant-numeric:tabular-nums}
+@media (max-width:768px){
+ .upload-panel{max-height:calc(100dvh - 142px)}
+ .upload-panel .upload-queue{max-height:min(52dvh,430px)}
+ .upload-panel-summary>small{font-size:10px}
+ .mobile-upload-status{max-width:calc(100vw - 20px);white-space:normal}
 }

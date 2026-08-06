@@ -14,7 +14,7 @@ class WebDavTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        server.ROOT = Path(cls.tmp.name); server.DB = server.ROOT / '.mynas.db'
+        server.ROOT = Path(cls.tmp.name); server.DB = server.ROOT / '.shnas.db'
         server.LEGACY_USER = 'alice'; server.LEGACY_PASSWORD = 'account-password'
         server.initialize()
         c = server.db(); user = c.execute("SELECT * FROM users WHERE username='alice'").fetchone()
@@ -57,7 +57,7 @@ class WebDavTests(unittest.TestCase):
         self.assertEqual(self.request('PUT', '/dav/home/Documents/a.txt', b'two', {'If-Match': '"stale"', 'Content-Length': '3'})[0], 412)
 
     def test_traversal_cross_authority_depth_xml_and_lock(self):
-        self.assertEqual(self.request('GET', '/dav/home/%2e%2e/.mynas.db')[0], 404)
+        self.assertEqual(self.request('GET', '/dav/home/%2e%2e/.shnas.db')[0], 404)
         self.assertEqual(self.request('PROPFIND', '/dav/home/', b'<bad', {'Depth': 'infinity', 'Content-Length': '4'})[0], 400)
         self.assertEqual(self.request('MOVE', '/dav/home/Documents/a.txt', extra={'Destination': 'https://evil.invalid/dav/home/x'})[0], 403)
         self.assertIn(self.request('MKCOL', '/dav/home/Documents')[0], (201, 405))

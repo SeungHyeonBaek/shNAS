@@ -160,7 +160,7 @@ def verify_password(password, verifier):
  except (ValueError,TypeError): return False
 
 def _db_migrations():
- DB.parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB, timeout=15); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA journal_mode=WAL')
+ DB.parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB, timeout=15); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA journal_mode=WAL'); c.execute('PRAGMA secure_delete=ON')
  c.execute('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)')
  c.execute('CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY, created INTEGER)'); c.execute('CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,path TEXT,expires INTEGER,created INTEGER)'); c.execute('CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT,path TEXT,detail TEXT,created INTEGER)'); c.execute('CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY,path TEXT,storage TEXT,size INTEGER,created INTEGER)')
  if not c.execute('SELECT 1 FROM schema_migrations WHERE version=1').fetchone():
@@ -437,6 +437,21 @@ def _db_migrations():
    "ALTER TABLE encrypted_vault_items ADD COLUMN vault_id TEXT",
    "UPDATE encrypted_vault_items SET vault_id=user_id WHERE vault_id IS NULL",
    "CREATE INDEX encrypted_vault_items_vault_idx ON encrypted_vault_items(vault_id,state,created)"
+  ])
+ if not c.execute('SELECT 1 FROM schema_migrations WHERE version=44').fetchone():
+  apply_migration(44,[
+   # New vaults use envelope encryption: the passphrase-derived key wraps a
+   # random data-encryption key, while legacy vaults keep the direct-key format.
+   "ALTER TABLE encrypted_vault_folders ADD COLUMN crypto_version INTEGER NOT NULL DEFAULT 1 CHECK(crypto_version IN (1,2))",
+   "ALTER TABLE encrypted_vault_folders ADD COLUMN key_nonce BLOB",
+   "ALTER TABLE encrypted_vault_folders ADD COLUMN key_ciphertext BLOB"
+  ])
+ if not c.execute('SELECT 1 FROM schema_migrations WHERE version=45').fetchone():
+  apply_migration(45,[
+   # Vault thumbnails are browser-generated ciphertext.  The server stores only
+   # the encrypted payload size in the database; the encrypted bytes live beside
+   # the encrypted file and are never passed to the normal media renderer.
+   "ALTER TABLE encrypted_vault_items ADD COLUMN thumbnail_ciphertext_size INTEGER NOT NULL DEFAULT 0 CHECK(thumbnail_ciphertext_size>=0)"
   ])
  migrate_mutation_identities(c)
  rewrap_totp_credentials(c)
@@ -1447,12 +1462,6 @@ def _aesgcm(key):
   from cryptography.hazmat.primitives.ciphers.aead import AESGCM
  except ImportError: raise RuntimeError('totp-encryption-unavailable')
  return AESGCM(key)
-def _legacy_totp_aead(namespace='myNAS'):
- # v1 credentials were issued before the product rename. Keep the historical
- # namespace as the default while allowing the intermediate shNAS spelling.
- if namespace not in ('myNAS','shNAS'): raise ValueError('invalid-totp-namespace')
- salt=(namespace+'/totp/aes-256-gcm/v1').encode()
- return _aesgcm(hashlib.pbkdf2_hmac('sha256',SECRET,salt,310000,32))
 def _totp_keyring():
  try:
   raw=json.loads(os.environ.get('NAS_TOTP_KEYRING',''))
@@ -1477,41 +1486,34 @@ def unprotect_secret(secret, key_version=None):
  if key_version is not None and version!=int(key_version): raise SecretTamperedError('totp-key-version-mismatch')
  keys,_=_totp_keyring()
  if version not in keys: raise RuntimeError('totp-key-unavailable')
- for namespace in (b'shNAS-totp-v2\0',b'myNAS-totp-v2\0'):
-  try: return _aesgcm(keys[version]).decrypt(blob[5:17],blob[17:],namespace+blob[1:5])
-  except Exception: pass
- raise SecretTamperedError('totp-secret-invalid')
-def _unprotect_legacy_totp(secret):
- blob=bytes(secret)
- if len(blob)<1+12+16 or blob[0]!=1: raise SecretTamperedError('totp-secret-invalid')
- for namespace,aad in (('myNAS',b'myNAS-totp-v1'),('shNAS',b'shNAS-totp-v1')):
-  try: return _legacy_totp_aead(namespace).decrypt(blob[1:13],blob[13:],aad)
-  except Exception: pass
- raise SecretTamperedError('totp-secret-invalid')
+ aad=b'shNAS-totp-v2\0'+blob[1:5]
+ try: return _aesgcm(keys[version]).decrypt(blob[5:17],blob[17:],aad)
+ except Exception: raise SecretTamperedError('totp-secret-invalid')
 def rewrap_totp_credentials(c):
  rows=c.execute('SELECT user_id,totp_secret,pending_totp_secret,totp_key_version,pending_totp_key_version FROM security_credentials WHERE totp_secret IS NOT NULL OR pending_totp_secret IS NOT NULL').fetchall()
  if not rows:return
  if not os.environ.get('NAS_TOTP_KEYRING'):
   if any((row['totp_secret'] is not None and row['totp_key_version'] is None) or (row['pending_totp_secret'] is not None and row['pending_totp_key_version'] is None) for row in rows): raise RuntimeError('totp-keyring-required-for-migration')
   return
- _,active=_totp_keyring()
+ _,active=_totp_keyring(); pending=[]
+ for row in rows:
+  updates={}
+  for column,version_column in (('totp_secret','totp_key_version'),('pending_totp_secret','pending_totp_key_version')):
+   blob=row[column]
+   if blob is None: continue
+   version=row[version_column]
+   if version is None: raise RuntimeError('totp-legacy-secret-unsupported')
+   plaintext=unprotect_secret(blob,version)
+   if version!=active:
+    updates[column]=protect_secret(plaintext,active); updates[version_column]=active
+  if updates: pending.append((row['user_id'],updates))
+ if not pending:return
  c.execute('BEGIN IMMEDIATE')
  try:
-  for row in rows:
-   updates={}
-   for column,version_column in (('totp_secret','totp_key_version'),('pending_totp_secret','pending_totp_key_version')):
-    blob=row[column]
-    if blob is None: continue
-    version=row[version_column]
-    if version is None:
-     plaintext=_unprotect_legacy_totp(blob)
-    else:
-     plaintext=unprotect_secret(blob,version)
-    if version!=active:
-     updates[column]=protect_secret(plaintext,active); updates[version_column]=active
+  for user_id,updates in pending:
    if updates:
     assignments=','.join(name+'=?' for name in updates)
-    c.execute('UPDATE security_credentials SET '+assignments+' WHERE user_id=?',(*updates.values(),row['user_id']))
+    c.execute('UPDATE security_credentials SET '+assignments+' WHERE user_id=?',(*updates.values(),user_id))
   c.commit()
  except Exception:
   c.rollback(); raise
@@ -2859,8 +2861,63 @@ def internal_dir(root, name):
 VAULT_CHUNK_SIZE=4*1024*1024
 VAULT_CHUNK_OVERHEAD=12+16
 VAULT_MAX_ITERATIONS=1000000
-VAULT_MIN_ITERATIONS=100000
+# New vaults use a deliberately expensive browser-side KDF. Existing vaults
+# retain the iteration count stored with them so an upgrade cannot strand data.
+VAULT_MIN_ITERATIONS=600000
 VAULT_MAX_METADATA=8192
+VAULT_THUMBNAIL_MAX=4*1024*1024
+VAULT_WIPE_BLOCK=1024*1024
+def vault_secure_unlink(path):
+ """Best-effort overwrite before unlinking a vault-only regular file.
+
+ The vault payload is already client-encrypted, so deleting its key material is
+ the primary protection.  The overwrite closes the ordinary filesystem
+ recovery window without pretending to defeat SSD wear levelling or snapshots.
+ """
+ try: info=path.lstat()
+ except FileNotFoundError:return
+ if stat.S_ISLNK(info.st_mode):
+  try:path.unlink()
+  except FileNotFoundError:pass
+  return
+ if not stat.S_ISREG(info.st_mode):
+  try:path.unlink()
+  except (FileNotFoundError,OSError):pass
+  return
+ fd=None
+ try:
+  flags=os.O_WRONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_CLOEXEC',0)
+  fd=os.open(path,flags)
+  size=os.fstat(fd).st_size; offset=0
+  while offset<size:
+   block=os.urandom(min(VAULT_WIPE_BLOCK,size-offset)); view=memoryview(block)
+   while view:
+    written=os.write(fd,view)
+    if written<=0:raise OSError(errno.EIO,'vault-wipe-short-write')
+    view=view[written:]
+   offset+=len(block)
+  try:os.fsync(fd)
+  except OSError:pass
+  try:
+   os.ftruncate(fd,0); os.fsync(fd)
+  except OSError:pass
+ except (OSError,ValueError):pass
+ finally:
+  if fd is not None:
+   try:os.close(fd)
+   except OSError:pass
+ try:path.unlink(missing_ok=True)
+ except (FileNotFoundError,OSError):pass
+def vault_secure_remove_tree(path):
+ try: mode=path.lstat().st_mode
+ except FileNotFoundError:return
+ if stat.S_ISDIR(mode):
+  try:children=tuple(path.iterdir())
+  except OSError:children=()
+  for child in children:vault_secure_remove_tree(child)
+  try:path.rmdir()
+  except (FileNotFoundError,OSError):pass
+ else:vault_secure_unlink(path)
 def vault_owner_root(user_id, create=False):
  if not isinstance(user_id,str) or not re.fullmatch(r'[0-9a-f-]{20,64}',user_id): raise ValueError('invalid-vault-owner')
  base=ROOT/'.vaults'; target=base/user_id
@@ -2911,10 +2968,14 @@ def vault_expected_ciphertext(plaintext_size,chunk_size,chunk_count):
 def vault_item_dto(row):
  return {'id':row['id'],'vault_id':row['vault_id'] if 'vault_id' in row.keys() and row['vault_id'] else row['user_id'],'name_nonce':vault_b64(row['name_nonce']),'name_ciphertext':vault_b64(row['name_ciphertext']),
          'plaintext_size':int(row['plaintext_size']),'chunk_size':int(row['chunk_size']),'chunk_count':int(row['chunk_count']),
-         'ciphertext_size':int(row['ciphertext_size']),'state':row['state'],'created':int(row['created']),'modified':int(row['updated'])}
+         'ciphertext_size':int(row['ciphertext_size']),'state':row['state'],'created':int(row['created']),'modified':int(row['updated']),
+         'thumbnail':bool(int(row['thumbnail_ciphertext_size'] or 0)) if 'thumbnail_ciphertext_size' in row.keys() else False}
 def vault_folder_dto(row,items):
  return {'id':row['id'],'name':row['name'],'salt':vault_b64(row['salt']),'iterations':int(row['iterations']),
          'check_nonce':vault_b64(row['check_nonce']),'check_ciphertext':vault_b64(row['check_ciphertext']),
+         'crypto_version':int(row['crypto_version']) if 'crypto_version' in row.keys() and row['crypto_version'] is not None else 1,
+         'key_nonce':vault_b64(row['key_nonce']) if 'key_nonce' in row.keys() and row['key_nonce'] is not None else '',
+         'key_ciphertext':vault_b64(row['key_ciphertext']) if 'key_ciphertext' in row.keys() and row['key_ciphertext'] is not None else '',
          'created':int(row['created']),'updated':int(row['updated']),'items':items}
 def vault_folder_name(value, default=''):
  if value is None:value=default
@@ -2969,17 +3030,17 @@ def delete_vault_folder(user_id,vault_id):
    # The legacy singleton used the owner's directory directly. Preserve any
    # newer sibling vault directories when that first vault is removed.
    for child in root.iterdir():
-    if child.name=='.parts':shutil.rmtree(child,ignore_errors=True)
-    elif child.is_file() and re.fullmatch(r'[A-Za-z0-9_-]{20,160}\.bin',child.name):child.unlink(missing_ok=True)
-  else:shutil.rmtree(root,ignore_errors=True)
+    if child.name=='.parts':vault_secure_remove_tree(child)
+    elif child.is_file() and re.fullmatch(r'[A-Za-z0-9_-]{20,160}(?:\.thumb)?\.bin',child.name):vault_secure_unlink(child)
+  else:vault_secure_remove_tree(root)
  except (OSError,ValueError):pass
  invalidate_stored_bytes()
  return {'id':vault_id,'deleted':True}
 def vault_listing(user):
  c=db()
  try:
-  folders=c.execute('SELECT id,user_id,name,salt,iterations,check_nonce,check_ciphertext,created,updated FROM encrypted_vault_folders WHERE user_id=? ORDER BY updated DESC,id DESC',(user['id'],)).fetchall()
-  items=c.execute("SELECT id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,state,created,updated FROM encrypted_vault_items WHERE user_id=? AND state='complete' ORDER BY updated DESC,id DESC",(user['id'],)).fetchall()
+  folders=c.execute('SELECT id,user_id,name,salt,iterations,check_nonce,check_ciphertext,crypto_version,key_nonce,key_ciphertext,created,updated FROM encrypted_vault_folders WHERE user_id=? ORDER BY updated DESC,id DESC',(user['id'],)).fetchall()
+  items=c.execute("SELECT id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,thumbnail_ciphertext_size,state,created,updated FROM encrypted_vault_items WHERE user_id=? AND state='complete' ORDER BY updated DESC,id DESC",(user['id'],)).fetchall()
  finally: c.close()
  grouped={row['id']:[] for row in folders}
  for row in items: grouped.setdefault(row['vault_id'] or row['user_id'],[]).append(vault_item_dto(row))
@@ -2997,6 +3058,12 @@ def vault_storage_path(user_id, vault_id, storage):
  target=root/storage
  if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
  return target
+def vault_thumbnail_path(user_id, vault_id, item_id, create=False):
+ if not isinstance(item_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,128}',item_id): raise ValueError('invalid-vault-item')
+ root=vault_root(user_id,vault_id,create=create)
+ target=root/(item_id+'.thumb.bin')
+ if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
+ return target
 def vault_part_size(row, index):
  if not isinstance(index,int) or index<0 or index>=int(row['chunk_count']): raise ValueError('invalid-vault-part')
  plain=min(int(row['chunk_size']),max(0,int(row['plaintext_size'])-index*int(row['chunk_size'])))
@@ -3012,10 +3079,36 @@ def vault_file_sha256(path):
  with path.open('rb') as handle:
   for block in iter(lambda:handle.read(1024*1024),b''): digest.update(block)
  return digest.hexdigest()
+def store_vault_thumbnail(user, row, payload):
+ if not isinstance(payload,(bytes,bytearray)) or len(payload)<VAULT_CHUNK_OVERHEAD or len(payload)>VAULT_THUMBNAIL_MAX:
+  raise ValueError('invalid-vault-thumbnail')
+ vault_id=row['vault_id'] or row['user_id']; item_id=row['id']; old_size=int(row['thumbnail_ciphertext_size'] or 0)
+ reservation=check_quota(user,home_root(user['id']),max(0,len(payload)-old_size)); temp=None
+ try:
+  target=vault_thumbnail_path(user['id'],vault_id,item_id,create=True)
+  temp=target.with_name('.'+target.name+'.'+secrets.token_urlsafe(12)+'.tmp')
+  with temp.open('xb') as output:
+   os.chmod(temp,0o600); output.write(payload); output.flush(); os.fsync(output.fileno())
+  os.replace(temp,target); temp=None
+  c=db()
+  try:
+   c.execute('BEGIN IMMEDIATE')
+   changed=c.execute("UPDATE encrypted_vault_items SET thumbnail_ciphertext_size=?,updated=? WHERE id=? AND user_id=? AND state='complete'",(len(payload),int(time.time()),item_id,user['id'])).rowcount
+   if not changed:
+    c.rollback(); raise FileNotFoundError('vault-item-not-found')
+   audit_tx(c,user['id'],'security.vault.item.thumbnail',item_id,{'bytes':len(payload)})
+   c.commit()
+  finally: c.close()
+  invalidate_stored_bytes()
+ finally:
+  if temp is not None: temp.unlink(missing_ok=True)
+  release_quota(reservation)
 def remove_vault_files(user_id, vault_id, row):
- try: vault_storage_path(user_id,vault_id,row['storage']).unlink(missing_ok=True)
+ try: vault_secure_unlink(vault_storage_path(user_id,vault_id,row['storage']))
  except (OSError,ValueError): pass
- try: shutil.rmtree(vault_parts_root(user_id,vault_id,row['id']),ignore_errors=True)
+ try: vault_secure_unlink(vault_thumbnail_path(user_id,vault_id,row['id']))
+ except (OSError,ValueError): pass
+ try: vault_secure_remove_tree(vault_parts_root(user_id,vault_id,row['id']))
  except (OSError,ValueError): pass
 def sweep_encrypted_vaults(now=None):
  now=int(time.time()) if now is None else now; c=db()
@@ -3031,8 +3124,9 @@ def sweep_encrypted_vaults(now=None):
   finally: c.close()
   if not changed: continue
   try:
-   vault_storage_path(row['user_id'],row['vault_id'] or row['user_id'],row['storage']).unlink(missing_ok=True)
-   shutil.rmtree(vault_parts_root(row['user_id'],row['vault_id'] or row['user_id'],row['id']),ignore_errors=True)
+   vault_secure_unlink(vault_storage_path(row['user_id'],row['vault_id'] or row['user_id'],row['storage']))
+   vault_secure_unlink(vault_thumbnail_path(row['user_id'],row['vault_id'] or row['user_id'],row['id']))
+   vault_secure_remove_tree(vault_parts_root(row['user_id'],row['vault_id'] or row['user_id'],row['id']))
   except (OSError,ValueError): pass
   removed+=1
  return removed
@@ -4060,7 +4154,7 @@ def purge_user(admin, user_id):
  for name in storage: shutil.rmtree(snapshot_root()/name,ignore_errors=True)
  try: shutil.rmtree(home_root(user_id),ignore_errors=True)
  except (ValueError,FileNotFoundError): pass
- try: shutil.rmtree(vault_root(user_id),ignore_errors=True)
+ try: vault_secure_remove_tree(vault_root(user_id))
  except (ValueError,FileNotFoundError): pass
  return {'id':user_id,'purged':True}
 def pending_signups():
@@ -4168,8 +4262,20 @@ def authorize_share(capability, password, consume=False, remote='', unlocked=Fal
   c.commit(); return result,None
  finally: c.close()
 DEVICE_COOKIE='nas_device_id'
-def device_cookie_header(device_id, secure=''):
- return f'{DEVICE_COOKIE}={device_id}; Max-Age={DEVICE_TRUST_TTL}; HttpOnly; SameSite=Strict; Path=/{secure}'
+DEVICE_COOKIE_PREFIX='nas_device_'
+def device_cookie_name(user_id=None):
+ if not isinstance(user_id,str) or not user_id:return DEVICE_COOKIE
+ # Keep the account identity out of the cookie name while retaining one stable
+ # trusted-device token per account in the same browser.
+ return DEVICE_COOKIE_PREFIX+hashlib.sha256(user_id.encode()).hexdigest()[:32]
+def device_cookie_value(cookies,user_id):
+ scoped=cookies.get(device_cookie_name(user_id))
+ if scoped:return scoped.value
+ # Migrate the old single-cookie format on its first post-upgrade login.
+ legacy=cookies.get(DEVICE_COOKIE)
+ return legacy.value if legacy else ''
+def device_cookie_header(device_id, secure='', user_id=None):
+ return f'{device_cookie_name(user_id)}={device_id}; Max-Age={DEVICE_TRUST_TTL}; HttpOnly; SameSite=Strict; Path=/{secure}'
 def device_label(user_agent):
  ua=str(user_agent or '').lower()
  if 'iphone' in ua or 'ipad' in ua: platform='iOS'
@@ -4230,7 +4336,7 @@ class Handler(BaseHTTPRequestHandler):
   b=json.dumps(data,ensure_ascii=False).encode(); self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization')
   if getattr(self,'_device_cookie_id',''):
    secure='; Secure' if self.headers.get('X-Forwarded-Proto','').lower()=='https' else ''
-   self.send_header('Set-Cookie',device_cookie_header(self._device_cookie_id,secure))
+   self.send_header('Set-Cookie',device_cookie_header(self._device_cookie_id,secure,getattr(self,'_device_cookie_user_id',None)))
   for k,v in (headers or {}).items(): self.send_header(k,v)
   self.end_headers(); self.wfile.write(b)
  def error2(self,code,status,message=None,details=None):
@@ -4479,7 +4585,7 @@ class Handler(BaseHTTPRequestHandler):
    "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval' blob:; "
    "worker-src 'self' blob:; connect-src 'self' blob:; frame-src 'self' blob:; "
    "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
- def security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+ def security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
  def concept_security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
  def persona_security(self):
   self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer')
@@ -4647,8 +4753,7 @@ class Handler(BaseHTTPRequestHandler):
   if is_guest(row) and not guest_may_call(urllib.parse.urlsplit(self.path).path):
    c.close(); (self.error2('guest-scope-forbidden',403) if v2 else self.json({'error':'권한이 없습니다'},403)); return None
   now=int(time.time())
-  supplied_device=self.cookies().get(DEVICE_COOKIE)
-  supplied_device_id=supplied_device.value if supplied_device else ''
+  cookies=self.cookies(); scoped_device=cookies.get(device_cookie_name(row['id'])); supplied_device_id=device_cookie_value(cookies,row['id'])
   if not row['device_id']:
    # Sessions created before device tracking was enabled are adopted on their
    # next request, so the settings page never stays empty after an upgrade.
@@ -4658,14 +4763,14 @@ class Handler(BaseHTTPRequestHandler):
    try:
     c.execute('UPDATE sessions SET device_id=? WHERE id=? AND user_id=? AND revoked=0',(device_id,original['sid'],original['id'])); c.commit()
    finally: c.close()
-   original['device_id']=device_id; original['device_last_seen']=now; self._device_cookie_id=device_id
+   original['device_id']=device_id; original['device_last_seen']=now; self._device_cookie_id=device_id; self._device_cookie_user_id=original['id']
    return original
   # A valid authenticated session is enough to repair a missing or stale
   # browser token. This matters after an upgrade and after browser cookie
   # cleanup: the next request restores the trusted-device cookie before the
   # user signs out and signs in again.
-  if supplied_device_id!=row['device_id']:
-   self._device_cookie_id=row['device_id']
+  if not scoped_device or supplied_device_id!=row['device_id']:
+   self._device_cookie_id=row['device_id']; self._device_cookie_user_id=row['id']
   if row['device_last_seen'] is None or now-int(row['device_last_seen'])>=60:
    c.execute('UPDATE devices SET last_seen=? WHERE id=? AND user_id=? AND revoked=0',(now,row['device_id'],row['id'])); c.commit()
   c.close()
@@ -4760,15 +4865,110 @@ class Handler(BaseHTTPRequestHandler):
    forwarded=chain.split(',')[0].strip() if chain else ''
   if not forwarded or len(forwarded)>64 or any(ch.isspace() for ch in forwarded): return peer
   return forwarded
+ def _webdav_proxy_error(self,status):
+  self.close_connection=True
+  body=(b'WebDAV proxy unavailable\n' if status>=500 else b'Invalid WebDAV request\n')
+  self.send_response(status)
+  self.send_header('Content-Type','text/plain; charset=utf-8')
+  self.send_header('Content-Length',str(len(body)))
+  self.send_header('Connection','close')
+  self.send_header('Cache-Control','no-store')
+  self.send_header('X-Content-Type-Options','nosniff')
+  self.end_headers()
+  if self.command!='HEAD': self.wfile.write(body)
+ def proxy_webdav(self):
+  """Forward the public /dav/ collection to the private WebDAV service.
+
+  Cloudflare reaches the normal web container, while the WebDAV implementation
+  deliberately has no public ingress. Keeping this proxy here makes the apex
+  hostname usable by Windows without exposing the WebDAV port or trusting any
+  client-supplied forwarding headers.
+  """
+  parsed=urllib.parse.urlsplit(self.path)
+  if not parsed.path.startswith('/dav/'):
+   return False
+  if self.headers.get('Transfer-Encoding'):
+   self._webdav_proxy_error(400); return True
+  raw_length=self.headers.get('Content-Length')
+  if raw_length is not None and (not raw_length.isdecimal() or int(raw_length)<0):
+   self._webdav_proxy_error(400); return True
+  length=int(raw_length or 0)
+  target_url=os.environ.get('NAS_DAV_PROXY_URL','http://webdav:8081')
+  target=urllib.parse.urlsplit(target_url)
+  if target.scheme not in ('http','https') or not target.hostname or target.path not in ('','/') or target.query or target.fragment:
+   self._webdav_proxy_error(502); return True
+  connection=None; response_started=False
+  try:
+   connection_class=http.client.HTTPSConnection if target.scheme=='https' else http.client.HTTPConnection
+   connection=connection_class(target.hostname,target.port or (443 if target.scheme=='https' else 80),timeout=120)
+   backend_path=parsed.path+('?' + parsed.query if parsed.query else '')
+   connection.putrequest(self.command,backend_path,skip_host=True,skip_accept_encoding=True)
+   host=self.headers.get('Host','') or target.hostname
+   connection.putheader('Host',host)
+   # webdav.py accepts requests only when this assertion comes from a trusted
+   # Compose peer. The public request is already TLS-terminated by Cloudflare.
+   connection.putheader('X-Forwarded-Proto','https')
+   connection.putheader('X-Forwarded-Host',host)
+   for name in ('Authorization','Depth','Destination','If','If-Match','If-None-Match',
+                'Lock-Token','Overwrite','Timeout','Content-Type','Content-Length',
+                'User-Agent','Accept','Accept-Language','Translate','Brief','Range',
+                'If-Range'):
+    value=self.headers.get(name)
+    if value is not None: connection.putheader(name,value)
+   connection.putheader('Connection','close')
+   connection.endheaders()
+   remaining=length
+   while remaining:
+    chunk=self.rfile.read(min(remaining,1024*1024))
+    if not chunk: raise OSError('webdav-request-truncated')
+    connection.send(chunk); remaining-=len(chunk)
+   response=connection.getresponse(); response_started=True
+   self.send_response(response.status,response.reason)
+   sent=set()
+   hop_by_hop={'connection','keep-alive','proxy-authenticate','proxy-authorization',
+               'te','trailer','transfer-encoding','upgrade','server','date'}
+   for name,value in response.getheaders():
+    lower=name.lower()
+    if lower in hop_by_hop or '\r' in value or '\n' in value: continue
+    self.send_header(name,value); sent.add(lower)
+   self.send_header('Connection','close')
+   if 'cache-control' not in sent: self.send_header('Cache-Control','private, no-store')
+   if 'vary' not in sent: self.send_header('Vary','Authorization')
+   if 'x-content-type-options' not in sent: self.send_header('X-Content-Type-Options','nosniff')
+   if 'x-frame-options' not in sent: self.send_header('X-Frame-Options','DENY')
+   if 'referrer-policy' not in sent: self.send_header('Referrer-Policy','no-referrer')
+   self.end_headers(); self.close_connection=True
+   if self.command!='HEAD':
+    while True:
+     chunk=response.read(1024*1024)
+     if not chunk: break
+     self.wfile.write(chunk)
+  except (OSError,ValueError,http.client.HTTPException):
+   self.close_connection=True
+   if not response_started:
+    try: self._webdav_proxy_error(502)
+    except OSError: pass
+  finally:
+   if connection is not None: connection.close()
+  return True
  def v1root(self): return shared_root()
  def do_GET(self):
+  if self.proxy_webdav(): return
   u=urllib.parse.urlsplit(self.path); q=urllib.parse.parse_qs(u.query)
   try:
    if u.path.startswith('/assets/persona4/'):
     relative=u.path[len('/assets/persona4/'):]
-    if not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}',relative) or PurePosixPath(relative).suffix.lower() not in {'.png'}:
+    if not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}',relative) or PurePosixPath(relative).suffix.lower() not in {'.png','.jpg','.jpeg'}:
      return self.send_error(404)
     try: p=safe_path(relative,STATIC/'assets'/'persona4')
+    except ValueError: return self.send_error(404)
+    if not p.is_file(): return self.send_error(404)
+    return self.serve_file(p,cache='public, max-age=31536000, immutable',security_fn=self.persona_security)
+   if u.path.startswith('/assets/dragonball/'):
+    relative=u.path[len('/assets/dragonball/'):]
+    if not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}',relative) or PurePosixPath(relative).suffix.lower() not in {'.png'}:
+     return self.send_error(404)
+    try: p=safe_path(relative,STATIC/'assets'/'dragonball')
     except ValueError: return self.send_error(404)
     if not p.is_file(): return self.send_error(404)
     return self.serve_file(p,cache='public, max-age=31536000, immutable',security_fn=self.persona_security)
@@ -4814,15 +5014,22 @@ class Handler(BaseHTTPRequestHandler):
     p=safe_path('main-concept.html',STATIC)
     if not p.is_file(): return self.send_error(404)
     return self.serve_file(p,cache='no-store',security_fn=self.concept_security)
-   if u.path=='/persona4-concept.html':
-    p=safe_path('persona4-concept.html',STATIC)
+   if u.path=='/dragonball-concept.html':
+    p=safe_path('dragonball-concept.html',STATIC)
     if not p.is_file(): return self.send_error(404)
     return self.serve_file(p,cache='no-store',security_fn=self.persona_security)
-   if u.path in ('/','/assets/app.css','/assets/persona4-theme.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
-    static={'/':'index.html','/assets/app.css':'app.css','/assets/persona4-theme.css':'persona4-theme.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
+   if u.path in ('/','/assets/app.css','/assets/persona4-theme.css','/assets/dragonball-live.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
+    static={'/':'index.html','/assets/app.css':'app.css','/assets/persona4-theme.css':'persona4-theme.css','/assets/dragonball-live.css':'dragonball-live.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
     if u.path=='/' and legacy_client_preferred(self.headers.get('User-Agent',''),q.get('client',[''])[0]):
      self.send_response(303); self.send_header('Location','/legacy'); self.send_header('Content-Length','0'); self.security(); self.end_headers(); return
     p=safe_path(static[u.path],STATIC)
+    if u.path=='/':
+     body=p.read_bytes()
+     for asset in ('app.css','persona4-theme.css','app.js'):
+      body=body.replace(f'/assets/{asset}'.encode(),f'/assets/{asset}?v=20260806-8'.encode())
+     self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
+     if self.command!='HEAD': self.wfile.write(body)
+     return
     if u.path=='/assets/sw.js':
      self.send_response(200); self.send_header('Content-Type','application/javascript; charset=utf-8'); self.send_header('Content-Length',str(p.stat().st_size)); self.send_header('Service-Worker-Allowed','/'); self.security(); self.end_headers()
      if self.command!='HEAD': self.wfile.write(p.read_bytes())
@@ -4882,6 +5089,20 @@ class Handler(BaseHTTPRequestHandler):
     if not x:return
     if is_guest(x):return self.error2('forbidden',403)
     return self.json({'v':1,**vault_listing(x)},v2=True)
+   thumbnail_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/thumbnail',u.path)
+   if thumbnail_match:
+    x=self.user(v2=True,files=True)
+    if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
+    ident=thumbnail_match.group(1); c=db()
+    try: row=c.execute("SELECT vault_id,thumbnail_ciphertext_size FROM encrypted_vault_items WHERE id=? AND user_id=? AND state='complete'",(ident,x['id'])).fetchone()
+    finally: c.close()
+    if not row or int(row['thumbnail_ciphertext_size'] or 0)<=0:return self.error2('vault-thumbnail-not-found',404)
+    try: target=vault_thumbnail_path(x['id'],row['vault_id'] or x['id'],ident)
+    except ValueError:return self.error2('vault-storage-invalid',500)
+    if not target.is_file() or target.is_symlink() or target.stat().st_size!=int(row['thumbnail_ciphertext_size']):
+     return self.error2('vault-thumbnail-not-found',404)
+    return self.serve_file(target,False,name='vault-thumbnail.bin',cache='private, no-store')
    match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})',u.path)
    if match:
     x=self.user(v2=True,files=True)
@@ -5332,6 +5553,7 @@ class Handler(BaseHTTPRequestHandler):
   except (ValueError,FileNotFoundError,NotADirectoryError) as e:self.json({'error':str(e) or '찾을 수 없습니다'},400)
  def do_HEAD(self): return self.do_GET()
  def do_OPTIONS(self):
+  if self.proxy_webdav(): return
   # The Windows WebDAV redirector probes the site root before it will treat any
   # URL below it as DAV. Answering 501 here made it fall back to SMB and report
   # "Windows cannot access". The real collections live under /dav/.
@@ -5341,6 +5563,14 @@ class Handler(BaseHTTPRequestHandler):
   self.send_header('Content-Length','0')
   self.security(); self.send_header('Cache-Control','private, no-store')
   self.end_headers()
+ def do_PROPFIND(self): return self.proxy_webdav()
+ def do_PROPPATCH(self): return self.proxy_webdav()
+ def do_MKCOL(self): return self.proxy_webdav()
+ def do_MOVE(self): return self.proxy_webdav()
+ def do_COPY(self): return self.proxy_webdav()
+ def do_LOCK(self): return self.proxy_webdav()
+ def do_UNLOCK(self): return self.proxy_webdav()
+ def do_REPORT(self): return self.proxy_webdav()
  def login(self,d,v2=False):
   username=str(d.get('username','')).strip(); ip=self.remote_ip(); key=(ip,username.casefold()); now=time.time()
   if login_rate_limited(key,now):return self.error2('login-throttled',429) if v2 else self.json({'error':'로그인 시도가 너무 많습니다'},429)
@@ -5353,8 +5583,7 @@ class Handler(BaseHTTPRequestHandler):
   if not user or not verify_password(str(d.get('password','')),user['password_verifier']) or user['state'] in ('disabled','retired'):
    if not record_failed_login(key,now): return self.error2('login-throttled',429) if v2 else self.json({'error':'로그인 시도가 너무 많습니다'},429)
    return self.error2('invalid-credentials',401) if v2 else self.json({'error':'아이디 또는 비밀번호가 올바르지 않습니다'},401)
-  supplied_device=self.cookies().get(DEVICE_COOKIE)
-  supplied_device_id=supplied_device.value if supplied_device else ''
+  supplied_device_id=device_cookie_value(self.cookies(),user['id'])
   trusted_device=registered_device(user,supplied_device_id)
   c=db(); credential=c.execute('SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?',(user['id'],)).fetchone()
   if credential and credential['totp_secret'] and not trusted_device:
@@ -5382,8 +5611,9 @@ class Handler(BaseHTTPRequestHandler):
   if expired: mark_password_expired(user['id'])
   touch_last_seen(user['id'],now)
   restricted=expired or user['state']=='password_change_required' or user['must_change_password']; device_id=ensure_device(user,supplied_device_id,self.headers.get('User-Agent',''),now); sid,csrf=make_session(user,restricted,device_id,reuse_device=True); secure='; Secure' if self.headers.get('X-Forwarded-Proto','').lower()=='https' else ''
-  audit2(user['id'],'login','',self.remote_ip()); b=json.dumps({'csrf':csrf,'user':user['username'],'restricted':bool(restricted)}).encode(); self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.send_header('Set-Cookie',f'nas_session={sid}; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict; Path=/{secure}'); self.send_header('Set-Cookie',f'nas_csrf={csrf}; Max-Age={SESSION_TTL}; SameSite=Strict; Path=/{secure}'); self.send_header('Set-Cookie',device_cookie_header(device_id,secure)); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers(); self.wfile.write(b)
+  audit2(user['id'],'login','',self.remote_ip()); b=json.dumps({'csrf':csrf,'user':user['username'],'restricted':bool(restricted)}).encode(); self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.send_header('Set-Cookie',f'nas_session={sid}; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict; Path=/{secure}'); self.send_header('Set-Cookie',f'nas_csrf={csrf}; Max-Age={SESSION_TTL}; SameSite=Strict; Path=/{secure}'); self.send_header('Set-Cookie',device_cookie_header(device_id,secure,user['id'])); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers(); self.wfile.write(b)
  def do_POST(self):
+  if self.proxy_webdav(): return
   u=urllib.parse.urlsplit(self.path)
   try:
    if re.fullmatch(r'/s/[A-Za-z0-9_-]{1,128}/unlock',u.path): return self.share_unlock(u.path.split('/')[2])
@@ -5411,14 +5641,21 @@ class Handler(BaseHTTPRequestHandler):
     x=self.user(True,True,True)
     if not x:return
     if is_guest(x):return self.error2('forbidden',403)
-    if set(d)-{'v','name','salt','iterations','check_nonce','check_ciphertext'} or d.get('v')!=1:
+    if set(d)-{'v','name','salt','iterations','check_nonce','check_ciphertext','crypto_version','key_nonce','key_ciphertext'} or d.get('v')!=1:
      return self.error2('invalid-vault-dto',400)
+    crypto_version=d.get('crypto_version',1)
+    if isinstance(crypto_version,bool) or not isinstance(crypto_version,int) or crypto_version not in (1,2):
+     return self.error2('invalid-vault-crypto-version',400)
     try:
      name=vault_folder_name(d.get('name'),'개인 보안 폴더')
      salt=vault_unb64(d.get('salt'),16,512)
      check_nonce=vault_unb64(d.get('check_nonce'),12,12)
      check_ciphertext=vault_unb64(d.get('check_ciphertext'),16,VAULT_MAX_METADATA)
+     key_nonce=vault_unb64(d.get('key_nonce'),12,12) if crypto_version==2 else None
+     key_ciphertext=vault_unb64(d.get('key_ciphertext'),48,VAULT_MAX_METADATA) if crypto_version==2 else None
     except ValueError as error:return self.error2(str(error),400)
+    if crypto_version==1 and ('key_nonce' in d or 'key_ciphertext' in d):
+     return self.error2('invalid-vault-dto',400)
     iterations=d.get('iterations')
     if isinstance(iterations,bool) or not isinstance(iterations,int) or not VAULT_MIN_ITERATIONS<=iterations<=VAULT_MAX_ITERATIONS:
      return self.error2('invalid-vault-iterations',400)
@@ -5427,9 +5664,9 @@ class Handler(BaseHTTPRequestHandler):
     except (OSError,ValueError): return self.error2('vault-storage-invalid',500)
     now=int(time.time()); c=db()
     try:
-     c.execute('INSERT INTO encrypted_vault_folders(id,user_id,name,salt,iterations,check_nonce,check_ciphertext,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
-               (vault_id,x['id'],name,salt,iterations,check_nonce,check_ciphertext,now,now))
-     audit_tx(c,x['id'],'security.vault.created',name,{'vault_id':vault_id})
+     c.execute('INSERT INTO encrypted_vault_folders(id,user_id,name,salt,iterations,check_nonce,check_ciphertext,crypto_version,key_nonce,key_ciphertext,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+               (vault_id,x['id'],name,salt,iterations,check_nonce,check_ciphertext,crypto_version,key_nonce,key_ciphertext,now,now))
+     audit_tx(c,x['id'],'security.vault.created',name,{'vault_id':vault_id,'crypto_version':crypto_version})
      c.commit()
     except sqlite3.IntegrityError:
      c.rollback(); return self.error2('vault-name-conflict',409)
@@ -5439,7 +5676,7 @@ class Handler(BaseHTTPRequestHandler):
     x=self.user(True,True,True)
     if not x:return
     if is_guest(x):return self.error2('forbidden',403)
-    if set(d)-{'v','vault_id','name_nonce','name_ciphertext','plaintext_size','chunk_size','chunk_count'} or d.get('v')!=1:
+    if set(d)-{'v','id','vault_id','name_nonce','name_ciphertext','plaintext_size','chunk_size','chunk_count'} or d.get('v')!=1 or 'id' not in d:
      return self.error2('invalid-vault-item-dto',400)
     try: vault_id=d.get('vault_id') or default_vault_id(x['id']); vault_folder_row(x['id'],vault_id)
     except (FileNotFoundError,ValueError) as error:return self.error2(str(error),404 if isinstance(error,FileNotFoundError) else 400)
@@ -5450,7 +5687,18 @@ class Handler(BaseHTTPRequestHandler):
      vault_root(x['id'],vault_id,create=True)
     except ValueError as error:return self.error2(str(error),400)
     except OSError:return self.error2('vault-storage-invalid',500)
-    reservation=None; ident=secrets.token_urlsafe(24); now=int(time.time()); expires=now+86400
+    # The browser authenticates metadata with this exact identifier. Requiring
+    # it prevents an old client from silently creating ciphertext that can
+    # never be listed again after the server chooses a different ID.
+    ident=d.get('id')
+    if not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,128}',ident):
+     return self.error2('invalid-vault-item-dto',400)
+    c=db()
+    try:
+     if c.execute('SELECT 1 FROM encrypted_vault_items WHERE id=?',(ident,)).fetchone():
+      return self.error2('vault-item-conflict',409)
+    finally:c.close()
+    reservation=None; now=int(time.time()); expires=now+86400
     try:
      reservation=check_quota(x,home_root(x['id']),expected)
      vault_parts_root(x['id'],vault_id,ident,create=True)
@@ -5599,15 +5847,15 @@ class Handler(BaseHTTPRequestHandler):
     if not guest_enabled(): return self.error2('guest-access-disabled',403)
     if login_rate_limited(self.remote_ip(),int(time.time())): return self.error2('login-throttled',429)
     user=ensure_guest_account()
-    device_id=ensure_device(user,self.cookies().get(DEVICE_COOKIE).value if self.cookies().get(DEVICE_COOKIE) else '',self.headers.get('User-Agent',''))
-    sid,csrf=make_session(user,False,device_id)
+    device_id=ensure_device(user,device_cookie_value(self.cookies(),user['id']),self.headers.get('User-Agent',''))
+    sid,csrf=make_session(user,False,device_id,reuse_device=True)
     audit2(user['id'],'login.guest','',self.remote_ip())
     secure='; Secure' if self.headers.get('X-Forwarded-Proto','').lower()=='https' else ''
     b=json.dumps({'request_id':secrets.token_hex(8),'v':1,'csrf':csrf,'user':user['username'],'guest':True}).encode()
     self.send_response(200); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(b)))
     self.send_header('Set-Cookie',f'nas_session={sid}; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict; Path=/{secure}')
     self.send_header('Set-Cookie',f'nas_csrf={csrf}; Max-Age={SESSION_TTL}; SameSite=Strict; Path=/{secure}')
-    self.send_header('Set-Cookie',device_cookie_header(device_id,secure))
+    self.send_header('Set-Cookie',device_cookie_header(device_id,secure,user['id']))
     self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization')
     self.end_headers(); self.wfile.write(b); return
    if u.path=='/api/v2/signup':
@@ -5852,7 +6100,7 @@ class Handler(BaseHTTPRequestHandler):
     secure='; Secure' if self.headers.get('X-Forwarded-Proto','').lower()=='https' else ''
     b=json.dumps({'request_id':secrets.token_hex(8),'logged_out':True}).encode()
     self.send_response(200); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.send_header('Set-Cookie',f'nas_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/{secure}'); self.send_header('Set-Cookie',f'nas_csrf=; Max-Age=0; SameSite=Strict; Path=/{secure}');
-    if getattr(self,'_device_cookie_id',''): self.send_header('Set-Cookie',device_cookie_header(self._device_cookie_id,secure))
+    if getattr(self,'_device_cookie_id',''): self.send_header('Set-Cookie',device_cookie_header(self._device_cookie_id,secure,getattr(self,'_device_cookie_user_id',x['id'])))
     self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers(); self.wfile.write(b); return
    if u.path=='/api/v2/admin/retention':
     x=self.user(True,True)
@@ -6289,8 +6537,37 @@ class Handler(BaseHTTPRequestHandler):
    return self.error2(code,403) if u.path.startswith('/api/v2/') else self.json({'error':code},403)
   except (ValueError,KeyError,FileExistsError,FileNotFoundError,OSError) as e:self.json({'error':str(e) or '작업을 완료할 수 없습니다'},400)
  def do_PATCH(self):
+  if self.proxy_webdav(): return
   u=urllib.parse.urlsplit(self.path)
   try:
+   vault_metadata_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/metadata',u.path)
+   if vault_metadata_match:
+    x=self.user(True,True,True)
+    if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
+    d=self.body()
+    if set(d)!={'v','name_nonce','name_ciphertext'} or d.get('v')!=1:
+     return self.error2('invalid-vault-item-metadata',400)
+    try:
+     name_nonce=vault_unb64(d.get('name_nonce'),12,12)
+     name_ciphertext=vault_unb64(d.get('name_ciphertext'),16,VAULT_MAX_METADATA)
+    except ValueError as error:
+     return self.error2(str(error),400)
+    ident=vault_metadata_match.group(1);now=int(time.time());c=db()
+    try:
+     c.execute('BEGIN IMMEDIATE')
+     row=c.execute("SELECT id FROM encrypted_vault_items WHERE id=? AND user_id=? AND state='complete'",(ident,x['id'])).fetchone()
+     if not row:
+      c.rollback();return self.error2('vault-item-not-found',404)
+     changed=c.execute('UPDATE encrypted_vault_items SET name_nonce=?,name_ciphertext=?,updated=? WHERE id=? AND user_id=? AND state=\'complete\'',(name_nonce,name_ciphertext,now,ident,x['id'])).rowcount
+     if not changed:
+      c.rollback();return self.error2('vault-item-not-found',404)
+     # The server deliberately records only that an opaque metadata blob changed.
+     # The filename, tags and favourite flag remain inside the browser ciphertext.
+     audit_tx(c,x['id'],'security.vault.item.metadata',ident,{'bytes':len(name_ciphertext)})
+     c.commit()
+    finally:c.close()
+    return self.json({'v':1,'id':ident,'updated':now},v2=True)
    if not u.path.startswith('/api/v2/files/'): return self.error2('not-found',404)
    x=self.user(True,True,True)
    if not x:return
@@ -6303,6 +6580,7 @@ class Handler(BaseHTTPRequestHandler):
   except PermissionError as e:return self.error2('forbidden',403,str(e))
   except ValueError as e:return self.error2('invalid-path',400,str(e))
  def do_PUT(self):
+  if self.proxy_webdav(): return
   u=urllib.parse.urlsplit(self.path); q=urllib.parse.parse_qs(u.query)
   if u.path.startswith('/r/'):
    capability=u.path[3:]; r,error=authorize_share(capability,self.headers.get('X-Share-Password',''),False,self.remote_ip())
@@ -6327,6 +6605,21 @@ class Handler(BaseHTTPRequestHandler):
   x=self.user(True,v2=u.path.startswith('/api/v2/'),files=True)
   if not x:return
   if u.path.startswith('/api/v2/vault/') and is_guest(x):return self.error2('forbidden',403)
+  vault_thumbnail_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/thumbnail',u.path)
+  if vault_thumbnail_match:
+   ident=vault_thumbnail_match.group(1); c=db()
+   try: row=c.execute("SELECT * FROM encrypted_vault_items WHERE id=? AND user_id=? AND state='complete'",(ident,x['id'])).fetchone()
+   finally: c.close()
+   if not row:return self.error2('vault-item-not-found',404)
+   try: payload=self.binary_body(VAULT_THUMBNAIL_MAX)
+   except ValueError:return self.error2('invalid-vault-thumbnail',400)
+   try:
+    store_vault_thumbnail(x,row,payload)
+   except FileNotFoundError:return self.error2('vault-item-not-found',404)
+   except OverflowError as error:return self.error2(str(error) or 'quota-exceeded',507)
+   except ValueError:return self.error2('invalid-vault-thumbnail',400)
+   except OSError:return self.error2('vault-thumbnail-store-failed',500)
+   return self.json({'v':1,'id':ident,'thumbnail':True,'size':len(payload)},v2=True)
   vault_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})',u.path)
   if vault_match:
    ident=vault_match.group(1); part_values=q.get('part',[])
@@ -6447,6 +6740,7 @@ class Handler(BaseHTTPRequestHandler):
    if tmp: tmp.unlink(missing_ok=True)
    release_quota(reservation)
  def do_DELETE(self):
+  if self.proxy_webdav(): return
   u=urllib.parse.urlsplit(self.path)
   x=self.user(True,v2=u.path.startswith('/api/v2/'),files=not u.path.startswith('/api/v2/admin/'))
   if not x:return

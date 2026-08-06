@@ -55,7 +55,8 @@ const STRINGS={
   'upload.action.cancel':'취소',
   'download.starting':n=>`${n}개 파일을 내려받습니다. 브라우저가 여러 개 저장을 허용해야 합니다.`,'tip.downloadSelected':'선택 항목 내려받기',
   'density.label':'행 크기','density.compact':'좁게','density.cozy':'보통','density.roomy':'크게','viewer.tabs':'보기 탭','viewer.preview':'미리보기','viewer.details':'상세정보','viewer.previous':'이전 항목','viewer.next':'다음 항목','viewer.position':(n,total)=>`${n} / ${total}`,'detail.name':'이름','detail.location':'위치','detail.type':'종류','detail.size':'크기','detail.modified':'수정한 날짜','detail.expires':'자동 삭제','detail.uploader':'올린 사람','detail.guestUploader':'게스트','detail.unknownUploader':'알 수 없음 (기존 파일)','detail.favorite':'즐겨찾기','detail.yes':'예',
-  'upload.queue':'전송 목록','upload.collapse':'접기','upload.expand':'펼치기','upload.summaryProgress':(done,total)=>`업로드 ${done}/${total}`,'upload.summaryDone':n=>`${n}개 업로드 완료`,'upload.summaryFailed':(done,total,failed)=>`업로드 ${done}/${total} · ${failed}개 실패`,
+  'upload.queue':'전송 목록','upload.collapse':'접기','upload.expand':'펼치기','upload.summaryProgress':(done,total)=>`${total}개 업로드 중 · ${done}개 완료`,'upload.summaryDone':n=>`${n}개 업로드 완료`,'upload.summaryFailed':(done,total,failed)=>`업로드 ${done}/${total} · ${failed}개 실패`,'upload.mobileProgress':(remaining,total,pct)=>`${remaining}개 남음 · ${pct}%`,'upload.mobileDone':n=>`업로드 완료 · ${n}개 · 100%`,
+  'upload.speed':value=>`${value}/초`,'upload.speedWaiting':'속도 계산 중','upload.waiting':'전송 대기 중','upload.eta':value=>`약 ${value} 남음`,'upload.transferred':(sent,total)=>`${sent} / ${total}`,'upload.timeSeconds':n=>`${n}초`,'upload.timeMinutes':n=>`${n}분`,'upload.timeHours':(hours,minutes)=>minutes?`${hours}시간 ${minutes}분`:`${hours}시간`,'upload.details':'개별 파일 보기','upload.hideDetails':'개별 파일 접기',
   'upload.err.interrupted':'전송이 중단되었습니다. 다시 시도를 누르면 서버에 남은 만큼부터 확인합니다.',
   'upload.action.retry':'다시 시도','upload.err.noHandle':'브라우저가 이 파일을 더 이상 읽을 수 없습니다. 목록에서 다시 올려 주세요.','upload.err.unreadable':'파일을 읽지 못했습니다. iCloud 사진은 기기에 내려온 뒤 다시 시도하세요.','upload.state.needsFile':'다시 시도 필요',
   'error.upload-destination-busy':'같은 이름의 업로드가 아직 진행 중입니다. 잠시 후 다시 시도하세요.','error.idempotency-conflict':'같은 업로드 키로 다른 파일을 보냈습니다. 다시 선택해 주세요.',
@@ -88,7 +89,7 @@ const STRINGS={
   'theme.system':'시스템','theme.light':'라이트','theme.dark':'다크',
   'quota.calculating':'사용량을 계산 중입니다.','quota.used':v=>`${v} 사용`,'quota.free':v=>`${v} 남음`,'quota.sharedPolicy':'Shared: 전체 저장소, 할당량 미적용','quota.homePolicy':'Home: 개인 할당량','quota.homeUnlimitedPolicy':'Home: 할당량 없음','quota.teamPolicy':'공유 폴더: 폴더별 할당량','quota.teamUnlimitedPolicy':'공유 폴더: 할당량 없음',
   'stat.items':'항목','stat.folders':'폴더','stat.selected':'선택',
-  'settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.customTheme':'커스텀 테마','settings.customThemeHint':'기존 색상 모드와 별도로 화면 구성과 분위기를 바꿉니다.','customTheme.default':'shNAS 기본','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'커스텀 테마를 적용했습니다.','settings.system':'시스템 설정 사용',
+  'settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.customTheme':'커스텀 테마','settings.customThemeHint':'기존 색상 모드와 별도로 화면 구성과 분위기를 바꿉니다.','customTheme.default':'shNAS 기본','customTheme.persona4':'Persona 4 / TV World','customTheme.dragonball':'Dragon Ball / Frieza Force','customTheme.saved':'커스텀 테마를 적용했습니다.','settings.system':'시스템 설정 사용',
   'settings.saved':'설정을 저장했습니다.',
   'toast.signedOut':'로그아웃했습니다.','toast.passwordChanged':'비밀번호가 변경되었습니다. 다시 로그인하세요.','password.requirement':(n,c)=>`${n}자 이상, 대문자·소문자·숫자·기호 중 ${c}종류 이상을 섞어 주세요.`,'error.password-too-short':'비밀번호가 너무 짧습니다. 8자 이상 사용하세요.','error.password-too-simple':'영문자와 숫자를 함께 쓰는 등 두 종류 이상을 섞어 주세요.','error.password-too-common':'너무 흔한 비밀번호입니다.','error.password-contains-username':'사용자 이름을 포함할 수 없습니다.','toast.uploadDisabled':'이 서버에서는 업로드를 사용할 수 없습니다.',
   'item.open':name=>`${name} 열기`,'item.select':name=>`${name} 선택`,'item.menu':name=>`${name} 추가 작업`,
@@ -163,7 +164,8 @@ const STRINGS={
   'upload.action.cancel':'Cancel',
   'download.starting':n=>`Downloading ${n} file${n===1?'':'s'}. Your browser must allow multiple downloads.`,'tip.downloadSelected':'Download selection',
   'density.label':'Row size','density.compact':'Compact','density.cozy':'Cozy','density.roomy':'Roomy','viewer.tabs':'View tabs','viewer.preview':'Preview','viewer.details':'Details','viewer.previous':'Previous item','viewer.next':'Next item','viewer.position':(n,total)=>`${n} / ${total}`,'detail.name':'Name','detail.location':'Location','detail.type':'Kind','detail.size':'Size','detail.modified':'Modified','detail.expires':'Auto-delete','detail.uploader':'Uploaded by','detail.guestUploader':'Guest','detail.unknownUploader':'Unknown (legacy file)','detail.favorite':'Favorite','detail.yes':'Yes',
-  'upload.queue':'Transfers','upload.collapse':'Collapse','upload.expand':'Expand','upload.summaryProgress':(done,total)=>`Uploading ${done}/${total}`,'upload.summaryDone':n=>`${n} upload${n===1?'':'s'} complete`,'upload.summaryFailed':(done,total,failed)=>`Uploading ${done}/${total} · ${failed} failed`,
+  'upload.queue':'Transfers','upload.collapse':'Collapse','upload.expand':'Expand','upload.summaryProgress':(done,total)=>`Uploading ${total} file${total===1?'':'s'} · ${done} complete`,'upload.summaryDone':n=>`${n} upload${n===1?'':'s'} complete`,'upload.summaryFailed':(done,total,failed)=>`Uploading ${done}/${total} · ${failed} failed`,'upload.mobileProgress':(remaining,total,pct)=>`${remaining} remaining · ${pct}%`,'upload.mobileDone':n=>`Uploads complete · ${n} · 100%`,
+  'upload.speed':value=>`${value}/s`,'upload.speedWaiting':'Calculating speed','upload.waiting':'Waiting to transfer','upload.eta':value=>`About ${value} left`,'upload.transferred':(sent,total)=>`${sent} / ${total}`,'upload.timeSeconds':n=>`${n}s`,'upload.timeMinutes':n=>`${n}m`,'upload.timeHours':(hours,minutes)=>minutes?`${hours}h ${minutes}m`:`${hours}h`,'upload.details':'Show individual files','upload.hideDetails':'Hide individual files',
   'upload.err.interrupted':'The transfer was interrupted. Retry checks what the server already holds.',
   'upload.action.retry':'Retry','upload.err.noHandle':'The browser can no longer read this file. Add it again from the list.','upload.err.unreadable':'Could not read that file. For iCloud photos, retry once the download finishes.','upload.state.needsFile':'Needs retry',
   'error.upload-destination-busy':'An upload to the same name is still running. Try again in a moment.','error.idempotency-conflict':'That upload key was used for a different file. Pick the file again.',
@@ -196,7 +198,7 @@ const STRINGS={
  'theme.system':'System','theme.light':'Light','theme.dark':'Dark',
   'quota.calculating':'Calculating usage.','quota.used':v=>`${v} used`,'quota.free':v=>`${v} free`,'quota.sharedPolicy':'Shared: whole storage, no quota','quota.homePolicy':'Home: personal quota','quota.homeUnlimitedPolicy':'Home: no quota','quota.teamPolicy':'Shared folder: folder quota','quota.teamUnlimitedPolicy':'Shared folder: no quota',
   'stat.items':'Items','stat.folders':'Folders','stat.selected':'Selected',
-  'settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.customTheme':'Custom theme','settings.customThemeHint':'Changes the screen composition and atmosphere separately from color mode.','customTheme.default':'shNAS default','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'Custom theme applied.','settings.system':'Follow system',
+  'settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.customTheme':'Custom theme','settings.customThemeHint':'Changes the screen composition and atmosphere separately from color mode.','customTheme.default':'shNAS default','customTheme.persona4':'Persona 4 / TV World','customTheme.dragonball':'Dragon Ball / Frieza Force','customTheme.saved':'Custom theme applied.','settings.system':'Follow system',
   'settings.saved':'Settings saved.',
   'toast.signedOut':'Signed out.','toast.passwordChanged':'Password changed. Please sign in again.','password.requirement':(n,c)=>`Use at least ${n} characters mixing ${c} of upper case, lower case, digits, or symbols.`,'error.password-too-short':'That password is too short. Use at least 8 characters.','error.password-too-simple':'Mix at least two kinds, for example letters and digits.','error.password-too-common':'That password is too common.','error.password-contains-username':'It cannot contain your username.','toast.uploadDisabled':'Uploads are not available on this server.',
   'item.open':name=>`Open ${name}`,'item.select':name=>`Select ${name}`,'item.menu':name=>`More actions for ${name}`,
@@ -264,9 +266,10 @@ const STRINGS={
 Object.assign(STRINGS.ko,{
  'trash.scopeLabel':'보관 위치','trash.expiryAt':v=>`자동 삭제 예정: ${v}`,'trash.expiryIn':v=>`${v} 후 자동 삭제`,'trash.expiryPast':'정리 대기 중','menu.trash':()=>scope==='shared'?'영구 삭제':'휴지통으로 이동','confirm.trash':()=>scope==='shared'?'이 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.':'이 항목을 휴지통으로 이동할까요? 휴지통에서 복원하거나 영구 삭제할 수 있습니다.','confirm.trashMany':n=>scope==='shared'?`${n}개 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`:`${n}개 항목을 휴지통으로 이동할까요?`,'toast.trashed':()=>scope==='shared'?'공유 파일을 영구 삭제했습니다.':'휴지통으로 이동했습니다.','toast.trashedMany':()=>scope==='shared'?'선택 항목을 영구 삭제했습니다.':'선택 항목을 휴지통으로 이동했습니다.'
 });
-Object.assign(STRINGS.ko,{'error.vault-name-conflict':'같은 이름의 보안폴더가 이미 있습니다.','error.vault-not-found':'보안폴더를 찾을 수 없습니다.','error.invalid-vault-name':'보안폴더 이름을 확인하세요.','error.vault-id-required':'보안폴더를 지정하세요.'});
-Object.assign(STRINGS.ko,{'vault.downloadFolderUnavailable':'보안폴더 전체 내려받기는 지원하지 않습니다. 폴더를 열어 파일을 내려받으세요.'});
-Object.assign(STRINGS.ko,{'vault.moveUnavailable':'보안폴더는 현재 Home 최상위에만 둘 수 있습니다.'});
+Object.assign(STRINGS.ko,{'error.vault-name-conflict':'같은 이름의 보안폴더가 이미 있습니다.','error.vault-not-found':'보안폴더를 찾을 수 없습니다.','error.invalid-vault-name':'보안폴더 이름을 확인하세요.','error.vault-id-required':'보안폴더를 지정하세요.','error.invalid-vault-item-name':'보안파일 이름을 확인하세요.','error.invalid-vault-item-metadata':'보안파일 메타데이터를 확인하세요.','error.invalid-tags':'태그를 확인하세요.'});
+Object.assign(STRINGS.ko,{'vault.downloadFolderUnavailable':'보안폴더 전체를 ZIP으로 내려받을 수 없습니다. 폴더를 열어 파일을 내려받으세요.','vault.downloadFolderTooLarge':'보안폴더 ZIP은 브라우저 메모리 한도 때문에 1GB까지만 만들 수 있습니다. 파일을 나누어 내려받으세요.','vault.itemRenamed':'보안파일 이름을 바꿨습니다.','vault.sameFolder':'같은 보안폴더 안에서는 이동할 수 없습니다. 복사를 사용하세요.','vault.copyTitle':'보안파일 복사','vault.moveTitle':'보안파일 이동','vault.targetHint':n=>`${n}개 보안파일을 암호화한 상태로 다른 보안폴더에 복사합니다.`,'vault.targetFolder':'대상 보안폴더','vault.copied':n=>`${n}개 보안파일을 복사했습니다.`,'vault.moved':n=>`${n}개 보안파일을 이동했습니다.`});
+Object.assign(STRINGS.ko,{'vault.moveUnavailable':'보안파일은 암호화 상태로 이동합니다. 대상 보안폴더의 암호가 필요합니다.'});
+Object.assign(STRINGS.ko,{'vault.uploadFolder':'폴더 추가','vault.extractUnsupported':'이 브라우저는 보안 ZIP 압축 풀기를 지원하지 않습니다. 최신 Chrome에서 다시 시도하세요.','upload.folderEmpty':'선택한 폴더에 파일이 없습니다.','upload.folderPickerUnsupported':'현재 브라우저는 폴더 선택을 지원하지 않습니다. 최신 Android Chrome에서 열어 주세요.','upload.folderPickerFailed':'폴더 선택기를 열지 못했습니다. 브라우저의 파일 접근 권한을 확인하세요.'});
 Object.assign(STRINGS.en,{
  'trash.scopeLabel':'Storage location','trash.expiryAt':v=>`Scheduled deletion: ${v}`,'trash.expiryIn':v=>`Automatically deleted in ${v}`,'trash.expiryPast':'Pending cleanup','menu.trash':()=>scope==='shared'?'Delete permanently':'Move to trash','confirm.trash':()=>scope==='shared'?'Delete this item permanently? This cannot be undone.':'Move this item to the trash? You can restore it or delete it permanently later.','confirm.trashMany':n=>scope==='shared'?`Delete ${n} item${n===1?'':'s'} permanently? This cannot be undone.`:`Move ${n} item${n===1?'':'s'} to the trash?`,'toast.trashed':()=>scope==='shared'?'Shared file permanently deleted.':'Moved to trash.','toast.trashedMany':()=>scope==='shared'?'Permanently deleted the selected items.':'Moved the selected items to the trash.'
 });
@@ -285,9 +288,10 @@ Object.assign(STRINGS.en,{
  'error.totp-enrollment-missing':'There is no pending authenticator enrollment.','error.totp-enrollment-expired':'The authenticator enrollment expired. Start again.','error.totp-not-enabled':'The authenticator is not enabled.',
  'guest.filePasswordTitle':'Enter file password','guest.filePasswordHint':name=>`Enter the four-digit password set for editing or changing ${name}.`,'guest.filePasswordCreateTitle':'Set file password','guest.filePasswordCreateHint':name=>`Set a four-digit password for editing or changing ${name} later.`,'guest.filePassword':'Four-digit file password','guest.filePasswordSet':'Continue','guest.filePasswordCreate':'Set password','guest.filePasswordCancel':'Cancel','guest.filePasswordInvalid':'Enter exactly four digits.','guest.filePasswordRequired':'This file needs its four-digit password.','guest.filePasswordWrong':'That file password is not valid.','guest.filePasswordThrottled':'Too many attempts. Try again later.','guest.folderForbidden':'Guests cannot create or move folders.','menu.fileRequest':'Create file request','request.title':'File request','request.subtitle':'Create a link that lets external users upload files into this folder.','request.created':'File request link created.','request.password':'Upload password (optional)','request.target':'Upload target','request.required':'Required','error.invalid-guest-file-password':'The file password must be four digits.','error.guest-file-password-invalid':'That file password is not valid.','error.guest-file-password-throttled':'Too many attempts. Try again later.','error.guest-folder-forbidden':'Guests cannot create or move folders.','error.shared-owner-required':'Only the uploader or an administrator can change this file.'
 });
-Object.assign(STRINGS.en,{'error.vault-name-conflict':'A secure folder with that name already exists.','error.vault-not-found':'The secure folder was not found.','error.invalid-vault-name':'Check the secure folder name.','error.vault-id-required':'Choose a secure folder.'});
-Object.assign(STRINGS.en,{'vault.downloadFolderUnavailable':'Secure folder download is unavailable. Open it and download files inside.'});
-Object.assign(STRINGS.en,{'vault.moveUnavailable':'Secure folders currently stay at the top level of Home.'});
+Object.assign(STRINGS.en,{'error.vault-name-conflict':'A secure folder with that name already exists.','error.vault-not-found':'The secure folder was not found.','error.invalid-vault-name':'Check the secure folder name.','error.vault-id-required':'Choose a secure folder.','error.invalid-vault-item-name':'Check the secure file name.','error.invalid-vault-item-metadata':'Check the secure file metadata.','error.invalid-tags':'Check the tags.'});
+Object.assign(STRINGS.en,{'vault.downloadFolderUnavailable':'The secure folder could not be packaged as a ZIP. Open it and download files separately.','vault.downloadFolderTooLarge':'Browser memory limits secure-folder ZIP downloads to 1 GB. Download the files in smaller groups.','vault.itemRenamed':'Secure file renamed.','vault.sameFolder':'A file cannot be moved within the same flat secure folder. Use Copy instead.','vault.copyTitle':'Copy secure files','vault.moveTitle':'Move secure files','vault.targetHint':n=>`Copy ${n} secure file${n===1?'':'s'} to another secure folder while keeping them encrypted.`,'vault.targetFolder':'Target secure folder','vault.copied':n=>`Copied ${n} secure file${n===1?'':'s'}.`,'vault.moved':n=>`Moved ${n} secure file${n===1?'':'s'}.`});
+Object.assign(STRINGS.en,{'vault.moveUnavailable':'Secure files are moved by re-encrypting them in the browser. The target folder passphrase is required.'});
+Object.assign(STRINGS.en,{'vault.uploadFolder':'Add folder','vault.extractUnsupported':'This browser cannot extract secure ZIP files. Try the latest Chrome.','upload.folderEmpty':'The selected folder has no files.','upload.folderPickerUnsupported':'This browser does not support folder selection. Open shNAS in the latest Android Chrome.','upload.folderPickerFailed':'Could not open the folder picker. Check the browser file-access permission.'});
 Object.assign(STRINGS.ko,{
  'backup.runNow':'지금 실행','backup.restoreTitle':'복구와 점검','backup.restoreSubtitle':'외부 백업을 검증하거나 현재 보관함으로 복구합니다.','backup.restoreAction':'복구 요청','backup.restoreEmpty':'복구 요청이 없습니다.','backup.restoreTarget':'백업 대상','backup.restoreSnapshot':'스냅샷 ID','backup.restoreMode':'작업','backup.restoreVerify':'복구 가능성만 점검','backup.restoreCommit':'현재 보관함으로 복구','backup.restoreVerifyHint':'검증은 현재 파일을 바꾸지 않습니다.','backup.restoreConfirm':'현재 보관함을 백업 시점으로 교체합니다. 먼저 검증을 실행했는지 확인하세요. 계속할까요?','backup.restoreQueued':'복구 요청을 등록했습니다.','backup.restoreState.queued':'대기','backup.restoreState.running':'진행 중','backup.restoreState.succeeded':'완료','backup.restoreState.failed':'실패','backup.restoreState.verify':'검증','error.backup-schedule-disabled':'일시 중지된 예약은 먼저 재개하세요.','error.invalid-snapshot-id':'스냅샷 ID를 확인하세요.','error.invalid-restore-mode':'복구 작업을 확인하세요.'
 });
@@ -299,14 +303,14 @@ Object.assign(STRINGS.en,{'backup.runQueued':'Backup queued.'});
 Object.assign(STRINGS.ko,{
  'privacy.title':'프라이버시 모드','privacy.subtitle':'목록의 썸네일과 오프라인 기록을 숨기고 화면을 잠그면 보안 보관함도 잠급니다.','privacy.enabled':'켜짐','privacy.disabled':'꺼짐','privacy.hint':'공용 화면이나 다른 사람이 함께 보는 기기에서 사용하세요. 파일 내용은 서버 권한과 별개로 보안 폴더에서 암호화됩니다.','privacy.saved':'프라이버시 모드를 변경했습니다.','privacy.failed':'프라이버시 모드를 저장하지 못했습니다.',
  'device.current':'현재 기기','device.thisDevice':'이 기기','device.unknown':'알 수 없는 기기','device.sessions':n=>`세션 ${n}개`,'device.lastSeen':v=>`최근 사용 ${v}`,'device.created':v=>`등록 ${v}`,'device.id':v=>`식별자 ${v}`,'device.none':'등록된 기기가 없습니다.','device.session':'로그인 세션','device.revoked':'해제됨',
- 'vault.title':'개인 보안 폴더','vault.subtitle':'파일명과 파일 내용은 브라우저에서 암호화됩니다. 관리자도 암호화 전 파일을 볼 수 없습니다.','vault.locked':'잠김','vault.unlocked':'잠금 해제됨','vault.notCreated':'아직 만들지 않았습니다.','vault.create':'보안 폴더 만들기','vault.unlock':'보안 폴더 열기','vault.lock':'잠그기','vault.folderName':'폴더 이름','vault.passphrase':'보안 폴더 암호','vault.confirmPassphrase':'암호 확인','vault.createAction':'만들기','vault.unlockAction':'열기','vault.passphraseHint':'암호를 잊으면 복구할 수 없습니다. 10자 이상을 권장합니다.','vault.wrongPassphrase':'암호가 맞지 않거나 보관함이 손상되었습니다.','vault.created':'개인 보안 폴더를 만들었습니다.','vault.renamed':'보안폴더 이름을 바꿨습니다.','vault.deleted':'보안폴더를 삭제했습니다.','vault.lockedToast':'개인 보안 폴더를 잠갔습니다.','vault.empty':'파일이 없습니다.','vault.itemCount':n=>`${n}개 파일`,'vault.upload':'파일 추가','vault.download':'내려받기','vault.delete':'삭제','vault.uploading':'암호화하여 올리는 중입니다.','vault.uploaded':'보안 폴더에 저장했습니다.','vault.confirmDelete':name=>`${name}을(를) 보안 폴더에서 삭제할까요?`,'vault.confirmFolderDelete':name=>`${name} 보안폴더와 안의 암호화 파일을 모두 삭제할까요?`,'vault.invalidCrypto':'이 브라우저는 보안 암호화를 지원하지 않습니다.','vault.fileFailed':name=>`${name}을(를) 처리하지 못했습니다.`,'vault.noAccess':'보안 폴더는 계정 소유자만 열 수 있습니다.',
- 'error.vault-already-exists':'개인 보안 폴더가 이미 있습니다.','error.invalid-vault-dto':'보안 폴더 정보를 확인하세요.','error.invalid-vault-iterations':'보안 폴더 암호 설정이 올바르지 않습니다.','error.vault-storage-invalid':'보안 폴더 저장소를 사용할 수 없습니다.','error.invalid-vault-item-dto':'보안 파일 정보를 확인하세요.','error.vault-item-conflict':'보안 파일 작업이 충돌했습니다.','error.vault-item-not-found':'보안 파일을 찾을 수 없습니다.','error.vault-item-not-uploading':'보안 파일 업로드가 아닙니다.','error.invalid-vault-part':'보안 파일 조각을 확인하세요.','error.invalid-vault-part-size':'보안 파일 조각 크기가 올바르지 않습니다.','error.vault-part-conflict':'같은 보안 파일 조각이 이미 있습니다.','error.invalid-vault-part-hash':'보안 파일 조각 검증값이 올바르지 않습니다.','error.vault-part-hash-mismatch':'보안 파일 조각 검증에 실패했습니다.','error.vault-item-expired':'보안 파일 업로드 시간이 만료되었습니다.','error.vault-item-incomplete':'보안 파일 업로드가 완료되지 않았습니다.','error.vault-publish-failed':'보안 파일을 저장하지 못했습니다.','pwa.offlineReady':'오프라인에서도 앱 껍데기를 사용할 수 있습니다.'
+ 'vault.title':'개인 보안 폴더','vault.subtitle':'파일명과 파일 내용은 브라우저에서 암호화됩니다. 관리자도 암호화 전 파일을 볼 수 없습니다.','vault.locked':'잠김','vault.unlocked':'잠금 해제됨','vault.notCreated':'아직 만들지 않았습니다.','vault.create':'보안 폴더 만들기','vault.unlock':'보안 폴더 열기','vault.lock':'잠그기','vault.folderName':'폴더 이름','vault.passphrase':'보안 폴더 암호','vault.confirmPassphrase':'암호 확인','vault.createAction':'만들기','vault.unlockAction':'열기','vault.passphraseHint':'암호를 잊으면 복구할 수 없습니다. 새 보안폴더는 10자 이상을 사용하세요.','vault.deletePasswordTitle':'보안폴더 삭제 인증','vault.deletePasswordHint':name=>`${name}을(를) 삭제하려면 보안폴더 암호를 입력하세요. 암호는 서버로 전송되지 않습니다.`,'vault.deletePasswordAction':'삭제 인증','vault.deletePasswordCancelled':'암호 확인이 취소되어 삭제하지 않았습니다.','vault.wrongPassphrase':'암호가 맞지 않거나 보관함이 손상되었습니다.','vault.created':'개인 보안 폴더를 만들었습니다.','vault.renamed':'보안폴더 이름을 바꿨습니다.','vault.deleted':'보안폴더를 삭제했습니다.','vault.itemDeleted':'보안 파일을 삭제했습니다.','vault.lockedToast':'개인 보안 폴더를 잠갔습니다.','vault.empty':'파일이 없습니다.','vault.itemCount':n=>`${n}개 파일`,'vault.upload':'파일 추가','vault.download':'내려받기','vault.delete':'삭제','vault.previewUnavailable':'이 파일은 브라우저 미리보기를 지원하지 않습니다. 내려받기 버튼을 눌러 주세요.','vault.uploading':'암호화하여 올리는 중입니다.','vault.uploaded':'보안 폴더에 저장했습니다.','vault.confirmDelete':name=>`${name}을(를) 보안 폴더에서 삭제할까요?`,'vault.confirmFolderDelete':name=>`${name} 보안폴더와 안의 암호화 파일을 모두 삭제할까요?`,'vault.invalidCrypto':'이 브라우저는 보안 암호화를 지원하지 않습니다.','vault.fileFailed':name=>`${name}을(를) 처리하지 못했습니다.`,'vault.noAccess':'보안 폴더는 계정 소유자만 열 수 있습니다.',
+ 'error.vault-already-exists':'개인 보안 폴더가 이미 있습니다.','error.invalid-vault-dto':'보안 폴더 정보를 확인하세요.','error.invalid-vault-iterations':'보안 폴더 암호 설정이 올바르지 않습니다.','error.invalid-vault-crypto-version':'지원하지 않는 보안 폴더 암호 형식입니다.','error.vault-storage-invalid':'보안 폴더 저장소를 사용할 수 없습니다.','error.invalid-vault-item-dto':'보안 파일 정보를 확인하세요.','error.vault-item-conflict':'보안 파일 작업이 충돌했습니다.','error.vault-item-not-found':'보안 파일을 찾을 수 없습니다.','error.vault-item-not-uploading':'보안 파일 업로드가 아닙니다.','error.invalid-vault-part':'보안 파일 조각을 확인하세요.','error.invalid-vault-part-size':'보안 파일 조각 크기가 올바르지 않습니다.','error.vault-part-conflict':'같은 보안 파일 조각이 이미 있습니다.','error.invalid-vault-part-hash':'보안 파일 조각 검증값이 올바르지 않습니다.','error.vault-part-hash-mismatch':'보안 파일 조각 검증에 실패했습니다.','error.vault-item-expired':'보안 파일 업로드 시간이 만료되었습니다.','error.vault-item-incomplete':'보안 파일 업로드가 완료되지 않았습니다.','error.vault-publish-failed':'보안 파일을 저장하지 못했습니다.','error.vault-file-key-invalid':'보안 파일 키가 손상되었습니다.','pwa.offlineReady':'오프라인에서도 앱 껍데기를 사용할 수 있습니다.'
 });
 Object.assign(STRINGS.en,{
  'privacy.title':'Privacy mode','privacy.subtitle':'Hide thumbnails and offline records, and lock the secure folder when the page is hidden.','privacy.enabled':'On','privacy.disabled':'Off','privacy.hint':'Use this on a shared screen or device. The secure folder is encrypted separately from normal server permissions.','privacy.saved':'Privacy mode updated.','privacy.failed':'Could not save privacy mode.',
  'device.current':'Current device','device.thisDevice':'This device','device.unknown':'Unknown device','device.sessions':n=>`${n} session${n===1?'':'s'}`,'device.lastSeen':v=>`Last used ${v}`,'device.created':v=>`Registered ${v}`,'device.id':v=>`Identifier ${v}`,'device.none':'No registered devices.','device.session':'Login session','device.revoked':'Revoked',
- 'vault.title':'Personal secure folder','vault.subtitle':'Names and file contents are encrypted in your browser. Administrators cannot read the plaintext.','vault.locked':'Locked','vault.unlocked':'Unlocked','vault.notCreated':'Not created yet.','vault.create':'Create secure folder','vault.unlock':'Open secure folder','vault.lock':'Lock','vault.folderName':'Folder name','vault.passphrase':'Secure folder passphrase','vault.confirmPassphrase':'Confirm passphrase','vault.createAction':'Create','vault.unlockAction':'Open','vault.passphraseHint':'A forgotten passphrase cannot be recovered. Ten or more characters are recommended.','vault.wrongPassphrase':'The passphrase is wrong or the vault is damaged.','vault.created':'Personal secure folder created.','vault.renamed':'Secure folder renamed.','vault.deleted':'Secure folder deleted.','vault.lockedToast':'Personal secure folder locked.','vault.empty':'No files yet.','vault.itemCount':n=>`${n} file${n===1?'':'s'}`,'vault.upload':'Add files','vault.download':'Download','vault.delete':'Delete','vault.uploading':'Encrypting and uploading.','vault.uploaded':'Saved in the secure folder.','vault.confirmDelete':name=>`Delete ${name} from the secure folder?`,'vault.confirmFolderDelete':name=>`Delete secure folder ${name} and all encrypted files inside?`,'vault.invalidCrypto':'This browser does not support secure encryption.','vault.fileFailed':name=>`Could not process ${name}.`,'vault.noAccess':'Only the account owner can open the secure folder.',
- 'error.vault-already-exists':'The personal secure folder already exists.','error.invalid-vault-dto':'Check the secure folder details.','error.invalid-vault-iterations':'The secure folder encryption settings are invalid.','error.vault-storage-invalid':'The secure folder storage is unavailable.','error.invalid-vault-item-dto':'Check the secure file details.','error.vault-item-conflict':'The secure file operation conflicted.','error.vault-item-not-found':'The secure file was not found.','error.vault-item-not-uploading':'That secure file is not being uploaded.','error.invalid-vault-part':'Check the secure file part.','error.invalid-vault-part-size':'The secure file part has the wrong size.','error.vault-part-conflict':'That secure file part already exists.','error.invalid-vault-part-hash':'The secure file checksum is invalid.','error.vault-part-hash-mismatch':'The secure file part failed verification.','error.vault-item-expired':'The secure file upload expired.','error.vault-item-incomplete':'The secure file upload is incomplete.','error.vault-publish-failed':'Could not save the secure file.','pwa.offlineReady':'The app shell is available offline.'
+ 'vault.title':'Personal secure folder','vault.subtitle':'Names and file contents are encrypted in your browser. Administrators cannot read the plaintext.','vault.locked':'Locked','vault.unlocked':'Unlocked','vault.notCreated':'Not created yet.','vault.create':'Create secure folder','vault.unlock':'Open secure folder','vault.lock':'Lock','vault.folderName':'Folder name','vault.passphrase':'Secure folder passphrase','vault.confirmPassphrase':'Confirm passphrase','vault.createAction':'Create','vault.unlockAction':'Open','vault.passphraseHint':'A forgotten passphrase cannot be recovered. Use at least 10 characters for new secure folders.','vault.deletePasswordTitle':'Confirm secure-folder deletion','vault.deletePasswordHint':name=>`Enter the secure-folder passphrase to delete ${name}. The passphrase is not sent to the server.`,'vault.deletePasswordAction':'Verify and delete','vault.deletePasswordCancelled':'Deletion cancelled because the passphrase was not verified.','vault.wrongPassphrase':'The passphrase is wrong or the vault is damaged.','vault.created':'Personal secure folder created.','vault.itemDeleted':'Secure file deleted.','vault.renamed':'Secure folder renamed.','vault.deleted':'Secure folder deleted.','vault.lockedToast':'Personal secure folder locked.','vault.empty':'No files yet.','vault.itemCount':n=>`${n} file${n===1?'':'s'}`,'vault.upload':'Add files','vault.download':'Download','vault.delete':'Delete','vault.previewUnavailable':'This file cannot be previewed in the browser. Use the Download button.','vault.uploading':'Encrypting and uploading.','vault.uploaded':'Saved in the secure folder.','vault.confirmDelete':name=>`Delete ${name} from the secure folder?`,'vault.confirmFolderDelete':name=>`Delete secure folder ${name} and all encrypted files inside?`,'vault.invalidCrypto':'This browser does not support secure encryption.','vault.fileFailed':name=>`Could not process ${name}.`,'vault.noAccess':'Only the account owner can open the secure folder.',
+ 'error.vault-already-exists':'The personal secure folder already exists.','error.invalid-vault-dto':'Check the secure folder details.','error.invalid-vault-iterations':'The secure folder encryption settings are invalid.','error.invalid-vault-crypto-version':'This secure-folder encryption format is not supported.','error.vault-storage-invalid':'The secure folder storage is unavailable.','error.invalid-vault-item-dto':'Check the secure file details.','error.vault-item-conflict':'The secure file operation conflicted.','error.vault-item-not-found':'The secure file was not found.','error.vault-item-not-uploading':'That secure file is not being uploaded.','error.invalid-vault-part':'Check the secure file part.','error.invalid-vault-part-size':'The secure file part has the wrong size.','error.vault-part-conflict':'That secure file part already exists.','error.invalid-vault-part-hash':'The secure file checksum is invalid.','error.vault-part-hash-mismatch':'The secure file part failed verification.','error.vault-item-expired':'The secure file upload expired.','error.vault-item-incomplete':'The secure file upload is incomplete.','error.vault-publish-failed':'Could not save the secure file.','error.vault-file-key-invalid':'The secure-file key is damaged.','pwa.offlineReady':'The app shell is available offline.'
 });
 Object.assign(STRINGS.ko,{
  'pdf.title':'PDF 도구','pdf.menu':'문서 변환','pdf.selectionTip':'선택 항목 변환','pdf.subtitle':n=>`${n}개 파일을 NAS 안에서 처리합니다. 원본은 변경하지 않습니다.`,'pdf.operation':'작업','pdf.outputName':'결과 파일 이름','pdf.run':'처리 시작','pdf.running':'문서를 처리하는 중입니다. 큰 파일과 OCR은 시간이 걸릴 수 있습니다.','pdf.done':name=>`${name}을(를) 저장했습니다.`,'pdf.sourceList':'선택 파일','pdf.pages':'페이지','pdf.pagesHint':'예: 1-3,5 또는 all','pdf.password':'PDF 비밀번호','pdf.text':'텍스트','pdf.quality':'압축 강도','pdf.level.light':'낮음 (화질 우선)','pdf.level.balanced':'보통','pdf.level.strong':'높음 (용량 우선)','pdf.position':'위치','pdf.start':'시작 번호','pdf.dpi':'해상도 (DPI)','pdf.format':'출력 형식','pdf.languages':'인식 언어','pdf.lang.ko':'한국어','pdf.lang.en':'영어','pdf.lang.ja':'일본어','pdf.lang.zh':'중국어 간체','pdf.option.grayscale':'흑백으로 처리','pdf.option.deskew':'기울기 보정','pdf.option.force':'기존 텍스트도 다시 OCR','pdf.option.toc':'목차 생성','pdf.option.strict':'엄격한 표준 검사','pdf.option.regex':'정규식 사용','pdf.option.wholeWord':'단어 단위로 찾기','pdf.option.metadata':'메타데이터 제거','pdf.option.links':'링크 제거','pdf.option.formsOnly':'양식만 평면화','pdf.option.autoRotate':'사진 자동 회전','pdf.whitePercent':'빈 페이지 판정 (%)','pdf.opacity':'투명도','pdf.rotation':'회전 각도','pdf.fontSize':'글자 크기','pdf.mode':'배열 방식',
@@ -466,9 +470,15 @@ function syncPrivacyControls(){
  const button=$('#privacyModeToggle');if(!button)return;
  button.setAttribute('aria-pressed',String(privacyMode));button.textContent=t(privacyMode?'privacy.enabled':'privacy.disabled');button.classList.toggle('lime',privacyMode);
 }
-const VAULT_CLIENT_CHUNK=4*1024*1024,VAULT_CHECK_TEXT='shNAS-vault-check-v1',VAULT_HOME_PATH='__shnas_secure_folder__';
+const VAULT_CLIENT_CHUNK=4*1024*1024,VAULT_DEFAULT_ITERATIONS=600000,VAULT_MIN_PASSPHRASE=10,VAULT_CHECK_TEXT='shNAS-vault-check-v1',VAULT_HOME_PATH='__shnas_secure_folder__';
 const vaultEncoder=new TextEncoder(),vaultDecoder=new TextDecoder();
 let vaultDialogSession=false,vaultSessionId='',vaultFolders=[];
+let vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};
+function vaultFolderPath(vaultId){return `${VAULT_HOME_PATH}/${vaultId}`}
+function vaultFolderId(value=path){const match=String(value||'').match(new RegExp(`^${VAULT_HOME_PATH}/([0-9a-f-]{36})$`));return match?match[1]:''}
+function vaultItemPath(vaultId,itemId){return `${vaultFolderPath(vaultId)}/${itemId}`}
+function vaultItemIdFromPath(value=path){const match=String(value||'').match(new RegExp(`^${VAULT_HOME_PATH}/[0-9a-f-]{36}/([A-Za-z0-9_-]{20,128})$`));return match?match[1]:''}
+function vaultBrowsePath(value=path){return !!vaultFolderId(value)}
 function bytesB64(bytes){let binary='';const data=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);for(let index=0;index<data.length;index+=0x8000)binary+=String.fromCharCode(...data.subarray(index,index+0x8000));return btoa(binary)}
 function b64Bytes(value){const binary=atob(value);const bytes=new Uint8Array(binary.length);for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);return bytes}
 function bytesHex(bytes){return [...(bytes instanceof Uint8Array?bytes:new Uint8Array(bytes))].map(value=>value.toString(16).padStart(2,'0')).join('')}
@@ -477,6 +487,19 @@ async function deriveVaultKey(passphrase,salt,iterations){
  const material=await crypto.subtle.importKey('raw',vaultEncoder.encode(passphrase),{name:'PBKDF2'},false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
+async function importVaultDataKey(raw){
+ return crypto.subtle.importKey('raw',raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function unlockVaultKey(folder,passphrase){
+ const passwordKey=await deriveVaultKey(passphrase,b64Bytes(folder.salt),Number(folder.iterations));
+ const check=await vaultDecrypt(passwordKey,new Uint8Array([...b64Bytes(folder.check_nonce),...b64Bytes(folder.check_ciphertext)]),'check');
+ if(vaultDecoder.decode(check)!==VAULT_CHECK_TEXT)throw Error('wrong');
+ if(Number(folder.crypto_version||1)<2)return passwordKey;
+ if(!folder.key_nonce||!folder.key_ciphertext)throw Error('vault-key-missing');
+ const raw=await vaultDecrypt(passwordKey,new Uint8Array([...b64Bytes(folder.key_nonce),...b64Bytes(folder.key_ciphertext)]),'keywrap');
+ if(raw.length!==32)throw Error('vault-key-invalid');
+ return importVaultDataKey(raw);
+}
 async function vaultEncrypt(key,plain,aad){
  const nonce=crypto.getRandomValues(new Uint8Array(12));const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:vaultAad(aad)},key,plain);const payload=new Uint8Array(nonce.length+encrypted.byteLength);payload.set(nonce);payload.set(new Uint8Array(encrypted),nonce.length);return payload;
 }
@@ -484,13 +507,91 @@ async function vaultDecrypt(key,payload,aad){
  const bytes=payload instanceof Uint8Array?payload:new Uint8Array(payload);if(bytes.length<28)throw Error('vault-ciphertext-short');
  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:vaultAad(aad)},key,bytes.slice(12)));
 }
+const VAULT_THUMB_EDGE=320;
+const VAULT_THUMB_IMAGE_EXTENSIONS=new Set(['jpg','jpeg','png','webp','gif','bmp','avif']);
+const VAULT_THUMB_VIDEO_EXTENSIONS=new Set(['mp4','webm','mov','m4v','avi','mkv']);
+const VAULT_MIME_BY_EXTENSION={
+ jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',avif:'image/avif',bmp:'image/bmp',svg:'image/svg+xml',
+ mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska',avi:'video/x-msvideo',
+ mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',flac:'audio/flac',aac:'audio/aac',
+ pdf:'application/pdf',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+};
+function vaultMimeType(name,type=''){
+ const supplied=String(type||'').toLowerCase();
+ if(supplied&&supplied!=='application/octet-stream'&&supplied!=='binary/octet-stream')return supplied;
+ const suffix=String(name||'').toLowerCase().split('.').pop();
+ return VAULT_MIME_BY_EXTENSION[suffix]||supplied||'application/octet-stream';
+}
+function vaultThumbnailKind(file){
+ const suffix=String(file?.name||'').toLowerCase().split('.').pop();
+ const type=String(file?.type||'').toLowerCase();
+ if(type==='image/svg+xml'||suffix==='svg')return '';
+ if(type.startsWith('image/')||VAULT_THUMB_IMAGE_EXTENSIONS.has(suffix))return 'image';
+ if(type.startsWith('video/')||VAULT_THUMB_VIDEO_EXTENSIONS.has(suffix))return 'video';
+ return '';
+}
+function vaultLoadedMedia(element,eventName){
+ return new Promise((resolve,reject)=>{
+  const done=()=>{element.removeEventListener(eventName,done);element.removeEventListener('error',fail);resolve()};
+  const fail=()=>{element.removeEventListener(eventName,done);element.removeEventListener('error',fail);reject(Error('vault-thumbnail-decode-failed'))};
+  element.addEventListener(eventName,done,{once:true});element.addEventListener('error',fail,{once:true});
+  if((eventName==='load'&&element.complete)||(eventName==='loadedmetadata'&&element.readyState>=1))done();
+ });
+}
+async function createVaultThumbnail(file){
+ const kind=vaultThumbnailKind(file);if(!kind)return null;
+ if(kind==='image'&&file.size>128*1024*1024)return null;
+ const sourceUrl=URL.createObjectURL(file);let source=null,closeSource=false;
+ try{
+  if(kind==='image'){
+   if(typeof createImageBitmap==='function'){
+    source=await createImageBitmap(file);closeSource=true;
+   }else{
+    source=new Image();source.decoding='async';source.src=sourceUrl;await vaultLoadedMedia(source,'load');
+   }
+  }else{
+   source=document.createElement('video');source.preload='metadata';source.muted=true;source.playsInline=true;source.src=sourceUrl;await vaultLoadedMedia(source,'loadedmetadata');
+   if(Number.isFinite(source.duration)&&source.duration>0){source.currentTime=Math.min(1,Math.max(0,source.duration/4));await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});setTimeout(resolve,1500)})}
+  }
+  const width=source.videoWidth||source.naturalWidth||source.width,height=source.videoHeight||source.naturalHeight||source.height;
+  if(!width||!height)return null;
+  const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+  const context=canvas.getContext('2d',{alpha:false});if(!context)return null;context.drawImage(source,0,0,canvas.width,canvas.height);
+  return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
+ }catch{return null}
+ finally{if(closeSource)source?.close();URL.revokeObjectURL(sourceUrl)}
+}
+function clearVaultThumbnailUrls(){for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear()}
 function vaultSummaryState(){
  const state=$('#vaultState');if(!state)return;
  if(!vaultMeta){state.textContent=t('vault.notCreated');return}
  state.textContent=`${t(vaultKey?'vault.unlocked':'vault.locked')} · ${t('vault.itemCount',vaultMeta.items?.length||0)}`;
 }
+function verifyVaultPassphrase(folder){
+ return new Promise(resolve=>{
+  if(!folder){resolve(false);return}
+  const folderName=folder.name||t('vault.title');
+  modal(`<h2 id="modalTitle">${esc(t('vault.deletePasswordTitle'))}</h2><p class="muted">${esc(t('vault.deletePasswordHint',folderName))}</p><form id="vaultDeleteAuthForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultDeleteAuthStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultDeleteAuthCancel">${esc(t('action.cancel'))}</button><button class="danger" type="submit">${esc(t('vault.deletePasswordAction'))}</button></div></form>`);
+  const dialog=$('#modal'),form=$('#vaultDeleteAuthForm'),status=$('#vaultDeleteAuthStatus'),input=form?.elements.passphrase;
+  let settled=false;
+  const onClose=()=>finish(false);
+  const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('close',onClose);if(dialog.open)dialog.close();resolve(value)};
+  dialog.addEventListener('close',onClose);
+  $('#vaultDeleteAuthCancel').onclick=()=>finish(false);
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
+   try{
+    await unlockVaultKey(folder,input.value);
+    finish(true);
+   }catch{
+    status.textContent=t('vault.wrongPassphrase');input.value='';input.focus();submit.disabled=false;
+   }
+  };
+ });
+}
 async function loadVaultSummary(){
- if(!me||me.guest){vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();syncVaultHomeAction();return null}
+ if(!me||me.guest){vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();clearVaultThumbnailUrls();syncVaultHomeAction();return null}
  try{
   const data=await json('/api/v2/vault');
   if(data.v!==1||!Array.isArray(data.vaults))throw Error(t('error.badResponse',t('vault.title')));
@@ -498,34 +599,82 @@ async function loadVaultSummary(){
   vaultMeta=vaultSessionId?vaultFolders.find(folder=>folder.id===vaultSessionId)||null:null;
   vaultSummaryState();syncVaultHomeAction();return data;
  }catch(error){
-  vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();vaultSummaryState();syncVaultHomeAction();
+  vaultFolders=[];vaultMeta=null;vaultKey=null;vaultNames.clear();clearVaultThumbnailUrls();vaultSummaryState();syncVaultHomeAction();
   const state=$('#vaultState');if(state)state.textContent=error.message;
   return null;
  }
 }
 function renderVaultModal(){
+ clearVaultThumbnailUrls();
  if(!vaultMeta){
-  modal(`<h2 id="modalTitle">${esc(t('vault.create'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultCreateForm" class="form"><label>${esc(t('vault.folderName'))}<input name="name" type="text" maxlength="255" autocomplete="off" required></label><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="new-password" minlength="10" required></label><label>${esc(t('vault.confirmPassphrase'))}<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.createAction'))}</button></form>`);
-  $('#vaultCreateForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),folderName=form.elements.name.value.trim(),passphrase=form.elements.passphrase.value,confirmation=form.elements.confirm.value;if(!folderName){status.textContent=t('vault.folderName');return}if(passphrase!==confirmation){status.textContent=t('vault.confirmPassphrase');return}if(passphrase.length<10){status.textContent=t('vault.passphraseHint');return}try{const salt=crypto.getRandomValues(new Uint8Array(16)),iterations=210000,key=await deriveVaultKey(passphrase,salt,iterations),check=await vaultEncrypt(key,vaultEncoder.encode(VAULT_CHECK_TEXT),'check');await post('/api/v2/vault',{v:1,name:folderName,salt:bytesB64(salt),iterations,check_nonce:bytesB64(check.slice(0,12)),check_ciphertext:bytesB64(check.slice(12))});vaultMeta=null;vaultSessionId='';vaultKey=null;vaultNames.clear();vaultDialogSession=false;$('#modal').close();toast(t('vault.created'));await loadVaultSummary();if(currentPage==='files'&&scope==='home'&&!path)loadFiles()}catch(error){status.textContent=error.message}};
+  modal(`<h2 id="modalTitle">${esc(t('vault.create'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultCreateForm" class="form"><label>${esc(t('vault.folderName'))}<input name="name" type="text" maxlength="255" autocomplete="off" required></label><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="new-password" minlength="${VAULT_MIN_PASSPHRASE}" required></label><label>${esc(t('vault.confirmPassphrase'))}<input name="confirm" type="password" autocomplete="new-password" minlength="${VAULT_MIN_PASSPHRASE}" required></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.createAction'))}</button></form>`);
+  $('#vaultCreateForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),folderName=form.elements.name.value.trim(),passphrase=form.elements.passphrase.value,confirmation=form.elements.confirm.value;if(!folderName){status.textContent=t('vault.folderName');return}if(passphrase!==confirmation){status.textContent=t('vault.confirmPassphrase');return}if(passphrase.length<VAULT_MIN_PASSPHRASE){status.textContent=t('vault.passphraseHint');return}try{const salt=crypto.getRandomValues(new Uint8Array(16)),iterations=VAULT_DEFAULT_ITERATIONS,passwordKey=await deriveVaultKey(passphrase,salt,iterations),dataKeyMaterial=crypto.getRandomValues(new Uint8Array(32)),wrapped=await vaultEncrypt(passwordKey,dataKeyMaterial,'keywrap'),check=await vaultEncrypt(passwordKey,vaultEncoder.encode(VAULT_CHECK_TEXT),'check');dataKeyMaterial.fill(0);await post('/api/v2/vault',{v:1,name:folderName,salt:bytesB64(salt),iterations,crypto_version:2,check_nonce:bytesB64(check.slice(0,12)),check_ciphertext:bytesB64(check.slice(12)),key_nonce:bytesB64(wrapped.slice(0,12)),key_ciphertext:bytesB64(wrapped.slice(12))});vaultMeta=null;vaultSessionId='';vaultKey=null;vaultNames.clear();vaultDialogSession=false;$('#modal').close();toast(t('vault.created'));await loadVaultSummary();if(currentPage==='files'&&scope==='home'&&!path)loadFiles()}catch(error){status.textContent=error.message}};
   return;
  }
  if(!vaultKey){
   modal(`<h2 id="modalTitle">${esc(t('vault.unlock'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultUnlockForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.unlockAction'))}</button></form>`);
-  $('#vaultUnlockForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus');try{const key=await deriveVaultKey(form.passphrase.value,b64Bytes(vaultMeta.salt),Number(vaultMeta.iterations));const check=await vaultDecrypt(key,new Uint8Array([...b64Bytes(vaultMeta.check_nonce),...b64Bytes(vaultMeta.check_ciphertext)]),'check');if(vaultDecoder.decode(check)!==VAULT_CHECK_TEXT)throw Error('wrong');vaultKey=key;vaultNames.clear();renderVaultModal();vaultSummaryState()}catch{status.textContent=t('vault.wrongPassphrase')}};
+  $('#vaultUnlockForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus');try{vaultKey=await unlockVaultKey(vaultMeta,form.passphrase.value);vaultNames.clear();vaultDialogSession=false;$('#modal').close();path=vaultFolderPath(vaultMeta.id);syncRoute(true);await loadFiles()}catch{status.textContent=t('vault.wrongPassphrase')}};
   return;
  }
- const rows=(vaultMeta.items||[]).map(item=>{const known=vaultNames.get(item.id);return `<article class="vault-file-row" data-vault-id="${esc(item.id)}"><div><b data-vault-name>${esc(known?.name||t('label.unknown'))}</b><small>${esc(fmt(item.plaintext_size))}</small></div><div class="vault-file-actions"><button type="button" data-vault-download="${esc(item.id)}">${esc(t('vault.download'))}</button><button type="button" class="danger" data-vault-delete="${esc(item.id)}">${esc(t('vault.delete'))}</button></div></article>`}).join('');
- modal(`<h2 id="modalTitle">${esc(vaultMeta.name||t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultFileList" class="vault-file-list">${rows||`<p class="empty-inline">${esc(t('vault.empty'))}</p>`}</div>`);
- $('#vaultFileInput').onchange=event=>{const files=[...event.target.files];event.target.value='';uploadVaultFiles(files)};
+ const rows=(vaultMeta.items||[]).map(item=>{const known=vaultNames.get(item.id);return `<article class="vault-file-row" data-vault-id="${esc(item.id)}"><div class="vault-file-main"><span class="vault-file-thumb" data-vault-thumb="${esc(item.id)}">${item.thumbnail?'<span aria-hidden="true">▧</span>':''}</span><span class="vault-file-copy"><b data-vault-name>${esc(known?.name||t('label.unknown'))}</b><small>${esc(fmt(item.plaintext_size))}</small></span></div><div class="vault-file-actions"><button type="button" data-vault-download="${esc(item.id)}">${esc(t('vault.download'))}</button><button type="button" class="danger" data-vault-delete="${esc(item.id)}">${esc(t('vault.delete'))}</button></div></article>`}).join('');
+ modal(`<h2 id="modalTitle">${esc(vaultMeta.name||t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><label class="button-link">${esc(t('vault.uploadFolder'))}<input id="vaultFolderInput" type="file" webkitdirectory directory multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultUploadProgress" class="vault-upload-progress hidden" role="status" aria-live="polite"><span id="vaultUploadProgressText"></span><progress id="vaultUploadProgressBar" max="100" value="0"></progress></div><div id="vaultFileList" class="vault-file-list">${rows||`<p class="empty-inline">${esc(t('vault.empty'))}</p>`}</div>`);
+ $('#vaultFileInput').onchange=secureFileUpload;
+ $('#vaultFolderInput').onchange=secureFileUpload;
+ const vaultFolderLabel=$('#vaultFolderInput')?.closest('label');
+ vaultFolderLabel?.addEventListener('click',event=>{
+  if(event.target instanceof HTMLInputElement)return;
+  event.preventDefault();event.stopPropagation();openFolderUploadChooser(true);
+ });
  $('#vaultLock').onclick=()=>lockVault(true);
  for(const button of $$('[data-vault-download]'))button.onclick=()=>downloadVaultItem(vaultMeta.items.find(item=>item.id===button.dataset.vaultDownload));
  for(const button of $$('[data-vault-delete]'))button.onclick=()=>deleteVaultItem(vaultMeta.items.find(item=>item.id===button.dataset.vaultDelete));
+ syncVaultUploadProgress();
  resolveVaultNames();
+}
+async function loadVaultThumbnail(item,meta){
+ if(!item.thumbnail||!vaultKey)return;
+ const activeKey=vaultKey;
+ try{
+  const fileKey=await vaultItemKey(item,meta),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`),payload=new Uint8Array(await response.arrayBuffer()),plain=await vaultDecrypt(fileKey,payload,`thumb:${item.id}`);
+  if(vaultKey!==activeKey)return;
+  const url=URL.createObjectURL(new Blob([plain],{type:'image/jpeg'})),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);
+  const host=$$('.vault-file-thumb,[data-vault-list-thumb],[data-vault-gallery-thumb]').find(node=>node.dataset.vaultThumb===item.id||node.dataset.vaultListThumb===item.id||node.dataset.vaultGalleryThumb===item.id);if(!host)return;
+  const image=document.createElement('img');image.src=url;image.alt='';image.loading='lazy';image.decoding='async';host.replaceChildren(image);
+ }catch{}
+}
+async function loadVaultListThumbnails(){
+ if(!vaultBrowsePath()||!vaultKey||privacyMode||!vaultMeta?.items)return;
+ const activeKey=vaultKey;
+ const jobs=vaultMeta.items.map(item=>({item,meta:vaultNames.get(item.id)})).filter(value=>value.meta&&
+  (value.item.thumbnail||vaultThumbnailKind({name:value.meta.name,type:value.meta.type})));
+ let cursor=0;
+ const worker=async()=>{
+  for(;;){
+   const job=jobs[cursor++];if(!job)return;
+   if(vaultKey!==activeKey||vaultFolderId()!==vaultMeta.id)return;
+   if(job.item.thumbnail)await loadVaultThumbnail(job.item,job.meta);
+   else await backfillVaultThumbnail(job.item,job.meta);
+  }
+ };
+ await Promise.all(Array.from({length:Math.min(3,jobs.length)},()=>worker()));
 }
 async function resolveVaultNames(){
  if(!vaultKey||!vaultMeta?.items)return;
- for(const item of vaultMeta.items){try{const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]);const data=JSON.parse(vaultDecoder.decode(await vaultDecrypt(vaultKey,payload,'meta:'+item.id)));if(typeof data.name==='string')vaultNames.set(item.id,{name:data.name,type:data.type||''})}catch{}}
+ const activeKey=vaultKey;
+ const thumbnailJobs=[];
+ for(const item of vaultMeta.items){
+  if(vaultKey!==activeKey)return;
+  try{
+   const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]),data=normalizeVaultMetadata(JSON.parse(vaultDecoder.decode(await vaultDecrypt(activeKey,payload,'meta:'+item.id))),item);
+   if(vaultKey!==activeKey)return;
+   if(typeof data.name==='string')vaultNames.set(item.id,data);
+   if(item.thumbnail)thumbnailJobs.push(()=>loadVaultThumbnail(item,data));
+   else if(vaultThumbnailKind({name:data.name,type:data.type||''}))thumbnailJobs.push(()=>backfillVaultThumbnail(item,data));
+  }catch{}
+ }
+ if(vaultKey!==activeKey)return;
  for(const [id,data] of vaultNames){const row=$$('.vault-file-row').find(node=>node.dataset.vaultId===id);const name=row?.querySelector('[data-vault-name]');if(name)name.textContent=data.name}
+ for(const job of thumbnailJobs)await job();
 }
 function ensureVaultHomeButton(){
  const host=$('#filesPage .toolbar>div:last-child');
@@ -539,6 +688,14 @@ function ensureVaultHomeButton(){
   const folder=$('#newFolder');
   if(folder)folder.insertAdjacentElement('afterend',button);else host.prepend(button);
  }
+ let lockButton=$('#lockVaultBrowse');
+ if(!lockButton){
+  lockButton=document.createElement('button');
+  lockButton.id='lockVaultBrowse';lockButton.type='button';lockButton.className='icon-button hidden';lockButton.dataset.tipKey='vault.lock';
+  lockButton.innerHTML='<svg aria-hidden="true"><use href="#i-lock"></use></svg>';
+  lockButton.onclick=()=>leaveVaultBrowse(true);
+  host.prepend(lockButton);
+ }
  applyTips(host);
 }
 function syncVaultHomeAction(){
@@ -546,9 +703,16 @@ function syncVaultHomeAction(){
  const button=$('#newVaultFolder');if(!button)return;
  const show=!!me&&!me.guest&&currentPage==='files'&&scope==='home'&&!path;
  button.classList.toggle('hidden',!show);
+ const lockButton=$('#lockVaultBrowse');
+ if(lockButton)lockButton.classList.toggle('hidden',!(!!me&&!me.guest&&currentPage==='files'&&scope==='home'&&vaultBrowsePath()));
+ // Folder selection is routed through defaultFileUpload, which encrypts every
+ // selected file when the current view is a secure folder. Keep the same
+ // toolbar action available there as in ordinary folders.
+ $('#newFolder')?.classList.toggle('hidden',vaultBrowsePath()||scopeAccess()==='read');
+ if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 function vaultHomeItem(data){
- return {name:data.name||t('vault.title'),path:VAULT_HOME_PATH+'/'+data.id,directory:true,size:0,
+ return {name:data.name||t('vault.title'),path:vaultFolderPath(data.id),directory:true,size:0,
          modified:Number(data.updated)||0,revision:'vault-'+data.id+'-'+(Number(data.updated)||0),
          type:'inode/directory',entries:Array.isArray(data.items)?data.items.length:0,
          encrypted_vault:true,vault_id:data.id,locked:true};
@@ -563,7 +727,7 @@ async function createVaultFromHome(){
 async function openVaultFolder(vault){
  if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
  if(!vault?.vault_id)return;
- vaultSessionId=vault.vault_id;vaultMeta=null;lockVault(false);
+ lockVault(false);vaultSessionId=vault.vault_id;vaultMeta=null;
  const data=await loadVaultSummary();
  vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||null;
  if(!vaultMeta){vaultSessionId='';syncVaultHomeAction();return}
@@ -572,43 +736,282 @@ async function openVaultFolder(vault){
 // Kept as a compatibility alias for older in-page callers; entering the folder
 // always starts from the locked state and therefore asks for the passphrase.
 function openVaultModal(){return openVaultFolder(vaultFolders[0]?{vault_id:vaultFolders[0].id}:null)}
-async function refreshVault(){const data=await loadVaultSummary();vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||vaultMeta;if($('#modal').open&&vaultKey)renderVaultModal()}
-function setVaultStatus(message,bad=false){const node=$('#vaultModalStatus');if(node){node.textContent=message;node.classList.toggle('error',bad)}}
-async function uploadVaultFile(file){
- const idHint=file.name;let created=null;
+async function refreshVault(){const data=await loadVaultSummary();vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||vaultMeta;if($('#modal').open&&vaultKey)renderVaultModal();if(vaultKey&&vaultBrowsePath())await loadFiles()}
+function setVaultStatus(message,bad=false){const node=$('#vaultModalStatus');if(node){node.textContent=message;node.classList.toggle('error',bad)}syncVaultUploadProgress()}
+async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{refresh=true,announce=true,throwOnError=false}={}){
+ const logicalName=String(file.vaultName||file.webkitRelativePath||file.name||'secure-file').replace(/^\/+/,'');
+ const idHint=logicalName||file.name;let created=null;
  try{
-  const itemId=crypto.randomUUID(),meta=await vaultEncrypt(vaultKey,vaultEncoder.encode(JSON.stringify({name:file.name,type:file.type||'application/octet-stream',modified:file.lastModified||0})),'meta:'+itemId),chunkCount=Math.max(1,Math.ceil(file.size/VAULT_CLIENT_CHUNK));
-  created=await post('/api/v2/vault/items',{v:1,vault_id:vaultMeta.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:VAULT_CLIENT_CHUNK,chunk_count:chunkCount});
+  vaultUploadProgress.current=0;vaultUploadProgress.currentName=file.name;syncVaultUploadProgress();
+  setVaultStatus(t('vault.uploading'));
+  const thumbnail=await createVaultThumbnail(file),itemId=crypto.randomUUID(),fileKeyMaterial=crypto.getRandomValues(new Uint8Array(32)),fileKey=await importVaultDataKey(fileKeyMaterial),wrappedFileKey=await vaultEncrypt(targetKey,fileKeyMaterial,'filekey:'+itemId);fileKeyMaterial.fill(0);
+  const metadata={name:logicalName,type:vaultMimeType(logicalName,file.type),modified:file.lastModified||0,tags:[],favorite:false,file_key:bytesB64(wrappedFileKey)},meta=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+itemId),chunkCount=Math.max(1,Math.ceil(file.size/VAULT_CLIENT_CHUNK));
+  created=await post('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:VAULT_CLIENT_CHUNK,chunk_count:chunkCount});
+  if(targetFolder.id===vaultMeta?.id&&targetKey===vaultKey)vaultNames.set(created.id,metadata);
   for(let index=0;index<chunkCount;index++){
-   const start=index*VAULT_CLIENT_CHUNK,plain=await file.slice(start,Math.min(file.size,start+VAULT_CLIENT_CHUNK)).arrayBuffer(),payload=await vaultEncrypt(vaultKey,plain,`part:${created.id}:${index}:${file.size}`),hash=await crypto.subtle.digest('SHA-256',payload);
+   const start=index*VAULT_CLIENT_CHUNK,plain=await file.slice(start,Math.min(file.size,start+VAULT_CLIENT_CHUNK)).arrayBuffer(),payload=await vaultEncrypt(fileKey,plain,`part:${created.id}:${index}:${file.size}`),hash=await crypto.subtle.digest('SHA-256',payload);
    await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}?part=${index}`,{method:'PUT',body:payload,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':bytesHex(new Uint8Array(hash))}});
+   vaultUploadProgress.current=Math.round((index+1)/chunkCount*100);syncVaultUploadProgress();
    setVaultStatus(`${t('vault.uploading')} ${index+1}/${chunkCount}`);
   }
   await post(`/api/v2/vault/items/${encodeURIComponent(created.id)}/complete`,{v:1});
-  toast(t('vault.uploaded'));await refreshVault();
- }catch(error){if(created?.id)request(`/api/v2/vault/items/${encodeURIComponent(created.id)}`,{method:'DELETE'}).catch(()=>{});setVaultStatus(`${t('vault.fileFailed',idHint)} ${error.message}`,true)}
+  if(thumbnail){
+   try{
+    setVaultStatus(t('vault.uploading'));
+    const thumbnailPayload=await vaultEncrypt(fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${created.id}`);
+    await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}/thumbnail`,{method:'PUT',body:thumbnailPayload,headers:{'Content-Type':'application/octet-stream'}});
+   }catch{}
+  }
+  if(announce)toast(t('vault.uploaded'));if(refresh)await refreshVault();return created;
+ }catch(error){if(created?.id){if(targetFolder.id===vaultMeta?.id&&targetKey===vaultKey)vaultNames.delete(created.id);request(`/api/v2/vault/items/${encodeURIComponent(created.id)}`,{method:'DELETE'}).catch(()=>{})}setVaultStatus(`${t('vault.fileFailed',idHint)} ${error.message}`,true);if(throwOnError)throw error;return null}
 }
 async function uploadVaultFiles(files){
  if(!vaultKey||!files.length)return;
- for(const file of files)await uploadVaultFile(file);
- setVaultStatus('');
-}
-async function vaultItemMetadata(item){
- const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]);return JSON.parse(vaultDecoder.decode(await vaultDecrypt(vaultKey,payload,'meta:'+item.id)));
-}
-async function downloadVaultItem(item){
- if(!item||!vaultKey)return;
+ vaultUploadProgress.active=true;vaultUploadProgress.total=files.length;vaultUploadProgress.completed=0;vaultUploadProgress.current=0;vaultUploadProgress.currentName='';syncVaultUploadProgress();
  try{
-  const meta=await vaultItemMetadata(item),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`),buffer=new Uint8Array(await response.arrayBuffer()),plain=[];let offset=0;
-  for(let index=0;index<item.chunk_count;index++){const length=Math.min(item.chunk_size,Math.max(0,item.plaintext_size-index*item.chunk_size))+28;const payload=buffer.slice(offset,offset+length);if(payload.length!==length)throw Error('vault-ciphertext-short');plain.push(await vaultDecrypt(vaultKey,payload,`part:${item.id}:${index}:${item.plaintext_size}`));offset+=length}
-  if(offset!==buffer.length)throw Error('vault-ciphertext-size');const blob=new Blob(plain,{type:meta.type||'application/octet-stream'}),url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=meta.name||'secure-file';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
- }catch(error){toast(error.message,true)}
+  for(const file of files){
+   await uploadVaultFile(file);
+   vaultUploadProgress.completed++;vaultUploadProgress.current=0;vaultUploadProgress.currentName='';syncVaultUploadProgress();
+  }
+ }finally{
+  vaultUploadProgress.active=false;vaultUploadProgress.total=0;vaultUploadProgress.completed=0;vaultUploadProgress.current=0;vaultUploadProgress.currentName='';syncVaultUploadProgress();
+  setVaultStatus('');
+ }
+}
+function vaultCopyName(name){
+ const value=String(name||'secure-file'),slash=Math.max(value.lastIndexOf('/'),value.lastIndexOf('\\')),prefix=slash<0?'':value.slice(0,slash+1),leaf=slash<0?value:value.slice(slash+1),dot=leaf.lastIndexOf('.');
+ return `${prefix}${dot>0?leaf.slice(0,dot):leaf} (copy)${dot>0?leaf.slice(dot):''}`;
+}
+async function transferVaultItems(mode,entries,targetId){
+ const sourceFolder=vaultMeta,sourceKey=vaultKey,targetFolder=vaultFolders.find(folder=>folder.id===targetId);
+ if(!sourceFolder||!sourceKey||!targetFolder)throw Error(t('error.vault-not-found'));
+ if(mode==='move'&&targetFolder.id===sourceFolder.id)throw Error(t('vault.sameFolder'));
+ const targetKey=targetFolder.id===sourceFolder.id?sourceKey:await requestVaultKey(targetFolder);if(!targetKey)return;
+ let completed=0;const failed=[];
+ for(const entry of entries){
+  const sourceItem=sourceFolder.items?.find(item=>item.id===entry.vault_item_id);if(!sourceItem){failed.push(entry.name);continue}
+  try{
+   const meta=vaultNames.get(sourceItem.id)||await vaultItemMetadata(sourceItem,sourceKey),data=await readVaultPlainFile(sourceItem,meta,sourceKey),logicalName=mode==='copy'&&targetFolder.id===sourceFolder.id?vaultCopyName(meta.name):meta.name,parts=logicalName.split(/[\\/]/),file=new File([data.blob],parts[parts.length-1]||'secure-file',{type:vaultMimeType(logicalName,meta.type)});
+   Object.defineProperty(file,'vaultName',{value:logicalName,configurable:true});
+   await uploadVaultFile(file,targetFolder,targetKey,{refresh:false,announce:false,throwOnError:true});
+   if(mode==='move'){
+    await request(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}`,{method:'DELETE'});
+    vaultNames.delete(sourceItem.id);selected.delete(entry.path);
+   }
+   completed++;
+  }catch(error){failed.push(`${entry.name}: ${error.message}`)}
+ }
+ await loadVaultSummary();if(vaultKey&&vaultBrowsePath())await loadFiles();
+ toast(failed.length?t('toast.partial',completed,failed.length):t(mode==='move'?'vault.moved':'vault.copied',completed),!!failed.length);
+}
+function vaultTargetPicker(mode,entries){
+ if(!entries.length)return;
+ closeRowMenu();
+ const folders=vaultFolders.filter(folder=>folder?.id),current=vaultMeta?.id||'';
+ if(!folders.length){toast(t('error.vault-not-found'),true);return}
+ modal(`<h2 id="modalTitle">${esc(t(mode==='move'?'vault.moveTitle':'vault.copyTitle'))}</h2><p class="muted">${esc(t('vault.targetHint',entries.length))}</p><form id="vaultTargetForm" class="form"><label>${esc(t('vault.targetFolder'))}<select name="target">${folders.map(folder=>`<option value="${esc(folder.id)}"${folder.id===current?' selected':''}>${esc(folder.name)}</option>`).join('')}</select></label><p id="vaultTargetStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultTargetCancel">${esc(t('action.cancel'))}</button><button class="lime" type="submit">${esc(t('action.confirm'))}</button></div></form>`);
+ const dialog=$('#modal'),form=$('#vaultTargetForm');$('#vaultTargetCancel').onclick=()=>dialog.close();form.onsubmit=async event=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');submit.disabled=true;try{dialog.close();await transferVaultItems(mode,entries,form.elements.target.value)}catch(error){toast(error.message,true);if(error.message===t('vault.sameFolder')){submit.disabled=false;return}}};
+}
+function normalizeVaultMetadata(data,item=null){
+ const value=data&&typeof data==='object'&&!Array.isArray(data)?{...data}:{};
+ value.name=typeof value.name==='string'&&value.name?value.name:(item?.id||'secure-file');
+ value.type=vaultMimeType(value.name,value.type||'');
+ value.modified=Number(value.modified)||0;
+ value.tags=Array.isArray(value.tags)?[...new Set(value.tags.filter(tag=>typeof tag==='string').map(tag=>tag.trim()).filter(Boolean))].slice(0,20):[];
+ value.favorite=!!value.favorite;
+ return value;
+}
+async function vaultItemMetadata(item,key=vaultKey){
+ const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]);
+ return normalizeVaultMetadata(JSON.parse(vaultDecoder.decode(await vaultDecrypt(key,payload,'meta:'+item.id))),item);
+}
+function secureItemName(value){
+ const name=String(value||'').trim();
+ if(!name||name==='.'||name==='..'||name.length>255||/[\\/\0]/.test(name)||[...name].some(char=>{const code=char.charCodeAt(0);return code<0x20||code===0x7f}))throw Error(t('error.invalid-vault-item-name'));
+ return name;
+}
+function secureRenamedLogicalName(oldName,newName){
+ const slash=Math.max(String(oldName||'').lastIndexOf('/'),String(oldName||'').lastIndexOf('\\'));
+ const leaf=secureItemName(newName);
+ return slash<0?leaf:`${String(oldName).slice(0,slash+1).replace(/\\/g,'/')}${leaf}`;
+}
+function normalizeVaultTags(tags){
+ if(!Array.isArray(tags)||tags.length>20||tags.some(tag=>typeof tag!=='string'||tag.trim().length>64))throw Error(t('error.invalid-tags'));
+ return [...new Set(tags.map(tag=>tag.trim()).filter(Boolean))];
+}
+async function saveVaultItemMetadata(item,metadata){
+ if(!item||!vaultKey)throw Error('vault-locked');
+ const value=normalizeVaultMetadata(metadata,item),encrypted=await vaultEncrypt(vaultKey,vaultEncoder.encode(JSON.stringify(value)),'meta:'+item.id);
+ const saved=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/metadata`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,name_nonce:bytesB64(encrypted.slice(0,12)),name_ciphertext:bytesB64(encrypted.slice(12))})});
+ item.name_nonce=bytesB64(encrypted.slice(0,12));item.name_ciphertext=bytesB64(encrypted.slice(12));item.modified=Number(saved.updated)||Math.floor(Date.now()/1000);
+ vaultNames.set(item.id,value);
+ return value;
+}
+async function renameVaultItem(entry,name){
+ const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));
+ const current=vaultNames.get(item.id)||await vaultItemMetadata(item),next={...current,name:secureRenamedLogicalName(current.name,name)};
+ await saveVaultItemMetadata(item,next);entry.name=next.name;entry.modified=item.modified;entry.revision=`vault-item-${item.id}-${item.modified}`;
+ toast(t('vault.itemRenamed'));await loadFiles();
+}
+async function saveVaultItemLabels(entry,tags,favorite){
+ const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));
+ const current=vaultNames.get(item.id)||await vaultItemMetadata(item),next={...current,tags:normalizeVaultTags(tags),favorite:!!favorite};
+ await saveVaultItemMetadata(item,next);entry.tags=next.tags;entry.favorite=next.favorite;entry.modified=item.modified;entry.revision=`vault-item-${item.id}-${item.modified}`;
+ toast(t('toast.metadataSaved'));await loadFiles();
+}
+async function vaultItemKey(item,meta,key=vaultKey){
+ if(typeof meta.file_key!=='string'||!meta.file_key)return key;
+ const raw=await vaultDecrypt(key,b64Bytes(meta.file_key),'filekey:'+item.id);
+ if(raw.length!==32)throw Error('vault-file-key-invalid');
+ return importVaultDataKey(raw);
+}
+async function readVaultPlainFile(item,meta,key=vaultKey){
+ const fileKey=await vaultItemKey(item,meta,key),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`),buffer=new Uint8Array(await response.arrayBuffer()),plain=[];let offset=0;
+ for(let index=0;index<item.chunk_count;index++){const length=Math.min(item.chunk_size,Math.max(0,item.plaintext_size-index*item.chunk_size))+28;const payload=buffer.slice(offset,offset+length);if(payload.length!==length)throw Error('vault-ciphertext-short');plain.push(await vaultDecrypt(fileKey,payload,`part:${item.id}:${index}:${item.plaintext_size}`));offset+=length}
+ if(offset!==buffer.length)throw Error('vault-ciphertext-size');
+ return {fileKey,blob:new Blob(plain,{type:vaultMimeType(meta.name,meta.type)})};
+}
+const VAULT_EXTRACT_MAX_ENTRIES=20000,VAULT_EXTRACT_MAX_BYTES=20*1024**3,VAULT_EXTRACT_MAX_RATIO=200;
+function vaultZipSafeName(raw){
+ const value=String(raw||'').replace(/\\/g,'/');
+ if(!value||value.startsWith('/')||/^[A-Za-z]:/.test(value))throw Error('invalid-archive-member');
+ const parts=value.split('/').filter(Boolean);
+ if(!parts.length||parts.some(part=>part==='..'||part.startsWith('.')))throw Error('invalid-archive-member');
+ return parts.join('/');
+}
+function vaultZipText(bytes){return vaultDecoder.decode(bytes)}
+async function readVaultZipEntries(blob){
+ const tailLength=Math.min(blob.size,65557),tail=new Uint8Array(await blob.slice(blob.size-tailLength).arrayBuffer());let end=-1;
+ for(let index=tail.length-22;index>=0;index--)if(new DataView(tail.buffer,index,4).getUint32(0,true)===0x06054b50){end=index;break}
+ if(end<0)throw Error('invalid-archive');
+ const footer=new DataView(tail.buffer,end),disk=footer.getUint16(4,true),centralDisk=footer.getUint16(6,true),entriesDisk=footer.getUint16(8,true),entriesTotal=footer.getUint16(10,true),centralSize=footer.getUint32(12,true),centralOffset=footer.getUint32(16,true);
+ if(disk!==0||centralDisk!==0||entriesDisk!==entriesTotal||entriesTotal===0xffff||centralSize===0xffffffff||centralOffset===0xffffffff)throw Error('unsupported-archive');
+ if(centralOffset+centralSize>blob.size)throw Error('invalid-archive');
+ const central=new Uint8Array(await blob.slice(centralOffset,centralOffset+centralSize).arrayBuffer()),entries=[];let offset=0,totalBytes=0,compressedBytes=0;
+ for(let index=0;index<entriesTotal;index++){
+  if(offset+46>central.length||new DataView(central.buffer,offset,4).getUint32(0,true)!==0x02014b50)throw Error('invalid-archive');
+  const view=new DataView(central.buffer,offset),flags=view.getUint16(8,true),method=view.getUint16(10,true),compressedSize=view.getUint32(20,true),size=view.getUint32(24,true),nameLength=view.getUint16(28,true),extraLength=view.getUint16(30,true),commentLength=view.getUint16(32,true),localOffset=view.getUint32(42,true),endOffset=offset+46+nameLength+extraLength+commentLength;
+  if(endOffset>central.length||compressedSize===0xffffffff||size===0xffffffff||localOffset===0xffffffff)throw Error('unsupported-archive');
+  const rawName=central.subarray(offset+46,offset+46+nameLength),decodedName=vaultZipText(rawName),directory=decodedName.endsWith('/')||decodedName.endsWith('\\'),name=vaultZipSafeName(decodedName);
+  if(flags&1)throw Error('archive-encrypted');
+  if(method!==0&&method!==8)throw Error('unsupported-archive');
+  if(!directory){totalBytes+=size;compressedBytes+=compressedSize;entries.push({name,method,compressedSize,size,localOffset})}
+  offset=endOffset;
+  if(entries.length>VAULT_EXTRACT_MAX_ENTRIES||totalBytes>VAULT_EXTRACT_MAX_BYTES)throw Error(entries.length>VAULT_EXTRACT_MAX_ENTRIES?'archive-too-many-entries':'archive-too-large');
+ }
+ if(compressedBytes&&totalBytes>64*1024*1024&&totalBytes/compressedBytes>VAULT_EXTRACT_MAX_RATIO)throw Error('archive-ratio-suspicious');
+ return {entries,totalBytes};
+}
+async function readVaultZipEntry(blob,entry){
+ const headerBytes=new Uint8Array(await blob.slice(entry.localOffset,entry.localOffset+30).arrayBuffer());
+ if(headerBytes.length!==30||new DataView(headerBytes.buffer).getUint32(0,true)!==0x04034b50)throw Error('invalid-archive');
+ const header=new DataView(headerBytes.buffer),nameLength=header.getUint16(26,true),extraLength=header.getUint16(28,true),dataStart=entry.localOffset+30+nameLength+extraLength;
+ if(dataStart+entry.compressedSize>blob.size)throw Error('invalid-archive');
+ const compressed=blob.slice(dataStart,dataStart+entry.compressedSize);
+ if(entry.method===0){if(compressed.size!==entry.size)throw Error('archive-member-size-mismatch');return compressed}
+ if(typeof DecompressionStream!=='function')throw Error('vault-extract-unsupported-browser');
+ const stream=compressed.stream().pipeThrough(new DecompressionStream('deflate-raw')),plain=await new Response(stream).blob();
+ if(plain.size!==entry.size)throw Error('archive-member-size-mismatch');
+ return plain;
+}
+function vaultArchiveError(error){
+ const code=String(error?.message||'invalid-archive');if(code==='vault-locked')return t('vault.lockedToast');
+ const key=code==='vault-extract-unsupported-browser'?'vault.extractUnsupported':'error.'+code,result=t(key);
+ return result===key?t('error.invalid-archive'):result;
+}
+async function extractVaultArchive(item,entry){
+ if(!item||!vaultKey)return;
+ closeRowMenu();toast(t('extract.running'));
+ try{
+  const activeKey=vaultKey,meta=vaultNames.get(item.id)||await vaultItemMetadata(item);if(vaultKey!==activeKey)throw Error('vault-locked');
+  const archive=(await readVaultPlainFile(item,meta)).blob,parsed=await readVaultZipEntries(archive);
+  if(!parsed.entries.length){toast(t('preview.archiveEmpty'),true);return}
+  const archiveBase=(meta.name||entry.name||'archive').split(/[\\/]/).pop().replace(/\.zip$/i,'')||'archive',files=[];
+  for(const zipEntry of parsed.entries){
+   if(vaultKey!==activeKey)throw Error('vault-locked');
+   const content=await readVaultZipEntry(archive,zipEntry),relative=`${archiveBase}/${zipEntry.name}`,parts=relative.split('/'),file=new File([content],parts[parts.length-1],{type:vaultMimeType(relative,'')});
+   Object.defineProperty(file,'vaultName',{value:relative,configurable:true});files.push(file);
+  }
+  await uploadVaultFiles(files);toast(t('extract.done',files.length));await refreshVault();
+ }catch(error){toast(vaultArchiveError(error),true)}
+}
+async function backfillVaultThumbnail(item,meta){
+ if(!vaultKey||item.thumbnail||!vaultThumbnailKind({name:meta.name,type:meta.type}))return;
+ const activeKey=vaultKey;
+ try{
+  const {fileKey,blob}=await readVaultPlainFile(item,meta);if(vaultKey!==activeKey)return;
+  const source=new File([blob],meta.name||'secure-file',{type:vaultMimeType(meta.name,meta.type||blob.type)}),thumbnail=await createVaultThumbnail(source);if(!thumbnail||vaultKey!==activeKey)return;
+  const thumbnailPayload=await vaultEncrypt(fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${item.id}`);
+  await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body:thumbnailPayload,headers:{'Content-Type':'application/octet-stream'}});
+  item.thumbnail=true;const url=URL.createObjectURL(thumbnail),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);
+  const host=$$('.vault-file-thumb,[data-vault-list-thumb],[data-vault-gallery-thumb]').find(node=>node.dataset.vaultThumb===item.id||node.dataset.vaultListThumb===item.id||node.dataset.vaultGalleryThumb===item.id);if(host){const image=document.createElement('img');image.src=url;image.alt='';image.loading='lazy';image.decoding='async';host.replaceChildren(image)}
+ }catch{}
+}
+async function downloadVaultItem(item,{key=vaultKey,silent=false}={}){
+ if(!item||!key)return false;
+ try{
+  const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key),url=URL.createObjectURL(data.blob),anchor=document.createElement('a');anchor.href=url;anchor.download=(meta.name||'secure-file').split(/[\\/]/).pop()||'secure-file';anchor.rel='noopener';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);await new Promise(resolve=>setTimeout(resolve,350));return true;
+ }catch(error){if(!silent)toast(error.message,true);return false}
+}
+function requestVaultKey(folder){
+ return new Promise(resolve=>{
+  if(!folder){resolve(null);return}
+  modal(`<h2 id="modalTitle">${esc(t('vault.unlock'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultOperationUnlockForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultOperationUnlockStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultOperationUnlockCancel">${esc(t('action.cancel'))}</button><button class="lime" type="submit">${esc(t('vault.unlockAction'))}</button></div></form>`);
+  const dialog=$('#modal'),form=$('#vaultOperationUnlockForm'),status=$('#vaultOperationUnlockStatus'),input=form?.elements.passphrase;let settled=false;
+  const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('close',onClose);if(dialog.open)dialog.close();resolve(value)};
+  const onClose=()=>finish(null);dialog.addEventListener('close',onClose);$('#vaultOperationUnlockCancel').onclick=()=>finish(null);
+  form.onsubmit=async event=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');submit.disabled=true;try{finish(await unlockVaultKey(folder,input.value))}catch{status.textContent=t('vault.wrongPassphrase');submit.disabled=false;input.select()}};
+  input.focus();
+ });
+}
+function vaultArchiveOutputName(raw,fallback='secure-file'){
+ const parts=String(raw||'').replace(/\\/g,'/').split('/').filter(part=>part&&part!=='.'&&part!=='..');
+ return parts.length?parts.join('/'):fallback;
+}
+let vaultCrcTable=null;
+function vaultCrc32(bytes){
+ if(!vaultCrcTable){vaultCrcTable=new Uint32Array(256);for(let index=0;index<256;index++){let value=index;for(let bit=0;bit<8;bit++)value=value&1?0xedb88320^(value>>>1):value>>>1;vaultCrcTable[index]=value>>>0}}
+ let crc=0xffffffff;for(const byte of bytes)crc=vaultCrcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;
+}
+function vaultZipHeader(central,nameLength,crc,size,offset=0){
+ const bytes=new Uint8Array(central?46:30),view=new DataView(bytes.buffer);view.setUint32(0,central?0x02014b50:0x04034b50,true);
+ if(central){view.setUint16(4,20,true);view.setUint16(6,20,true);view.setUint16(8,0x800,true);view.setUint16(10,0,true);view.setUint32(16,crc,true);view.setUint32(20,size,true);view.setUint32(24,size,true);view.setUint16(28,nameLength,true);view.setUint32(42,offset,true)}
+ else{view.setUint16(4,20,true);view.setUint16(6,0x800,true);view.setUint16(8,0,true);view.setUint32(14,crc,true);view.setUint32(18,size,true);view.setUint32(22,size,true);view.setUint16(26,nameLength,true)}
+ return bytes;
+}
+async function createVaultStoredZip(entries){
+ const local=[],central=[];let offset=0;
+ for(const entry of entries){const name=vaultEncoder.encode(entry.name),bytes=new Uint8Array(await entry.blob.arrayBuffer()),size=bytes.byteLength;if(size>0xffffffff||offset>0xffffffff)throw Error('vault-download-too-large');const crc=vaultCrc32(bytes);local.push(vaultZipHeader(false,name.length,crc,size),name,bytes);central.push(vaultZipHeader(true,name.length,crc,size,offset),name);offset+=30+name.length+size}
+ const centralSize=central.reduce((sum,part)=>sum+part.byteLength,0);if(offset>0xffffffff||centralSize>0xffffffff)throw Error('vault-download-too-large');const footer=new Uint8Array(22),view=new DataView(footer.buffer);view.setUint32(0,0x06054b50,true);view.setUint16(8,entries.length,true);view.setUint16(10,entries.length,true);view.setUint32(12,centralSize,true);view.setUint32(16,offset,true);return new Blob([...local,...central,footer],{type:'application/zip'});
+}
+const VAULT_DOWNLOAD_ARCHIVE_MAX=1024*1024*1024;
+async function downloadVaultFolder(folder,key=vaultKey){
+ if(!folder||!key)return false;
+ const activeKey=key,entries=[],used=new Map();let total=0;
+ try{
+  for(const item of folder.items||[]){
+   if(key!==activeKey)throw Error('vault-locked');
+   const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key);total+=data.blob.size;
+   if(total>VAULT_DOWNLOAD_ARCHIVE_MAX)throw Error('vault-download-too-large');
+   const base=vaultArchiveOutputName(meta.name,`secure-${item.id}`),count=used.get(base)||0;used.set(base,count+1);const dot=base.lastIndexOf('.'),name=count?`${dot>0?base.slice(0,dot):base} (${count})${dot>0?base.slice(dot):''}`:base;entries.push({name,blob:data.blob});
+  }
+  if(!entries.length)return false;
+  const blob=await createVaultStoredZip(entries),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`${vaultArchiveOutputName(folder.name,'secure-folder')}.zip`.split('/').pop();document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);return true;
+ }catch(error){if(error.message==='vault-download-too-large')toast(t('vault.downloadFolderTooLarge'),true);else toast(error.message,true);return false}
 }
 async function deleteVaultItem(item){
- if(!item||!confirm(t('vault.confirmDelete',vaultNames.get(item.id)?.name||t('label.unknown'))))return;
- try{await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE'});vaultNames.delete(item.id);await refreshVault()}catch(error){toast(error.message,true)}
+ if(!item||!vaultKey||!confirm(t('vault.confirmDelete',vaultNames.get(item.id)?.name||t('label.unknown'))))return;
+ try{
+  await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE'});
+  vaultNames.delete(item.id);
+  selected.delete(vaultItemPath(item.vault_id||vaultMeta?.id,item.id));
+  toast(t('vault.itemDeleted'));
+  await refreshVault();
+  await loadQuota();
+ }catch(error){toast(error.message,true)}
 }
-function lockVault(showToast=false){vaultKey=null;vaultNames.clear();if($('#modal').open&&$('#vaultFileList'))renderVaultModal();vaultSummaryState();syncVaultHomeAction();if(showToast)toast(t('vault.lockedToast'))}
+function lockVault(showToast=false){const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse)$('#modal').close();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
 let retainSeconds=Number(localStorage.getItem('shnas-retain')||0)||0;
@@ -685,7 +1088,7 @@ function applyGuestSettings(){
  const guest=!!me?.guest;
  // Guests get browser preferences only. Account, storage, team, snapshot and
  // security controls remain unavailable because they belong to a real account.
- $$('#settingsPage > .settings-grid > .setting-card:nth-child(n+3), #settingsPage > .admin-section')
+ $$('#settingsPage > .settings-grid > .setting-card:nth-child(n+3):not(#customThemeCard), #settingsPage > .admin-section')
   .forEach(node=>node.classList.toggle('hidden',guest));
 }
 function applyGuestShell(){
@@ -703,6 +1106,7 @@ function applyGuestShell(){
   $('#accountInitials').textContent='G';
  }
  syncRetentionBar();
+ if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 function applyAccountLocale(){
  if(me?.guest)return;
@@ -775,8 +1179,8 @@ const themeMedia=window.matchMedia?.('(prefers-color-scheme: dark)');
 themeMedia?.addEventListener?.('change',()=>{
  if((localStorage.getItem('shnas-theme')||'system')==='system')setTheme('system');
 });
-const CUSTOM_THEMES=['default','persona4'];
-const customThemeQuery=themeQuery==='persona4'?'persona4':null;
+const CUSTOM_THEMES=['default','persona4','dragonball'];
+const customThemeQuery=['persona4','dragonball'].includes(themeQuery)?themeQuery:null;
 function preferredCustomTheme(){
  const stored=localStorage.getItem('shnas-custom-theme')||'default';
  return customThemeQuery|| (CUSTOM_THEMES.includes(stored)?stored:'default');
@@ -786,9 +1190,14 @@ function setCustomTheme(next){
  localStorage.setItem('shnas-custom-theme',value);
  document.documentElement.dataset.customTheme=value;
  document.documentElement.classList.toggle('p4-theme',value==='persona4');
+ document.documentElement.classList.toggle('db-theme',value==='dragonball');
  document.dispatchEvent(new CustomEvent('shnas:custom-theme',{detail:{theme:value}}));
- if(typeof ensurePersona4Frame==='function')ensurePersona4Frame();
+ if(value==='persona4'&&typeof ensurePersona4Lobby==='function')ensurePersona4Lobby();
+ if(value==='persona4'&&typeof ensurePersona4Frame==='function')ensurePersona4Frame();
+ if(value==='dragonball'&&typeof ensureFriezaLobby==='function')ensureFriezaLobby();
+ if(value==='dragonball'&&typeof ensureFriezaFrame==='function')ensureFriezaFrame();
  if(typeof syncPersona4Frame==='function')syncPersona4Frame();
+ if(typeof syncDragonballTheme==='function')syncDragonballTheme();
 }
 let currentPage='files';
 let csrf='',me=null,capabilities={media:false,resumable_upload:false,notifications:false,totp:false},scope='home',path='',items=[],selected=new Set(),grid=false,gallery=false,ascending=true,sortKey='name',listGeneration=0,listAbort=null,quotaAbort=null,uploads=[],sessionGeneration=0,drawerFocus=null,transitioning=false,totpHandoffActive=false,privacyMode=false,vaultKey=null,vaultMeta=null;
@@ -800,12 +1209,145 @@ const P4_CAST={
  yukiko:{name:'YUKIKO',role:'VAULT CURATOR',quote:'A quiet archive is a happy archive.',hero:'/assets/persona4/ch-yukiko.png',icon:'/assets/persona4/icon_yukiko.png'},
  rise:{name:'RISE',role:'REMOTE SUPPORT',quote:'I can see the signal. You\'re good to go.',hero:'/assets/persona4/ch-rise.png',icon:'/assets/persona4/icon_rise.png'}
 };
+const P4_AUTH_CAST={
+ yuu:{name:'YU',role:'LEAD INVESTIGATOR',hero:'/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-yuu.png'},
+ yousuke:{name:'YOSUKE',role:'SIGNAL SCOUT',hero:'/assets/persona4/login/official-lobby-yousuke.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-yousuke.png'},
+ chie:{name:'CHIE',role:'ARCHIVE GUARDIAN',hero:'/assets/persona4/login/official-lobby-chie.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-chie.png'},
+ yukiko:{name:'YUKIKO',role:'VAULT CURATOR',hero:'/assets/persona4/login/official-lobby-yukiko.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-yukiko.png'},
+ teddie:{name:'TEDDIE',role:'TV WORLD GUIDE',hero:'/assets/persona4/login/official-lobby-teddie.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-teddie.png'},
+ kanji:{name:'KANJI',role:'FRONTLINE DEFENDER',hero:'/assets/persona4/login/official-lobby-kanji.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-kanji.png'},
+ rise:{name:'RISE',role:'REMOTE SUPPORT',hero:'/assets/persona4/login/official-lobby-rise.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-rise.png'},
+ naoto:{name:'NAOTO',role:'TRUTH ANALYST',hero:'/assets/persona4/login/official-lobby-naoto.jpg?v=20260805-1',icon:'/assets/persona4/login/official-icon-naoto.png'}
+};
+const FZ_AUTH_CAST={
+ frieza:{name:'FRIEZA',role:'EMPEROR / FINAL FORM',hero:'/assets/dragonball/frieza-force/legends/frieza-detail.png',icon:'/assets/dragonball/frieza-force/legends/frieza-detail.png',position:'left 1vw center',size:'min(940px,66vw) auto'},
+ ginyu:{name:'GINYU',role:'SPECIAL CORPS / CAPTAIN',hero:'/assets/dragonball/frieza-force/legends/ginyu-detail.png',icon:'/assets/dragonball/frieza-force/legends/ginyu-detail.png',position:'left 2vw center',size:'min(900px,63vw) auto'},
+ burter:{name:'BURTER',role:'SPECIAL CORPS / SPEED',hero:'/assets/dragonball/frieza-force/legends/burter-detail.png',icon:'/assets/dragonball/frieza-force/legends/burter-detail.png',position:'left 3vw center',size:'min(900px,63vw) auto'},
+ jeice:{name:'JEICE',role:'SPECIAL CORPS / COMET',hero:'/assets/dragonball/frieza-force/legends/jeice-detail.png',icon:'/assets/dragonball/frieza-force/legends/jeice-detail.png',position:'left 3vw center',size:'min(900px,63vw) auto'},
+ recoome:{name:'RECOOME',role:'SPECIAL CORPS / POWER',hero:'/assets/dragonball/frieza-force/legends/recoome-detail.png',icon:'/assets/dragonball/frieza-force/legends/recoome-detail.png',position:'left 3vw center',size:'min(900px,63vw) auto'},
+ guldo:{name:'GULDO',role:'SPECIAL CORPS / PSIONIC',hero:'/assets/dragonball/frieza-force/legends/guldo-detail.png',icon:'/assets/dragonball/frieza-force/legends/guldo-detail.png',position:'left 3vw center',size:'min(900px,63vw) auto'}
+};
+const FZ_APP_CAST={
+ frieza:{name:'FRIEZA',role:'EMPEROR / FINAL FORM',hero:'/assets/dragonball/frieza-force/freeza-portrait.png',accent:'#f4c969',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'},
+ ginyu:{name:'CAPTAIN GINYU',role:'GINYU FORCE / CAPTAIN',hero:'/assets/dragonball/frieza-force/ginyu-portrait.png',accent:'#d9b4ff',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'},
+ burter:{name:'BURTER',role:'GINYU FORCE / SPEED',hero:'/assets/dragonball/frieza-force/legends/burter-detail.png',accent:'#6fb7ff',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'},
+ jeice:{name:'JEICE',role:'GINYU FORCE / COMET',hero:'/assets/dragonball/frieza-force/legends/jeice-detail.png',accent:'#ff607c',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'},
+ recoome:{name:'RECOOME',role:'GINYU FORCE / POWER',hero:'/assets/dragonball/frieza-force/legends/recoome-detail.png',accent:'#f4c969',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'},
+ guldo:{name:'GULDO',role:'GINYU FORCE / PSIONIC',hero:'/assets/dragonball/frieza-force/legends/guldo-detail.png',accent:'#9be7cf',stagePosition:'center',heroPosition:'right 18px center',heroSize:'contain'}
+};
 let p4SelectedCharacter='yuu',p4SyncQueued=false,p4Observer=null;
+
+let fzSelectedCharacter=localStorage.getItem('shnas-frieza-character')||'frieza';
+let fzAppCharacter=localStorage.getItem('shnas-frieza-app-character')||'frieza',fzSyncQueued=false,fzObserver=null;
+function ensureFriezaLobby(){
+ const login=$('#login');
+ if(!login)return;
+ if(!$('#fzAuthLobby')){
+  const authButtons=Object.entries(FZ_AUTH_CAST).map(([key,cast])=>`<button type="button" data-fz-auth-character="${key}" aria-label="${cast.name}" aria-pressed="${key===fzSelectedCharacter}"><img src="${cast.icon}" alt="${cast.name}"></button>`).join('');
+  login.insertAdjacentHTML('afterbegin',`<div id="fzAuthLobby" class="fz-auth-lobby">
+   <div class="fz-auth-lobby-copy"><p class="fz-auth-eyebrow">FRIEZA FORCE // COMMAND DECK</p><h2>ENTER<br><span>THE EMPIRE</span></h2><p>PRIVATE ARCHIVE / PLANETARY OPERATIONS NODE</p></div>
+   <div class="fz-auth-readout"><small>COMMAND STATUS</small><strong>ONLINE</strong><small id="fzAuthCharacterLabel">FRIEZA // EMPEROR / FINAL FORM</small><span>SCOUTER CHANNEL 01 / SECURE</span></div>
+   <div class="fz-auth-cast"><small>TACTICAL BACKDROP // SELECT OPERATIVE</small><div>${authButtons}</div></div>
+   <div class="fz-auth-floor-code"><b>FZ-01</b><span>FRIEZA FORCE / ARCHIVE TERMINAL</span></div>
+  </div>`);
+ }
+ for(const button of $$('#fzAuthLobby [data-fz-auth-character]'))button.onclick=()=>setFriezaAuthCharacter(button.dataset.fzAuthCharacter);
+ setFriezaAuthCharacter(login.dataset.fzSelectedCharacter||fzSelectedCharacter);
+}
+function setFriezaAuthCharacter(key){
+ const cast=FZ_AUTH_CAST[key]||FZ_AUTH_CAST.frieza,login=$('#login');
+ if(!login)return;
+ fzSelectedCharacter=Object.hasOwn(FZ_AUTH_CAST,key)?key:'frieza';
+ localStorage.setItem('shnas-frieza-character',fzSelectedCharacter);
+ login.style.setProperty('--fz-auth-hero',`url('${cast.hero}')`);
+ login.style.setProperty('--fz-auth-position',cast.position||'center');
+ login.style.setProperty('--fz-auth-size',cast.size||'min(900px,63vw) auto');
+ login.dataset.fzSelectedCharacter=fzSelectedCharacter;
+ if($('#fzAuthCharacterLabel'))$('#fzAuthCharacterLabel').textContent=`${cast.name} // ${cast.role}`;
+ for(const button of $$('#fzAuthLobby [data-fz-auth-character]'))button.setAttribute('aria-pressed',String(button.dataset.fzAuthCharacter===fzSelectedCharacter));
+}
+function ensureFriezaFrame(){
+ const rail=$('#rail'),railNav=rail?.querySelector('nav');
+ if(railNav&&!$('#fzRailIntel'))railNav.insertAdjacentHTML('afterend',`<section id="fzRailIntel" aria-label="Frieza Force status"><div class="fz-rail-intel-head"><span>ELITE UNIT</span><b>G.F. // 05</b></div><div class="fz-rail-status"><span data-fz-unit="ginyu">G</span><span data-fz-unit="burter">B</span><span data-fz-unit="jeice">J</span><span data-fz-unit="recoome">R</span><span data-fz-unit="guldo">G</span></div><small>FORMATION LOCKED<br>COMMANDER: FRIEZA</small></section>`);
+ ensureFriezaSubpages();
+ const app=$('#app'),filesPage=$('#filesPage');
+ if(app&&!$('#fzCharacterStage'))app.insertAdjacentHTML('afterbegin',`<div id="fzCharacterStage" aria-hidden="true"><div class="fz-stage-glow"></div><img id="fzStageImage" src="${FZ_APP_CAST.frieza.hero}" alt=""><div class="fz-stage-caption"><small id="fzStageRole">${FZ_APP_CAST.frieza.role}</small><strong id="fzStageName">${FZ_APP_CAST.frieza.name}</strong><span>FRIEZA FORCE // IMPERIAL ARCHIVE</span></div></div>`);
+ if(!filesPage)return;
+ if(!$('#fzCommandDeck')){
+  const castButtons=Object.entries(FZ_APP_CAST).map(([key,cast])=>`<button type="button" data-fz-character="${key}" aria-label="${cast.name}" aria-pressed="${key===fzAppCharacter}"><img src="${cast.hero}" alt=""><span>${cast.name.replace('CAPTAIN ','')}</span></button>`).join('');
+  filesPage.insertAdjacentHTML('afterbegin',`<section id="fzCommandDeck" class="fz-command-deck" aria-label="Frieza Force command bar"><div class="fz-compact-id"><span>FRIEZA FORCE // SHNAS</span><strong id="fzCompactName">IMPERIAL ARCHIVE</strong><small id="fzFrameCount">ARCHIVE LINK ACTIVE</small></div><div class="fz-force-cast" aria-label="Select background character">${castButtons}</div><div class="fz-compact-stats"><span><small>LOAD</small><b id="fzQuotaValue">—</b></span><span><small>ITEMS</small><b id="fzItemValue">—</b></span><span><small>FOLDERS</small><b id="fzFolderValue">—</b></span></div></section>`);
+  for(const button of $$('[data-fz-character]'))button.onclick=()=>setFriezaCharacter(button.dataset.fzCharacter);
+  const watched=['#count','#quota','#scopeLabel','#meter','#statItems','#statFolders','#fileList','#selectionCount'];
+  fzObserver=new MutationObserver(()=>{if(!fzSyncQueued){fzSyncQueued=true;requestAnimationFrame(()=>{fzSyncQueued=false;syncFriezaFrame()})}});
+  for(const selector of watched){const node=$(selector);if(node)fzObserver.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['style','class']})}
+ }
+ setFriezaCharacter(fzAppCharacter);syncFriezaFrame();
+}
+function setFriezaCharacter(key){
+ const cast=FZ_APP_CAST[key]||FZ_APP_CAST.frieza;
+ fzAppCharacter=Object.hasOwn(FZ_APP_CAST,key)?key:'frieza';
+ localStorage.setItem('shnas-frieza-app-character',fzAppCharacter);
+ const root=document.documentElement,stage=$('#fzStageImage');
+ root.style.setProperty('--fz-character-accent',cast.accent||'#f4c969');
+ root.style.setProperty('--fz-active-character-image',`url("${cast.hero}")`);
+ root.style.setProperty('--fz-active-character-position',cast.heroPosition||'right center');
+ root.style.setProperty('--fz-active-character-size',cast.heroSize||'clamp(250px,30vw,430px) auto');
+ if(stage){stage.src=cast.hero;stage.style.objectPosition=cast.stagePosition||'center'}
+ if($('#fzCompactName'))$('#fzCompactName').textContent=cast.name;
+ if($('#fzStageName'))$('#fzStageName').textContent=cast.name;
+ if($('#fzStageRole'))$('#fzStageRole').textContent=cast.role;
+ for(const button of $$('[data-fz-character]'))button.setAttribute('aria-pressed',String(button.dataset.fzCharacter===fzAppCharacter));
+ for(const node of $$('#fzRailIntel [data-fz-unit]'))node.classList.toggle('active',node.dataset.fzUnit===fzAppCharacter)
+}
+function ensureFriezaSubpages(){
+ const trash=$('#trashPage');if(trash&&!$('#fzTrashDecor'))trash.insertAdjacentHTML('afterbegin',`<section id="fzTrashDecor" class="fz-subpage-cover fz-trash-cover"><div><p>RECOVERY SECTOR // 05</p><h2>PURGE LOG</h2><span>삭제된 항목을 복원하거나 제국 기록에서 완전히 제거합니다.</span></div><aside><b id="fzTrashCount">00</b><small>RECOVERY TARGETS</small><i>GINYU FORCE / SECURED</i></aside></section>`);
+ const settings=$('#settingsPage');if(settings&&!$('#fzSettingsDecor'))settings.insertAdjacentHTML('afterbegin',`<section id="fzSettingsDecor" class="fz-subpage-cover fz-settings-cover"><div><p>COMMAND SYSTEM // CONFIG</p><h2>CONTROL GRID</h2><span>언어, 테마, 보안, 계정과 스냅샷 설정을 조정합니다.</span></div><aside><b>FZ-01</b><small>IMPERIAL TERMINAL</small><i>ACCESS GRANTED</i></aside></section>`);
+ const admin=$('#adminPage');if(admin&&!$('#fzAdminDecor'))admin.insertAdjacentHTML('afterbegin',`<section id="fzAdminDecor" class="fz-subpage-cover fz-admin-cover"><div><p>EMPIRE ROOT // ADMIN</p><h2>OVERLORD OPS</h2><span>사용자, 디스크, 백업, 보안 정책과 시스템 상태를 지휘합니다.</span></div><aside><b>530K</b><small>COMMAND LEVEL</small><i>FRIEZA AUTHORITY</i></aside></section>`)
+}
+function syncFriezaFrame(){
+ const frame=$('#fzCommandDeck'),active=document.documentElement.dataset.customTheme==='dragonball'&&currentPage==='files';
+ if(!frame)return;
+ frame.classList.toggle('fz-current',active);
+ const count=$('#count')?.textContent?.trim()||'—',quota=$('#quota')?.textContent?.trim()||'—',itemValue=$('#statItems')?.textContent?.trim()||'—',folderValue=$('#statFolders')?.textContent?.trim()||'—',channel=scope==='home'?'PRIVATE':scope==='shared'?'SHARED':'TEAM';
+ if($('#fzQuotaValue'))$('#fzQuotaValue').textContent=quota;
+ if($('#fzItemValue'))$('#fzItemValue').textContent=itemValue;
+ if($('#fzFolderValue'))$('#fzFolderValue').textContent=folderValue;
+ if($('#fzFrameCount'))$('#fzFrameCount').textContent=`${count} // ${channel} CHANNEL`;
+ setFriezaCharacter(fzAppCharacter);
+ const trashRows=$$('#trashList .trash-row').length;
+ if($('#fzTrashCount'))$('#fzTrashCount').textContent=String(trashRows).padStart(2,'0')
+}
+function ensurePersona4Lobby(){
+ const login=$('#login');
+ if(!login)return;
+ if(!$('#p4AuthLobby')){
+  const authButtons=Object.entries(P4_AUTH_CAST).map(([key,cast])=>`<button type="button" data-p4-auth-character="${key}" aria-label="${cast.name}" aria-pressed="${key==='yuu'}"><img src="${cast.icon}" alt="${cast.name}"></button>`).join('');
+ login.insertAdjacentHTML('afterbegin',`<div id="p4AuthLobby" class="p4-auth-lobby" aria-hidden="true">
+  <div class="p4-auth-lobby-copy"><p class="p4-auth-eyebrow">TV WORLD // LOBBY 04</p><h2>ENTER<br><span>THE FOG</span></h2><p>PRIVATE CLOUD NETWORK / JUNES NODE</p></div>
+  <div class="p4-auth-readout"><small>NETWORK STATUS</small><strong>ONLINE</strong><small id="p4AuthCharacterLabel">YU // LEAD INVESTIGATOR</small><span>CHANNEL 04 / SECURE</span></div>
+  <div class="p4-auth-cast"><small>PARTY SIGNAL // SELECT CHARACTER</small><div>${authButtons}</div></div>
+  <div class="p4-auth-floor-code"><b>SHNAS</b><span>PRIVATE ARCHIVE / ACCESS TERMINAL</span></div>
+ </div>`);
+ }
+ for(const button of $$('#p4AuthLobby [data-p4-auth-character]'))button.onclick=()=>setPersona4AuthCharacter(button.dataset.p4AuthCharacter);
+ setPersona4AuthCharacter(login.dataset.authCharacter||'yuu');
+}
+
+function setPersona4AuthCharacter(key){
+ const cast=P4_AUTH_CAST[key]||P4_AUTH_CAST.yuu,login=$('#login');
+ if(!login)return;
+ login.style.setProperty('--p4-auth-hero',`url('${cast.hero}')`);
+ login.dataset.authCharacter=Object.hasOwn(P4_AUTH_CAST,key)?key:'yuu';
+ if($('#p4AuthCharacterLabel'))$('#p4AuthCharacterLabel').textContent=`${cast.name} // ${cast.role}`;
+ for(const button of $$('[data-p4-auth-character]'))button.setAttribute('aria-pressed',String(button.dataset.p4AuthCharacter===login.dataset.authCharacter));
+}
 
 function ensurePersona4Frame(){
  const filesPage=$('#filesPage');
  if(!filesPage)return;
  ensurePersona4Subpages();
+ const rail=$('#rail'),railNav=rail?.querySelector('nav');
+ if(railNav&&!$('#p4RailTeam'))railNav.insertAdjacentHTML('afterend',`<section id="p4RailTeam" class="p4-rail-team" aria-label="Investigation Team"><small>ACTIVE PARTY // 05</small><strong>INVESTIGATION<br>TEAM</strong><div class="p4-team-icons"><button type="button" class="p4-rail-member" data-p4-character="yuu" aria-selected="true" aria-label="Yu Narukami"><img src="/assets/persona4/icon_yuu.png" alt="Yu Narukami"></button><button type="button" class="p4-rail-member" data-p4-character="yousuke" aria-selected="false" aria-label="Yosuke Hanamura"><img src="/assets/persona4/icon_yousuke.png" alt="Yosuke Hanamura"></button><button type="button" class="p4-rail-member" data-p4-character="chie" aria-selected="false" aria-label="Chie Satonaka"><img src="/assets/persona4/icon_chie.png" alt="Chie Satonaka"></button><button type="button" class="p4-rail-member" data-p4-character="yukiko" aria-selected="false" aria-label="Yukiko Amagi"><img src="/assets/persona4/icon_yukiko.png" alt="Yukiko Amagi"></button><button type="button" class="p4-rail-member" data-p4-character="rise" aria-selected="false" aria-label="Rise Kujikawa"><img src="/assets/persona4/icon_rise.png" alt="Rise Kujikawa"></button></div></section>`);
  if(!$('#persona4Frame')){
   filesPage.insertAdjacentHTML('afterbegin',`<section id="persona4Frame" class="p4-home-frame" aria-labelledby="p4FrameHeading">
    <header class="p4-case-banner">
@@ -871,7 +1413,7 @@ function ensurePersona4Frame(){
    if(sideGrid)side.append(sideGrid);
   }
   ensurePersona4Console();
-  $('#p4UploadEvidence').onclick=()=>$('#fileInput')?.click();
+  $('#p4UploadEvidence').onclick=()=>openMobileUploadChooser($('#p4UploadEvidence'));
   $('#p4FindEvidence').onclick=()=>{
    const themeSearch=$('#p4SearchInput');
    if(themeSearch){themeSearch.focus();themeSearch.select();return}
@@ -892,7 +1434,7 @@ function ensurePersona4Frame(){
    if(action==='capacity')$('#capacityToggle')?.click();
   };
   for(const button of $$('[data-p4-character]'))button.onclick=()=>setP4Character(button.dataset.p4Character);
-  const watched=['#count','#quota','#scopeLabel','#meter','#statItems','#statFolders','#trashList'];
+  const watched=['#count','#quota','#scopeLabel','#meter','#statItems','#statFolders','#crumbs','#trashList'];
   p4Observer=new MutationObserver(()=>{if(!p4SyncQueued){p4SyncQueued=true;requestAnimationFrame(()=>{p4SyncQueued=false;syncPersona4Frame()})}});
   for(const selector of watched){const node=$(selector);if(node)p4Observer.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['style']})}
  }
@@ -942,6 +1484,10 @@ function syncPersona4Frame(){
   const targetNode=$(target),sourceNode=$(source);
   if(targetNode&&sourceNode)targetNode.setAttribute('aria-pressed',sourceNode.getAttribute('aria-pressed')||'false');
  }
+ const p4Visibility=[['#p4ConsoleDashboard','#showDashboard'],['#p4ConsoleRecent','#showRecent'],['#p4ConsoleFavorites','#showFavorites'],['#p4ConsoleDuplicates','#showDuplicates'],['#p4ConsoleAdvanced','#searchPanel'],['#p4ConsoleGallery','#galleryToggle'],['#p4ConsoleGrid','#viewToggle'],['#p4ConsoleCapacity','#capacityToggle'],['#p4ConsoleNewFolder','#newFolder'],['#p4ConsoleVault','#newVaultFolder'],['#p4ConsoleUpload','#fileInput'],['#p4ConsoleFolderUpload','#folderInput'],['#p4ConsoleMediaUpload','#mediaInput']];
+ for(const [target,source] of p4Visibility){const targetNode=$(target),sourceNode=$(source)?.closest('label')||$(source);if(targetNode)targetNode.classList.toggle('hidden',!sourceNode||sourceNode.classList.contains('hidden'))}
+ const originalCrumbs=$('#crumbs'),consoleCrumbs=$('#p4ConsoleCrumbs');
+ if(originalCrumbs&&consoleCrumbs){const sourceButtons=[...originalCrumbs.querySelectorAll('button')];consoleCrumbs.innerHTML=originalCrumbs.innerHTML;[...consoleCrumbs.querySelectorAll('button')].forEach((button,index)=>button.onclick=()=>sourceButtons[index]?.click())}
  if($('#p4HomeValue'))$('#p4HomeValue').textContent=isShared?'SHARED ARCHIVE':'FOG ARCHIVE';
  if($('#p4HomeMeta'))$('#p4HomeMeta').textContent=`${count} / ${label}`;
  if($('#p4SharedMeta'))$('#p4SharedMeta').textContent=isShared?'CURRENT CHANNEL':'OPEN CHANNEL';
@@ -959,8 +1505,19 @@ function syncPersona4Frame(){
  if($('#p4SettingsMode'))$('#p4SettingsMode').textContent=(document.documentElement.dataset.themeMode||'system').toUpperCase();
  if($('#p4SettingsCustom'))$('#p4SettingsCustom').textContent=(document.documentElement.dataset.customTheme||'default')==='persona4'?'P4 ACTIVE':'DEFAULT';
  setP4Character(p4SelectedCharacter);
+ if(typeof syncDragonballTheme==='function')syncDragonballTheme();
 }
 
+const DRAGON_PAGE_LABELS={files:'FRIEZA ARCHIVE',trash:'PURGE LOG',settings:'CONTROL GRID',admin:'OVERLORD OPS'};
+function syncDragonballTheme(){
+ const active=document.documentElement.dataset.customTheme==='dragonball';
+ if(!active){const intel=$('#fzRailIntel');if(intel)intel.remove();const lobby=$('#fzAuthLobby');if(lobby)lobby.remove()}
+ const brand=$('#home'),title=$('#title'),scopeNode=$('#scopeLabel');if(active){ensureFriezaLobby();ensureFriezaFrame()}
+ if(brand){if(active){if(!brand.dataset.dbOriginalText)brand.dataset.dbOriginalText=brand.textContent||'shNAS';brand.textContent='FRIEZA COMMAND';brand.setAttribute('aria-label','shNAS home')}else if(brand.dataset.dbOriginalText){brand.textContent=brand.dataset.dbOriginalText;brand.removeAttribute('data-db-brand');brand.setAttribute('aria-label',t('nav.home'))}}
+ if(title){if(active){if(!title.dataset.dbOriginalI18n)title.dataset.dbOriginalI18n=title.dataset.i18n||'page.files';title.removeAttribute('data-i18n');title.textContent=DRAGON_PAGE_LABELS[currentPage]||currentPage.toUpperCase()}else if(title.dataset.dbOriginalI18n){title.dataset.i18n=title.dataset.dbOriginalI18n;title.textContent=t(title.dataset.i18n);delete title.dataset.dbOriginalI18n}}
+ if(scopeNode){if(active){if(!scopeNode.dataset.dbOriginalText)scopeNode.dataset.dbOriginalText=scopeNode.textContent||'PRIVATE VAULT';scopeNode.textContent=currentPage==='files'?(scope==='home'?'FRIEZA FORCE / PRIVATE ARCHIVE':scope.startsWith('team:')?'GINYU FORCE / TEAM CHANNEL':'FRIEZA FORCE / SHARED CHANNEL'):'FRIEZA FORCE / SYSTEM CHANNEL'}else if(scopeNode.dataset.dbOriginalText){scopeNode.textContent=scopeNode.dataset.dbOriginalText;delete scopeNode.dataset.dbOriginalText}}
+ if(typeof syncFriezaFrame==='function')syncFriezaFrame()
+}
 function ensurePersona4Subpages(){
  const trash=$('#trashPage');
  if(trash&&!$('#p4TrashDecor'))trash.insertAdjacentHTML('afterbegin',`<section id="p4TrashDecor" class="p4-subpage-cover p4-trash-cover" aria-labelledby="p4TrashTitle"><div><p class="p4-eyebrow">RECOVERY LOG / TV WORLD</p><h2 id="p4TrashTitle">LOST SIGNALS</h2><p>Deleted evidence stays recoverable until the archive decides it is time to let go.</p></div><div class="p4-cover-readout"><strong id="p4TrashCount">00</strong><small>ITEMS IN QUEUE</small><b id="p4TrashState">QUEUE CLEAR</b></div></section>`);
@@ -970,22 +1527,45 @@ function ensurePersona4Subpages(){
  if(admin&&!$('#p4AdminDecor'))admin.insertAdjacentHTML('afterbegin',`<section id="p4AdminDecor" class="p4-subpage-cover p4-admin-cover" aria-labelledby="p4AdminTitle"><div><p class="p4-eyebrow">OPERATOR CONSOLE / SYSTEM ROOT</p><h2 id="p4AdminTitle">OPERATIONS</h2><p>Keep the archive healthy, the channels deliberate and the fog outside.</p></div><div class="p4-cover-stamp">NAS<br><b>04</b></div></section>`);
 }
 
+function syncPersona4ConsoleScopes(){
+ const host=$('#p4ConsoleTabs'),source=$('#scopeTabs');
+ if(!host||!source)return;
+ host.replaceChildren();
+ for(const sourceButton of source.querySelectorAll('[data-scope]')){
+  const button=document.createElement('button'),value=sourceButton.dataset.scope;
+  button.type='button';button.dataset.p4ConsoleScope=value;button.setAttribute('role','tab');button.setAttribute('aria-selected',String(value===scope));button.tabIndex=value===scope?0:-1;button.textContent=sourceButton.textContent;
+  if(sourceButton.dataset.tip)button.dataset.tip=sourceButton.dataset.tip;
+  button.onclick=()=>selectScope(value);
+  host.append(button);
+ }
+}
+
 function ensurePersona4Console(){
  const live=$('#p4LiveColumn');
  if(!live||$('#p4Console'))return;
  live.insertAdjacentHTML('afterbegin',`<section id="p4Console" class="p4-console" aria-labelledby="p4ConsoleHeading">
-  <div class="p4-console-bar">
-   <div class="p4-console-scope"><p class="p4-eyebrow">STORAGE CHANNEL</p><div class="p4-console-tabs" role="tablist" aria-label="Storage channel"><button type="button" data-p4-console-scope="home" aria-selected="true">HOME // VAULT</button><button type="button" data-p4-console-scope="shared" aria-selected="false">SHARED // JUNES</button></div></div>
-   <div class="p4-console-tools"><label class="p4-search-shell" for="p4SearchInput"><span aria-hidden="true">⌕</span><input id="p4SearchInput" type="search" autocomplete="off" placeholder="SEARCH EVIDENCE..."></label><button id="p4ConsoleGallery" type="button" aria-pressed="false">GALLERY</button><button id="p4ConsoleGrid" type="button" aria-pressed="false">GRID</button><button id="p4ConsoleCapacity" type="button" aria-pressed="false">CAPACITY</button></div>
+   <div class="p4-console-bar">
+   <div class="p4-console-scope"><p class="p4-eyebrow">STORAGE CHANNEL</p><div id="p4ConsoleTabs" class="p4-console-tabs" role="tablist" aria-label="Storage channel"></div></div><div id="p4ConsoleCrumbs" class="p4-console-crumbs" aria-label="Current folder"></div>
+   <div class="p4-console-tools"><label class="p4-search-shell" for="p4SearchInput"><span aria-hidden="true">⌕</span><input id="p4SearchInput" type="search" autocomplete="off" placeholder="SEARCH EVIDENCE..."></label><button id="p4ConsoleDashboard" type="button">DASHBOARD</button><button id="p4ConsoleRecent" type="button">RECENT</button><button id="p4ConsoleFavorites" type="button">FAVORITES</button><button id="p4ConsoleDuplicates" type="button">DUPLICATES</button><button id="p4ConsoleAdvanced" type="button">ADVANCED</button><button id="p4ConsoleGallery" type="button" aria-pressed="false">GALLERY</button><button id="p4ConsoleGrid" type="button" aria-pressed="false">GRID</button><button id="p4ConsoleCapacity" type="button" aria-pressed="false">CAPACITY</button></div>
   </div>
-  <div class="p4-console-heading"><div><p class="p4-eyebrow">TRANSMISSION LOG / RECENT ACTIVITY</p><h3 id="p4ConsoleHeading">EVIDENCE LOCKER</h3><small id="p4ConsoleCount">—</small></div><div class="p4-console-actions"><button id="p4ConsoleNewFolder" type="button">＋ NEW FOLDER</button><button id="p4ConsoleSort" type="button">↕ SORT: RECENT</button></div></div>
+  <div class="p4-console-heading"><div><p class="p4-eyebrow">TRANSMISSION LOG / RECENT ACTIVITY</p><h3 id="p4ConsoleHeading">EVIDENCE LOCKER</h3><small id="p4ConsoleCount">—</small></div><div class="p4-console-actions"><button id="p4ConsoleNewFolder" type="button">＋ NEW FOLDER</button><button id="p4ConsoleVault" class="hidden" type="button">▣ SECURE FOLDER</button><button id="p4ConsoleUpload" type="button">↑ UPLOAD</button><button id="p4ConsoleFolderUpload" type="button">↥ FOLDER</button><button id="p4ConsoleMediaUpload" type="button">◉ MEDIA</button><button id="p4ConsoleSort" type="button">↕ SORT: RECENT</button></div></div>
  </section>`);
+ syncPersona4ConsoleScopes();$('#p4ConsoleMediaUpload').textContent=t('tip.uploadMedia');
  for(const button of $$('[data-p4-console-scope]'))button.onclick=()=>selectScope(button.dataset.p4ConsoleScope);
  $('#p4SearchInput').oninput=event=>{const original=$('#search');if(!original)return;original.value=event.currentTarget.value;original.dispatchEvent(new Event('input',{bubbles:true}))};
  $('#p4ConsoleGallery').onclick=()=>{$('#galleryToggle')?.click();syncPersona4Frame()};
  $('#p4ConsoleGrid').onclick=()=>{$('#viewToggle')?.click();syncPersona4Frame()};
  $('#p4ConsoleCapacity').onclick=()=>{$('#capacityToggle')?.click();syncPersona4Frame()};
+ $('#p4ConsoleDashboard').onclick=()=>$('#showDashboard')?.click();
+ $('#p4ConsoleRecent').onclick=()=>$('#showRecent')?.click();
+ $('#p4ConsoleFavorites').onclick=()=>$('#showFavorites')?.click();
+ $('#p4ConsoleDuplicates').onclick=()=>$('#showDuplicates')?.click();
+ $('#p4ConsoleAdvanced').onclick=()=>{const panel=$('#searchPanel');if(panel){panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>panel.querySelector('input')?.focus(),80)}};
+ $('#p4ConsoleUpload').onclick=()=>openMobileUploadChooser($('#p4ConsoleUpload'));
+ $('#p4ConsoleFolderUpload').onclick=()=>openFolderUploadChooser();
+ $('#p4ConsoleMediaUpload').onclick=()=>$('#mediaInput')?.click();
  $('#p4ConsoleNewFolder').onclick=()=>$('#newFolder')?.click();
+ $('#p4ConsoleVault').onclick=()=>$('#newVaultFolder')?.click();
  $('#p4ConsoleSort').onclick=()=>$('#p4Sort')?.click();
 }
 
@@ -995,6 +1575,13 @@ function ensurePersona4Console(){
 const OFFLINE_DB='shnas-offline-v1';
 let offlineDbPromise=null;
 let vaultNames=new Map();
+let vaultThumbnailUrls=new Map();
+let vaultViewerUrls=new Map();
+let vaultGalleryUrls=new Map();
+let vaultArchiveState=null;
+let vaultViewerEntry=null;
+function clearVaultViewerUrls(){for(const entry of vaultViewerUrls.values())URL.revokeObjectURL(entry.url);vaultViewerUrls.clear();vaultViewerEntry=null}
+function clearVaultGalleryUrls(){for(const url of vaultGalleryUrls.values())URL.revokeObjectURL(url);vaultGalleryUrls.clear()}
 function offlineDb(){
  if(!('indexedDB' in window))return Promise.resolve(null);
  if(offlineDbPromise)return offlineDbPromise;
@@ -1031,7 +1618,7 @@ function toast(text,bad=false){const n=document.createElement('div');n.className
 function errorInfo(data){const error=data?.error,code=typeof error==='object'?error?.code:error,message=typeof error==='object'?error?.message:error;const localized=t('error.'+code,true);return {code,message:(localized==='error.'+code?null:localized)||message||t('error.generic'),requestId:data?.request_id||data?.requestId||error?.request_id||error?.requestId||''}}
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';$('#meter').style.width='0%' }
 function clearPrincipalState(clearCsrf=true){
- offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;vaultNames.clear();privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
+ offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  sessionGeneration++;listGeneration++;listAbort?.abort();quotaAbort?.abort();listAbort=quotaAbort=null;uploads.forEach(u=>u.controller?.abort());uploads=[];$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);
@@ -1040,7 +1627,7 @@ function resetCredentials(){
  $('#loginForm').reset();$('#passwordForm').reset();$('#loginError').textContent='';$('#passwordError').textContent='';$('#bootstrapWrap').classList.add('hidden');$('#challengeWrap').classList.add('hidden');
 }
 function resetSession(view='login'){
- clearPrincipalState();resetCredentials();$('#app').classList.toggle('hidden',view!=='app');$('#login').classList.toggle('hidden',view!=='login');$('#changePassword').classList.toggle('hidden',view!=='password');if(view==='login')$('#username').focus();if(view==='password')$('#currentPassword').focus();
+ clearPrincipalState();syncMobileUploadStatus();resetCredentials();$('#app').classList.toggle('hidden',view!=='app');$('#login').classList.toggle('hidden',view!=='login');$('#changePassword').classList.toggle('hidden',view!=='password');if(view==='login')$('#username').focus();if(view==='password')$('#currentPassword').focus();
 }
 function revealShell(){$('#splash')?.classList.add('hidden')}
 // The shell keeps page, scope and folder in the query string so a reload lands
@@ -1103,7 +1690,7 @@ function showLogin(message=''){
  if(transitioning)return;transitioning=true;resetSession('login');transitioning=false;$('#loginForm').classList.remove('hidden');$('#signupForm').classList.add('hidden');$('#signupError').textContent='';if(message)$('#loginError').textContent=message;revealShell();;refreshGuestOffer()
 }
 function showPassword(){
- clearPrincipalState(false);resetCredentials();$('#app').classList.add('hidden');$('#login').classList.add('hidden');$('#changePassword').classList.remove('hidden');revealShell();$('#currentPassword').focus();
+ clearPrincipalState(false);syncMobileUploadStatus();resetCredentials();$('#app').classList.add('hidden');$('#login').classList.add('hidden');$('#changePassword').classList.remove('hidden');revealShell();$('#currentPassword').focus();
 }
 async function request(url,opt={}){
  const generation=opt.sessionGeneration??sessionGeneration;const {sessionGeneration:_,...options}=opt;const method=String(options.method||'GET').toUpperCase();let r;
@@ -1129,6 +1716,7 @@ function applyPrivacyShell(){
  if(privacyMode&&gallery){gallery=false;$('#galleryToggle')?.setAttribute('aria-pressed','false');$('#fileList').className='file-list'}
  if(privacyMode)offlineClear('api').catch(()=>{});
  if(currentPage==='files'&&items.length)renderFiles();
+ if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 async function boot(){const generation=sessionGeneration;try{const d=await json('/api/v2/me',{sessionGeneration:generation});if(generation!==sessionGeneration)return;if(me&&me.id!==d.user.id){showLogin();return}applyCapabilities(d.capabilities);csrf=d.csrf;me=d.user;privacyMode=!!me.privacy_mode;applyPrivacyShell();applyAccountLocale();renderAccountButton();applyGuestShell();if(me.must_change_password||me.state==='password_change_required'){showPassword();return}$('#login').classList.add('hidden');$('#changePassword').classList.add('hidden');$('#app').classList.remove('hidden');revealShell();$('#adminNav').classList.toggle('hidden',me.role!=='admin');$('#adminBottom').classList.toggle('hidden',me.role!=='admin');if(capabilities.resumable_upload&&!uploads.length)await restoreQueue();
  // Team tabs must exist before the stored scope is validated, otherwise a
@@ -1137,6 +1725,13 @@ async function boot(){const generation=sessionGeneration;try{const d=await json(
 $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const generation=sessionGeneration;$('#loginError').textContent='';try{const body={username:$('#username').value,password:$('#password').value},token=$('#bootstrap').value.trim(),totp=$('#totpCode').value.trim(),recovery=$('#recoveryCode').value.trim();if(token)body.bootstrap_token=token;if(totp)body.totp_code=totp;if(recovery)body.recovery_code=recovery;const d=await json('/api/v2/login',{method:'POST',headers:{'Content-Type':'application/json',...(token?{'X-NAS-Bootstrap-Token':token}:{})},body:JSON.stringify(body),sessionGeneration:generation});if(generation!==sessionGeneration)return;csrf=d.csrf;$('#bootstrap').value='';await boot()}catch(e){if(generation!==sessionGeneration)return;$('#loginError').textContent=e.message+(e.requestId?` (${e.requestId})`:'');if(e.code==='bootstrap-token-required'){$('#bootstrapWrap').classList.remove('hidden');$('#bootstrap').focus()}if(e.code==='two-factor-required'){$('#challengeWrap').classList.remove('hidden');$('#totpCode').focus()}}});
 $('#passwordForm').addEventListener('submit',async e=>{e.preventDefault();const generation=sessionGeneration;try{await post('/api/v2/me/password',{current_password:$('#currentPassword').value,new_password:$('#newPassword').value},{sessionGeneration:generation});if(generation!==sessionGeneration)return;toast(t('toast.passwordChanged'));showLogin();$('#password').focus()}catch(e){if(generation===sessionGeneration)$('#passwordError').textContent=e.message+(e.requestId?` (${e.requestId})`:'')}});
 function crumbs(){
+ const vaultId=vaultFolderId();
+ if(vaultId){
+  const folder=vaultFolders.find(value=>value.id===vaultId),label=folder?.name||t('vault.title');
+  $('#crumbs').innerHTML=`<button data-path="">Home</button><span>/</span><span aria-current="page">${esc(label)}</span>`;
+  const home=$('#crumbs button');home.onclick=()=>leaveVaultBrowse(false);
+  return;
+ }
  const p=path?path.split('/'):[];const crumbFolder=teamFolders.find(f=>'team:'+f.id===scope);const rootLabel=crumbFolder?crumbFolder.name:(scope==='home'?'Home':'Shared');$('#crumbs').innerHTML=`<button data-path="">${esc(rootLabel)}</button>`+p.map((x,i)=>`<span>/</span><button data-path="${esc(p.slice(0,i+1).join('/'))}">${esc(x)}</button>`).join('');$$('#crumbs button').forEach(b=>{b.onclick=()=>{path=b.dataset.path;syncRoute(true);loadFiles()};b.addEventListener('dragover',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();event.dataTransfer.dropEffect='move';b.classList.add('drop-target')});b.addEventListener('dragleave',()=>b.classList.remove('drop-target'));b.addEventListener('drop',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();b.classList.remove('drop-target');moveDragged(b.dataset.path)})})}
 function type(x){if(x.directory)return ['folder','▰'];if(x.type==='application/pdf')return ['pdf','▤'];if(mediaKind(x))return ['media','◒'];return ['','◇']}
 // Formats the server can downscale, or lift a frame from, into a cached JPEG.
@@ -1243,14 +1838,17 @@ function renderFiles(){
  }
  $('#fileList').innerHTML=rows.map(x=>{
   const [c,i]=type(x);
+  const secureItem=!!x.encrypted_vault_item;
+  const p4Kind=kindKey(x),p4Mark=x.encrypted_vault||secureItem?'LOCK':x.directory?'F':c==='pdf'?'PDF':c==='media'?(isVideoName(x.name)?'VID':'IMG'):( {archive:'ZIP',audio:'AUD',video:'VID',document:'DOC',text:'TXT',code:'CODE'}[p4Kind]||'FILE');
   const label=x.name;
   const fallback=directImageViewable(x)?` data-thumb-preview="${esc(previewUrl(x))}"`:'';
-  const thumb=x.encrypted_vault?`<span class="type folder vault-lock" aria-label="${esc(t('vault.locked'))}"><svg aria-hidden="true"><use href="#i-lock"></use></svg></span>`
-   :!privacyMode&&previewable(x)?`<span class="type media thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
-   :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
+  const thumb=x.encrypted_vault?`<span class="type folder vault-lock p4-kind-${p4Kind}" data-p4-mark="LOCK" aria-label="${esc(t('vault.locked'))}"><svg aria-hidden="true"><use href="#i-lock"></use></svg></span>`
+   :secureItem?`<span class="type vault-lock p4-kind-${p4Kind}" data-p4-mark="LOCK" data-vault-list-thumb="${esc(x.vault_item_id)}" aria-label="${esc(t('vault.unlocked'))}"><svg aria-hidden="true"><use href="#i-lock"></use></svg></span>`
+   :!privacyMode&&previewable(x)?`<span class="type media thumb p4-kind-${p4Kind}${isVideoName(x.name)?' thumb-video':''}" data-p4-mark="${p4Mark}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
+   :`<span class="type ${c} p4-kind-${p4Kind}" data-p4-mark="${p4Mark}" aria-hidden="true">${i}</span>`;
   const select=`<input type="checkbox" aria-label="${esc(t('item.select',label))}" ${selected.has(x.path)?'checked':''}>`;
   const more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg aria-hidden="true"><use href="#i-more"/></svg></button>`;
-  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" draggable="true">`
+  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" draggable="true">`
    +`${select}`
    +`<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<b>${esc(label)}</b></button>`
    +`<span class="kind">${esc(kindLabel(x))}</span>`
@@ -1260,6 +1858,7 @@ function renderFiles(){
  }).join('');
  for(const row of $$('.file-row')){
   const x=items.find(a=>a.path===row.dataset.path);
+  const secureItem=row.dataset.encryptedVaultItem==='1';
   const checkbox=row.querySelector('input');
   checkbox.onclick=event=>{
    if(event.shiftKey&&lastPicked&&lastPicked!==x.path){
@@ -1283,13 +1882,14 @@ function renderFiles(){
    lastPicked=x.path;
    syncSelectionUi();
   };
-  row.querySelector('.file-name').onclick=()=>x.encrypted_vault?openVaultFolder(x):openItem(x);
+  row.querySelector('.file-name').onclick=()=>x.encrypted_vault?openVaultFolder(x):secureItem?openVaultListItem(x):openItem(x);
   row.querySelector('.more').onclick=event=>actions(x,event.currentTarget);
- if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
+ if(!x.encrypted_vault&&!secureItem)bindRowDrag(row,x);else row.draggable=false;
  }
  syncSelectionUi();
  syncSort();
  loadThumbnails();
+ loadVaultListThumbnails();
  if(!$('#viewer').classList.contains('hidden'))renderViewer();
  syncVaultHomeAction();
 }
@@ -1350,9 +1950,62 @@ function routeUrl(value,pattern){try{const url=new URL(value,location.origin);re
 function mediaResult(data,id=''){const state=data?.state;if(state==='failed'){if(!exactDto(data,['state','error'])||typeof data.error!=='string'||!data.error)throw Error(t('preview.badFailure'));return data}const fields=state==='succeeded'?['state','derivative_id','artifact_url']:['state','derivative_id'];if(!['queued','running','cancelled','succeeded'].includes(state)||!exactDto(data,fields)||typeof data.derivative_id!=='string'||!data.derivative_id||(id&&data.derivative_id!==id))throw Error(t('preview.badResponse'));if(state==='succeeded'&&!routeUrl(data.artifact_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}\/artifact$/))throw Error(t('preview.badUrl'));return data}
 async function derivativeUrl(mediaPath,preset){const created=await post('/api/v2/media/derivatives',{v:1,scope,path:mediaPath,preset});if(!exactDto(created,['state','derivative_id','poll_url'])||created.state!=='queued'||typeof created.derivative_id!=='string'||!created.derivative_id)throw Error(t('preview.badCreate'));const poll=routeUrl(created.poll_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}$/);if(!poll||!poll.endsWith(`/${created.derivative_id}`))throw Error(t('preview.badPoll'));for(let attempt=0;attempt<30;attempt++){const status=await json(poll);if(status?.state==='succeeded')return mediaResult(status,created.derivative_id).artifact_url;if(status?.state==='failed')throw Error(mediaResult(status).error);const result=mediaResult(status,created.derivative_id);if(result.state==='cancelled')throw Error(t('preview.cancelled'));await new Promise(resolve=>setTimeout(resolve,1000))}throw Error(t('preview.timeout'));}
 async function loadGallery(){const generation=sessionGeneration;$('#count').textContent=t('gallery.loading');try{const d=await json(`/api/v2/media/gallery?scope=${encodeURIComponent(scope)}&limit=100`,{sessionGeneration:generation});if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||!(d.next_cursor===null||typeof d.next_cursor==='string'))throw Error(t('error.badResponse',t('tip.gallery')));const rows=d.items;if(!rows.every(x=>x&&Object.keys(x).length===7&&['id','path','kind','size','modified','created','url'].every(key=>Object.hasOwn(x,key))&&typeof x.path==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error(t('error.badResponse',t('tip.gallery')));if(generation!==sessionGeneration||!gallery)return;$('#count').textContent=t('gallery.count',rows.length);$('#empty').classList.toggle('hidden',!!rows.length);$('#fileList').className='file-list media-gallery';$('#fileList').innerHTML=rows.map(x=>`<button class="media-card" data-media-path="${esc(x.path)}" data-media-kind="${esc(x.kind)}" aria-label="${esc(t('item.open',x.path.split('/').pop()))}"><span class="media-loading" role="status">${esc(t('gallery.preparing'))}</span><b>${esc(x.path.split('/').pop())}</b></button>`).join('');for(const card of $$('[data-media-path]')){const source=card.dataset.mediaPath,name=source.split('/').pop();derivativeUrl(source,'thumbnail').then(url=>{if(generation!==sessionGeneration||!gallery)return;const loading=card.querySelector('.media-loading');if(loading)loading.outerHTML=`<img loading="lazy" alt="" src="${esc(url)}">`}).catch(()=>{const loading=card.querySelector('.media-loading');if(loading){loading.className='media-error';loading.textContent=t('gallery.previewFailed')}});card.onclick=async()=>{try{const url=await derivativeUrl(source,'preview');modal(`<h2 id="modalTitle">${esc(name)}</h2><img class="preview-media" alt="${esc(name)} 미리보기" src="${esc(url)}"><div class="modal-actions"><button id="previewDownload">${esc(t('menu.download'))}</button></div>`);$('#previewDownload').onclick=()=>location.href=`/api/v2/files/download?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(source)}`}catch(e){toast(t('preview.loadFailed',e.message),true)}}}}catch(e){$('#listError').textContent=t('gallery.loadFailed',e.message);$('#listError').classList.remove('hidden')}}
-async function loadFiles(){const generation=sessionGeneration,request=++listGeneration;listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;try{selected.clear();const vaultSummary=requestedScope==='home'&&!requestedPath&&!me?.guest?await loadVaultSummary():null;const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=d.items||[];if(vaultSummary?.vaults?.length)items.unshift(...vaultSummary.vaults.map(vaultHomeItem));renderFiles();$('#listError').classList.add('hidden')}catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration)return;items=[];renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}}
+async function loadVaultGallery(){
+ const generation=sessionGeneration,activeKey=vaultKey,rows=items.filter(entry=>entry.encrypted_vault_item&&['image','video'].includes(mediaKind(entry)));
+ clearVaultGalleryUrls();$('#count').textContent=t('gallery.count',rows.length);$('#empty').classList.toggle('hidden',!!rows.length);$('#fileList').className='file-list media-gallery';$('#fileList').innerHTML=rows.map(entry=>`<button class="media-card" data-vault-gallery="${esc(entry.vault_item_id)}" aria-label="${esc(t('item.open',entry.name))}"><span class="media-loading" data-vault-gallery-thumb="${esc(entry.vault_item_id)}" role="status">${esc(t('gallery.preparing'))}</span><b>${esc(entry.name)}</b></button>`).join('');
+ for(const card of $$('[data-vault-gallery]')){
+  const entry=rows.find(value=>value.vault_item_id===card.dataset.vaultGallery),item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id),meta=vaultNames.get(item?.id);
+  if(!entry||!item||!meta)continue;
+  if(item.thumbnail)await loadVaultThumbnail(item,meta);else await backfillVaultThumbnail(item,meta);
+  if(generation!==sessionGeneration||activeKey!==vaultKey||!gallery)return;
+  const host=card.querySelector('[data-vault-gallery-thumb]');if(host?.querySelector('img')){host.classList.remove('media-loading');host.classList.add('media-thumb')}else if(host){host.className='media-error';host.textContent=t('gallery.previewFailed')}
+  card.onclick=()=>openVaultListItem(entry);
+ }
+}
+const serverLoadGallery=loadGallery;
+loadGallery=function(){return vaultBrowsePath()?loadVaultGallery():serverLoadGallery()};
+async function vaultBrowseItems(folder){
+ const activeKey=vaultKey,activeVaultId=folder?.id;
+ const rows=[];
+ for(const item of folder?.items||[]){
+  if(vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return [];
+  let meta=vaultNames.get(item.id)||null;
+  if(!meta){
+   try{meta=await vaultItemMetadata(item);if(vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return [];if(typeof meta.name==='string')vaultNames.set(item.id,meta)}catch{}
+  }
+  rows.push({name:meta?.name||t('label.unknown'),path:vaultItemPath(folder.id,item.id),directory:false,
+   size:Number(item.plaintext_size)||0,modified:Number(item.modified||item.created)||0,
+   revision:`vault-item-${item.id}-${Number(item.modified||item.created)||0}`,type:vaultMimeType(meta?.name||'',meta?.type||''),tags:meta?.tags||[],favorite:!!meta?.favorite,
+   encrypted_vault_item:true,vault_id:folder.id,vault_item_id:item.id,thumbnail:!!item.thumbnail});
+ }
+ return rows;
+}
+async function loadFiles(){
+ const generation=sessionGeneration,request=++listGeneration;listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;
+ try{
+  selected.clear();
+  const requestedVaultId=requestedScope==='home'?vaultFolderId(requestedPath):'';
+  if(requestedVaultId){
+   if(!vaultKey||vaultSessionId!==requestedVaultId){
+    await loadVaultSummary();
+    if(generation===sessionGeneration&&request===listGeneration&&requestedScope===scope&&requestedPath===path){path='';vaultSessionId='';syncRoute();return loadFiles()}
+    return;
+   }
+   const folder=vaultFolders.find(value=>value.id===requestedVaultId);
+   if(!folder)throw Error(t('error.vault-not-found'));
+   vaultMeta=folder;items=await vaultBrowseItems(folder);
+   if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
+   renderFiles();$('#listError').classList.add('hidden');return;
+  }
+  const vaultSummary=requestedScope==='home'&&!requestedPath&&!me?.guest?await loadVaultSummary():null;
+  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}`,{signal:controller.signal,sessionGeneration:generation});
+  if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
+  items=d.items||[];if(vaultSummary?.vaults?.length)items.unshift(...vaultSummary.vaults.map(vaultHomeItem));renderFiles();$('#listError').classList.add('hidden')
+ }catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=[];renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}
+}
 async function loadQuota(){const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();clearQuota();try{const d=await json(`/api/v2/storage?scope=${encodeURIComponent(requestedScope)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||requestedScope!==scope||controller!==quotaAbort)return;const used=Math.max(0,Number(d.used)||0),quota=Math.max(0,Number(d.quota_bytes)||0),free=Math.max(0,Number(d.free)||0);if(requestedScope==='shared'){$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.sharedPolicy');return}if(requestedScope==='home'&&me){me.usage_bytes=used;me.quota_bytes=quota}const pct=quota?Math.min(100,used/quota*100):0;if(requestedScope.startsWith('team:')){if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.teamPolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.teamUnlimitedPolicy')}$('#meter').style.width=`${pct}%`;return}if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.homePolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.homeUnlimitedPolicy')}$('#meter').style.width=`${pct}%`}catch(e){if(e.name!=='AbortError'&&generation===sessionGeneration&&requestedScope===scope&&controller===quotaAbort){clearQuota();toast(e.message,true)}}}
 function previewUrl(x,kind='preview'){
+ if(x.encrypted_vault_item)return vaultViewerUrls.get(x.vault_item_id)?.url||'';
  // A member inside an archive carries its container, so the viewer reads it through
  // the member endpoint instead of a storage path.
  if(x.container)return archiveMemberUrl(x.container,x.path,kind==='download');
@@ -1367,7 +2020,7 @@ function textViewable(x){
  return TEXT_VIEW_SUFFIXES.some(suffix=>name.endsWith(suffix));
 }
 function hwpViewable(x){
- if(x.directory)return false;
+ if(x.directory||x.encrypted_vault_item)return false;
  return HWP_VIEW_SUFFIXES.includes(suffixOf(x));
 }
 function pdfViewable(x){
@@ -1393,7 +2046,7 @@ function mediaKind(x){
  return '';
 }
 function convertedKind(x){
- if(x.directory||!capabilities.document_preview||x.container)return null;
+ if(x.directory||!capabilities.document_preview||x.container||x.encrypted_vault_item)return null;
  const suffix=suffixOf(x);
  if(DOC_PDF_SUFFIXES.includes(suffix))return 'pdf';
  if(DOC_IMAGE_SUFFIXES.includes(suffix))return 'image';
@@ -1416,6 +2069,7 @@ function entryWritable(x){return !!me&&scopeAccess()!=='read'&&!(scope==='shared
 function hwpEditable(x){return entryWritable(x)&&!x.directory&&!x.container&&HWP_EDIT_SUFFIXES.includes(suffixOf(x));}
 function textEditable(x){return entryWritable(x)&&!x.directory&&!x.container&&TEXT_EDIT_SUFFIXES.includes(suffixOf(x));}
 function officeEditable(x){
+ if(x.encrypted_vault_item)return false;
  return hwpEditable(x)||textEditable(x)||
         (!x.directory&&!x.container&&!!capabilities.document_editing&&entryWritable(x)&&
          OFFICE_EDIT_SUFFIXES.includes(suffixOf(x)));
@@ -1440,15 +2094,57 @@ async function openOffice(x,mode='edit'){
 function archiveListable(x){
  // Nested archives are not opened: the inner bytes would have to be staged first,
  // which is what the explicit extract action is for.
- return !x.directory&&!x.container&&capabilities.document_preview&&
+ return !x.directory&&!x.container&&!x.encrypted_vault_item&&capabilities.document_preview&&
         DOC_ARCHIVE_SUFFIXES.includes(suffixOf(x));
 }
 function inlineViewable(x){
  return !!mediaKind(x)||pdfViewable(x)||textViewable(x)||hwpViewable(x)||
         !!convertedKind(x);
 }
+function securePptxViewable(x){return !!x?.encrypted_vault_item&&/\.pptx$/i.test(x.name||'')}
+async function openVaultArchiveViewer(item,entry,meta,archiveBlob=null){
+ try{
+  const archive=archiveBlob||((await readVaultPlainFile(item,meta)).blob),parsed=await readVaultZipEntries(archive);vaultArchiveState={item,entry,archive,entries:parsed.entries};
+  modal(`<h2 id="modalTitle">${esc(meta.name)}</h2><p class="muted">${esc(t('preview.archiveCount',parsed.entries.length))}</p><div id="vaultArchiveEntries" class="archive-preview"></div><div class="modal-actions"><button id="vaultArchiveDownload" class="lime" type="button">${esc(t('menu.download'))}</button></div>`);
+  const list=$('#vaultArchiveEntries');list.innerHTML=parsed.entries.map((zipEntry,index)=>`<button type="button" class="archive-entry" data-vault-archive-member="${index}"><span class="type ${mediaKind({name:zipEntry.name,type:vaultMimeType(zipEntry.name,'')})||'file'}" aria-hidden="true">${zipEntry.name.endsWith('/')?'▰':'▧'}</span><b>${esc(zipEntry.name)}</b><small>${esc(fmt(zipEntry.size))}</small></button>`).join('')||`<p class="empty-inline">${esc(t('preview.archiveEmpty'))}</p>`;
+  $('#vaultArchiveDownload').onclick=()=>downloadVaultItem(item);
+  for(const button of $$('[data-vault-archive-member]'))button.onclick=async()=>{
+   const index=Number(button.dataset.vaultArchiveMember),zipEntry=vaultArchiveState?.entries?.[index];if(!zipEntry)return;
+   try{
+    const content=await readVaultZipEntry(vaultArchiveState.archive,zipEntry);if(/\.zip$/i.test(zipEntry.name)){await openVaultArchiveViewer(item,{...entry,name:zipEntry.name},normalizeVaultMetadata({...meta,name:zipEntry.name},item),content);return}const syntheticId=`${item.id}-archive-${index}`,old=vaultViewerUrls.get(syntheticId);if(old)URL.revokeObjectURL(old.url);vaultViewerUrls.set(syntheticId,{url:URL.createObjectURL(content),blob:content});
+    openViewer({name:zipEntry.name,path:`${entry.path}::archive::${index}`,directory:false,size:zipEntry.size,modified:entry.modified||0,type:vaultMimeType(zipEntry.name,''),encrypted_vault_item:true,encrypted_vault_archive_member:true,vault_id:entry.vault_id,vault_item_id:syntheticId});
+   }catch(error){toast(vaultArchiveError(error),true)}
+  };
+ }catch(error){toast(vaultArchiveError(error),true)}
+}
+async function openVaultListItem(entry){
+ const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);
+ if(!item||!vaultKey)return;
+ try{
+  const meta=vaultNames.get(item.id)||await vaultItemMetadata(item);
+  if(typeof meta.name==='string')vaultNames.set(item.id,meta);
+  const previewEntry={...entry,name:meta.name||entry.name,type:vaultMimeType(meta.name||entry.name,meta.type||entry.type),size:Number(item.plaintext_size)||entry.size};
+  if(/\.zip$/i.test(previewEntry.name)){await openVaultArchiveViewer(item,previewEntry,meta);return}
+  // Documents without a browser-safe preview are still available, but opening
+  // the row must never silently trigger a download.
+  if(!mediaKind(previewEntry)&&!pdfViewable(previewEntry)&&!textViewable(previewEntry)&&!securePptxViewable(previewEntry)){
+   modal(`<h2 id="modalTitle">${esc(previewEntry.name)}</h2><p class="muted">${esc(t('vault.previewUnavailable'))}</p><div class="modal-actions"><button id="vaultDownloadOnly" class="lime" type="button">${esc(t('vault.download'))}</button></div>`);
+   $('#vaultDownloadOnly').onclick=()=>downloadVaultItem(item);
+   return;
+  }
+  const data=await readVaultPlainFile(item,meta),old=vaultViewerUrls.get(item.id);
+  if(old)URL.revokeObjectURL(old.url);
+  vaultViewerUrls.set(item.id,{url:URL.createObjectURL(data.blob),blob:data.blob});
+  // Keep the decrypted entry independently of the normal folder list. A secure
+  // item is a virtual row; making the viewer rediscover it by path was the reason
+  // media could decrypt successfully yet still render as an empty viewer.
+  vaultViewerEntry=previewEntry;
+  openViewer(previewEntry);
+ }catch(error){toast(error.message,true)}
+}
 function openItem(x){
  if(x.encrypted_vault){openVaultFolder(x);return}
+ if(x.encrypted_vault_item){openVaultListItem(x);return}
  if(x.directory){path=x.path;syncRoute(true);loadFiles();return}
  // An archive opens in the viewer and is browsed there, so a single file can be
  // taken out of it without unpacking anything into storage.
@@ -1464,6 +2160,20 @@ function archiveMemberUrl(container,memberPath,download=false){
 // A full-bleed viewer with prev/next and a details tab, the way a drive behaves.
 let viewerPath='',viewerTab='preview';
 function viewerNeighbours(){
+ // Secure files are decrypted into a short-lived blob URL for the current viewer.
+ // Keep them out of the normal neighbour prefetch path, which only knows how to
+ // request ordinary storage URLs.
+ const secureItemId=vaultItemIdFromPath(viewerPath);
+ const secureCurrent=vaultViewerEntry?.encrypted_vault_item&&vaultViewerEntry.path===viewerPath?vaultViewerEntry:null;
+ if(secureItemId||secureCurrent){
+  // Secure rows are virtual files. They use the same ordered, viewable set as
+  // ordinary files, but each next item must be decrypted before it is shown.
+  const rows=sortedItems().filter(item=>item.encrypted_vault_item&&
+   (mediaKind(item)||pdfViewable(item)||textViewable(item)||hwpViewable(item)||
+    securePptxViewable(item)||!!convertedKind(item)));
+  const index=rows.findIndex(item=>item.path===viewerPath);
+  return {rows,index};
+ }
  // Inside an archive the neighbours are the viewable files of the level being
  // browsed, so stepping works there the same way it does in a folder.
  const rows=viewerMember&&archiveLevelRows.length
@@ -1496,7 +2206,7 @@ function prefetchNeighbours(){
  if(index<0)return;
  for(const offset of [1,-1,2,-2]){
   const next=rows[index+offset];
-  if(next&&directImageViewable(next))cachedImage(next);
+  if(next&&directImageViewable(next)&&!next.encrypted_vault_item)cachedImage(next);
  }
 }
 function viewerMedia(x){
@@ -1507,9 +2217,48 @@ function viewerMedia(x){
  if(kind==='audio')return `<audio class="viewer-audio" controls src="${url}"></audio>`;
  return `<p class="viewer-text-status muted">${esc(t('preview.loadingText'))}</p>`;
 }
+let vaultPptxSession=null,vaultPptxLibraryPromise=null,vaultPptxToken=0;
+function releaseVaultPptx(){
+ vaultPptxToken++;
+ const session=vaultPptxSession;vaultPptxSession=null;
+ try{session?.preview?.destroy()}catch{}
+}
+function vaultPptxLibrary(){
+ if(window.pptxPreview?.init)return Promise.resolve(window.pptxPreview);
+ if(vaultPptxLibraryPromise)return vaultPptxLibraryPromise;
+ vaultPptxLibraryPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='/assets/vendor/pptx-preview/pptx-preview.umd.js?v=1';script.async=true;
+  script.onload=()=>window.pptxPreview?.init?resolve(window.pptxPreview):reject(Error('pptx-preview-unavailable'));
+  script.onerror=()=>reject(Error('pptx-preview-unavailable'));document.head.append(script);
+ }).catch(error=>{vaultPptxLibraryPromise=null;throw error});
+ return vaultPptxLibraryPromise;
+}
+async function loadVaultPptxPreview(x,host){
+ releaseVaultPptx();
+ const token=++vaultPptxToken,generation=sessionGeneration;
+ host.classList.add('viewer-pptx-stage');
+ host.innerHTML=`<p class="viewer-text-status muted">${esc(t('preview.loadingText'))}</p>`;
+ try{
+  const library=await vaultPptxLibrary(),cached=vaultViewerUrls.get(x.vault_item_id);
+  if(!cached?.blob)throw Error(t('preview.cannotRender'));
+  const bytes=await cached.blob.arrayBuffer();
+  if(token!==vaultPptxToken||generation!==sessionGeneration)return;
+  const wrapper=document.createElement('div');wrapper.className='pptx-preview-host';host.replaceChildren(wrapper);
+  const width=Math.max(280,Math.min(1100,host.clientWidth-28)),height=Math.max(220,Math.round(width*9/16));
+  const preview=library.init(wrapper,{width,height,mode:'list'});
+  await preview.preview(bytes);
+  if(token!==vaultPptxToken||generation!==sessionGeneration){try{preview.destroy()}catch{};return}
+  vaultPptxSession={entry:x,preview,host};
+ }catch(error){
+  if(token!==vaultPptxToken||generation!==sessionGeneration)return;
+  host.innerHTML=`<p class="viewer-text-status error">${esc(error.message||t('preview.cannotRender'))}</p>`;
+ }
+}
 function viewerDetails(x){
  // A member's location is the archive it sits in, not a storage folder.
- const where=x.container
+ const where=x.encrypted_vault_item
+  ?(scopeLabelText()+'/'+(vaultMeta?.name||t('vault.title')))
+  :x.container
   ?(scopeLabelText()+'/'+x.container+'/'+(x.path.split('/').slice(0,-1).join('/')||''))
   :(scopeLabelText()+'/'+(x.path.split('/').slice(0,-1).join('/')||''));
  const rows=[[t('detail.name'),x.name],
@@ -1531,18 +2280,59 @@ function scopeLabelText(){
  const folder=teamFolders.find(f=>'team:'+f.id===scope);
  return folder?folder.name:(scope==='home'?'Home':'Shared');
 }
+function renderVaultMedia(x,host){
+ const url=previewUrl(x),kind=mediaKind(x);
+ host.classList.add('viewer-media-stage');
+ host.classList.remove('viewer-media-error');
+ if(!url||!kind){host.innerHTML=`<p class="viewer-text-status error">${esc(t('preview.cannotRender'))}</p>`;return}
+ let media;
+ if(kind==='image'){
+  media=new Image();
+  media.alt=x.name;
+ }else if(kind==='video'){
+  media=document.createElement('video');
+  media.controls=true;
+  media.preload='metadata';
+  media.playsInline=true;
+  media.setAttribute('playsinline','');
+  media.setAttribute('aria-label',x.name);
+ }else{
+  media=document.createElement('audio');
+  media.controls=true;
+  media.preload='metadata';
+  media.setAttribute('aria-label',x.name);
+  host.classList.remove('viewer-media-stage');
+ }
+ media.className=kind==='audio'?'viewer-audio':'viewer-image';
+ host.classList.add('viewer-media-loading');
+ const ready=()=>{if(!host.isConnected||!host.contains(media))return;host.classList.remove('viewer-media-loading','viewer-media-error')};
+ const failed=()=>{if(!host.isConnected||!host.contains(media))return;host.classList.remove('viewer-media-loading');host.classList.add('viewer-media-error')};
+ media.addEventListener(kind==='image'?'load':'loadeddata',ready,{once:true});
+ media.addEventListener('error',failed,{once:true});
+ media.src=url;
+ host.replaceChildren(media);
+ if(kind==='image'&&media.complete&&media.naturalWidth)ready();
+ if(kind!=='image')media.load();
+}
 function renderViewer(){
  const {rows,index}=viewerNeighbours();
  // A member browsed out of an archive is not in the folder listing, so it is held
  // separately and takes precedence while it is open.
- const x=viewerMember||rows[index]||items.find(item=>item.path===viewerPath);
+ const secureCurrent=vaultViewerEntry?.encrypted_vault_item&&vaultViewerEntry.path===viewerPath?vaultViewerEntry:null;
+ const x=viewerMember||secureCurrent||rows[index]||items.find(item=>item.path===viewerPath);
  if(!x){closeViewer();return}
  $('#viewerTitle').textContent=x.name;
  const host=$('#viewerBody');
  $('#viewer').classList.toggle('viewer-details',viewerTab==='details');
  host.className='viewer-body'+(viewerTab==='details'?' viewer-body-details':'');
- host.classList.remove('viewer-media-stage','viewer-media-loading','viewer-media-error');
- if(viewerTab!=='details'&&directImageViewable(x)){
+ host.classList.remove('viewer-media-stage','viewer-media-loading','viewer-media-error','viewer-pptx-stage');
+ if(viewerTab==='details'||!securePptxViewable(x))releaseVaultPptx();
+ if(viewerTab!=='details'&&x.encrypted_vault_item&&mediaKind(x)){
+  releasePdf();
+  releaseHwpPreview();
+  host.style.backgroundImage='';
+  renderVaultMedia(x,host);
+ }else if(viewerTab!=='details'&&directImageViewable(x)){
   releasePdf();
   releaseHwpPreview();
   const image=cachedImage(x);
@@ -1573,6 +2363,11 @@ function renderViewer(){
   releaseHwpPreview();
   host.style.backgroundImage='';
   if(pdfSession?.entry?.path!==x.path||pdfSession?.entry?.revision!==x.revision||!host.querySelector('.viewer-pdf'))loadPdfPreview(x,host);
+ }else if(viewerTab!=='details'&&securePptxViewable(x)){
+  releasePdf();
+  releaseHwpPreview();
+  host.style.backgroundImage='';
+  if(vaultPptxSession?.entry?.path!==x.path||!host.querySelector('.pptx-preview-host'))loadVaultPptxPreview(x,host);
  }else if(viewerTab!=='details'&&convertedKind(x)==='pdf'){
   releaseHwpPreview();
   host.style.backgroundImage='';
@@ -2043,12 +2838,13 @@ async function drawPdfPage(entry){
   entry.holder.append(layer);
  }catch{/* selection is a bonus; the rendered page still stands on its own */}
 }
-function stepViewer(delta){
+async function stepViewer(delta){
  // While presenting, the arrows advance the slide rather than leaving the deck.
  if(presenting()&&stepPdfSlide(delta))return;
  const {rows,index}=viewerNeighbours();
  const next=rows[index+delta];
  if(!next)return;
+ if(next.encrypted_vault_item){await openVaultListItem(next);return}
  if(viewerMember)viewerMember=next;
  viewerPath=next.path;
  renderViewer();
@@ -2065,6 +2861,8 @@ function openArchiveMember(entry){
 }
 function openViewer(x,initialTab='preview'){
  viewerMember=null;viewerReturn=null;
+ if(x?.encrypted_vault_item)vaultViewerEntry=x;
+ else vaultViewerEntry=null;
  if(archiveState?.container?.path!==x.path)archiveState=null;
  viewerPath=x.path;viewerTab=initialTab;
  $('#viewer').classList.remove('hidden');
@@ -2100,6 +2898,7 @@ function closeViewer(){
  viewerMember=null;viewerReturn=null;
  releasePdf();
  releaseHwpPreview();
+ releaseVaultPptx();
  if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});
  else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();
  document.body.classList.remove('viewer-maximised');
@@ -2111,6 +2910,9 @@ function closeViewer(){
  $('#viewerPrev').classList.remove('hidden');$('#viewerNext').classList.remove('hidden');
  viewerCache.clear();
  archiveLevelRows=[];
+ const secureItemId=vaultViewerEntry?.vault_item_id||vaultItemIdFromPath(viewerPath),secureViewer=vaultViewerUrls.get(secureItemId);
+ if(secureViewer){URL.revokeObjectURL(secureViewer.url);vaultViewerUrls.delete(secureItemId)}
+ vaultViewerEntry=null;
  viewerPath='';
 }
 function showDetails(x){
@@ -2166,9 +2968,15 @@ function bindViewer(){
   const x=viewerMember||items.find(item=>item.path===viewerPath);
   if(x)openOffice(x);
  };
- $('#viewerDownload').onclick=()=>{
+$('#viewerDownload').onclick=()=>{
   if(viewerMember){location.href=previewUrl(viewerMember,'download');return}
+  if(vaultViewerEntry?.encrypted_vault_archive_member){const stored=vaultViewerUrls.get(vaultViewerEntry.vault_item_id);if(stored){const link=document.createElement('a');link.href=stored.url;link.download=vaultViewerEntry.name.split(/[\\/]/).pop()||'secure-file';document.body.append(link);link.click();link.remove()}return}
   const x=items.find(item=>item.path===viewerPath);
+  if(x?.encrypted_vault_item){
+   const item=vaultMeta?.items?.find(value=>value.id===x.vault_item_id);
+   if(item)downloadVaultItem(item);
+   return;
+  }
   if(x)location.href=previewUrl(x,'download');
  };
  for(const button of $$('.viewer-tab'))button.onclick=()=>{viewerTab=button.dataset.viewerTab;showViewerChrome();renderViewer()};
@@ -2384,11 +3192,30 @@ async function renameVaultFolder(entry,name){
 }
 async function deleteVaultFolder(entry){
  if(!confirm(t('vault.confirmFolderDelete',entry.name)))return;
- try{await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE'});selected.delete(entry.path);closeRowMenu();toast(t('vault.deleted'));await loadVaultSummary();loadFiles();loadQuota()}
+ closeRowMenu();
+ const folder=vaultFolders.find(value=>value.id===entry.vault_id);
+ if(!await verifyVaultPassphrase(folder)){toast(t('vault.deletePasswordCancelled'),true);return}
+ try{await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE'});selected.delete(entry.path);toast(t('vault.deleted'));await loadVaultSummary();loadFiles();loadQuota()}
  catch(error){toast(error.message,true)}
 }
 function actions(x,anchor){
  activeActionFile=x;
+ if(x.encrypted_vault_item){
+  const item=vaultMeta?.items?.find(value=>value.id===x.vault_item_id);
+  const known=vaultNames.get(item?.id)||{tags:x.tags||[],favorite:!!x.favorite};
+  const extract=/\.zip$/i.test(x.name||'')?`<button id="extract">${esc(t('menu.extract'))}</button>`:'';
+  rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="rename">${esc(t('menu.rename'))}</button><button id="move">${esc(t('menu.move'))}</button><button id="copy">${esc(t('menu.copy'))}</button><button id="details">${esc(t('viewer.details'))}</button><button id="metadata">${esc(t(known.favorite?'menu.favoriteOff':'menu.favoriteOn'))}</button><button id="tags">${esc(t('menu.tags'))}</button><button id="download">${esc(t('menu.download'))}</button>${extract}<button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);
+  $('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,value=>renameVaultItem(x,value));
+  $('#move').onclick=()=>vaultTargetPicker('move',[x]);
+  $('#copy').onclick=()=>vaultTargetPicker('copy',[x]);
+  $('#details').onclick=()=>{closeRowMenu();showDetails(x)};
+  $('#metadata').onclick=()=>saveVaultItemLabels(x,known.tags||[],!known.favorite).catch(error=>toast(error.message,true));
+  $('#tags').onclick=()=>promptForm(t('prompt.tags'),(known.tags||[]).join(', '),value=>saveVaultItemLabels(x,value.split(',').map(tag=>tag.trim()).filter(Boolean),!!known.favorite));
+  $('#download').onclick=()=>downloadVaultItem(item);
+  if($('#extract'))$('#extract').onclick=()=>extractVaultArchive(item,x);
+  $('#delete').onclick=()=>deleteVaultItem(item);
+  return;
+ }
  if(x.encrypted_vault){
   rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="rename">${esc(t('menu.rename'))}</button><button id="details">${esc(t('viewer.details'))}</button><button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);
   $('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,async value=>renameVaultFolder(x,value));
@@ -2468,7 +3295,7 @@ function openPdfTools(entries){
 const baseFileActions=actions;
 actions=function(entry,anchor){
  baseFileActions(entry,anchor);
- if(me?.guest||scopeAccess()==='read'||!availablePdfTools([entry]).length)return;
+ if(me?.guest||scopeAccess()==='read'||entry.encrypted_vault_item||!availablePdfTools([entry]).length)return;
  const menu=$('#rowMenu .row-menu-items'),danger=menu?.querySelector('.danger');if(!menu)return;
  const button=document.createElement('button');button.id='pdfDocumentTools';button.textContent=t('pdf.menu');
  menu.insertBefore(button,danger||null);button.onclick=()=>openPdfTools([entry]);
@@ -2574,13 +3401,14 @@ async function restoreQueue(){
    restored.push({...u,url:u.url||'',completionPending,generation:sessionGeneration,file,needsFile:!file&&!completionPending,
     status:completionPending?'pending':file?'queued':'needsFile',
     percent:completionPending?100:(u.size?Math.floor((u.offset||0)/u.size*100):0),
+    speedBps:0,speedUpdatedAt:0,
     error:completionPending?t('upload.err.checkResult'):file?'':t('upload.err.interrupted')});
   }
   uploads=restored;
   if(uploads.length){renderUploads();pumpUploads()}else sessionStorage.removeItem(QUEUE_KEY);
  }catch{sessionStorage.removeItem(QUEUE_KEY)}
 }
-$('#newFolder').onclick=()=>promptForm(t('prompt.newFolder'),'',name=>post('/api/v2/files/mkdir',{scope,path,name}));$('#fileInput').onchange=defaultFileUpload;$('#mediaInput').onchange=e=>{upload([...e.target.files]);e.target.value=''};$('#folderInput').onchange=e=>{upload([...e.target.files]);e.target.value=''};$('#mobileUpload').onclick=()=>$('#fileInput').click();
+$('#newFolder').onclick=()=>promptForm(t('prompt.newFolder'),'',name=>post('/api/v2/files/mkdir',{scope,path,name}));$('#fileInput').onchange=defaultFileUpload;$('#mediaInput').onchange=defaultFileUpload;$('#folderInput').onchange=defaultFileUpload;$('#mobileUpload').onclick=()=>$('#fileInput').click();
 // The transfer panel docks bottom-right and only offers a retry once a row has
 // actually stopped; queued and in-flight rows show progress alone.
 const UPLOAD_SETTLED=new Set(['done','expired','revoked']);
@@ -2611,26 +3439,185 @@ function uploadSummary(){
  if(failed)return t('upload.summaryFailed',done,total,failed);
  return done>=total?t('upload.summaryDone',total):t('upload.summaryProgress',done,total);
 }
+const UPLOAD_SPEED_STALE_MS=20000;
+let uploadMetricsTimer=0;
+function confirmedUploadBytes(u){
+ const size=Math.max(0,Number(u?.size)||0),offset=Math.max(0,Number(u?.offset)||0);
+ return u?.status==='done'?size:Math.min(size,offset);
+}
+function currentUploadSpeed(u){
+ const speed=Number(u?.speedBps)||0,updated=Number(u?.speedUpdatedAt)||0;
+ return u?.status==='uploading'&&speed>0&&Date.now()-updated<=UPLOAD_SPEED_STALE_MS?speed:0;
+}
+function uploadTimeText(seconds){
+ const total=Math.max(1,Math.ceil(Number(seconds)||0));
+ if(total<60)return t('upload.timeSeconds',total);
+ const minutes=Math.ceil(total/60);
+ if(minutes<60)return t('upload.timeMinutes',minutes);
+ const hours=Math.floor(minutes/60),rest=minutes%60;
+ return t('upload.timeHours',hours,rest);
+}
+function uploadQueueMetrics(){
+ let totalBytes=0,sentBytes=0,speedBps=0;
+ for(const u of uploads){
+  totalBytes+=Math.max(0,Number(u.size)||0);
+  sentBytes+=confirmedUploadBytes(u);
+  speedBps+=currentUploadSpeed(u);
+ }
+ const remainingBytes=Math.max(0,totalBytes-sentBytes);
+ return {totalBytes,sentBytes,remainingBytes,speedBps,
+  etaSeconds:speedBps>0&&remainingBytes>0?remainingBytes/speedBps:0,
+  active:uploads.some(u=>u.status==='uploading'),
+  complete:!!uploads.length&&uploads.every(u=>u.status==='done')};
+}
+function uploadMetricsText(metrics=uploadQueueMetrics()){
+ const transferred=t('upload.transferred',fmt(metrics.sentBytes),fmt(metrics.totalBytes));
+ if(metrics.complete||!metrics.remainingBytes)return transferred;
+ if(metrics.speedBps>0)return `${t('upload.speed',fmt(metrics.speedBps))} · ${t('upload.eta',uploadTimeText(metrics.etaSeconds))} · ${transferred}`;
+ return `${t(metrics.active?'upload.speedWaiting':'upload.waiting')} · ${transferred}`;
+}
+function uploadFileMetricsText(u){
+ const transferred=t('upload.transferred',fmt(confirmedUploadBytes(u)),fmt(Math.max(0,Number(u.size)||0)));
+ const speed=currentUploadSpeed(u),remaining=Math.max(0,(Number(u.size)||0)-confirmedUploadBytes(u));
+ if(speed>0&&remaining>0)return `${t('upload.speed',fmt(speed))} · ${t('upload.eta',uploadTimeText(remaining/speed))} · ${transferred}`;
+ if(u.status==='uploading')return `${t('upload.speedWaiting')} · ${transferred}`;
+ return transferred;
+}
+function syncUploadMetricsTimer(){
+ const running=uploads.some(u=>UPLOAD_BUSY.has(u.status));
+ if(running&&!uploadMetricsTimer)uploadMetricsTimer=setInterval(refreshUploadMetrics,1000);
+ else if(!running&&uploadMetricsTimer){clearInterval(uploadMetricsTimer);uploadMetricsTimer=0}
+}
+function refreshUploadProgress(u){
+ const index=uploads.indexOf(u),row=index<0?null:$(`#uploadQueue [data-upload-index="${index}"]`);
+ if(row){
+  const progress=row.querySelector('progress'),percent=row.querySelector('.upload-percent'),metrics=row.querySelector('.upload-file-metrics');
+  if(progress)progress.value=Number(u.percent)||0;
+  if(percent)percent.textContent=`${Number(u.percent)||0}%`;
+  if(metrics)metrics.textContent=uploadFileMetricsText(u);
+ }
+ refreshUploadMetrics();saveQueue();
+}
+function refreshUploadMetrics(){
+ if(!uploads.length){syncUploadMetricsTimer();return}
+ const metrics=uploadQueueMetrics(),summary=uploadSummary(),detail=uploadMetricsText(metrics);
+ const summaryNode=$('#uploadPanelSummary'),metricsNode=$('#uploadPanelMetrics'),summaryButton=$('#uploadPanelSummaryButton');
+ if(summaryNode)summaryNode.textContent=summary;
+ if(metricsNode)metricsNode.textContent=detail;
+ if(summaryButton){
+  const expanded=summaryButton.getAttribute('aria-expanded')==='true';
+  summaryButton.setAttribute('aria-label',`${summary} · ${detail} · ${t(expanded?'upload.hideDetails':'upload.details')}`);
+ }
+ for(const row of $$('#uploadQueue .upload-row[data-state="uploading"]')){
+  const index=Number(row.dataset.uploadIndex),u=uploads[index],node=row.querySelector('.upload-file-metrics');
+  if(u&&node)node.textContent=uploadFileMetricsText(u);
+ }
+ syncMobileUploadStatus(metrics);syncUploadMetricsTimer();
+}
+function ensureMobileUploadStatus(){
+ let button=$('#mobileUploadStatus');
+ if(button)return button;
+ button=document.createElement('button');
+ button.id='mobileUploadStatus';button.type='button';button.className='mobile-upload-status hidden';button.setAttribute('aria-live','polite');
+ button.innerHTML='<svg aria-hidden="true"><use href="#i-upload"></use></svg><span class="mobile-upload-copy"><b id="mobileUploadStatusText"></b><small id="mobileUploadStatusMetrics"></small></span>';
+ button.onclick=()=>{
+  if(vaultUploadProgress.active){
+   const panel=ensureVaultMobileProgress();
+   panel.classList.remove('hidden');
+   panel.scrollIntoView({behavior:'smooth',block:'center'});
+   return;
+  }
+  const panel=$('#uploadPanel');
+  if(!panel)return;
+  panel.classList.remove('hidden');
+  setUploadPanelExpanded(true);
+ };
+ document.body.append(button);
+ return button;
+}
+function ensureVaultMobileProgress(){
+ let panel=$('#secureUploadProgress');
+ if(panel)return panel;
+ panel=document.createElement('section');panel.id='secureUploadProgress';panel.className='secure-upload-progress hidden';panel.setAttribute('role','status');panel.setAttribute('aria-live','polite');
+ panel.innerHTML='<b id="secureUploadProgressTitle"></b><span id="secureUploadProgressName"></span><progress id="secureUploadProgressBar" max="100" value="0"></progress><small id="secureUploadProgressText"></small>';
+ document.body.append(panel);
+ return panel;
+}
+function syncVaultMobileProgress(){
+ const panel=ensureVaultMobileProgress(),active=vaultUploadProgress.active&&vaultUploadProgress.total>0;
+ panel.classList.toggle('hidden',!active);
+ if(!active)return;
+ const percent=Math.min(100,Math.round((vaultUploadProgress.completed*100+vaultUploadProgress.current)/vaultUploadProgress.total));
+ const remaining=Math.max(0,vaultUploadProgress.total-vaultUploadProgress.completed);
+ const title=t('vault.uploading');
+ const name=vaultUploadProgress.currentName||'';
+ const progressText=t('upload.mobileProgress',remaining,vaultUploadProgress.total,percent);
+ $('#secureUploadProgressTitle').textContent=title;
+ $('#secureUploadProgressName').textContent=name;
+ $('#secureUploadProgressBar').value=percent;
+ $('#secureUploadProgressText').textContent=progressText;
+}
+function syncMobileUploadStatus(metrics=uploadQueueMetrics()){
+ const button=ensureMobileUploadStatus(),total=uploads.length;
+ const vaultTotal=vaultUploadProgress.active?vaultUploadProgress.total:0;
+ const combinedTotal=total+vaultTotal;
+ button.classList.toggle('hidden',!combinedTotal);
+ if(!combinedTotal)return;
+ const remaining=uploads.filter(u=>!UPLOAD_SETTLED.has(u.status)).length+
+  Math.max(0,vaultTotal-vaultUploadProgress.completed);
+ const queueProgress=uploads.reduce((sum,u)=>sum+(Number(u.percent)||0),0);
+ const vaultProgress=vaultTotal?(vaultUploadProgress.completed*100+vaultUploadProgress.current):0;
+ const percent=Math.min(100,Math.round((queueProgress+vaultProgress)/(combinedTotal)));
+ const text=remaining?t('upload.mobileProgress',remaining,combinedTotal,percent):t('upload.mobileDone',combinedTotal);
+ const detail=total?uploadMetricsText(metrics):'';
+ $('#mobileUploadStatusText').textContent=text;
+ const detailNode=$('#mobileUploadStatusMetrics');if(detailNode)detailNode.textContent=detail;
+ button.setAttribute('aria-label',detail?`${text} · ${detail}`:text);
+}
+function syncVaultUploadProgress(){
+ const host=$('#vaultUploadProgress'),bar=$('#vaultUploadProgressBar'),text=$('#vaultUploadProgressText');
+ const active=vaultUploadProgress.active&&vaultUploadProgress.total>0;
+ if(host){
+  host.classList.toggle('hidden',!active);
+  if(active){
+   const percent=Math.min(100,Math.round((vaultUploadProgress.completed*100+vaultUploadProgress.current)/vaultUploadProgress.total));
+   const remaining=Math.max(0,vaultUploadProgress.total-vaultUploadProgress.completed);
+   const label=t('upload.mobileProgress',remaining,vaultUploadProgress.total,percent);
+   if(text)text.textContent=label;
+   if(bar)bar.value=percent;
+  }
+ }
+ syncMobileUploadStatus();
+ syncVaultMobileProgress();
+}
+function setUploadPanelExpanded(expanded){
+ const panel=$('#uploadPanel'),toggle=$('#uploadPanelToggle'),summaryButton=$('#uploadPanelSummaryButton');
+ if(!panel)return;
+ panel.classList.toggle('collapsed',!expanded);
+ toggle?.setAttribute('aria-expanded',String(expanded));
+ summaryButton?.setAttribute('aria-expanded',String(expanded));
+ if(toggle)setTip('#uploadPanelToggle',expanded?'upload.collapse':'upload.expand');
+ requestAnimationFrame(()=>{
+  const height=uploads.length?Math.ceil(panel.getBoundingClientRect().height):0;
+  document.documentElement.style.setProperty('--upload-panel-height',height+'px');
+ });
+ refreshUploadMetrics();
+}
 function renderUploads(){
  const panel=$('#uploadPanel'),queue=$('#uploadQueue');
  if(!queue)return;
  panel.classList.toggle('hidden',!uploads.length);
  document.body.classList.toggle('uploads-open',!!uploads.length);
- // Reserve exactly the docked height so the final row never hides behind it.
- requestAnimationFrame(()=>{
-  const height=uploads.length?Math.ceil(panel.getBoundingClientRect().height):0;
-  document.documentElement.style.setProperty('--upload-panel-height',height+'px');
- });
- $('#uploadPanelSummary').textContent=uploadSummary();
  queue.innerHTML=uploads.map((u,i)=>{
   const action=uploadAction(u);
   const label=action==='pause'?t('upload.action.pause'):action==='check'?t('upload.action.check'):t('upload.action.retry');
   const name=u.file?.name||u.name;
-  return `<article class="upload-row" data-state="${esc(u.status)}">`
+  return `<article class="upload-row" data-upload-index="${i}" data-state="${esc(u.status)}">`
    +`<b title="${esc(name)}">${esc(name)}</b>`
    +`<span class="upload-state" role="status">${esc(t('upload.state.'+u.status))}${u.error?`: ${esc(u.error)}`:''}</span>`
    +`<progress max="100" value="${u.percent||0}" aria-label="${esc(t('upload.progress',name))}">${u.percent||0}%</progress>`
    +`<span class="upload-percent">${u.percent||0}%</span>`
+   +`<small class="upload-file-metrics">${esc(uploadFileMetricsText(u))}</small>`
    +(action?`<button data-${action}="${i}" class="icon-text">${esc(label)}</button>`:'<span></span>')
    +(action==='retry'||action==='check'?`<button data-cancel="${i}" class="icon-button upload-cancel" data-tip="${esc(t('upload.action.cancel'))}" aria-label="${esc(t('upload.action.cancel'))}"><svg aria-hidden="true"><use href="#i-close"/></svg></button>`:'')
    +'</article>';
@@ -2638,25 +3625,52 @@ function renderUploads(){
  for(const button of $$('[data-pause]'))button.onclick=()=>{const u=uploads[+button.dataset.pause];u.paused=true;u.controller?.abort()};
  for(const button of $$('[data-retry],[data-check]'))button.onclick=()=>startUpload(uploads[+(button.dataset.retry??button.dataset.check)]);
  for(const button of $$('[data-cancel]'))button.onclick=()=>cancelUpload(+button.dataset.cancel);
- saveQueue();
+ requestAnimationFrame(()=>{
+  const height=uploads.length?Math.ceil(panel.getBoundingClientRect().height):0;
+  document.documentElement.style.setProperty('--upload-panel-height',height+'px');
+ });
+ refreshUploadMetrics();saveQueue();
 }
 function bindUploadPanel(){
- const panel=$('#uploadPanel'),toggle=$('#uploadPanelToggle');
+ const panel=$('#uploadPanel'),toggle=$('#uploadPanelToggle'),summaryButton=$('#uploadPanelSummaryButton');
  if(!panel||!toggle)return;
- toggle.onclick=()=>{
-  const open=toggle.getAttribute('aria-expanded')==='true';
-  toggle.setAttribute('aria-expanded',String(!open));
-  panel.classList.toggle('collapsed',open);
-  setTip('#uploadPanelToggle',open?'upload.expand':'upload.collapse');
- };
+ const togglePanel=()=>setUploadPanelExpanded(panel.classList.contains('collapsed'));
+ toggle.onclick=togglePanel;
+ if(summaryButton)summaryButton.onclick=togglePanel;
  $('#uploadPanelClose').onclick=()=>{
-  // Clearing keeps anything still moving; only settled rows are dismissed.
   uploads=uploads.filter(u=>!u.terminal&&!UPLOAD_SETTLED.has(u.status));
   renderUploads();
  };
 }
 bindUploadPanel();
-function defaultFileUpload(e){upload([...e.target.files]);e.target.value=''}
+// Mobile browsers may offer the photo library for a generic file input. Keep
+// the upload intent explicit so files and folders are not accidentally routed
+// through the media picker.
+function openMobileUploadMenu(anchor){
+ const folderAction=`<button type="button" id="mobileUploadFolder">${esc(t('tip.uploadFolder'))}</button>`;
+ rowMenu(`<p class="row-menu-title">${esc(t('action.upload'))}</p><div class="row-menu-items"><button type="button" id="mobileUploadFiles">${esc(t('tip.upload'))}</button>${folderAction}<button type="button" id="mobileUploadMedia">${esc(t('tip.uploadMedia'))}</button></div>`,anchor);
+ const trigger=selector=>{closeRowMenu();$(selector)?.click()};
+ $('#mobileUploadFiles').onclick=()=>trigger('#fileInput');
+ $('#mobileUploadFolder')?.addEventListener('click',()=>openFolderUploadChooser());
+ $('#mobileUploadMedia').onclick=()=>trigger('#mediaInput');
+}
+function openMobileUploadChooser(anchor){
+ if(window.matchMedia?.('(max-width:768px)').matches){openMobileUploadMenu(anchor);return}
+ $('#fileInput')?.click();
+}
+const mobileFileUploadLabel=$('#fileInput')?.closest('label');
+mobileFileUploadLabel?.addEventListener('click',event=>{
+ if(!window.matchMedia?.('(max-width:768px)').matches||event.target instanceof HTMLInputElement)return;
+ event.preventDefault();event.stopPropagation();openMobileUploadMenu(mobileFileUploadLabel);
+});
+$('#mobileUpload').onclick=()=>openMobileUploadChooser($('#mobileUpload'));
+function defaultFileUpload(e){const files=[...e.target.files];e.target.value='';uploadSelectedFiles(files)}
+function uploadSelectedFiles(files,forceVault=false){const list=[...files].filter(file=>file&&typeof file.slice==='function');if(!list.length)return;if(forceVault){if(!vaultKey){toast(t('vault.wrongPassphrase'),true);return}uploadVaultFiles(list);return}if(vaultBrowsePath()&&vaultKey){uploadVaultFiles(list).then(()=>loadFiles());return}upload(list)}
+async function readDirectoryFiles(directory,prefix='',files=[]){for await(const entry of directory.values()){const relative=prefix+entry.name;if(entry.kind==='directory'){await readDirectoryFiles(entry,relative+'/',files);continue}if(entry.kind!=='file')continue;let file=await entry.getFile();try{Object.defineProperty(file,'webkitRelativePath',{value:relative,configurable:true})}catch{try{const copy=new File([file],file.name,{type:file.type,lastModified:file.lastModified});Object.defineProperty(copy,'webkitRelativePath',{value:relative,configurable:true});file=copy}catch{}}files.push(file)}return files}
+async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput';closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);$(fallback)?.click();return}try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}}
+function secureFileUpload(e){const files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,true)}
+const folderUploadLabel=$('#folderInput')?.closest('label');
+folderUploadLabel?.addEventListener('click',event=>{if(event.target instanceof HTMLInputElement)return;event.preventDefault();event.stopPropagation();openFolderUploadChooser()});
 // Without the original file we can still finish an upload the server already holds.
 async function resolveWithoutFile(u){
  if(!u.id||!u.url){u.status='failed';u.error=t('upload.err.noHandle');renderUploads();return}
@@ -2676,11 +3690,11 @@ function uploadStatusUrl(id){return `/api/v2/uploads/resumable/${encodeURICompon
 const UPLOAD_STATES=new Set(['created','uploading','complete','expired','revoked']);
 function uploadStatusDto(d,u){return exactDto(d,['id','received_bytes','total_bytes','state','expires'])&&d.id===u.id&&Number.isSafeInteger(d.received_bytes)&&d.total_bytes===u.size&&Number.isSafeInteger(d.expires)&&d.expires>0&&d.received_bytes>=0&&d.received_bytes<=u.size&&UPLOAD_STATES.has(d.state)}
 function terminalUpload(u,state){forgetUpload(u);u.terminal=true;u.file=null;u.needsFile=false;u.completionPending=false;u.status=state==='expired'?'expired':'revoked';u.error=t(state==='expired'?'upload.err.expired':'upload.err.revoked')}
-function completeUpload(u){forgetUpload(u);u.percent=100;u.offset=u.size;u.status='done';u.error='';u.file=null;u.guestFilePassword='';u.needsFile=false;u.completionPending=false;loadFiles();loadQuota()}
+function completeUpload(u){forgetUpload(u);u.percent=100;u.offset=u.size;u.speedBps=0;u.speedUpdatedAt=0;u.status='done';u.error='';u.file=null;u.guestFilePassword='';u.needsFile=false;u.completionPending=false;loadFiles();loadQuota()}
 async function uploadStatus(u){const d=await json(uploadStatusUrl(u.id));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;return d}
 async function syncUploadOffset(u){const status=await uploadStatus(u);u.offset=status.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;return status}
 function pendingCompletion(u,message=''){u.completionPending=true;u.needsFile=false;u.status='pending';u.error=message||t('upload.err.publishing')}
-async function startUpload(u){if(!u||u.generation!==sessionGeneration||u.terminal)return;if(!u.file&&!u.completionPending){await resolveWithoutFile(u);return}if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');renderUploads();return}u.controller?.abort();u.controller=new AbortController();u.paused=false;u.finalizationTimedOut=false;u.status=u.completionPending?'verifying':'uploading';u.error='';try{if(!u.id){
+async function startUpload(u){if(!u||u.generation!==sessionGeneration||u.terminal)return;if(!u.file&&!u.completionPending){await resolveWithoutFile(u);return}if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');renderUploads();return}u.controller?.abort();u.controller=new AbortController();u.paused=false;u.finalizationTimedOut=false;u.speedBps=0;u.speedUpdatedAt=0;u.status=u.completionPending?'verifying':'uploading';u.error='';renderUploads();try{if(!u.id){
    // An iCloud placeholder must be materialised before the session is opened: the
    // server binds a total size up front, and a size that changes mid-transfer
    // cannot be recovered from.
@@ -2688,7 +3702,7 @@ async function startUpload(u){if(!u||u.generation!==sessionGeneration||u.termina
    u.key||=crypto.randomUUID();const body={v:1,scope:u.scope,path:u.path,name:u.name,total_bytes:u.size,idempotency_key:u.key};
    if(u.scope==='shared'&&u.retain)body.retain_seconds=u.retain;
    if(me?.guest&&u.scope==='shared')body.guest_file_password=u.guestFilePassword;
-   const d=await post('/api/v2/uploads/resumable',body,{signal:u.controller.signal});if(!exactDto(d,['id','expires','upload_url'])||typeof d.id!=='string'||!d.id||!routeUrl(d.upload_url,/^\/api\/v2\/uploads\/resumable\/[A-Za-z0-9_-]{20,128}$/)||!Number.isSafeInteger(d.expires)||d.expires<=0)throw Error(t('upload.err.badCreate'));u.id=d.id;u.url=d.upload_url;u.expires=d.expires}if(!u.url)throw Error(t('upload.err.noUrl'));let status=await syncUploadOffset(u),conflicts=0;if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}if(u.completionPending&&u.offset<u.size){u.completionPending=false;u.needsFile=!u.file;u.status=u.file?'resumable':'needsFile';u.error=t('upload.err.incomplete');return}while(status.state!=='complete'&&u.offset<u.size){if(!u.file){u.needsFile=true;u.status='needsFile';return}const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}try{const r=await request(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;renderUploads();status=await syncUploadOffset(u);if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0}catch(e){if(!['invalid-content-range','upload-offset-conflict','upload-lease-conflict'].includes(e.code))throw e;if(++conflicts>8)throw Error(t('upload.err.conflict'));if(e.code==='upload-lease-conflict'){u.status='retrying';u.error=t('upload.err.retrying',conflicts);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*2**(conflicts-1))))}status=await syncUploadOffset(u)}}if(status.state!=='complete'){if(u.offset!==u.size)throw Error(t('upload.err.notComplete'));const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;try{completed=await post('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'))}completeUpload(u)}catch(e){if(e.name==='AbortError'&&u.finalizationTimedOut)pendingCompletion(u,t('upload.err.finalizeTimeout'));else if(e.name==='AbortError')u.status=u.paused?'paused':'offline';else if(u.offset===u.size&&(!navigator.onLine||e.networkFailure||['upload-session-not-ready','upload-lease-conflict'].includes(e.code)))pendingCompletion(u);else if(!navigator.onLine||e.networkFailure){u.status='offline';u.error=t('upload.err.network')}else{u.status='failed';u.error=e.message+(e.requestId?` (${e.requestId})`:'')}}finally{u.controller=null;u.finalizationTimedOut=false;renderUploads();pumpUploads()}}
+   const d=await post('/api/v2/uploads/resumable',body,{signal:u.controller.signal});if(!exactDto(d,['id','expires','upload_url'])||typeof d.id!=='string'||!d.id||!routeUrl(d.upload_url,/^\/api\/v2\/uploads\/resumable\/[A-Za-z0-9_-]{20,128}$/)||!Number.isSafeInteger(d.expires)||d.expires<=0)throw Error(t('upload.err.badCreate'));u.id=d.id;u.url=d.upload_url;u.expires=d.expires}if(!u.url)throw Error(t('upload.err.noUrl'));let status=await syncUploadOffset(u),conflicts=0;if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}if(u.completionPending&&u.offset<u.size){u.completionPending=false;u.needsFile=!u.file;u.status=u.file?'resumable':'needsFile';u.error=t('upload.err.incomplete');return}while(status.state!=='complete'&&u.offset<u.size){if(!u.file){u.needsFile=true;u.status='needsFile';return}const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}try{const chunkStarted=performance.now(),r=await request(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));const elapsed=Math.max(.05,(performance.now()-chunkStarted)/1000),confirmed=d.received_bytes-start,instantSpeed=confirmed/elapsed;u.speedBps=u.speedBps?u.speedBps*.65+instantSpeed*.35:instantSpeed;u.speedUpdatedAt=Date.now();u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;refreshUploadProgress(u);status=await syncUploadOffset(u);if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0}catch(e){if(!['invalid-content-range','upload-offset-conflict','upload-lease-conflict'].includes(e.code))throw e;if(++conflicts>8)throw Error(t('upload.err.conflict'));if(e.code==='upload-lease-conflict'){u.status='retrying';u.error=t('upload.err.retrying',conflicts);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*2**(conflicts-1))))}status=await syncUploadOffset(u)}}if(status.state!=='complete'){if(u.offset!==u.size)throw Error(t('upload.err.notComplete'));const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;try{completed=await post('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'))}completeUpload(u)}catch(e){if(e.name==='AbortError'&&u.finalizationTimedOut)pendingCompletion(u,t('upload.err.finalizeTimeout'));else if(e.name==='AbortError')u.status=u.paused?'paused':'offline';else if(u.offset===u.size&&(!navigator.onLine||e.networkFailure||['upload-session-not-ready','upload-lease-conflict'].includes(e.code)))pendingCompletion(u);else if(!navigator.onLine||e.networkFailure){u.status='offline';u.error=t('upload.err.network')}else{u.status='failed';u.error=e.message+(e.requestId?` (${e.requestId})`:'')}}finally{u.controller=null;u.finalizationTimedOut=false;renderUploads();pumpUploads()}}
 const SLICE_READ_BUDGET_MS=180000;
 class SliceStalled extends Error{}
 // Reading one byte is enough to make iOS start the iCloud download; waiting for it
@@ -2742,7 +3756,13 @@ async function readSlice(u,file,start,end){
   wait=Math.min(3000,Math.round(wait*1.6));
  }
 }
-function queueUploads(files,passwords=new Map()){const snapshot={scope,path,generation:sessionGeneration};const folderPath=file=>{const relative=file.webkitRelativePath||'';if(!relative||!relative.includes('/'))return snapshot.path;const parent=relative.split('/').slice(0,-1).join('/');return snapshot.path?snapshot.path+'/'+parent:parent};const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),offset:0,percent:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?retainSeconds:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));uploads.push(...added);added.forEach(persistUpload);renderUploads();pumpUploads();
+function queueUploads(files,passwords=new Map()){
+ const snapshot={scope,path,generation:sessionGeneration},wasEmpty=!uploads.length;
+ const folderPath=file=>{const relative=file.webkitRelativePath||'';if(!relative||!relative.includes('/'))return snapshot.path;const parent=relative.split('/').slice(0,-1).join('/');return snapshot.path?snapshot.path+'/'+parent:parent};
+ const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?retainSeconds:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));
+ uploads.push(...added);added.forEach(persistUpload);
+ if(wasEmpty)setUploadPanelExpanded(added.length<=8);
+ renderUploads();pumpUploads();
 }
 async function upload(files){const list=[...files];if(!me?.guest){queueUploads(list);return}const passwords=new Map();for(const file of list){const password=await guestFilePasswordForm(file.name,true);if(password===null)return;passwords.set(file,password)}queueUploads(list,passwords)}
 // Browsers cap connections per host, so run a few at a time and let the rest wait.
@@ -2754,7 +3774,7 @@ function pumpUploads(){
  }
 }
 function navigateHome(){lockVault(false);scope='home';path='';selected.clear();$('#search').value='';setPage('files');$$('[data-scope]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.scope==='home')));$('#scopeLabel').textContent='PRIVATE VAULT';syncRoute();loadFiles();loadQuota()}
-function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly)}function selectScope(next,focus=false){scope=next;path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(headerSearch,280)};
+function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly);if(typeof syncPersona4Frame==='function')syncPersona4Frame()}function selectScope(next,focus=false){scope=next;path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}syncDragonballTheme()}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(headerSearch,280)};
 function setPage(page){const admin=page==='admin',trash=page==='trash',settings=page==='settings';if(admin&&me?.role!=='admin')return;if(me?.guest&&!['files','settings'].includes(page))return;if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);currentPage=page;$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadGroups();loadFolders();loadBackups();loadMonitor();loadDisks();loadFeatures();loadGuestAccess();loadRetention();loadAdvisor()}if(trash){renderTrashScopes();loadTrash()}if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute();syncVaultHomeAction()}
 $$('[data-page]').forEach(b=>b.onclick=()=>setPage(b.dataset.page));$('#home').onclick=navigateHome;
 async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small></div><div>${esc(u.role)}</div><div>${fmt(u.quota_bytes)}</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
@@ -2920,6 +3940,7 @@ function renderScopeTabs(){
   tabs.append(button);
  }
  bindScopeTabs();
+ if(typeof syncPersona4ConsoleScopes==='function')syncPersona4ConsoleScopes();
 }
 let adminUsers=[],adminGroups=[];
 async function loadGroups(){
@@ -3240,21 +4261,30 @@ async function downloadArchive(paths,label){
 $('#downloadSelected').onclick=async()=>{
  if(!selected.size)return toast(t('select.needed'),true);
  const chosen=items.filter(entry=>selected.has(entry.path));
- const files=chosen.filter(entry=>!entry.directory);
+ const files=chosen.filter(entry=>!entry.directory&&!entry.encrypted_vault_item);
+ const secureFiles=chosen.filter(entry=>entry.encrypted_vault_item);
  const folders=chosen.filter(entry=>entry.directory&&!entry.encrypted_vault);
  const secureFolders=chosen.filter(entry=>entry.encrypted_vault);
  const scopeLabel=scope==='home'?'files':scope.replace(/[^A-Za-z0-9]+/g,'-');
  try{
-  if(files.length){
-   toast(t('download.starting',files.length));
+  if(files.length||secureFiles.length){
+   toast(t('download.starting',files.length+secureFiles.length));
    for(const entry of files){
     if(!selected.size)break;
     await downloadOne(entry);
    }
+   for(const entry of secureFiles){
+    if(!selected.size)break;
+    const folder=vaultFolders.find(value=>value.id===entry.vault_id),item=folder?.items?.find(value=>value.id===entry.vault_item_id),key=folder?.id===vaultMeta?.id?vaultKey:await requestVaultKey(folder);
+    if(item&&key)await downloadVaultItem(item,{key});
+   }
   }
   if(folders.length)await downloadArchive(folders.map(entry=>entry.path),scopeLabel);
-  if(secureFolders.length)toast(t('vault.downloadFolderUnavailable'),true);
-  if(!files.length&&!folders.length)toast(t('select.needed'),true);
+  for(const folderEntry of secureFolders){
+   const folder=vaultFolders.find(value=>value.id===folderEntry.vault_id),key=folder?.id===vaultMeta?.id?vaultKey:await requestVaultKey(folder);
+   if(folder&&key)await downloadVaultFolder(folder,key);
+  }
+  if(!files.length&&!secureFiles.length&&!folders.length&&!secureFolders.length)toast(t('select.needed'),true);
  }catch(e){toast(e.message,true)}
 };
 async function loadMonitor(){
@@ -3656,22 +4686,27 @@ document.addEventListener('keydown',e=>{
  e.preventDefault();action();
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&privacyMode)lockVault(false)});
+// Changing scope is also leaving the secure-folder session. Clear the key before
+// the normal list request starts, so the previous encrypted rows cannot win a race.
+const shnasSelectScope=selectScope;
+selectScope=function(next,focus=false){if(vaultBrowsePath())lockVault(false);return shnasSelectScope(next,focus)};
 const persona4SetPage=setPage;
 setPage=function(page){
  persona4SetPage(page);
  if(page!=='files')delete $('#title').dataset.p4OriginalI18n;
  syncPersona4Frame();
+ syncDragonballTheme();
 };
 ensurePersona4Frame();
-document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();syncPersona4Frame()});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
+document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();syncPersona4Frame();syncDragonballTheme()});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
 function clearTotpHandoff(){if(!totpHandoffActive)return;totpHandoffActive=false;const secret=$('#totpSecret');if(secret)secret.value='';$('#modalBody').replaceChildren();post('/api/v2/security/totp/cancel',{}).catch(()=>{}).then(()=>{if(!$('#settingsPage').classList.contains('hidden'))loadSecurity()})}
 $('#modal').addEventListener('close',clearTotpHandoff);
 $('#modal').addEventListener('close',()=>{if(vaultDialogSession){vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 window.addEventListener('online',()=>uploads.filter(u=>u.file&&['failed','queued','offline'].includes(u.status)&&u.generation===sessionGeneration).forEach(startUpload));
-if('serviceWorker'in navigator){let swReloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swReloading)return;swReloading=true;location.reload()});navigator.serviceWorker.register('/assets/sw.js',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
+if('serviceWorker'in navigator){let swReloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swReloading)return;swReloading=true;location.reload()});navigator.serviceWorker.register('/assets/sw.js?v=20260807-16',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
 $('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{$('#fileList').className='file-list';renderFiles()}};
-$('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{const entry=items.find(item=>item.path===p);if(entry?.encrypted_vault)await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation});else await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);selected.clear();loadVaultSummary();loadFiles();loadQuota()}};
-$('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);if([...selected].some(value=>items.find(entry=>entry.path===value)?.encrypted_vault))return toast(t('vault.moveUnavailable'),true);folderPicker('move',[...selected])};
+$('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{const entry=items.find(item=>item.path===p);if(entry?.encrypted_vault_item){const item=vaultMeta?.items?.find(value=>value.id===entry.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE',sessionGeneration:generation});vaultNames.delete(item.id)}else if(entry?.encrypted_vault){const folder=vaultFolders.find(value=>value.id===entry.vault_id);if(!await verifyVaultPassphrase(folder)){failed.push(`${p}: ${t('vault.deletePasswordCancelled')}`);continue}await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation})}else await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);selected.clear();await loadVaultSummary();await loadFiles();await loadQuota()}};
+ $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureItems=entries.filter(entry=>entry.encrypted_vault_item);if(entries.some(entry=>entry.encrypted_vault))return toast(t('vault.moveUnavailable'),true);if(secureItems.length){if(secureItems.length!==entries.length)return toast(t('vault.moveUnavailable'),true);return vaultTargetPicker('move',secureItems)}folderPicker('move',[...selected])};
 function userActions(u){const self=u.id===me?.id;modal(`<h2 id="modalTitle">${esc(u.username)}</h2><form id="quotaForm" class="form"><label>${esc(t('admin.quotaBytes'))}<input name="quota" type="number" min="1024" step="1024" value="${u.quota_bytes}"></label><button class="lime">${esc(t('admin.saveQuota'))}</button></form>${self?'':`<form id="stateForm" class="form"><label>${esc(t('admin.state'))}<select name="state"><option value="active">active</option><option value="disabled">disabled</option></select></label><button>${esc(t('admin.changeState'))}</button></form><button id="retire" class="danger">${esc(t('admin.retire'))}</button><button id="purge" class="danger">${esc(t('admin.purge'))}</button>`}`);$('#quotaForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/quota`,{quota_bytes:Number(e.target.quota.value)});loadUsers();toast(t('admin.quotaSaved'))}catch(err){toast(err.message,true)}};if(!self){$('#stateForm').state.value=['active','disabled'].includes(u.state)?u.state:'disabled';$('#stateForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/state`,{state:e.target.state.value});$('#modal').close();loadUsers();toast(t('admin.stateChanged'))}catch(err){toast(err.message,true)}};$('#retire').onclick=async()=>{if(confirm(t('admin.confirmRetire')))try{await request(`/api/v2/admin/users/${u.id}`,{method:'DELETE'});$('#modal').close();loadUsers()}catch(e){toast(e.message,true)}}}
  if($('#purge'))$('#purge').onclick=()=>{modal(`<h2 id="modalTitle">${esc(t('admin.purge'))}</h2>`+`<p>${esc(t('admin.purgeWarning',u.username))}</p>`+`<form id="purgeForm" class="form"><label>${esc(t('admin.purgeConfirm'))}`+`<input name="confirm" autocomplete="off" required></label>`+`<button class="danger" type="submit">${esc(t('admin.purge'))}</button>`+`<p id="purgeError" class="error" role="alert"></p></form>`);$('#purgeForm').onsubmit=async event=>{event.preventDefault();if(event.currentTarget.confirm.value.trim()!==u.username){$('#purgeError').textContent=t('admin.purgeMismatch');return}try{await request('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/purge',{method:'DELETE'});$('#modal').close();toast(t('admin.purged'));loadUsers();loadGroups();loadFolders()}catch(error){$('#purgeError').textContent=error.message}};};
 }
@@ -3727,7 +4762,18 @@ function exitSearch(){
  $('#fileList').classList.remove('hidden');
  renderFiles();
 }
+function loadVaultSearch(params={},kind='search'){
+ const status=$('#searchStatus');searchActive=true;$('#fileList').classList.add('hidden');$('#empty').classList.add('hidden');$('#searchResults').classList.remove('hidden');$('#searchEmpty').classList.add('hidden');
+ const term=String(params.q||'').trim().toLocaleLowerCase(locale==='ko'?'ko-KR':'en-US'),tag=String(params.tag||'').trim(),favorite=!!params.favorite;
+ let rows=items.filter(entry=>entry.encrypted_vault_item&&(!term||`${entry.name} ${(entry.tags||[]).join(' ')}`.toLocaleLowerCase(locale==='ko'?'ko-KR':'en-US').includes(term))&&(!tag||(entry.tags||[]).includes(tag))&&(!favorite||entry.favorite));
+ if(kind==='recent')rows=rows.slice().sort((a,b)=>(Number(b.modified)||0)-(Number(a.modified)||0));
+ if(kind==='favorites')rows=rows.filter(entry=>entry.favorite);
+ rowList('#searchResults',rows,entry=>`<article class="lifecycle-row"><div><b>${esc(entry.name||t('label.noName'))}</b><small>${esc((entry.tags||[]).join(', ')||t('label.noPath'))} · ${esc(fmt(entry.size||0))}</small></div><button data-search-vault="${esc(entry.vault_item_id)}">${esc(t('action.open'))}</button></article>`);
+ $('#searchEmpty').classList.toggle('hidden',!!rows.length);status.textContent=rows.length?t('search.resultCount',rows.length):t('search.emptyTitle');
+ for(const button of $$('[data-search-vault]'))button.onclick=()=>{const entry=rows.find(value=>value.vault_item_id===button.dataset.searchVault);if(entry)openVaultListItem(entry)};
+}
 async function loadSearch(params={}){
+ if(vaultBrowsePath()){loadVaultSearch(params);return}
  const status=$('#searchStatus');
  searchActive=true;
  $('#fileList').classList.add('hidden');
@@ -3762,9 +4808,23 @@ function headerSearch(){
 let searchTimer=0;
 $('#searchForm').onsubmit=e=>{e.preventDefault();const f=e.target;loadSearch({q:f.q.value.trim(),tag:f.tag.value.trim(),favorite:f.favorite.checked})};
 $('#searchClear').onclick=()=>{$('#searchForm').reset();$('#search').value='';exitSearch()};
-async function loadMetadataView(kind){const endpoints={recent:`/api/v2/recent?${query({scope,limit:100})}`,favorites:`/api/v2/search?${query({scope,favorite:true,limit:100})}`,dashboard:`/api/v2/dashboard?${query({scope})}`};try{const d=await json(endpoints[kind]),rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));items=rows;path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`}}catch(e){toast(e.message,true)}}// Duplicate finder: the scan is server-side because hashing in the browser would
+async function loadMetadataView(kind){if(vaultBrowsePath()){loadVaultSearch({},kind);return}const endpoints={recent:`/api/v2/recent?${query({scope,limit:100})}`,favorites:`/api/v2/search?${query({scope,favorite:true,limit:100})}`,dashboard:`/api/v2/dashboard?${query({scope})}`};try{const d=await json(endpoints[kind]),rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));items=rows;path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`}}catch(e){toast(e.message,true)}}// Duplicate finder: the scan is server-side because hashing in the browser would
 // mean downloading every candidate first.
+async function showVaultDuplicates(){
+ modal(`<h2 id="modalTitle">${esc(t('dup.title'))}</h2><p id="dupStatus" class="muted" role="status">${esc(t('dup.scanning'))}</p><div id="dupList" class="lifecycle-list"></div>`);
+ try{
+  const groups=new Map();
+  for(const entry of items.filter(value=>value.encrypted_vault_item)){
+   const item=vaultMeta?.items?.find(value=>value.id===entry.vault_item_id),meta=vaultNames.get(item?.id);if(!item||!meta)continue;
+   const data=await readVaultPlainFile(item,meta),digest=bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',await data.blob.arrayBuffer())));if(!groups.has(digest))groups.set(digest,[]);groups.get(digest).push({entry,item,meta});
+  }
+  const duplicateGroups=[...groups.values()].filter(group=>group.length>1),status=$('#dupStatus');if(status)status.textContent=duplicateGroups.length?t('dup.summary',duplicateGroups.length,fmt(duplicateGroups.reduce((sum,group)=>sum+(group.length-1)*(group[0].entry.size||0),0))):t('dup.none');
+  $('#dupList').innerHTML=duplicateGroups.map((group,index)=>`<article class="lifecycle-row"><div><b>${esc(group[0].entry.name)}</b><small>${esc(t('dup.copies',group.length))} · ${esc(fmt(group[0].entry.size||0))}</small><small class="muted">${group.map(value=>esc(value.entry.name)).join(' · ')}</small></div><button class="quiet danger" data-vault-dup-group="${index}">${esc(t('dup.keepOldest'))}</button></article>`).join('');
+  $$('[data-vault-dup-group]').forEach(button=>button.onclick=async()=>{const group=duplicateGroups[Number(button.dataset.vaultDupGroup)];if(!group||!confirm(t('dup.confirm',group.length-1)))return;button.disabled=true;for(const value of group.slice().sort((a,b)=>(a.item.created||0)-(b.item.created||0)).slice(1)){try{await request(`/api/v2/vault/items/${encodeURIComponent(value.item.id)}`,{method:'DELETE'});vaultNames.delete(value.item.id)}catch(error){toast(error.message,true);break}}await refreshVault();loadFiles();showVaultDuplicates()});
+ }catch(error){const status=$('#dupStatus');if(status)status.textContent=error.message}
+}
 async function showDuplicates(){
+ if(vaultBrowsePath()){await showVaultDuplicates();return}
  modal(`<h2 id="modalTitle">${esc(t('dup.title'))}</h2><p id="dupStatus" class="muted" role="status">${esc(t('dup.scanning'))}</p><div id="dupList" class="lifecycle-list"></div>`);
  try{
   const d=await json(`/api/v2/files/duplicates?scope=${encodeURIComponent(scope)}`);

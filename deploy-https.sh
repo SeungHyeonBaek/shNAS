@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOMAIN="${NAS_DOMAIN:-shnas.kro.kr}"
+DOMAIN="${NAS_DOMAIN:-shnas.cloud}"
 UPSTREAM="${NAS_UPSTREAM:-127.0.0.1:56531}"
 CONF="/etc/nginx/sites-available/${DOMAIN}"
 ENABLED="/etc/nginx/sites-enabled/${DOMAIN}"

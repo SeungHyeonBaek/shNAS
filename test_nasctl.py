@@ -60,10 +60,10 @@ class RestoreCutoverTests(unittest.TestCase):
     def test_restore_candidate_rejects_escaping_and_symlink_paths(self):
         temporary, root, _ = self.make_roots()
         try:
-            for name in ("/tmp/candidate", "../candidate", ".mynas-restore-candidate/child", "other"):
+            for name in ("/tmp/candidate", "../candidate", ".shnas-restore-candidate/child", "other"):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid-restore-candidate"):
                     nasctl._restore_candidate(root, name)
-            candidate = root.parent / ".mynas-restore-candidate"
+            candidate = root.parent / ".shnas-restore-candidate"
             target = root.parent / "unrelated"
             target.mkdir()
             candidate.symlink_to(target, target_is_directory=True)
@@ -322,7 +322,7 @@ class BackupAndLeaseTests(unittest.TestCase):
         for control in ("galleryToggle", "fileInput", "mediaInput", "mobileUpload",
                         "totpEnroll", "notificationCard"):
             self.assertIn('id="' + control + '"', page)
-        self.assertIn("mynas-shell-v10", worker)
+        self.assertIn("shnas-shell-v14", worker)
     def test_web_push_capability_is_explicitly_unavailable(self):
         self.assertEqual(nasctl.notification_capabilities(), {"webhook": True, "web_push": False})
 
@@ -393,7 +393,7 @@ class BackupAndLeaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid-restore-candidate"):
                 nasctl.restore_backup(target, snapshot, destination, {1: b"a" * 32}, b"k" * 32,
                                       owner="test", process_probe=lambda _: False,
-                                      candidate_name=".mynas-restore-candidate")
+                                      candidate_name=".shnas-restore-candidate")
 
     def test_backup_worker_dispatch_is_fenced(self):
         connection = sqlite3.connect(":memory:"); connection.row_factory = sqlite3.Row
@@ -797,7 +797,7 @@ class MaintenanceFenceTests(unittest.TestCase):
                                 side_effect=RuntimeError("controller-stopped")) as run):
             with self.assertRaisesRegex(RuntimeError, "controller-stopped"):
                 nasctl.maintenance_controller_loop(
-                    "/data/.mynas.db", "/data", "deployment-controller",
+                    "/data/.shnas.db", "/data", "deployment-controller",
                     "/outer/compose.yaml", "outer", poll_seconds=1)
         run.assert_called_once_with(
             connection, "deployment-controller", maintenance=maintenance,
