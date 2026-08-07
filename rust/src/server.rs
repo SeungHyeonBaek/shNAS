@@ -1,4 +1,4 @@
-use crate::{auth, config::Config, control, db, files, mutations, paths, shares, snapshots, uploads, vault};
+use crate::{auth, config::Config, control, db, documents, files, media, mutations, paths, shares, snapshots, uploads, vault};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -14,10 +14,12 @@ use std::{
     fs,
     net::SocketAddr,
     os::unix::fs::DirBuilderExt,
-    path::PathBuf,
+    path::{Path,PathBuf},
     sync::Arc,
 };
 use tokio::fs as tokio_fs;
+use tokio::io::{AsyncReadExt,AsyncSeekExt};
+use tokio_util::io::ReaderStream;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -80,6 +82,7 @@ async fn health()->Response{
     response
 }
 
+async fn guest_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap)->Response{match auth::guest_login(&state.config,peer,&headers){Ok(r)=>r,Err(e)=>{eprintln!("guest login error: {e:#}");auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}}
 async fn login(State(state):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Json<auth::LoginRequest>)->Response{
     auth::login(state.config,connect,headers,body).await
 }
@@ -283,6 +286,27 @@ async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<Str
 
 
 
+
+async fn private_file(path:&Path,label:&str,headers:&HeaderMap,method:&Method,content_type:Option<&str>)->Response{
+    let meta=match std::fs::symlink_metadata(path){Ok(v) if v.is_file()&&!v.file_type().is_symlink()=>v,_=>return StatusCode::NOT_FOUND.into_response()};let size=meta.len();let mut start=0u64;let mut end=size.saturating_sub(1);let mut status=StatusCode::OK;if let Some(raw)=headers.get("range").and_then(|v|v.to_str().ok()){let Some(spec)=raw.strip_prefix("bytes=")else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};let Some((left,right))=spec.split_once('-')else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if !left.is_empty(){let Ok(v)=left.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=v;if !right.is_empty(){let Ok(v)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=v}}else if !right.is_empty(){let Ok(n)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=size.saturating_sub(n)}else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if start>end||start>=size{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=end.min(size.saturating_sub(1));status=StatusCode::PARTIAL_CONTENT}let count=if size==0{0}else{end-start+1};let body=if *method==Method::HEAD{Body::empty()}else{let mut file=match tokio::fs::File::open(path).await{Ok(v)=>v,Err(_)=>return StatusCode::NOT_FOUND.into_response()};if file.seek(std::io::SeekFrom::Start(start)).await.is_err(){return StatusCode::NOT_FOUND.into_response()}Body::from_stream(ReaderStream::new(file.take(count)))};let mut response=Response::new(body);*response.status_mut()=status;auth::apply_common_headers(response.headers_mut());let mime=content_type.map(ToOwned::to_owned).unwrap_or_else(||mime_guess::from_path(label).first_raw().unwrap_or("application/octet-stream").to_owned());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime).unwrap());response.headers_mut().insert("content-length",HeaderValue::from_str(&count.to_string()).unwrap());response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("inline; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());if status==StatusCode::PARTIAL_CONTENT{response.headers_mut().insert("content-range",HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());}response
+}
+
+fn document_error(error:anyhow::Error)->Response{let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"archive-member-missing"=>StatusCode::NOT_FOUND,"unsupported-media"|"invalid-archive"|"archive-member-is-directory"|"archive-encrypted"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"media-too-large"|"archive-member-too-large"|"archive-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"preview-timeout"=>StatusCode::GATEWAY_TIMEOUT,"preview-disabled"|"preview-unavailable"=>StatusCode::SERVICE_UNAVAILABLE,"destination-exists"=>StatusCode::CONFLICT,"quota-exceeded"|"folder-quota-exceeded"|"appliance-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"forbidden"=>StatusCode::FORBIDDEN,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
+async fn cached_private_file(path:&Path,label:&str,etag:&str,content_type:&str,headers:&HeaderMap,method:&Method)->Response{if headers.get("if-none-match").and_then(|v|v.to_str().ok())==Some(etag){let mut r=StatusCode::NOT_MODIFIED.into_response();auth::apply_common_headers(r.headers_mut());r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));return r}let mut r=private_file(path,label,headers,method,Some(content_type)).await;r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));r}
+async fn file_thumbnail(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/thumbnail"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::thumbnail(&state.config,&user,scope,raw).await{Ok((path,label,etag))=>cached_private_file(&path,&label,&etag,"image/jpeg",&headers,&method).await,Err(e)=>document_error(e)}}
+async fn file_document(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/document"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::document(&state.config,&user,scope,raw).await{Ok((path,label,etag,ct))=>cached_private_file(&path,&label,&etag,&ct,&headers,&method).await,Err(e)=>document_error(e)}}
+async fn file_archive_list(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-list"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");match documents::archive_list(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),q.get("inner").map(String::as_str).unwrap_or("")).await{Ok(v)=>auth::v2_ok(v),Err(e)=>document_error(e)}}
+async fn file_archive_member(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-member"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let member=q.get("member").map(String::as_str).unwrap_or("");if member.is_empty(){return auth::v2_error("invalid-archive-member",StatusCode::BAD_REQUEST)}match documents::archive_member(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),member).await{Ok((label,body))=>{let mut r=Response::new(Body::from(body));auth::apply_common_headers(r.headers_mut());let ct=mime_guess::from_path(&label).first_raw().unwrap_or("application/octet-stream");r.headers_mut().insert("content-type",HeaderValue::from_str(ct).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));let disposition=if q.get("download").is_some_and(|v|v=="1"){"attachment"}else{"inline"};r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r},Err(e)=>document_error(e)}}
+async fn file_extract(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/extract"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-extract-dto",StatusCode::BAD_REQUEST)}let scope=field_str(&body,"scope","home");match documents::extract_zip(&state.config,&user,scope,field_str(&body,"path","")){Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>document_error(e)}}
+
+fn media_error(error:anyhow::Error)->Response{let code=error.to_string();let status=match code.as_str(){"feature-disabled"=>StatusCode::FORBIDDEN,"not-found"=>StatusCode::NOT_FOUND,"media-not-ready"=>StatusCode::CONFLICT,"media-result-unavailable"=>StatusCode::CONFLICT,"unsupported-media"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,_=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)}
+async fn media_gallery(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/gallery"){Ok(v)=>v,Err(r)=>return r};let scope=query.get("scope").map(String::as_str).unwrap_or("home");let limit=query.get("limit").and_then(|v|v.parse::<i64>().ok()).unwrap_or(100).clamp(1,200);let cursor=query.get("cursor").map(String::as_str).unwrap_or("");match media::gallery(&state.config,&user,scope,limit,cursor){Ok((items,next))=>auth::v2_ok(json!({"v":1,"items":items,"next_cursor":next})),Err(e)=>media_error(e)}}
+async fn media_asset(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/assets"){Ok(v)=>v,Err(r)=>return r};match media::asset(&state.config,&user,&id){Ok((p,label))=>private_file(&p,&label,&headers,&method,None).await,Err(e)=>media_error(e)}}
+async fn media_derivative_status(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/derivatives"){Ok(v)=>v,Err(r)=>return r};match media::derivative(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>media_error(e)}}
+async fn media_derivative_artifact(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/derivatives/artifact"){Ok(v)=>v,Err(r)=>return r};match media::derivative_artifact(&state.config,&user,&id){Ok(p)=>private_file(&p,"derivative.jpg",&headers,&method,Some("image/jpeg")).await,Err(e)=>media_error(e)}}
+async fn media_index(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/media/index"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1)||body.get("scope").and_then(Value::as_str).is_none()||body.get("path").and_then(Value::as_str).is_none(){return auth::v2_error("invalid-media-dto",StatusCode::BAD_REQUEST)};let scope=body["scope"].as_str().unwrap();let root=match auth::scope_root(&state.config,&user,scope){Ok(v)=>v,Err(_)=>return auth::v2_error("forbidden",StatusCode::FORBIDDEN)};let source=match paths::safe_path(&root,body["path"].as_str().unwrap()){Ok(v)=>v,Err(e)=>return media_error(e)};match media::index(&state.config,&user,scope,&root,&source){Ok((id,kind))=>auth::v2_json(StatusCode::CREATED,json!({"v":1,"id":id,"kind":kind,"indexed":true})),Err(e)=>media_error(e)}}
+async fn media_derivative_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/media/derivatives"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=4)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-media-dto",StatusCode::BAD_REQUEST)};let scope=field_str(&body,"scope","home");let path=field_str(&body,"path","");let preset=field_str(&body,"preset","thumbnail");let root=match auth::scope_root(&state.config,&user,scope){Ok(v)=>v,Err(_)=>return auth::v2_error("forbidden",StatusCode::FORBIDDEN)};match media::queue_derivative(&state.config,&user,scope,&root,path,preset){Ok(id)=>auth::v2_json(StatusCode::ACCEPTED,json!({"v":1,"derivative_id":id,"state":"queued","poll_url":format!("/api/v2/media/derivatives/{id}")})),Err(e)=>media_error(e)}}
+
 fn snapshot_error(error:anyhow::Error)->Response{
     let code=error.to_string();let status=match code.as_str(){
         "snapshot-not-found"|"snapshot-schedule-not-found"|"backup-schedule-not-found"=>StatusCode::NOT_FOUND,
@@ -391,7 +415,7 @@ pub async fn run()->Result<()> {
     let addr=(config.host,config.port);let state=AppState{config};
     let app=Router::new()
         .route("/api/health",get(health))
-        .route("/api/v2/login",post(login)).route("/api/login",post(login))
+        .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
         .route("/api/v2/files/list",get(files_list))
         .route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
@@ -401,6 +425,16 @@ pub async fn run()->Result<()> {
         .route("/api/v2/uploads/resumable/complete",post(resumable_complete))
         .route("/api/v2/uploads/resumable/{id}",get(resumable_status).put(resumable_put).delete(resumable_cancel))
         .route("/api/v2/storage",get(storage)).route("/api/v2/info",get(info)).route("/api/v2/version",get(info)).route("/api/v2/logout",post(logout))
+        .route("/api/v2/files/thumbnail",get(file_thumbnail))
+        .route("/api/v2/files/document",get(file_document))
+        .route("/api/v2/files/archive-list",get(file_archive_list))
+        .route("/api/v2/files/archive-member",get(file_archive_member))
+        .route("/api/v2/files/extract",post(file_extract))
+        .route("/api/v2/media/gallery",get(media_gallery))
+        .route("/api/v2/media/index",post(media_index)).route("/api/v2/media/derivatives",post(media_derivative_create))
+        .route("/api/v2/media/assets/{id}",get(media_asset))
+        .route("/api/v2/media/derivatives/{id}/artifact",get(media_derivative_artifact))
+        .route("/api/v2/media/derivatives/{id}",get(media_derivative_status))
         .route("/api/v2/snapshots",get(snapshots_list).post(snapshot_create))
         .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/schedule",post(snapshot_schedule))
         .route("/api/v2/snapshots/schedule/{id}",delete(snapshot_schedule_delete)).route("/api/v2/snapshots/{id}",delete(snapshot_delete))
