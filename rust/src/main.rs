@@ -11,6 +11,7 @@ mod vault;
 mod snapshots;
 mod media;
 mod documents;
+mod editors;
 mod paths;
 mod server;
 mod webdav;
