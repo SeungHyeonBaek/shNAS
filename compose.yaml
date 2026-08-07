@@ -264,7 +264,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
     volumes:
-      - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data:ro
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/homes:/data/homes:ro
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/data/shared:ro
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.media-artifacts:/data/.media-artifacts:rw

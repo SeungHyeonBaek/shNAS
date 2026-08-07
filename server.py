@@ -5060,12 +5060,12 @@ class Handler(BaseHTTPRequestHandler):
     if u.path=='/':
      body=p.read_bytes()
      for asset in ('app.css','persona4-theme.css','app.js'):
-      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-list-batch1'.encode(),body)
+      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-secperf2'.encode(),body)
      self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
      if self.command!='HEAD': self.wfile.write(body)
      return
     if u.path=='/assets/sw.js':
-     self.send_response(200); self.send_header('Content-Type','application/javascript; charset=utf-8'); self.send_header('Content-Length',str(p.stat().st_size)); self.send_header('Service-Worker-Allowed','/'); self.security(); self.end_headers()
+     self.send_response(200); self.send_header('Content-Type','application/javascript; charset=utf-8'); self.send_header('Content-Length',str(p.stat().st_size)); self.send_header('Service-Worker-Allowed','/'); self.send_header('Cache-Control','no-store, no-cache, must-revalidate'); self.send_header('CDN-Cache-Control','no-store'); self.security(); self.end_headers()
      if self.command!='HEAD': self.wfile.write(p.read_bytes())
      return
     return self.serve_file(p)
