@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="shNAS cloud">
-  <rect width="512" height="512" rx="104" fill="#20211f"/>
   <path d="M114 382 C67 382 30 345 30 299 C30 255 62 218 106 210 C119 130 185 70 264 70 C344 70 409 129 420 207 C466 212 500 250 500 296 C500 339 469 376 427 382" fill="none" stroke="#c9f32b" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M238 269 H190 C166 269 151 282 151 301 C151 320 165 333 188 333 H210 C233 333 248 347 248 366 C248 386 232 399 208 399 H157" fill="none" stroke="#c9f32b" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M291 224 V399 M291 329 C309 306 330 294 353 294 C381 294 398 314 398 343 V399" fill="none" stroke="#c9f32b" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"/>
