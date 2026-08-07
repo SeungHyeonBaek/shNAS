@@ -12,6 +12,7 @@ mod snapshots;
 mod media;
 mod documents;
 mod editors;
+mod pdf_tools;
 mod paths;
 mod server;
 mod webdav;
