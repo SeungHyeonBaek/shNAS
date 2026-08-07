@@ -5026,7 +5026,7 @@ class Handler(BaseHTTPRequestHandler):
     if u.path=='/':
      body=p.read_bytes()
      for asset in ('app.css','persona4-theme.css','app.js'):
-      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-vault-upload2'.encode(),body)
+      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-density-speed1'.encode(),body)
      self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
      if self.command!='HEAD': self.wfile.write(body)
      return
