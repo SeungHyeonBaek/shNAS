@@ -20,6 +20,9 @@ pub struct Config {
     pub totp_keyring: Arc<String>,
     pub totp_active_version: i64,
     pub password_max_age: i64,
+    pub trash_ttl_days: i64,
+    pub version_keep: i64,
+    pub version_ttl_days: i64,
 }
 
 fn env_i64(name: &str, default: i64) -> Result<i64> {
@@ -59,6 +62,9 @@ impl Config {
             totp_keyring: Arc::new(env::var("NAS_TOTP_KEYRING").unwrap_or_default()),
             totp_active_version: env_i64("NAS_TOTP_ACTIVE_KEY_VERSION", 1)?,
             password_max_age: env_i64("NAS_PASSWORD_MAX_AGE", 0)?,
+            trash_ttl_days: env_i64("NAS_TRASH_TTL_DAYS", 30)?,
+            version_keep: env_i64("NAS_VERSION_KEEP", 10)?,
+            version_ttl_days: env_i64("NAS_VERSION_TTL_DAYS", 90)?,
         })
     }
 }

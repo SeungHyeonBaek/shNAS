@@ -199,6 +199,68 @@ def run_contract(py_port, rs_port, uid):
     assert_eq("download accel target", header(p[2], "x-accel-redirect"), header(r[2], "x-accel-redirect"))
     assert_eq("download disposition", header(p[2], "content-disposition"), header(r[2], "content-disposition"))
 
+    # File mutation lifecycle: mkdir -> rename -> copy -> move.
+    common_py={"Cookie":py_cookie,"X-CSRF-Token":py_csrf}
+    common_rs={"Cookie":rs_cookie,"X-CSRF-Token":rs_csrf}
+    operations=[
+        ("mkdir", {"scope":"home","path":"","name":"ParityDir"}, 201),
+        ("rename", {"scope":"home","path":"alpha.txt","name":"renamed.txt"}, 200),
+        ("copy", {"scope":"home","path":"renamed.txt","destination":"ParityDir"}, 201),
+        ("move", {"scope":"home","path":"zeta.bin","destination":"ParityDir"}, 200),
+    ]
+    for action,payload,expected in operations:
+        p=request(py_port,"POST",f"/api/v2/files/{action}",payload,common_py)
+        r=request(rs_port,"POST",f"/api/v2/files/{action}",payload,common_rs)
+        assert_eq(f"mutation {action} python status",p[0],expected)
+        assert_eq(f"mutation {action} status",p[0],r[0])
+        assert_eq(f"mutation {action} dto",strip_dynamic(p[1]),strip_dynamic(r[1]))
+
+    def stable_listing(body):
+        return {"path":body["path"],"items":[{k:v for k,v in item.items() if k not in {"modified","revision"}} for item in body["items"]]}
+    p=request(py_port,"GET","/api/v2/files/list?scope=home&path=",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET","/api/v2/files/list?scope=home&path=",headers={"Cookie":rs_cookie})
+    assert_eq("post mutation list",stable_listing(p[1]),stable_listing(r[1]))
+    p=request(py_port,"GET","/api/v2/files/list?scope=home&path=ParityDir",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET","/api/v2/files/list?scope=home&path=ParityDir",headers={"Cookie":rs_cookie})
+    assert_eq("post mutation nested list",stable_listing(p[1]),stable_listing(r[1]))
+
+    # Trash move and restore use distinct random ids, so compare stable fields and
+    # feed each server its own id on the next request.
+    pdel=request(py_port,"POST","/api/v2/files/delete",{"scope":"home","path":"renamed.txt"},common_py)
+    rdel=request(rs_port,"POST","/api/v2/files/delete",{"scope":"home","path":"renamed.txt"},common_rs)
+    assert_eq("trash move status",pdel[0],rdel[0])
+    py_tid,rs_tid=pdel[1]["trash_id"],rdel[1]["trash_id"]
+    p=request(py_port,"GET","/api/v2/trash?scope=home",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET","/api/v2/trash?scope=home",headers={"Cookie":rs_cookie})
+    def stable_trash(body):
+        return {"retain_days":body["retain_days"],"trash":[{"path":x["path"],"size":x["size"]} for x in body["trash"]]}
+    assert_eq("trash list stable dto",stable_trash(p[1]),stable_trash(r[1]))
+    p=request(py_port,"POST","/api/v2/trash/restore",{"scope":"home","id":py_tid},common_py)
+    r=request(rs_port,"POST","/api/v2/trash/restore",{"scope":"home","id":rs_tid},common_rs)
+    assert_eq("trash restore status",p[0],r[0]);assert_eq("trash restore dto",strip_dynamic(p[1]),strip_dynamic(r[1]))
+
+    # Version capture, remove original, restore version, then purge the old trash payload.
+    pvc=request(py_port,"POST","/api/v2/versions/capture",{"scope":"home","path":"renamed.txt"},common_py)
+    rvc=request(rs_port,"POST","/api/v2/versions/capture",{"scope":"home","path":"renamed.txt"},common_rs)
+    assert_eq("version capture status",pvc[0],rvc[0])
+    py_vid,rs_vid=pvc[1]["id"],rvc[1]["id"]
+    p=request(py_port,"GET","/api/v2/versions?scope=home",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET","/api/v2/versions?scope=home",headers={"Cookie":rs_cookie})
+    def stable_versions(body):return [{"path":x["path"],"size":x["size"]} for x in body["versions"]]
+    assert_eq("versions stable dto",stable_versions(p[1]),stable_versions(r[1]))
+    pdel=request(py_port,"POST","/api/v2/files/delete",{"scope":"home","path":"renamed.txt"},common_py)
+    rdel=request(rs_port,"POST","/api/v2/files/delete",{"scope":"home","path":"renamed.txt"},common_rs)
+    py_tid2,rs_tid2=pdel[1]["trash_id"],rdel[1]["trash_id"]
+    p=request(py_port,"POST","/api/v2/versions/restore",{"scope":"home","id":py_vid},common_py)
+    r=request(rs_port,"POST","/api/v2/versions/restore",{"scope":"home","id":rs_vid},common_rs)
+    assert_eq("version restore status",p[0],r[0]);assert_eq("version restore dto",strip_dynamic(p[1]),strip_dynamic(r[1]))
+    p=request(py_port,"DELETE",f"/api/v2/trash/{py_tid2}?scope=home",headers=common_py)
+    r=request(rs_port,"DELETE",f"/api/v2/trash/{rs_tid2}?scope=home",headers=common_rs)
+    assert_eq("trash purge one status",p[0],r[0]);assert_eq("trash purge one dto",strip_dynamic(p[1]),strip_dynamic(r[1]))
+    p=request(py_port,"GET","/api/v2/files/list?scope=home&path=",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET","/api/v2/files/list?scope=home&path=",headers={"Cookie":rs_cookie})
+    assert_eq("post lifecycle list",stable_listing(p[1]),stable_listing(r[1]))
+
     # CSRF and logout semantics.
     p = request(py_port, "POST", "/api/v2/logout", {}, {"Cookie":py_cookie,"X-CSRF-Token":"bad"})
     r = request(rs_port, "POST", "/api/v2/logout", {}, {"Cookie":rs_cookie,"X-CSRF-Token":"bad"})
