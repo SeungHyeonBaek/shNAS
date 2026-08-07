@@ -719,6 +719,61 @@ class HttpSurfaceTests(ServerTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(me["capabilities"], {"v": 1, "capabilities": {
             "media": True, "resumable_upload": False, "notifications": True, "totp": True}})
+    def test_vault_parts_resume_out_of_order_and_complete_from_staging(self):
+        cookie, csrf = self.login()
+        auth = {"Cookie": cookie, "X-CSRF-Token": csrf}
+        b64 = lambda value: base64.b64encode(value).decode()
+        status, vault, _ = self.request(
+            "POST", "/api/v2/vault",
+            {"v": 1, "name": "Resume test", "salt": b64(b"s" * 16),
+             "iterations": server.VAULT_MIN_ITERATIONS, "crypto_version": 2,
+             "check_nonce": b64(b"n" * 12), "check_ciphertext": b64(b"c" * 16),
+             "key_nonce": b64(b"k" * 12), "key_ciphertext": b64(b"w" * 48)}, auth)
+        self.assertEqual(status, 201)
+        chunk_size = 1024 * 1024
+        plaintext_size = chunk_size + 37
+        item_id = "vaultresumeitem1234567890"
+        name_nonce = b64(b"m" * 12)
+        name_ciphertext = b64(b"d" * 32)
+        status, created, _ = self.request(
+            "POST", "/api/v2/vault/items",
+            {"v": 1, "id": item_id, "vault_id": vault["id"], "name_nonce": name_nonce,
+             "name_ciphertext": name_ciphertext, "plaintext_size": plaintext_size,
+             "chunk_size": chunk_size, "chunk_count": 2}, auth)
+        self.assertEqual(status, 201)
+        parts = [b"A" * (chunk_size + server.VAULT_CHUNK_OVERHEAD),
+                 b"B" * (37 + server.VAULT_CHUNK_OVERHEAD)]
+
+        def put_part(index):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port)
+            payload = parts[index]
+            conn.request("PUT", f"/api/v2/vault/items/{item_id}?part={index}", payload, {
+                **auth, "Content-Type": "application/octet-stream",
+                "Content-Length": str(len(payload)),
+                "X-SHNAS-Vault-Part-SHA256": hashlib.sha256(payload).hexdigest(),
+            })
+            response = conn.getresponse(); body = json.loads(response.read()); conn.close()
+            return response.status, body
+
+        status, _ = put_part(1)
+        self.assertEqual(status, 200)
+        status, current, _ = self.request("GET", f"/api/v2/vault/items/{item_id}/upload-status", None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(current["received_parts"], [1])
+        self.assertEqual(current["name_nonce"], name_nonce)
+        self.assertEqual(current["name_ciphertext"], name_ciphertext)
+        status, _ = put_part(0)
+        self.assertEqual(status, 200)
+        status, current, _ = self.request("GET", f"/api/v2/vault/items/{item_id}/upload-status", None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(current["received_parts"], [0, 1])
+        status, completed, _ = self.request("POST", f"/api/v2/vault/items/{item_id}/complete", {"v": 1}, auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(completed["state"], "complete")
+        status, payload, _ = self.request_bytes("GET", f"/api/v2/vault/items/{item_id}", {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, parts[0] + parts[1])
+
     def test_migrated_resumable_status_is_owner_scoped_and_cache_private(self):
         cookie, csrf = self.login()
         c = server.db()

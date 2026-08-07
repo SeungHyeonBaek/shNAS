@@ -6,12 +6,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 
 ROOT=Path(os.environ.get('NAS_ROOT','./data')).resolve(); HOST=os.environ.get('NAS_HOST','0.0.0.0'); PORT=int(os.environ.get('NAS_PORT','8080'))
-MAX_UPLOAD=int(os.environ.get('NAS_MAX_UPLOAD',str(10*1024**3))); SESSION_TTL=int(os.environ.get('NAS_SESSION_TTL','43200')); DEVICE_TRUST_TTL=max(86400,int(os.environ.get('NAS_DEVICE_TRUST_TTL',str(10*365*86400)))); STATIC=Path(__file__).with_name('web')
+MAX_UPLOAD=int(os.environ.get('NAS_MAX_UPLOAD',str(10*1024**3))); SESSION_TTL=int(os.environ.get('NAS_SESSION_TTL','43200')); DEVICE_TRUST_TTL=max(86400,int(os.environ.get('NAS_DEVICE_TRUST_TTL',str(90*86400)))); STATIC=Path(__file__).with_name('web')
 VENDOR_SUFFIXES={'.mjs','.js','.css','.bcmap','.pfb','.ttf','.woff2','.map','.wasm',
                  '.html','.webmanifest','.png','.svg','.jpg','.jpeg','.md','.ico'}
-DB=Path(os.environ.get('NAS_DB',str(ROOT/'.shnas.db'))); SECRET=os.environ.get('NAS_SECRET','dev-secret-change-me').encode(); FAILED={}; FAILED_LOCK=__import__('threading').Lock()
+DB=Path(os.environ.get('NAS_DB',str(ROOT/'.shnas.db'))); _SECRET_VALUE=os.environ.get('NAS_SECRET','');
+if _SECRET_VALUE=='dev-secret-change-me': raise RuntimeError('insecure-nas-secret');
+SECRET=(_SECRET_VALUE or secrets.token_urlsafe(48)).encode(); FAILED={}; FAILED_LOCK=__import__('threading').Lock()
 SHARE_FAILED={}; SHARE_FAILED_LOCK=__import__('threading').Lock(); SHARE_RATE_LIMIT=int(os.environ.get('NAS_SHARE_RATE_LIMIT','5')); SHARE_FAILED_MAX_KEYS=max(1,int(os.environ.get('NAS_SHARE_RATE_MAX_KEYS','10000')))
-LEGACY_USER=os.environ.get('NAS_USER','admin'); LEGACY_PASSWORD=os.environ.get('NAS_PASSWORD','change-me'); BOOTSTRAP_TOKEN=os.environ.get('NAS_BOOTSTRAP_TOKEN','')
+LEGACY_USER=os.environ.get('NAS_USER','admin'); LEGACY_PASSWORD=os.environ.get('NAS_PASSWORD') or secrets.token_urlsafe(32); BOOTSTRAP_TOKEN=os.environ.get('NAS_BOOTSTRAP_TOKEN','')
 RATE_WINDOW=int(os.environ.get('NAS_LOGIN_RATE_WINDOW','300')); RATE_LIMIT=int(os.environ.get('NAS_LOGIN_RATE_LIMIT','5')); FAILED_MAX_KEYS=max(1,int(os.environ.get('NAS_LOGIN_RATE_MAX_KEYS','10000')))
 os.umask(0o007)
 # Alpine ships a thin mime.types, so office and Korean document formats resolve to
@@ -3074,6 +3076,33 @@ def vault_part_path(user_id, vault_id, item_id, index, create=False):
  target=parts/(str(index)+'.part')
  if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
  return target
+def vault_staging_path(user_id, vault_id, item_id, create=False):
+ parts=vault_parts_root(user_id,vault_id,item_id,create=create)
+ target=parts/'payload.bin'
+ if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
+ return target
+def vault_part_marker_path(user_id, vault_id, item_id, index, create=False):
+ if not isinstance(index,int) or index<0: raise ValueError('invalid-vault-part')
+ parts=vault_parts_root(user_id,vault_id,item_id,create=create)
+ target=parts/(str(index)+'.ok')
+ if target.exists() and target.is_symlink(): raise ValueError('vault-storage-invalid')
+ return target
+def vault_part_offset(row,index):
+ if not isinstance(index,int) or index<0 or index>=int(row['chunk_count']): raise ValueError('invalid-vault-part')
+ return index*(int(row['chunk_size'])+VAULT_CHUNK_OVERHEAD)
+def vault_ensure_staging(user_id,vault_id,item_id,expected):
+ parts=vault_parts_root(user_id,vault_id,item_id,create=True);staging=vault_staging_path(user_id,vault_id,item_id,create=True);lock=parts/'.payload.lock'
+ lock_fd=os.open(lock,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+ try:
+  fcntl.flock(lock_fd,fcntl.LOCK_EX)
+  if not staging.exists():
+   fd=os.open(staging,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+   try:os.ftruncate(fd,expected);os.fsync(fd)
+   finally:os.close(fd)
+  if staging.is_symlink() or not staging.is_file() or staging.stat().st_size!=expected:raise ValueError('vault-storage-invalid')
+  return staging
+ finally:
+  fcntl.flock(lock_fd,fcntl.LOCK_UN);os.close(lock_fd)
 def vault_file_sha256(path):
  digest=hashlib.sha256()
  with path.open('rb') as handle:
@@ -4585,7 +4614,11 @@ class Handler(BaseHTTPRequestHandler):
    "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval' blob:; "
    "worker-src 'self' blob:; connect-src 'self' blob:; frame-src 'self' blob:; "
    "font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
- def security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+ def security(self):
+  self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer')
+  self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=(), payment=(), usb=()')
+  if self.headers.get('X-Forwarded-Proto','').lower()=='https': self.send_header('Strict-Transport-Security','max-age=31536000')
+  self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self'; script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'")
  def concept_security(self): self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
  def persona_security(self):
   self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Frame-Options','DENY'); self.send_header('Referrer-Policy','no-referrer')
@@ -5026,7 +5059,7 @@ class Handler(BaseHTTPRequestHandler):
     if u.path=='/':
      body=p.read_bytes()
      for asset in ('app.css','persona4-theme.css','app.js'):
-      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-density-speed1'.encode(),body)
+      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-vault-resume2'.encode(),body)
      self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
      if self.command!='HEAD': self.wfile.write(body)
      return
@@ -5089,6 +5122,33 @@ class Handler(BaseHTTPRequestHandler):
     if not x:return
     if is_guest(x):return self.error2('forbidden',403)
     return self.json({'v':1,**vault_listing(x)},v2=True)
+   upload_status_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/upload-status',u.path)
+   if upload_status_match:
+    x=self.user(v2=True,files=True)
+    if not x:return
+    if is_guest(x):return self.error2('forbidden',403)
+    ident=upload_status_match.group(1); c=db()
+    try: row=c.execute("SELECT * FROM encrypted_vault_items WHERE id=? AND user_id=?",(ident,x['id'])).fetchone()
+    finally:c.close()
+    if not row:return self.error2('vault-item-not-found',404)
+    try:
+     vault_id=row['vault_id'] or row['user_id']; received=[]
+     if row['state']=='complete':received=list(range(int(row['chunk_count'])))
+     else:
+      expected_total=vault_expected_ciphertext(int(row['plaintext_size']),int(row['chunk_size']),int(row['chunk_count']))
+      staging=vault_staging_path(x['id'],vault_id,ident,create=True)
+      staging_ok=staging.is_file() and not staging.is_symlink() and staging.stat().st_size==expected_total
+      for index in range(int(row['chunk_count'])):
+       marker=vault_part_marker_path(x['id'],vault_id,ident,index);legacy=vault_part_path(x['id'],vault_id,ident,index)
+       if staging_ok and marker.is_file() and not marker.is_symlink():received.append(index)
+       elif legacy.is_file() and not legacy.is_symlink() and legacy.stat().st_size==vault_part_size(row,index):received.append(index)
+    except (OSError,ValueError):return self.error2('vault-storage-invalid',500)
+    expires=int(row['expires'])
+    if row['state']=='uploading' and expires<=int(time.time()):return self.error2('vault-item-expired',409)
+    return self.json({'v':1,'id':ident,'vault_id':vault_id,'state':row['state'],'plaintext_size':int(row['plaintext_size']),
+                      'chunk_size':int(row['chunk_size']),'chunk_count':int(row['chunk_count']),'received_parts':received,
+                      'name_nonce':vault_b64(row['name_nonce']),'name_ciphertext':vault_b64(row['name_ciphertext']),
+                      'ciphertext_size':int(row['ciphertext_size']),'expires':expires},v2=True)
    thumbnail_match=re.fullmatch(r'/api/v2/vault/items/([A-Za-z0-9_-]{20,128})/thumbnail',u.path)
    if thumbnail_match:
     x=self.user(v2=True,files=True)
@@ -5708,6 +5768,14 @@ class Handler(BaseHTTPRequestHandler):
                 (ident,x['id'],vault_id,name_nonce,name_ciphertext,int(d['plaintext_size']),int(d['chunk_size']),int(d['chunk_count']),0,ident+'.bin','uploading',reservation,now,now,expires))
       c.commit()
      finally:c.close()
+     try:vault_ensure_staging(x['id'],vault_id,ident,expected)
+     except (OSError,ValueError):
+      c=db()
+      try:c.execute('DELETE FROM encrypted_vault_items WHERE id=? AND user_id=?',(ident,x['id']));c.commit()
+      finally:c.close()
+      try:vault_secure_remove_tree(vault_parts_root(x['id'],vault_id,ident))
+      except (OSError,ValueError):pass
+      raise
     except sqlite3.IntegrityError:
      release_quota(reservation); return self.error2('vault-item-conflict',409)
     except (OSError,ValueError):
@@ -5733,25 +5801,37 @@ class Handler(BaseHTTPRequestHandler):
      vault_id=row['vault_id'] or row['user_id']; root=vault_root(x['id'],vault_id); parts=vault_parts_root(x['id'],vault_id,ident)
      expected=vault_expected_ciphertext(int(row['plaintext_size']),int(row['chunk_size']),int(row['chunk_count']))
     except (OSError,ValueError):return self.error2('vault-storage-invalid',500)
-    total=0; temp=parts/('.complete-'+secrets.token_urlsafe(12)+'.bin'); target=vault_storage_path(x['id'],vault_id,row['storage'])
+    target=vault_storage_path(x['id'],vault_id,row['storage']);staging=vault_staging_path(x['id'],vault_id,ident,create=True)
     try:
-     with temp.open('xb') as output:
+     marker_paths=[vault_part_marker_path(x['id'],vault_id,ident,index) for index in range(int(row['chunk_count']))]
+     has_markers=any(marker.exists() for marker in marker_paths)
+     if not staging.exists() and has_markers:return self.error2('vault-storage-invalid',500)
+     staging=vault_ensure_staging(x['id'],vault_id,ident,expected)
+     fd=os.open(staging,os.O_RDWR|os.O_NOFOLLOW)
+     try:
       for index in range(int(row['chunk_count'])):
-       part=vault_part_path(x['id'],vault_id,ident,index)
-       size=vault_part_size(row,index)
-       if not part.is_file() or part.is_symlink() or part.stat().st_size!=size:return self.error2('vault-item-incomplete',409)
-       with part.open('rb') as source:
+       marker=marker_paths[index]
+       if marker.is_file() and not marker.is_symlink():
+        try: marker_hash=marker.read_text().strip().lower()
+        except OSError:return self.error2('vault-storage-invalid',500)
+        if not re.fullmatch(r'[0-9a-f]{64}',marker_hash):return self.error2('vault-storage-invalid',500)
+        continue
+       legacy=vault_part_path(x['id'],vault_id,ident,index);size=vault_part_size(row,index)
+       if not legacy.is_file() or legacy.is_symlink() or legacy.stat().st_size!=size:return self.error2('vault-item-incomplete',409)
+       offset=vault_part_offset(row,index);written_total=0
+       with legacy.open('rb') as source:
         while True:
          block=source.read(1024*1024)
          if not block:break
-         output.write(block); total+=len(block)
-      if total!=expected:return self.error2('vault-item-incomplete',409)
-      output.flush();os.fsync(output.fileno())
-     rename_noreplace(temp,target);temp=None
+         written=os.pwrite(fd,block,offset+written_total)
+         if written!=len(block):raise OSError('vault-publish-short-write')
+         written_total+=written
+       if written_total!=size:return self.error2('vault-item-incomplete',409)
+      os.fsync(fd)
+     finally:os.close(fd)
+     rename_noreplace(staging,target);staging=None
     except FileExistsError:return self.error2('vault-item-conflict',409)
     except (OSError,ValueError) as error:return self.error2(str(error) or 'vault-publish-failed',500)
-    finally:
-     if temp is not None:temp.unlink(missing_ok=True)
     c=db(); changed=False
     try:
      c.execute('BEGIN IMMEDIATE')
@@ -6630,38 +6710,54 @@ class Handler(BaseHTTPRequestHandler):
    if not row:return self.error2('vault-item-not-found',404)
    if row['state']!='uploading':return self.error2('vault-item-not-uploading',409)
    try:
-    vault_id=row['vault_id'] or row['user_id']; expected=vault_part_size(row,index); parts=vault_parts_root(x['id'],vault_id,ident,create=True);target=vault_part_path(x['id'],vault_id,ident,index)
+    vault_id=row['vault_id'] or row['user_id']; expected=vault_part_size(row,index); expected_total=vault_expected_ciphertext(int(row['plaintext_size']),int(row['chunk_size']),int(row['chunk_count'])); parts=vault_parts_root(x['id'],vault_id,ident,create=True)
+    legacy=vault_part_path(x['id'],vault_id,ident,index,create=True); marker=vault_part_marker_path(x['id'],vault_id,ident,index,create=True); staging=vault_staging_path(x['id'],vault_id,ident,create=True)
    except (OSError,ValueError) as error:return self.error2(str(error) or 'vault-storage-invalid',500)
    try:n=int(self.headers.get('Content-Length','-1'))
    except ValueError:n=-1
    if n!=expected:return self.error2('invalid-vault-part-size',400,details={'expected':expected})
    supplied=self.headers.get('X-SHNAS-Vault-Part-SHA256','').strip().lower()
    if supplied and not re.fullmatch(r'[0-9a-f]{64}',supplied):return self.error2('invalid-vault-part-hash',400)
-   if target.exists():
-    if target.is_symlink() or not target.is_file() or target.stat().st_size!=expected:return self.error2('vault-part-conflict',409)
-    if supplied and vault_file_sha256(target)!=supplied:return self.error2('vault-part-conflict',409)
+   if marker.exists():
+    if marker.is_symlink() or not marker.is_file():return self.error2('vault-part-conflict',409)
+    try: stored=marker.read_text().strip().lower()
+    except OSError:return self.error2('vault-storage-invalid',500)
+    if not re.fullmatch(r'[0-9a-f]{64}',stored) or (supplied and not hmac.compare_digest(stored,supplied)):return self.error2('vault-part-conflict',409)
     return self.json({'v':1,'id':ident,'part':index,'size':expected,'already_present':True},v2=True)
-   temp=parts/('.part-'+str(index)+'-'+secrets.token_urlsafe(12)+'.tmp'); digest=hashlib.sha256(); left=n
+   if legacy.exists():
+    if legacy.is_symlink() or not legacy.is_file() or legacy.stat().st_size!=expected:return self.error2('vault-part-conflict',409)
+    if supplied and vault_file_sha256(legacy)!=supplied:return self.error2('vault-part-conflict',409)
+    return self.json({'v':1,'id':ident,'part':index,'size':expected,'already_present':True},v2=True)
+   try:staging=vault_ensure_staging(x['id'],vault_id,ident,expected_total)
+   except (OSError,ValueError):return self.error2('vault-storage-invalid',500)
+   lock_path=parts/('.'+str(index)+'.lock');lock_fd=os.open(lock_path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
    try:
-    with temp.open('xb') as output:
+    try:fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:return self.error2('vault-part-busy',409)
+    marker_tmp=parts/('.'+str(index)+'-'+secrets.token_urlsafe(8)+'.ok.tmp');digest=hashlib.sha256();left=n;fd=None;marker_fd=None
+    try:
+     fd=os.open(staging,os.O_RDWR|os.O_NOFOLLOW)
+     offset=vault_part_offset(row,index);written_total=0
      while left:
       block=self.rfile.read(min(left,1024*1024))
       if not block:raise OSError('vault-upload-disconnected')
-      output.write(block);digest.update(block);left-=len(block)
-     output.flush();os.fsync(output.fileno())
-    if supplied and not hmac.compare_digest(digest.hexdigest(),supplied):return self.error2('vault-part-hash-mismatch',409)
-    try:rename_noreplace(temp,target)
-    except FileExistsError:
-     if target.is_file() and not target.is_symlink() and target.stat().st_size==expected:return self.json({'v':1,'id':ident,'part':index,'size':expected,'already_present':True},v2=True)
-     return self.error2('vault-part-conflict',409)
-    temp=None
-    c=db()
-    now=int(time.time())
-    try:c.execute('UPDATE encrypted_vault_items SET updated=?,expires=? WHERE id=? AND user_id=? AND state=\'uploading\'',(now,now+86400,ident,x['id']));c.commit()
-    finally:c.close()
-    return self.json({'v':1,'id':ident,'part':index,'size':expected},v2=True)
+      written=os.pwrite(fd,block,offset+written_total)
+      if written!=len(block):raise OSError('vault-upload-short-write')
+      digest.update(block);written_total+=written;left-=written
+     os.fsync(fd);hexdigest=digest.hexdigest()
+     if supplied and not hmac.compare_digest(hexdigest,supplied):return self.error2('vault-part-hash-mismatch',409)
+     marker_fd=os.open(marker_tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);os.write(marker_fd,hexdigest.encode('ascii'));os.fsync(marker_fd);os.close(marker_fd);marker_fd=None
+     os.replace(marker_tmp,marker)
+     c=db();now=int(time.time())
+     try:c.execute("UPDATE encrypted_vault_items SET updated=?,expires=? WHERE id=? AND user_id=? AND state='uploading'",(now,now+86400,ident,x['id']));c.commit()
+     finally:c.close()
+     return self.json({'v':1,'id':ident,'part':index,'size':expected},v2=True)
+    finally:
+     if fd is not None:os.close(fd)
+     if marker_fd is not None:os.close(marker_fd)
+     marker_tmp.unlink(missing_ok=True)
    finally:
-    if temp is not None:temp.unlink(missing_ok=True)
+    fcntl.flock(lock_fd,fcntl.LOCK_UN);os.close(lock_fd)
   tmp=None; reservation=None
   try:
    if u.path.startswith('/api/v2/uploads/resumable/'):
