@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="shNAS">
- <rect width="192" height="192" rx="36" fill="#252621"/>
- <path d="M45 55h102v24H72v14h75v44H45v-24h75v-14H45z" fill="#c7e36b"/>
- <circle cx="151" cy="55" r="8" fill="#f3c84b"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="shNAS cloud">
+ <rect width="512" height="512" rx="112" fill="#c9f32b"/>
+ <path d="M121 340h-9c-45 0-80-35-80-79 0-39 29-72 68-78 15-67 73-115 142-115 74 0 136 55 145 128 50 3 89 44 89 94 0 32-16 61-42 78" fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M150 276c0-24 18-40 47-40h43c16 0 27 9 27 22s-11 22-27 22h-43c-13 0-21 7-21 17 0 11 8 18 21 18h48" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M291 191v126m0-52c15-20 34-30 55-30 30 0 48 18 48 49v33" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

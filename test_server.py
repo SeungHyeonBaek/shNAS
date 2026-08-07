@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from unittest import mock
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -834,6 +835,92 @@ class HttpSurfaceTests(ServerTestCase):
         self.assertEqual(status, 200)
         self.assertEqual({key: chunk[key] for key in ("v", "id", "received_bytes", "total_bytes", "state", "expires")},
                          {key: current[key] for key in ("v", "id", "received_bytes", "total_bytes", "state", "expires")})
+    def test_parallel_resumable_accepts_out_of_order_parts_and_completes(self):
+        cookie, csrf = self.login()
+        c = server.db()
+        c.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")
+        c.commit(); c.close()
+        auth = {"Cookie": cookie, "X-CSRF-Token": csrf}
+        part_size = server.UPLOAD_PART_MIN
+        total = part_size * 2 + 17
+        status, created, _ = self.request(
+            "POST", "/api/v2/uploads/resumable",
+            {"v": 1, "scope": "home", "path": "", "name": "parallel.bin",
+             "total_bytes": total, "part_size": part_size}, auth)
+        self.assertEqual(status, 201)
+        self.assertEqual(set(created), {"request_id", "v", "id", "expires", "upload_url"})
+        payloads = [b"A" * part_size, b"B" * part_size, b"C" * 17]
+
+        def put_part(index):
+            start = index * part_size
+            payload = payloads[index]
+            conn = http.client.HTTPConnection("127.0.0.1", self.port)
+            conn.request("PUT", f"{created['upload_url']}?part={index}", payload, {
+                **auth, "Content-Type": "application/octet-stream",
+                "Content-Length": str(len(payload)),
+                "Content-Range": f"bytes {start}-{start + len(payload) - 1}/{total}",
+            })
+            response = conn.getresponse(); body = json.loads(response.read()); conn.close()
+            return response.status, body
+
+        self.assertEqual(put_part(2)[0], 200)
+        self.assertEqual(put_part(0)[0], 200)
+        status, current, _ = self.request(
+            "GET", created["upload_url"] + "?parts=1", None, {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(current["part_size"], part_size)
+        self.assertEqual(current["received_parts"], [0, 2])
+        self.assertEqual(current["received_bytes"], part_size + 17)
+        self.assertEqual(put_part(2)[0], 200)
+        status, duplicate, _ = self.request(
+            "GET", created["upload_url"] + "?parts=1", None, {"Cookie": cookie})
+        self.assertEqual(duplicate["received_bytes"], part_size + 17)
+        self.assertEqual(put_part(1)[0], 200)
+        status, completed, _ = self.request(
+            "POST", "/api/v2/uploads/resumable/complete", {"v": 1, "id": created["id"]}, auth)
+        self.assertEqual(status, 201)
+        self.assertEqual(completed["state"], "complete")
+        target = server.home_root(self._owner_id()) / completed["path"]
+        self.assertEqual(target.read_bytes(), b"".join(payloads))
+
+    def test_authenticated_file_download_uses_internal_accel_redirect(self):
+        cookie, _ = self.login()
+        root = server.home_root(self._owner_id())
+        target = root / "accelerated 한글.txt"
+        target.write_bytes(b"accelerated")
+        status, body, headers = self.request_bytes(
+            "GET", "/api/v2/files/download?scope=home&path=" +
+            urllib.parse.quote("accelerated 한글.txt"), {"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"")
+        headers = {key.lower(): value for key, value in headers}
+        self.assertTrue(headers["x-accel-redirect"].startswith("/__shnas_data__/homes/"))
+        self.assertIn("accelerated%20%ED%95%9C%EA%B8%80.txt", headers["x-accel-redirect"])
+        self.assertEqual(headers["accept-ranges"], "bytes")
+        self.assertIn("attachment", headers["content-disposition"])
+
+    def test_paged_file_listing_uses_cursor_without_duplicates(self):
+        cookie, _ = self.login()
+        root = server.home_root(self._owner_id())
+        for index in range(650):
+            (root / f"file-{index:04d}.txt").write_text(str(index))
+        cursor = ""; paths = []
+        for expected_page in (300, 300, 50):
+            suffix = f"&cursor={cursor}" if cursor else ""
+            status, page, _ = self.request(
+                "GET", f"/api/v2/files/list?scope=home&path=&paged=1&limit=300{suffix}",
+                None, {"Cookie": cookie})
+            self.assertEqual(status, 200)
+            self.assertEqual(len(page["items"]), expected_page)
+            self.assertEqual(page["total"], 650)
+            paths.extend(item["path"] for item in page["items"])
+            cursor = page["next_cursor"]
+        self.assertEqual(cursor, "")
+        self.assertEqual(len(paths), 650)
+        self.assertEqual(len(set(paths)), 650)
+        self.assertEqual(paths[0], "file-0000.txt")
+        self.assertEqual(paths[-1], "file-0649.txt")
+
     def test_zero_byte_resumable_uses_exact_versioned_dtos(self):
         cookie, csrf = self.login()
         c = server.db()
@@ -1223,7 +1310,7 @@ class PreparationMigrationTests(ServerTestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(errors, [])
-        self.assertEqual(versions, [45, 45])
+        self.assertEqual(versions, [46, 46])
     def test_notification_migration_preserves_legacy_id_and_live_lease(self):
         server.initialize()
         c = server.db()
