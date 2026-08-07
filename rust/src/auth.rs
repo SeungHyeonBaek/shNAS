@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, net::{IpAddr, SocketAddr}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, fs, net::{IpAddr, SocketAddr}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 use subtle::ConstantTimeEq;
 
 static FAILED: Lazy<Mutex<HashMap<String, Vec<i64>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
@@ -212,6 +212,16 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);
     response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);
     Ok(response)
+}
+
+
+pub fn guest_login(config:&Config,peer:SocketAddr,headers:&HeaderMap)->Result<Response>{
+    let timestamp=now();let ip=remote_ip(peer,headers,config);let key=format!("{}\\0guest",ip);if throttled(&key,timestamp){return Ok(v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS))}
+    let mut conn=db::open(&config.db)?;let enabled=conn.query_row("SELECT value FROM settings WHERE name='guest_access'",[],|r|r.get::<_,String>(0)).optional()?.is_some_and(|v|v=="1");if !enabled{return Ok(v2_error("guest-access-disabled",StatusCode::FORBIDDEN))}
+    let mut user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username='guest'",[],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
+    if user.is_none(){let id=uuid::Uuid::new_v4().to_string();let pw=security::random_token(32);conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;fs::create_dir_all(config.root.join("homes").join(&id))?;user=Some(conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE id=?",params![id],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?}))?)}
+    let user=user.unwrap();let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let ua=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua)?;let(sid,csrf)=make_session(config,&user,false,&device)?;audit(&conn,Some(&user.id),"login.guest",&ip.to_string())?;clear_failed(&key);
+    let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"request_id":hex::encode(rand::random::<[u8;8]>()),"v":1,"csrf":csrf,"user":user.username,"guest":true}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_session={sid}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
 }
 
 pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:bool,path:&str)->Result<SessionUser,Response>{

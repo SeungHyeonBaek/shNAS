@@ -9,6 +9,8 @@ mod shares;
 mod control;
 mod vault;
 mod snapshots;
+mod media;
+mod documents;
 mod paths;
 mod server;
 mod webdav;
@@ -25,8 +27,11 @@ async fn main() -> Result<()> {
         "server" => server::run().await,
         "webdav" => webdav::run().await,
         "notification-worker" => workers::run_notification().await,
+        "notification-worker-once" => workers::run_notification_once().await,
         "archive-dedup-worker" => workers::run_archive_dedup().await,
+        "archive-dedup-worker-once" => workers::run_archive_once().await,
         "media-worker" => workers::run_media().await,
+        "media-worker-once" => workers::run_media_once().await,
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "sync" => sync_client::run(args.collect()).await,
         "docrender" => docrender::run().await,
