@@ -1,11 +1,11 @@
-use crate::{auth, config::Config, db, files, mutations, paths};
+use crate::{auth, config::Config, db, files, mutations, paths, uploads};
 use anyhow::{Context, Result};
 use axum::{
     body::Body,
     extract::{ConnectInfo, Path as AxumPath, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -45,6 +45,26 @@ fn api_error(error:anyhow::Error)->Response{
         "scope-root-mutation-forbidden"=>(StatusCode::BAD_REQUEST,"scope-root-mutation-forbidden"),
         "symlink-copy-forbidden"|"symlink-mutation-forbidden"=>(StatusCode::BAD_REQUEST,"invalid-path"),
         "version-file-required"=>(StatusCode::BAD_REQUEST,"version-file-required"),
+        "feature-disabled"=>(StatusCode::FORBIDDEN,"feature-disabled"),
+        "upload-session-not-found"=>(StatusCode::NOT_FOUND,"upload-session-not-found"),
+        "upload-session-not-ready"=>(StatusCode::CONFLICT,"upload-session-not-ready"),
+        "invalid-resumable-dto"=>(StatusCode::BAD_REQUEST,"invalid-resumable-dto"),
+        "invalid-upload-part-size"=>(StatusCode::BAD_REQUEST,"invalid-upload-part-size"),
+        "invalid-shared-ttl"=>(StatusCode::BAD_REQUEST,"invalid-shared-ttl"),
+        "idempotency-conflict"=>(StatusCode::CONFLICT,"idempotency-conflict"),
+        "upload-destination-busy"=>(StatusCode::CONFLICT,"upload-destination-busy"),
+        "invalid-content-range"|"invalid-content-length"=>(StatusCode::BAD_REQUEST,"invalid-content-range"),
+        "content-range-conflict"=>(StatusCode::CONFLICT,"invalid-content-range"),
+        "parallel-upload-disabled"=>(StatusCode::CONFLICT,"parallel-upload-disabled"),
+        "invalid-upload-part"=>(StatusCode::BAD_REQUEST,"invalid-upload-part"),
+        "upload-part-busy"=>(StatusCode::CONFLICT,"upload-part-busy"),
+        "upload-lease-conflict"=>(StatusCode::CONFLICT,"upload-lease-conflict"),
+        "upload-offset-conflict"=>(StatusCode::CONFLICT,"upload-offset-conflict"),
+        "incomplete-upload"=>(StatusCode::CONFLICT,"incomplete-upload"),
+        "upload-destination-contended"=>(StatusCode::CONFLICT,"upload-destination-contended"),
+        "upload-state-conflict"=>(StatusCode::CONFLICT,"upload-state-conflict"),
+        "guest-file-password-required"=>(StatusCode::FORBIDDEN,"guest-file-password-required"),
+        "upload-too-large"=>(StatusCode::PAYLOAD_TOO_LARGE,"upload-too-large"),
         "invalid-name"|"invalid-path"|"path-outside-root"=>(StatusCode::BAD_REQUEST,"invalid-path"),
         _=>(StatusCode::BAD_REQUEST,"operation-failed"),
     };
@@ -212,6 +232,30 @@ async fn trash_purge_all(State(state):State<AppState>,headers:HeaderMap,Query(qu
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/trash"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");let root=match auth::scope_root(&state.config,&user,scope){Ok(value)=>value,Err(error)=>return api_error(error)};let conn=match db::open(&state.config.db){Ok(value)=>value,Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)};let rows={let mut stmt=match conn.prepare("SELECT * FROM trash WHERE owner_id=? AND scope=? ORDER BY created"){Ok(value)=>value,Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)};match stmt.query_map(rusqlite::params![user.id,scope],|r|Ok(mutations::TrashRow{id:r.get("id")?,owner_id:r.get("owner_id")?,scope:r.get("scope")?,path:r.get("path")?,storage:r.get("storage")?,size:r.get::<_,i64>("size")?.max(0) as u64,created:r.get("created")?})){Ok(iter)=>iter.filter_map(Result::ok).collect::<Vec<_>>(),Err(_)=>Vec::new()}};drop(conn);let mut purged=0;let mut failed=0;for row in rows{match mutations::purge_from_trash(&state.config,&user,scope,&root,&row){Ok(())=>purged+=1,Err(_)=>failed+=1}}auth::v2_ok(json!({"v":1,"purged":purged,"failed":failed}))
 }
 
+
+async fn direct_upload_handler(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/upload"){Ok(value)=>value,Err(response)=>return response};
+    let scope=query.get("scope").map(String::as_str).unwrap_or("home");let path=query.get("path").map(String::as_str).unwrap_or("");let name=query.get("name").map(String::as_str).unwrap_or("");
+    match uploads::direct_upload(&state.config,&user,&headers,scope,path,name,body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+}
+
+async fn resumable_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/uploads/resumable"){Ok(value)=>value,Err(response)=>return response};
+    match uploads::create(&state.config,&user,&body){Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+}
+async fn resumable_status(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};let parts=query.get("parts").is_some_and(|v|v=="1");match uploads::status(&state.config,&user,&id,parts){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn resumable_put(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};let part=match query.get("part"){Some(value)=>match value.parse::<u64>(){Ok(v)=>Some(v),Err(_)=>return auth::v2_error("invalid-upload-part",StatusCode::BAD_REQUEST)},None=>None};match uploads::put_chunk(&state.config,&user,&headers,&id,part,body).await{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn resumable_complete(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/uploads/resumable/complete"){Ok(value)=>value,Err(response)=>return response};let object=match body.as_object(){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};if object.len()!=2||object.get("v").and_then(Value::as_i64)!=Some(1)||object.get("id").and_then(Value::as_str).is_none(){return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let id=object["id"].as_str().unwrap();match uploads::complete(&state.config,&user,id){Ok((value,created))=>auth::v2_json(if created{StatusCode::CREATED}else{StatusCode::OK},value),Err(error)=>api_error(error)}
+}
+async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};match uploads::cancel(&state.config,&user,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+
 async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>)->Response{serve_static(&state.config.static_root.join(path),false).await}
 async fn root(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("index.html"),true).await}
 async fn legacy(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("legacy.html"),true).await}
@@ -226,6 +270,7 @@ pub async fn run()->Result<()> {
     let config=Arc::new(Config::load()?);
     let conn=db::open(&config.db)?;db::require_current_schema(&conn)?;drop(conn);
     fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
+    uploads::reconcile_upload_sessions(&config)?;
     mutations::reconcile_mutation_journal(&config)?;
     mutations::reconcile_trash_journal(&config)?;
     let addr=(config.host,config.port);let state=AppState{config};
@@ -235,7 +280,11 @@ pub async fn run()->Result<()> {
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
         .route("/api/v2/files/list",get(files_list))
         .route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
+        .route("/api/v2/files/upload",put(direct_upload_handler))
         .route("/api/v2/files/{action}",post(file_mutation).delete(delete_file))
+        .route("/api/v2/uploads/resumable",post(resumable_create))
+        .route("/api/v2/uploads/resumable/complete",post(resumable_complete))
+        .route("/api/v2/uploads/resumable/{id}",get(resumable_status).put(resumable_put).delete(resumable_cancel))
         .route("/api/v2/storage",get(storage)).route("/api/v2/info",get(info)).route("/api/v2/version",get(info)).route("/api/v2/logout",post(logout))
         .route("/api/v2/trash",get(trash_list).delete(trash_purge_all)).route("/api/v2/trash/restore",post(trash_restore)).route("/api/v2/trash/{id}",delete(trash_purge_one))
         .route("/api/v2/versions",get(versions_list)).route("/api/v2/versions/capture",post(version_capture)).route("/api/v2/versions/restore",post(version_restore))

@@ -4,6 +4,7 @@ mod security;
 mod auth;
 mod files;
 mod mutations;
+mod uploads;
 mod paths;
 mod server;
 mod webdav;
