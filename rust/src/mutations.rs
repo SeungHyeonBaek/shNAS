@@ -1,0 +1,398 @@
+use crate::{auth::{self, SessionUser}, config::Config, db, files, paths, security};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::CString,
+    fs,
+    io::{self, Read},
+    os::unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug)]
+pub struct TrashRow {
+    pub id: String,
+    pub owner_id: String,
+    pub scope: String,
+    pub path: String,
+    pub storage: String,
+    pub size: u64,
+    pub created: i64,
+}
+
+#[derive(Clone, Debug)]
+struct MutationJournal {
+    id: String,
+    actor_id: String,
+    scope: String,
+    operation: String,
+    source_path: String,
+    target_path: String,
+    source_device: i64,
+    source_inode: i64,
+    source_mode: i64,
+    source_sha256: String,
+}
+
+fn audit_tx(conn:&Connection, actor:&str, action:&str, path:&str, detail:Value) -> Result<()> {
+    let text=serde_json::to_string(&detail).unwrap_or_else(|_| "{}".into());
+    conn.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,?,?,?)",params![actor,action,path,text,auth::now()])?;
+    Ok(())
+}
+
+pub fn audit_event(config:&Config, actor:&str, action:&str, path:&str, detail:Value)->Result<()> {
+    let conn=db::open(&config.db)?;audit_tx(&conn,actor,action,path,detail)
+}
+
+fn metadata_rename_tx(conn:&Connection, owner:&str, scope:&str, old_path:&str, new_path:&str) -> Result<()> {
+    let prefix=format!("{old_path}/");
+    conn.execute("DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![owner,scope,new_path,format!("{new_path}/%")])?;
+    conn.execute("UPDATE file_metadata SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND path LIKE ?",params![new_path,(old_path.len()+1) as i64,owner,scope,format!("{prefix}%")])?;
+    conn.execute("UPDATE file_metadata SET path=? WHERE owner_id=? AND scope=? AND path=?",params![new_path,owner,scope,old_path])?;
+    Ok(())
+}
+
+fn metadata_delete_tx(conn:&Connection, owner:&str, scope:&str, path:&str) -> Result<()> {
+    conn.execute("DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![owner,scope,path,format!("{path}/%")])?;
+    Ok(())
+}
+
+pub fn internal_dir(root:&Path,name:&str)->Result<PathBuf>{
+    let path=root.join(name);
+    match fs::symlink_metadata(&path){
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir()=>bail!("internal-storage-invalid"),
+        Ok(_)=>{},
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>fs::create_dir(&path)?,
+        Err(e)=>return Err(e.into()),
+    }
+    if fs::symlink_metadata(&path)?.file_type().is_symlink(){bail!("internal-storage-invalid")}
+    Ok(path)
+}
+
+fn scope_access(config:&Config,user:&SessionUser,scope:&str)->Result<Option<String>>{
+    let Some(folder)=scope.strip_prefix("team:") else{return Ok(None)};
+    let conn=db::open(&config.db)?;
+    let created:Option<String>=conn.query_row("SELECT created_by FROM team_folders WHERE id=?",params![folder],|r|r.get(0)).optional()?;
+    let Some(created)=created else{bail!("forbidden")};
+    if created==user.id{return Ok(Some("manage".into()))}
+    let access=conn.query_row(
+        "SELECT access FROM folder_grants WHERE folder_id=? AND ((subject_kind='user' AND subject_id=?) OR (subject_kind='group' AND subject_id IN (SELECT group_id FROM group_members WHERE user_id=?))) ORDER BY CASE access WHEN 'manage' THEN 3 WHEN 'write' THEN 2 ELSE 1 END DESC LIMIT 1",
+        params![folder,user.id,user.id],|r|r.get::<_,String>(0)).optional()?;
+    Ok(access)
+}
+
+pub fn require_scope_write(config:&Config,user:&SessionUser,scope:&str)->Result<()> {
+    if scope.starts_with("team:") && !matches!(scope_access(config,user,scope)?.as_deref(),Some("write"|"manage")){bail!("forbidden")}
+    Ok(())
+}
+
+pub fn quota_owner_id(user:&SessionUser,scope:&str)->Option<String>{
+    if scope=="shared"||scope.starts_with("team:"){None}
+    else if scope=="home"{Some(user.id.clone())}
+    else{scope.strip_prefix("home:").map(ToOwned::to_owned)}
+}
+
+pub fn mutation_boundary(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,allow_root:bool)->Result<(PathBuf,PathBuf,Option<String>)>{
+    let root=auth::scope_root(config,user,scope)?;
+    require_scope_write(config,user,scope)?;
+    let target=paths::safe_path(&root,raw_path)?;
+    if !allow_root && fs::canonicalize(&target).ok().as_ref()==fs::canonicalize(&root).ok().as_ref(){bail!("scope-root-mutation-forbidden")}
+    Ok((root,target,quota_owner_id(user,scope)))
+}
+
+fn reservation_token()->String{hex::encode(rand::random::<[u8;16]>())}
+
+pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
+    if config.total_quota_bytes>0 && files::total_usage(config)?.saturating_add(increase)>config.total_quota_bytes{bail!("appliance-quota-exceeded")}
+    if scope=="shared"{return Ok(None)}
+    if scope.starts_with("team:"){
+        let conn=db::open(&config.db)?;
+        let folder=scope.trim_start_matches("team:");
+        let limit:i64=conn.query_row("SELECT quota_bytes FROM team_folders WHERE id=?",params![folder],|r|r.get(0)).optional()?.unwrap_or(0);
+        if limit>0 && files::usage(root).saturating_add(increase)>limit as u64{bail!("folder-quota-exceeded")}
+        return Ok(None)
+    }
+    let Some(owner_id)=owner_id else{return Ok(None)};
+    let mut conn=db::open(&config.db)?;
+    let tx=conn.transaction()?;
+    let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
+    if state.1!="active"{bail!("account-not-active")}
+    let timestamp=auth::now();
+    tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",params![timestamp])?;
+    let mut used=files::usage(root);
+    if scope=="home"{used=used.saturating_add(files::vault_usage(config,owner_id));}
+    let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
+    if used.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
+    let rid=reservation_token();
+    tx.execute("INSERT OR REPLACE INTO user_usage VALUES(?,?,?)",params![owner_id,used as i64,timestamp])?;
+    tx.execute("INSERT INTO quota_reservations(id,user_id,bytes,created,expires) VALUES(?,?,?,?,?)",params![rid,owner_id,increase as i64,timestamp,i64::MAX])?;
+    tx.commit()?;
+    Ok(Some(rid))
+}
+
+pub fn release_quota(config:&Config,reservation:Option<&str>){
+    if let Some(rid)=reservation{if let Ok(conn)=db::open(&config.db){let _=conn.execute("DELETE FROM quota_reservations WHERE id=?",params![rid]);}}
+}
+
+pub fn growth_size(path:&Path)->u64{if path.is_dir(){files::usage(path)}else{path.metadata().map(|m|m.len()).unwrap_or(0)}}
+
+pub fn cooperative_permissions(path:&Path)->Result<()> {
+    let mut entries=vec![path.to_path_buf()];
+    if path.is_dir(){for entry in walkdir::WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).skip(1){entries.push(entry.path().to_path_buf());}}
+    for entry in entries{
+        let Ok(meta)=fs::symlink_metadata(&entry) else{continue};
+        if meta.file_type().is_symlink(){continue}
+        let mode=meta.permissions().mode();
+        let wanted=mode|0o060|if meta.is_dir(){0o010}else{0};
+        if wanted!=mode{let _=fs::set_permissions(&entry,fs::Permissions::from_mode(wanted));}
+    }
+    Ok(())
+}
+
+pub fn rename_noreplace(src:&Path,dst:&Path)->Result<()> {
+    let source=CString::new(src.as_os_str().as_bytes())?;
+    let target=CString::new(dst.as_os_str().as_bytes())?;
+    #[cfg(target_os="linux")]
+    {
+        let rc=unsafe{libc::syscall(libc::SYS_renameat2,libc::AT_FDCWD,source.as_ptr(),libc::AT_FDCWD,target.as_ptr(),libc::RENAME_NOREPLACE)};
+        if rc==0{return Ok(())}
+        let error=io::Error::last_os_error();
+        return Err(error.into())
+    }
+    #[allow(unreachable_code)]
+    bail!("atomic-no-replace-unsupported")
+}
+
+pub fn is_exists_error(error:&anyhow::Error)->bool{
+    error.downcast_ref::<io::Error>().is_some_and(|e|e.kind()==io::ErrorKind::AlreadyExists||e.raw_os_error()==Some(libc::EEXIST))
+}
+
+fn has_symlink(path:&Path)->bool{
+    if fs::symlink_metadata(path).map(|m|m.file_type().is_symlink()).unwrap_or(false){return true}
+    if path.is_dir(){return walkdir::WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).any(|e|e.file_type().is_symlink())}
+    false
+}
+
+pub fn copy_noreplace(src:&Path,dst:&Path)->Result<()> {
+    if has_symlink(src){bail!("symlink-copy-forbidden")}
+    let parent=dst.parent().context("invalid-destination")?;
+    let staging=tempfile::Builder::new().prefix(".shnas-copy-").tempdir_in(parent)?;
+    let payload=staging.path().join("payload");
+    if src.is_dir(){
+        fs::create_dir(&payload)?;
+        fs::set_permissions(&payload,src.metadata()?.permissions())?;
+        for entry in walkdir::WalkDir::new(src).follow_links(false).min_depth(1).into_iter(){
+            let entry=entry?; if entry.file_type().is_symlink(){bail!("symlink-copy-forbidden")}
+            let rel=entry.path().strip_prefix(src)?; let target=payload.join(rel);
+            if entry.file_type().is_dir(){fs::create_dir(&target)?;fs::set_permissions(&target,entry.metadata()?.permissions())?;}
+            else if entry.file_type().is_file(){fs::copy(entry.path(),&target)?;fs::set_permissions(&target,entry.metadata()?.permissions())?;}
+        }
+    }else{
+        fs::copy(src,&payload)?;fs::set_permissions(&payload,src.metadata()?.permissions())?;
+    }
+    if has_symlink(&payload){bail!("symlink-copy-forbidden")}
+    cooperative_permissions(&payload)?;
+    rename_noreplace(&payload,dst)
+}
+
+fn sha256_file(path:&Path)->Result<String>{
+    let mut file=fs::File::open(path)?;let mut hash=Sha256::new();let mut buf=[0u8;1024*1024];
+    loop{let n=file.read(&mut buf)?;if n==0{break}hash.update(&buf[..n]);}
+    Ok(hex::encode(hash.finalize()))
+}
+
+fn mutation_identity(path:&Path)->Result<(i64,i64,i64,i64,i64,String)>{
+    let meta=fs::symlink_metadata(path)?;
+    let digest=if meta.is_file(){sha256_file(path)?}else{String::new()};
+    let ctime_ns=meta.ctime().saturating_mul(1_000_000_000).saturating_add(meta.ctime_nsec());
+    Ok((meta.dev() as i64,meta.ino() as i64,(meta.mode()&libc::S_IFMT) as i64,ctime_ns,meta.size() as i64,digest))
+}
+
+fn mutation_root(config:&Config,actor:&str,scope:&str,conn:&Connection)->Result<PathBuf>{
+    if scope=="shared"{return Ok(config.root.join("shared"))}
+    if scope=="home"{return Ok(config.root.join("homes").join(actor))}
+    if let Some(uid)=scope.strip_prefix("home:"){return Ok(config.root.join("homes").join(uid))}
+    if let Some(folder)=scope.strip_prefix("team:"){
+        let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder],|r|r.get(0))?;
+        return Ok(config.root.join("teams").join(storage))
+    }
+    bail!("forbidden")
+}
+
+fn journal_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<MutationJournal>{
+    Ok(MutationJournal{id:row.get("id")?,actor_id:row.get("actor_id")?,scope:row.get("scope")?,operation:row.get("operation")?,source_path:row.get("source_path")?,target_path:row.get("target_path")?,source_device:row.get("source_device")?,source_inode:row.get("source_inode")?,source_mode:row.get("source_mode")?,source_sha256:row.get::<_,Option<String>>("source_sha256")?.unwrap_or_default()})
+}
+
+fn journal_identity_matches(journal:&MutationJournal,path:&Path)->bool{
+    mutation_identity(path).map(|i|i.0==journal.source_device&&i.1==journal.source_inode&&i.2==journal.source_mode&&i.5==journal.source_sha256).unwrap_or(false)
+}
+
+pub fn prepare_mutation(config:&Config,user:&SessionUser,scope:&str,operation:&str,old_path:&str,new_path:&str,root:&Path)->Result<String>{
+    let ident=security::random_token(24);let now=auth::now();let identity=mutation_identity(&paths::safe_path(root,old_path)?)?;let conn=db::open(&config.db)?;
+    conn.execute("INSERT INTO mutation_journal(id,actor_id,scope,operation,source_path,target_path,state,created,updated,source_device,source_inode,source_mode,source_ctime_ns,source_size,source_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,operation,old_path,new_path,"prepared",now,now,identity.0,identity.1,identity.2,identity.3,identity.4,identity.5])?;
+    Ok(ident)
+}
+
+pub fn discard_mutation(config:&Config,ident:&str){if let Ok(conn)=db::open(&config.db){let _=conn.execute("DELETE FROM mutation_journal WHERE id=? AND state='prepared'",params![ident]);}}
+
+fn finalize_mutation_tx(config:&Config,conn:&Connection,journal:&MutationJournal)->Result<()> {
+    let root=mutation_root(config,&journal.actor_id,&journal.scope,conn)?;
+    let target=paths::safe_path(&root,&journal.target_path)?;
+    if !journal_identity_matches(journal,&target){bail!("mutation-identity-conflict")}
+    metadata_rename_tx(conn,&journal.actor_id,&journal.scope,&journal.source_path,&journal.target_path)?;
+    conn.execute("UPDATE media_assets SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND path LIKE ?",params![journal.target_path,(journal.source_path.len()+1) as i64,journal.actor_id,journal.scope,format!("{}/%",journal.source_path)])?;
+    conn.execute("UPDATE media_assets SET path=? WHERE owner_id=? AND scope=? AND path=?",params![journal.target_path,journal.actor_id,journal.scope,journal.source_path])?;
+    if journal.scope=="shared"{
+        for table in ["shared_path_owners","guest_file_credentials","shared_expiries"]{
+            let descendant=format!("UPDATE {table} SET path=?||substr(path,?) WHERE path LIKE ?");
+            conn.execute(&descendant,params![journal.target_path,(journal.source_path.len()+1) as i64,format!("{}/%",journal.source_path)])?;
+            let exact=format!("UPDATE {table} SET path=? WHERE path=?");
+            conn.execute(&exact,params![journal.target_path,journal.source_path])?;
+        }
+    }
+    audit_tx(conn,&journal.actor_id,&format!("file.{}",journal.operation),&journal.target_path,json!({"mutation_id":journal.id}))?;
+    conn.execute("UPDATE mutation_journal SET state='committed',updated=? WHERE id=? AND state='prepared'",params![auth::now(),journal.id])?;
+    Ok(())
+}
+
+pub fn finalize_mutation(config:&Config,ident:&str)->Result<()> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    let journal=tx.query_row("SELECT * FROM mutation_journal WHERE id=? AND state='prepared'",params![ident],journal_from_row).optional()?;
+    if let Some(journal)=journal{finalize_mutation_tx(config,&tx,&journal)?;}
+    tx.commit()?;Ok(())
+}
+
+pub fn reconcile_mutation_journal(config:&Config)->Result<()> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    let journals={let mut stmt=tx.prepare("SELECT * FROM mutation_journal WHERE state='prepared' ORDER BY created,id")?;stmt.query_map([],journal_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?};
+    for journal in journals{
+        let root=mutation_root(config,&journal.actor_id,&journal.scope,&tx)?;
+        let source=paths::safe_path(&root,&journal.source_path)?;let target=paths::safe_path(&root,&journal.target_path)?;
+        let source_exists=fs::symlink_metadata(&source).is_ok();let target_exists=fs::symlink_metadata(&target).is_ok();
+        if target_exists&&!source_exists&&journal_identity_matches(&journal,&target){finalize_mutation_tx(config,&tx,&journal)?;}
+        else if source_exists&&!target_exists&&journal_identity_matches(&journal,&source){tx.execute("DELETE FROM mutation_journal WHERE id=?",params![journal.id])?;}
+        else{audit_tx(&tx,&journal.actor_id,&format!("file.{}.recovery_failed",journal.operation),&journal.target_path,json!({"mutation_id":journal.id}))?;tx.execute("UPDATE mutation_journal SET state='failed',updated=? WHERE id=?",params![auth::now(),journal.id])?;}
+    }
+    tx.commit()?;Ok(())
+}
+
+pub fn require_shared_owner(config:&Config,user:&SessionUser,scope:&str,path:&str,recursive:bool)->Result<()> {
+    if scope!="shared"||user.role=="admin"||user.guest{return Ok(())}
+    let conn=db::open(&config.db)?;let owner=conn.query_row("SELECT owner_id FROM shared_path_owners WHERE path=?",params![path],|r|r.get::<_,String>(0)).optional()?;
+    if owner.as_deref()!=Some(&user.id){bail!("shared-owner-required")}
+    if recursive{
+        let foreign:i64=conn.query_row("SELECT EXISTS(SELECT 1 FROM shared_path_owners WHERE path LIKE ? AND owner_id<>? LIMIT 1)",params![format!("{path}/%"),user.id],|r|r.get(0))?;
+        if foreign!=0{bail!("shared-owner-required")}
+    }
+    Ok(())
+}
+
+pub fn register_shared_owner(config:&Config,owner:&str,path:&str)->Result<()> {
+    let conn=db::open(&config.db)?;conn.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created",params![path,owner,auth::now()])?;Ok(())
+}
+
+pub fn register_shared_copy_owners(config:&Config,owner:&str,source:&str,destination:&str)->Result<()> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    let created=tx.query_row("SELECT created FROM shared_path_owners WHERE path=? AND owner_id=?",params![source,owner],|r|r.get::<_,i64>(0)).optional()?.context("shared-owner-required")?;
+    tx.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created",params![destination,owner,auth::now()])?;
+    let descendants={let mut stmt=tx.prepare("SELECT path,created FROM shared_path_owners WHERE path LIKE ? AND owner_id=?")?;stmt.query_map(params![format!("{source}/%"),owner],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let _=created;
+    for (path,stamp) in descendants{let suffix=&path[source.len()..];let target=format!("{destination}{suffix}");tx.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created",params![target,owner,stamp])?;}
+    tx.commit()?;Ok(())
+}
+
+fn prepare_trash_journal(config:&Config,user:&SessionUser,scope:&str,operation:&str,trash_id:&str,source:&str,target:&str)->Result<String>{
+    let ident=security::random_token(24);let now=auth::now();let conn=db::open(&config.db)?;
+    conn.execute("INSERT INTO trash_journal(id,actor_id,scope,operation,trash_id,source_path,target_path,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,operation,trash_id,source,target,"prepared",now,now])?;Ok(ident)
+}
+fn commit_trash_journal_tx(conn:&Connection,ident:&str)->Result<()>{conn.execute("UPDATE trash_journal SET state='committed',updated=? WHERE id=? AND state='prepared'",params![auth::now(),ident])?;Ok(())}
+fn discard_trash_journal(config:&Config,ident:&str){if let Ok(conn)=db::open(&config.db){let _=conn.execute("DELETE FROM trash_journal WHERE id=? AND state='prepared'",params![ident]);}}
+
+pub fn move_to_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,source:&Path)->Result<String>{
+    if fs::symlink_metadata(source)?.file_type().is_symlink(){bail!("symlink-mutation-forbidden")}
+    let original=files::rel(source,root)?;let tid=security::random_token(24);let storage=internal_dir(root,".trash")?.join(&tid);let storage_rel=files::rel(&storage,root)?;
+    let journal=prepare_trash_journal(config,user,scope,"move",&tid,&original,&storage_rel)?;
+    if let Err(e)=rename_noreplace(source,&storage){discard_trash_journal(config,&journal);return Err(e)}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    tx.execute("INSERT INTO trash VALUES(?,?,?,?,?,?,?)",params![tid,user.id,scope,original,storage_rel,growth_size(&storage) as i64,auth::now()])?;
+    tx.execute("INSERT INTO trash_file_metadata SELECT ?,path,tags,favorite,accessed FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![tid,user.id,scope,original,format!("{original}/%")])?;
+    tx.execute("INSERT INTO trash_media_assets SELECT ?,id,path,kind,size,modified,created FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![tid,user.id,scope,original,format!("{original}/%")])?;
+    metadata_delete_tx(&tx,&user.id,scope,&original)?;
+    tx.execute("DELETE FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![user.id,scope,original,format!("{original}/%")])?;
+    audit_tx(&tx,&user.id,"trash.move",&original,json!({"trash_id":tid}))?;commit_trash_journal_tx(&tx,&journal)?;tx.commit()?;Ok(tid)
+}
+
+fn trash_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<TrashRow>{Ok(TrashRow{id:row.get("id")?,owner_id:row.get("owner_id")?,scope:row.get("scope")?,path:row.get("path")?,storage:row.get("storage")?,size:row.get::<_,i64>("size")?.max(0) as u64,created:row.get("created")?})}
+
+pub fn owned_trash(config:&Config,user:&SessionUser,scope:&str,ident:&str)->Result<TrashRow>{let conn=db::open(&config.db)?;conn.query_row("SELECT * FROM trash WHERE id=? AND owner_id=? AND scope=?",params![ident,user.id,scope],trash_from_row).optional()?.context("not-found")}
+
+pub fn restore_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,row:&TrashRow)->Result<()> {
+    let storage=paths::safe_path(root,&row.storage)?;let destination=paths::safe_path(root,&row.path)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")}
+    let journal=prepare_trash_journal(config,user,scope,"restore",&row.id,&row.storage,&row.path)?;
+    if let Err(e)=rename_noreplace(&storage,&destination){discard_trash_journal(config,&journal);return Err(e)}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    tx.execute("DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![user.id,scope,row.path,format!("{}/%",row.path)])?;
+    tx.execute("DELETE FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR path LIKE ?)",params![user.id,scope,row.path,format!("{}/%",row.path)])?;
+    tx.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) SELECT ?,?,path,tags,favorite,accessed FROM trash_file_metadata WHERE trash_id=?",params![user.id,scope,row.id])?;
+    tx.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created) SELECT id,?,?,path,kind,size,modified,created FROM trash_media_assets WHERE trash_id=?",params![user.id,scope,row.id])?;
+    audit_tx(&tx,&user.id,"trash.restore",&row.path,json!({"trash_id":row.id}))?;
+    tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?",params![row.id,user.id,scope])?;commit_trash_journal_tx(&tx,&journal)?;tx.commit()?;Ok(())
+}
+
+pub fn purge_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,row:&TrashRow)->Result<()> {
+    let payload=paths::safe_path(root,&row.storage)?;let journal=prepare_trash_journal(config,user,scope,"purge",&row.id,&row.path,&row.storage)?;
+    let remove=match fs::symlink_metadata(&payload){Ok(m) if m.is_dir()&&!m.file_type().is_symlink()=>fs::remove_dir_all(&payload),Ok(_)=>fs::remove_file(&payload),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e)};
+    if let Err(e)=remove{discard_trash_journal(config,&journal);return Err(e.into())}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?",params![row.id,user.id,scope])?;audit_tx(&tx,&user.id,"trash.purged",&row.path,json!({"trash_id":row.id}))?;commit_trash_journal_tx(&tx,&journal)?;tx.commit()?;Ok(())
+}
+
+pub fn delete_shared_permanently(config:&Config,user:&SessionUser,root:&Path,source:&Path)->Result<Value>{
+    let meta=fs::symlink_metadata(source)?;if meta.file_type().is_symlink(){bail!("symlink-mutation-forbidden")};let original=files::rel(source,root)?;
+    if meta.is_dir(){fs::remove_dir_all(source)?}else{fs::remove_file(source)?}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let pattern=format!("{original}/%");
+    for table in ["file_metadata","media_assets"]{let sql=format!("DELETE FROM {table} WHERE scope='shared' AND (path=? OR path LIKE ?)");tx.execute(&sql,params![original,pattern])?;}
+    for table in ["shared_path_owners","shared_expiries","guest_file_credentials"]{let sql=format!("DELETE FROM {table} WHERE path=? OR path LIKE ?");tx.execute(&sql,params![original,pattern])?;}
+    audit_tx(&tx,&user.id,"trash.purged",&original,json!({"permanent":true,"scope":"shared"}))?;tx.commit()?;Ok(json!({"permanent":true}))
+}
+
+pub fn retention_policy(config:&Config)->Result<(i64,i64,i64)>{
+    let conn=db::open(&config.db)?;
+    fn value(conn:&Connection,name:&str,fallback:i64)->i64{conn.query_row("SELECT value FROM settings WHERE name=?",params![format!("retention:{name}")],|r|r.get::<_,String>(0)).optional().ok().flatten().and_then(|v|v.parse::<i64>().ok()).map(|v|v.max(0)).unwrap_or(fallback)}
+    Ok((value(&conn,"trash_days",config.trash_ttl_days),value(&conn,"version_keep",config.version_keep),value(&conn,"version_days",config.version_ttl_days)))
+}
+
+pub fn list_trash(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
+    auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let rows={let mut stmt=conn.prepare("SELECT id,path,size,created FROM trash WHERE owner_id=? AND scope=? ORDER BY created DESC")?;stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?};let days=retention_policy(config)?.0;
+    let trash=rows.into_iter().map(|mut v|{let created=v["created"].as_i64().unwrap_or(0);v.as_object_mut().unwrap().insert("expires".into(),json!(if days>0{created+days*86400}else{0}));v}).collect::<Vec<_>>();Ok(json!({"trash":trash,"retain_days":days}))
+}
+
+pub fn capture_version(config:&Config,user:&SessionUser,scope:&str,root:&Path,source:&Path)->Result<String>{
+    let meta=fs::symlink_metadata(source)?;if !meta.is_file()||meta.file_type().is_symlink(){bail!("version-file-required")};require_shared_owner(config,user,scope,&files::rel(source,root)?,false)?;
+    let owner=quota_owner_id(user,scope);let reservation=check_quota(config,owner.as_deref(),root,scope,meta.len())?;
+    let result=(||{let vid=security::random_token(24);let storage=internal_dir(root,".versions")?.join(&vid);copy_noreplace(source,&storage)?;let conn=db::open(&config.db)?;conn.execute("INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",params![vid,files::rel(source,root)?,files::rel(&storage,root)?,meta.len() as i64,auth::now(),user.id,scope,source.file_name().and_then(|v|v.to_str()).unwrap_or("")])?;audit_tx(&conn,&user.id,"version.capture",&files::rel(source,root)?,json!({}))?;Ok::<_,anyhow::Error>(vid)})();release_quota(config,reservation.as_deref());result
+}
+
+pub fn list_versions(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
+    auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let rows={let mut stmt=conn.prepare("SELECT id,path,size,created FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC")?;stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?};Ok(json!({"versions":rows}))
+}
+
+pub fn restore_version(config:&Config,user:&SessionUser,scope:&str,ident:&str)->Result<()> {
+    let root=auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let row=conn.query_row("SELECT path,storage FROM versions WHERE id=? AND owner_id=? AND scope=?",params![ident,user.id,scope],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("not-found")?;let destination=paths::safe_path(&root,&row.0)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")};let storage=paths::safe_path(&root,&row.1)?;rename_noreplace(&storage,&destination)
+}
+
+pub fn reconcile_trash_journal(config:&Config)->Result<()> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+    let rows={let mut stmt=tx.prepare("SELECT id,actor_id,scope,operation,trash_id,source_path,target_path FROM trash_journal WHERE state='prepared' ORDER BY created,id")?;stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    for (id,actor,scope,operation,trash_id,source_path,target_path) in rows{
+        let root=mutation_root(config,&actor,&scope,&tx)?;let source=paths::safe_path(&root,&source_path)?;let target=paths::safe_path(&root,&target_path)?;let source_exists=fs::symlink_metadata(&source).is_ok();let target_exists=fs::symlink_metadata(&target).is_ok();let tracked:i64=tx.query_row("SELECT EXISTS(SELECT 1 FROM trash WHERE id=? AND owner_id=? AND scope=?)",params![trash_id,actor,scope],|r|r.get(0))?;
+        let settled=if operation=="purge"{!target_exists}else if source_exists&&!target_exists{tx.execute("DELETE FROM trash_journal WHERE id=?",params![id])?;continue}else{target_exists&&!source_exists};
+        if !settled{audit_tx(&tx,&actor,&format!("trash.{operation}.recovery_failed"),&target_path,json!({"trash_journal_id":id}))?;tx.execute("UPDATE trash_journal SET state='failed',updated=? WHERE id=?",params![auth::now(),id])?;continue}
+        if operation=="purge"&&tracked!=0{tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?",params![trash_id,actor,scope])?;audit_tx(&tx,&actor,"trash.purged",&source_path,json!({"trash_journal_id":id}))?;}
+        else if operation=="restore"&&tracked!=0{tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?",params![trash_id,actor,scope])?;audit_tx(&tx,&actor,"trash.restore",&target_path,json!({"trash_journal_id":id}))?;}
+        else if operation=="move"&&tracked==0{audit_tx(&tx,&actor,"trash.move.recovery_failed",&source_path,json!({"trash_journal_id":id}))?;tx.execute("UPDATE trash_journal SET state='failed',updated=? WHERE id=?",params![auth::now(),id])?;continue}
+        tx.execute("UPDATE trash_journal SET state='committed',updated=? WHERE id=?",params![auth::now(),id])?;
+    }
+    tx.commit()?;Ok(())
+}

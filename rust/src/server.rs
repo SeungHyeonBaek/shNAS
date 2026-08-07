@@ -1,46 +1,247 @@
-use crate::{auth, config::Config, db, files, paths};
-use anyhow::Result;
-use axum::{body::Body, extract::{ConnectInfo, Query, State}, http::{HeaderMap, HeaderValue, StatusCode}, response::{IntoResponse, Response}, routing::{get, post}, Json, Router};
+use crate::{auth, config::Config, db, files, mutations, paths};
+use anyhow::{Context, Result};
+use axum::{
+    body::Body,
+    extract::{ConnectInfo, Path as AxumPath, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+    Json, Router,
+};
 use serde_json::{json, Value};
-use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc};
-use tokio::fs;
+use std::{
+    collections::HashMap,
+    fs,
+    net::SocketAddr,
+    os::unix::fs::DirBuilderExt,
+    path::PathBuf,
+    sync::Arc,
+};
+use tokio::fs as tokio_fs;
 
-#[derive(Clone)] pub struct AppState { pub config: Arc<Config> }
-
-async fn health() -> Response { let mut r=(StatusCode::OK,Json(json!({"status":"ok","version":"2.1"}))).into_response();auth::apply_common_headers(r.headers_mut());r }
-
-async fn login(State(s):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Json<auth::LoginRequest>)->Response {auth::login(s.config,connect,headers,body).await}
-
-async fn me(State(s):State<AppState>,headers:HeaderMap)->Response {match auth::authenticate(&s.config,&headers,false,false,"/api/v2/me"){Ok(user)=>match files::capabilities_me(&s.config,&user){Ok(v)=>auth::v2_ok(v),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)},Err(r)=>r}}
-async fn capabilities(State(s):State<AppState>)->Response {match auth::capabilities(&s.config){Ok(v)=>auth::v2_ok(v),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
-
-async fn files_list(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response {
-    let user=match auth::authenticate(&s.config,&headers,false,true,"/api/v2/files/list"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let path=q.get("path").map(String::as_str).unwrap_or("");let paged=q.get("paged").is_some_and(|v|v=="1");let cursor=q.get("cursor").map(String::as_str).unwrap_or("");let limit=q.get("limit").and_then(|v|v.parse().ok()).unwrap_or(300);
-    match files::list_directory(&s.config,&user,scope,path,cursor,limit,paged){Ok(v)=>auth::v2_ok(v),Err(e)=>{let code=e.to_string();let status=if code.contains("cursor")||code.contains("path"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)}}
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
 }
-async fn file_transfer(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,download:bool,path_name:&'static str)->Response {
-    let user=match auth::authenticate(&s.config,&headers,false,true,path_name){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let path=q.get("path").map(String::as_str).unwrap_or("");files::touch_metadata(&s.config,&user,scope,path);match files::accel_response(&s.config,&user,scope,path,download){Ok(r)=>r,Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+
+fn field_str<'a>(value:&'a Value,key:&str,default:&'a str)->&'a str{
+    value.get(key).and_then(Value::as_str).unwrap_or(default)
 }
-async fn download(state:State<AppState>,headers:HeaderMap,q:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,q,true,"/api/v2/files/download").await}
-async fn preview(state:State<AppState>,headers:HeaderMap,q:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,q,false,"/api/v2/files/preview").await}
-async fn storage(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&s.config,&headers,false,true,"/api/v2/storage"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");match files::storage_summary(&s.config,&user,scope){Ok(v)=>auth::v2_ok(v),Err(_)=>auth::v2_error("forbidden",StatusCode::FORBIDDEN)}}
-async fn info(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let _user=match auth::authenticate(&s.config,&headers,false,true,"/api/v2/info"){Ok(v)=>v,Err(r)=>return r};auth::v2_ok(json!({"version":"2.1","scope":q.get("scope").map(String::as_str).unwrap_or("home")}))}
-async fn logout(State(s):State<AppState>,headers:HeaderMap)->Response{let user=match auth::authenticate(&s.config,&headers,true,false,"/api/v2/logout"){Ok(v)=>v,Err(r)=>return r};if let Ok(conn)=db::open(&s.config.db){let _=conn.execute("UPDATE sessions SET revoked=1 WHERE id=? AND user_id=?",rusqlite::params![user.sid,user.id]);}let mut r=auth::v2_ok(json!({"logged_out":true}));r.headers_mut().append("set-cookie",HeaderValue::from_static("nas_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/"));r.headers_mut().append("set-cookie",HeaderValue::from_static("nas_csrf=; Max-Age=0; SameSite=Strict; Path=/"));r}
 
-async fn static_asset(State(s):State<AppState>,axum::extract::Path(path):axum::extract::Path<String>)->Response{serve_static(&s.config.static_root.join(path),false).await}
-async fn root(State(s):State<AppState>)->Response{serve_static(&s.config.static_root.join("index.html"),true).await}
-async fn legacy(State(s):State<AppState>)->Response{serve_static(&s.config.static_root.join("legacy.html"),true).await}
-async fn serve_static(path:&PathBuf,no_store:bool)->Response{match fs::read(path).await{Ok(body)=>{let mime=mime_guess::from_path(path).first_raw().unwrap_or("application/octet-stream");let mut r=Response::new(Body::from(body));*r.status_mut()=StatusCode::OK;r.headers_mut().insert("content-type",HeaderValue::from_str(mime).unwrap_or(HeaderValue::from_static("application/octet-stream")));auth::apply_common_headers(r.headers_mut());if !no_store{r.headers_mut().insert("cache-control",HeaderValue::from_static("public, max-age=3600"));}r},Err(_)=>StatusCode::NOT_FOUND.into_response()}}
+fn api_error(error:anyhow::Error)->Response{
+    if mutations::is_exists_error(&error){return auth::v2_error("destination-exists",StatusCode::CONFLICT)}
+    let code=error.to_string();
+    let (status,public)=match code.as_str(){
+        "destination-exists"=>(StatusCode::CONFLICT,"destination-exists"),
+        "invalid-destination"=>(StatusCode::CONFLICT,"invalid-destination"),
+        "shared-owner-required"=>(StatusCode::FORBIDDEN,"shared-owner-required"),
+        "guest-scope-forbidden"=>(StatusCode::FORBIDDEN,"guest-scope-forbidden"),
+        "guest-folder-forbidden"=>(StatusCode::FORBIDDEN,"guest-folder-forbidden"),
+        "forbidden"|"account-not-active"=>(StatusCode::FORBIDDEN,"forbidden"),
+        "quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"quota-exceeded"),
+        "appliance-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"appliance-quota-exceeded"),
+        "folder-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"folder-quota-exceeded"),
+        "not-found"|"user-not-found"=>(StatusCode::NOT_FOUND,"not-found"),
+        "scope-root-mutation-forbidden"=>(StatusCode::BAD_REQUEST,"scope-root-mutation-forbidden"),
+        "symlink-copy-forbidden"|"symlink-mutation-forbidden"=>(StatusCode::BAD_REQUEST,"invalid-path"),
+        "version-file-required"=>(StatusCode::BAD_REQUEST,"version-file-required"),
+        "invalid-name"|"invalid-path"|"path-outside-root"=>(StatusCode::BAD_REQUEST,"invalid-path"),
+        _=>(StatusCode::BAD_REQUEST,"operation-failed"),
+    };
+    auth::v2_error(public,status)
+}
 
-pub async fn run() -> Result<()> {
-    let config=Arc::new(Config::load()?);let conn=db::open(&config.db)?;db::require_current_schema(&conn)?;drop(conn);std::fs::create_dir_all(config.root.join("shared")).ok();std::fs::create_dir_all(config.root.join("homes")).ok();
+async fn health()->Response{
+    let mut response=(StatusCode::OK,Json(json!({"status":"ok","version":"2.1"}))).into_response();
+    auth::apply_common_headers(response.headers_mut());
+    response
+}
+
+async fn login(State(state):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Json<auth::LoginRequest>)->Response{
+    auth::login(state.config,connect,headers,body).await
+}
+
+async fn me(State(state):State<AppState>,headers:HeaderMap)->Response{
+    match auth::authenticate(&state.config,&headers,false,false,"/api/v2/me"){
+        Ok(user)=>match files::capabilities_me(&state.config,&user){Ok(value)=>auth::v2_ok(value),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)},
+        Err(response)=>response,
+    }
+}
+
+async fn capabilities(State(state):State<AppState>)->Response{
+    match auth::capabilities(&state.config){Ok(value)=>auth::v2_ok(value),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/list"){Ok(value)=>value,Err(response)=>return response};
+    let scope=query.get("scope").map(String::as_str).unwrap_or("home");
+    let path=query.get("path").map(String::as_str).unwrap_or("");
+    let paged=query.get("paged").is_some_and(|value|value=="1");
+    let cursor=query.get("cursor").map(String::as_str).unwrap_or("");
+    let limit=query.get("limit").and_then(|value|value.parse().ok()).unwrap_or(300);
+    match files::list_directory(&state.config,&user,scope,path,cursor,limit,paged){
+        Ok(value)=>auth::v2_ok(value),
+        Err(error)=>{let code=error.to_string();let status=if code.contains("cursor")||code.contains("path"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)}
+    }
+}
+
+async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,download:bool,path_name:&'static str)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,path_name){Ok(value)=>value,Err(response)=>return response};
+    let scope=query.get("scope").map(String::as_str).unwrap_or("home");
+    let path=query.get("path").map(String::as_str).unwrap_or("");
+    files::touch_metadata(&state.config,&user,scope,path);
+    match files::accel_response(&state.config,&user,scope,path,download){Ok(response)=>response,Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+}
+async fn download(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,query,true,"/api/v2/files/download").await}
+async fn preview(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,query,false,"/api/v2/files/preview").await}
+
+async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/storage"){Ok(value)=>value,Err(response)=>return response};
+    let scope=query.get("scope").map(String::as_str).unwrap_or("home");
+    match files::storage_summary(&state.config,&user,scope){Ok(value)=>auth::v2_ok(value),Err(_)=>auth::v2_error("forbidden",StatusCode::FORBIDDEN)}
+}
+
+async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
+    auth::v2_ok(json!({"version":"2.1","scope":query.get("scope").map(String::as_str).unwrap_or("home")}))
+}
+
+async fn logout(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/logout"){Ok(value)=>value,Err(response)=>return response};
+    if let Ok(conn)=db::open(&state.config.db){let _=conn.execute("UPDATE sessions SET revoked=1 WHERE id=? AND user_id=?",rusqlite::params![user.sid,user.id]);}
+    let mut response=auth::v2_ok(json!({"logged_out":true}));
+    response.headers_mut().append("set-cookie",HeaderValue::from_static("nas_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/"));
+    response.headers_mut().append("set-cookie",HeaderValue::from_static("nas_csrf=; Max-Age=0; SameSite=Strict; Path=/"));
+    response
+}
+
+async fn file_mutation(State(state):State<AppState>,AxumPath(action):AxumPath<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let route=format!("/api/v2/files/{action}");
+    let user=match auth::authenticate(&state.config,&headers,true,true,&route){Ok(value)=>value,Err(response)=>return response};
+    if !matches!(action.as_str(),"mkdir"|"rename"|"move"|"copy"|"delete"){return auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+    let scope=field_str(&body,"scope","home");
+    let raw_path=field_str(&body,"path","");
+    let (root,src,owner)=match mutations::mutation_boundary(&state.config,&user,scope,raw_path,action=="mkdir"){Ok(value)=>value,Err(error)=>return api_error(error)};
+    let src_meta=fs::symlink_metadata(&src).ok();
+    if user.guest{
+        let is_dir=src_meta.as_ref().is_some_and(|meta|meta.is_dir());
+        if action=="mkdir"||action=="copy"||((action=="rename"||action=="move")&&is_dir){return auth::v2_error("guest-folder-forbidden",StatusCode::FORBIDDEN)}
+        // Guest per-file password verification is ported with the guest/share surface.
+        if matches!(action.as_str(),"rename"|"move"|"delete"){return auth::v2_error("guest-file-password-required",StatusCode::FORBIDDEN)}
+    }else if action!="mkdir"{
+        let recursive=src_meta.as_ref().is_some_and(|meta|meta.is_dir());
+        let relative=match files::rel(&src,&root){Ok(value)=>value,Err(error)=>return api_error(error)};
+        if let Err(error)=mutations::require_shared_owner(&state.config,&user,scope,&relative,recursive){return api_error(error)}
+    }
+    let result=(||->Result<Response>{
+        match action.as_str(){
+            "mkdir"=>{
+                let name=paths::valid_name(field_str(&body,"name",""))?;
+                let dst=src.join(name);
+                if dst==root{anyhow::bail!("scope-root-mutation-forbidden")}
+                let mut builder=fs::DirBuilder::new();builder.mode(0o770);builder.create(&dst)?;
+                let relative=files::rel(&dst,&root)?;
+                if scope=="shared"{mutations::register_shared_owner(&state.config,&user.id,&relative)?;}
+                mutations::audit_event(&state.config,&user.id,"file.mkdir",&relative,json!({}))?;
+                Ok(auth::v2_json(StatusCode::CREATED,json!({})))
+            }
+            "rename"=>{
+                let name=paths::valid_name(field_str(&body,"name",""))?;
+                let dst=src.with_file_name(name);let old_path=files::rel(&src,&root)?;let new_path=files::rel(&dst,&root)?;
+                let journal=mutations::prepare_mutation(&state.config,&user,scope,"rename",&old_path,&new_path,&root)?;
+                if let Err(error)=mutations::rename_noreplace(&src,&dst){mutations::discard_mutation(&state.config,&journal);return Err(error)}
+                mutations::finalize_mutation(&state.config,&journal)?;
+                Ok(auth::v2_ok(json!({})))
+            }
+            "move"=>{
+                let (_,dst_parent,_)=mutations::mutation_boundary(&state.config,&user,scope,field_str(&body,"destination",""),true)?;
+                if src.is_dir()&&(dst_parent==src||dst_parent.starts_with(&src)){anyhow::bail!("invalid-destination")}
+                let dst=dst_parent.join(src.file_name().context("invalid-destination")?);let old_path=files::rel(&src,&root)?;let new_path=files::rel(&dst,&root)?;
+                let journal=mutations::prepare_mutation(&state.config,&user,scope,"move",&old_path,&new_path,&root)?;
+                if let Err(error)=mutations::rename_noreplace(&src,&dst){mutations::discard_mutation(&state.config,&journal);return Err(error)}
+                mutations::finalize_mutation(&state.config,&journal)?;Ok(auth::v2_ok(json!({})))
+            }
+            "copy"=>{
+                let (_,dst_parent,_)=mutations::mutation_boundary(&state.config,&user,scope,field_str(&body,"destination",""),true)?;
+                if src.is_dir()&&(dst_parent==src||dst_parent.starts_with(&src)){anyhow::bail!("invalid-destination")}
+                let dst=dst_parent.join(src.file_name().context("invalid-destination")?);let reservation=mutations::check_quota(&state.config,owner.as_deref(),&root,scope,mutations::growth_size(&src))?;
+                let copied=mutations::copy_noreplace(&src,&dst);mutations::release_quota(&state.config,reservation.as_deref());copied?;
+                if scope=="shared"{
+                    if let Err(error)=mutations::register_shared_copy_owners(&state.config,&user.id,&files::rel(&src,&root)?,&files::rel(&dst,&root)?){if dst.is_dir(){let _=fs::remove_dir_all(&dst);}else{let _=fs::remove_file(&dst);}return Err(error)}
+                }
+                Ok(auth::v2_json(StatusCode::CREATED,json!({})))
+            }
+            "delete"=>{
+                if scope=="shared"{Ok(auth::v2_ok(mutations::delete_shared_permanently(&state.config,&user,&root,&src)?))}
+                else{Ok(auth::v2_ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&src)?})))}
+            }
+            _=>unreachable!(),
+        }
+    })();
+    match result{Ok(response)=>response,Err(error)=>api_error(error)}
+}
+
+async fn delete_file(AxumPath(action):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    if action!="delete"{return auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/delete"){Ok(value)=>value,Err(response)=>return response};
+    let scope=query.get("scope").map(String::as_str).unwrap_or("home");let raw=query.get("path").map(String::as_str).unwrap_or("");
+    let result=(||->Result<Value>{let(root,path,_)=mutations::mutation_boundary(&state.config,&user,scope,raw,false)?;if user.guest{anyhow::bail!("guest-file-password-required")};mutations::require_shared_owner(&state.config,&user,scope,&files::rel(&path,&root)?,path.is_dir())?;if scope=="shared"{mutations::delete_shared_permanently(&state.config,&user,&root,&path)}else{Ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&path)?}))}})();
+    match result{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+
+async fn trash_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/trash"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");match mutations::list_trash(&state.config,&user,scope){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn versions_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/versions"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");match mutations::list_versions(&state.config,&user,scope){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+
+async fn version_capture(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/versions/capture"){Ok(value)=>value,Err(response)=>return response};let scope=field_str(&body,"scope","home");let result=(||->Result<String>{let root=auth::scope_root(&state.config,&user,scope)?;let source=paths::safe_path(&root,field_str(&body,"path",""))?;mutations::capture_version(&state.config,&user,scope,&root,&source)})();match result{Ok(id)=>auth::v2_json(StatusCode::CREATED,json!({"id":id})),Err(error)=>api_error(error)}
+}
+async fn version_restore(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/versions/restore"){Ok(value)=>value,Err(response)=>return response};let scope=field_str(&body,"scope","home");match mutations::restore_version(&state.config,&user,scope,field_str(&body,"id","")){Ok(())=>auth::v2_ok(json!({"restored":true})),Err(error)=>api_error(error)}
+}
+async fn trash_restore(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/trash/restore"){Ok(value)=>value,Err(response)=>return response};let scope=field_str(&body,"scope","home");let result=(||->Result<()>{let root=auth::scope_root(&state.config,&user,scope)?;let row=mutations::owned_trash(&state.config,&user,scope,field_str(&body,"id",""))?;mutations::restore_from_trash(&state.config,&user,scope,&root,&row)})();match result{Ok(())=>auth::v2_ok(json!({"restored":true})),Err(error)=>api_error(error)}
+}
+async fn trash_purge_one(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/trash/item"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");let result=(||->Result<()>{let root=auth::scope_root(&state.config,&user,scope)?;let row=mutations::owned_trash(&state.config,&user,scope,&id)?;mutations::purge_from_trash(&state.config,&user,scope,&root,&row)})();match result{Ok(())=>auth::v2_ok(json!({"purged":true})),Err(error)=>api_error(error)}
+}
+async fn trash_purge_all(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/trash"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");let root=match auth::scope_root(&state.config,&user,scope){Ok(value)=>value,Err(error)=>return api_error(error)};let conn=match db::open(&state.config.db){Ok(value)=>value,Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)};let rows={let mut stmt=match conn.prepare("SELECT * FROM trash WHERE owner_id=? AND scope=? ORDER BY created"){Ok(value)=>value,Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)};match stmt.query_map(rusqlite::params![user.id,scope],|r|Ok(mutations::TrashRow{id:r.get("id")?,owner_id:r.get("owner_id")?,scope:r.get("scope")?,path:r.get("path")?,storage:r.get("storage")?,size:r.get::<_,i64>("size")?.max(0) as u64,created:r.get("created")?})){Ok(iter)=>iter.filter_map(Result::ok).collect::<Vec<_>>(),Err(_)=>Vec::new()}};drop(conn);let mut purged=0;let mut failed=0;for row in rows{match mutations::purge_from_trash(&state.config,&user,scope,&root,&row){Ok(())=>purged+=1,Err(_)=>failed+=1}}auth::v2_ok(json!({"v":1,"purged":purged,"failed":failed}))
+}
+
+async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>)->Response{serve_static(&state.config.static_root.join(path),false).await}
+async fn root(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("index.html"),true).await}
+async fn legacy(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("legacy.html"),true).await}
+async fn serve_static(path:&PathBuf,no_store:bool)->Response{
+    match tokio_fs::read(path).await{
+        Ok(body)=>{let mime=mime_guess::from_path(path).first_raw().unwrap_or("application/octet-stream");let mut response=Response::new(Body::from(body));*response.status_mut()=StatusCode::OK;response.headers_mut().insert("content-type",HeaderValue::from_str(mime).unwrap_or(HeaderValue::from_static("application/octet-stream")));auth::apply_common_headers(response.headers_mut());if !no_store{response.headers_mut().insert("cache-control",HeaderValue::from_static("public, max-age=3600"));}response},
+        Err(_)=>StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub async fn run()->Result<()> {
+    let config=Arc::new(Config::load()?);
+    let conn=db::open(&config.db)?;db::require_current_schema(&conn)?;drop(conn);
+    fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
+    mutations::reconcile_mutation_journal(&config)?;
+    mutations::reconcile_trash_journal(&config)?;
     let addr=(config.host,config.port);let state=AppState{config};
     let app=Router::new()
         .route("/api/health",get(health))
         .route("/api/v2/login",post(login)).route("/api/login",post(login))
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
-        .route("/api/v2/files/list",get(files_list)).route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
+        .route("/api/v2/files/list",get(files_list))
+        .route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
+        .route("/api/v2/files/{action}",post(file_mutation).delete(delete_file))
         .route("/api/v2/storage",get(storage)).route("/api/v2/info",get(info)).route("/api/v2/version",get(info)).route("/api/v2/logout",post(logout))
-        .route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root)).with_state(state);
-    let listener=tokio::net::TcpListener::bind(addr).await?;axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).await?;Ok(())
+        .route("/api/v2/trash",get(trash_list).delete(trash_purge_all)).route("/api/v2/trash/restore",post(trash_restore)).route("/api/v2/trash/{id}",delete(trash_purge_one))
+        .route("/api/v2/versions",get(versions_list)).route("/api/v2/versions/capture",post(version_capture)).route("/api/v2/versions/restore",post(version_restore))
+        .route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root))
+        .with_state(state);
+    let listener=tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).await?;
+    Ok(())
 }
