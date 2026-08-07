@@ -26,6 +26,9 @@ pub struct Config {
     pub shared_ttl_max: i64,
     pub shared_ttl_default: i64,
     pub upload_publish_attempts: u64,
+    pub share_unlock_ttl: i64,
+    pub share_rate_limit: usize,
+    pub share_failed_max_keys: usize,
 }
 
 fn env_i64(name: &str, default: i64) -> Result<i64> {
@@ -71,6 +74,9 @@ impl Config {
             shared_ttl_max: env_i64("NAS_SHARED_TTL_MAX", 86_400)?,
             shared_ttl_default: env_i64("NAS_SHARED_TTL_DEFAULT", 1_800)?,
             upload_publish_attempts: env_u64("NAS_UPLOAD_PUBLISH_ATTEMPTS", 64)?,
+            share_unlock_ttl: env_i64("NAS_SHARE_UNLOCK_TTL", 1_800)?.max(60),
+            share_rate_limit: env_u64("NAS_SHARE_RATE_LIMIT", 5)? as usize,
+            share_failed_max_keys: env_u64("NAS_SHARE_RATE_MAX_KEYS", 10_000)? as usize,
         })
     }
 }

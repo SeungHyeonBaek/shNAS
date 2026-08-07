@@ -1,9 +1,9 @@
-use crate::{auth, config::Config, db, files, mutations, paths, uploads};
+use crate::{auth, config::Config, db, files, mutations, paths, shares, uploads};
 use anyhow::{Context, Result};
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{ConnectInfo, Path as AxumPath, Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Json, Router,
@@ -65,6 +65,9 @@ fn api_error(error:anyhow::Error)->Response{
         "upload-state-conflict"=>(StatusCode::CONFLICT,"upload-state-conflict"),
         "guest-file-password-required"=>(StatusCode::FORBIDDEN,"guest-file-password-required"),
         "upload-too-large"=>(StatusCode::PAYLOAD_TOO_LARGE,"upload-too-large"),
+        "share-target-required"=>(StatusCode::BAD_REQUEST,"share-target-required"),
+        "invalid-expiry"=>(StatusCode::BAD_REQUEST,"invalid-expiry"),
+        "invalid-share-policy"=>(StatusCode::BAD_REQUEST,"invalid-share-policy"),
         "invalid-name"|"invalid-path"|"path-outside-root"=>(StatusCode::BAD_REQUEST,"invalid-path"),
         _=>(StatusCode::BAD_REQUEST,"operation-failed"),
     };
@@ -233,6 +236,26 @@ async fn trash_purge_all(State(state):State<AppState>,headers:HeaderMap,Query(qu
 }
 
 
+async fn shares_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/shares"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");match shares::list(&state.config,&user,scope){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn shares_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/shares"){Ok(value)=>value,Err(response)=>return response};match shares::create(&state.config,&user,&body){Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+}
+async fn share_revoke(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/shares/item"){Ok(value)=>value,Err(response)=>return response};let scope=query.get("scope").map(String::as_str).unwrap_or("home");match shares::revoke(&state.config,&user,scope,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn public_share(State(state):State<AppState>,AxumPath(id):AxumPath<String>,ConnectInfo(peer):ConnectInfo<SocketAddr>,method:Method,headers:HeaderMap)->Response{
+    let remote=auth::remote_ip(peer,&headers,&state.config).to_string();shares::public_get(&state.config,&id,&remote,&headers,method==Method::HEAD).await
+}
+async fn public_share_unlock(State(state):State<AppState>,AxumPath(id):AxumPath<String>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,body:Bytes)->Response{
+    let remote=auth::remote_ip(peer,&headers,&state.config).to_string();shares::unlock(&state.config,&id,&remote,&headers,&body)
+}
+async fn public_request_page(State(state):State<AppState>,AxumPath(id):AxumPath<String>)->Response{shares::request_page(&state.config,&id)}
+async fn public_request_upload(State(state):State<AppState>,AxumPath(id):AxumPath<String>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
+    let remote=auth::remote_ip(peer,&headers,&state.config).to_string();let name=query.get("name").map(String::as_str).unwrap_or("");shares::request_upload(&state.config,&id,&remote,&headers,name,body).await
+}
+
 async fn direct_upload_handler(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/upload"){Ok(value)=>value,Err(response)=>return response};
     let scope=query.get("scope").map(String::as_str).unwrap_or("home");let path=query.get("path").map(String::as_str).unwrap_or("");let name=query.get("name").map(String::as_str).unwrap_or("");
@@ -271,6 +294,7 @@ pub async fn run()->Result<()> {
     let conn=db::open(&config.db)?;db::require_current_schema(&conn)?;drop(conn);
     fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
     uploads::reconcile_upload_sessions(&config)?;
+    shares::reconcile_transfers(&config)?;
     mutations::reconcile_mutation_journal(&config)?;
     mutations::reconcile_trash_journal(&config)?;
     let addr=(config.host,config.port);let state=AppState{config};
@@ -286,6 +310,9 @@ pub async fn run()->Result<()> {
         .route("/api/v2/uploads/resumable/complete",post(resumable_complete))
         .route("/api/v2/uploads/resumable/{id}",get(resumable_status).put(resumable_put).delete(resumable_cancel))
         .route("/api/v2/storage",get(storage)).route("/api/v2/info",get(info)).route("/api/v2/version",get(info)).route("/api/v2/logout",post(logout))
+        .route("/api/v2/shares",get(shares_list).post(shares_create)).route("/api/v2/shares/{id}",delete(share_revoke))
+        .route("/s/{id}",get(public_share)).route("/s/{id}/unlock",post(public_share_unlock))
+        .route("/r/{id}",get(public_request_page).put(public_request_upload))
         .route("/api/v2/trash",get(trash_list).delete(trash_purge_all)).route("/api/v2/trash/restore",post(trash_restore)).route("/api/v2/trash/{id}",delete(trash_purge_one))
         .route("/api/v2/versions",get(versions_list)).route("/api/v2/versions/capture",post(version_capture)).route("/api/v2/versions/restore",post(version_restore))
         .route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root))
