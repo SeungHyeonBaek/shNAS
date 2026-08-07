@@ -773,6 +773,14 @@ class HttpSurfaceTests(ServerTestCase):
         status, payload, _ = self.request_bytes("GET", f"/api/v2/vault/items/{item_id}", {"Cookie": cookie})
         self.assertEqual(status, 200)
         self.assertEqual(payload, parts[0] + parts[1])
+        offset = len(parts[0])
+        status, ranged, headers = self.request_bytes(
+            "GET", f"/api/v2/vault/items/{item_id}",
+            {"Cookie": cookie, "Range": f"bytes={offset}-{offset + len(parts[1]) - 1}"})
+        self.assertEqual(status, 206)
+        self.assertEqual(ranged, parts[1])
+        headers = {key.lower(): value for key, value in headers}
+        self.assertEqual(headers["accept-ranges"], "bytes")
 
     def test_migrated_resumable_status_is_owner_scoped_and_cache_private(self):
         cookie, csrf = self.login()

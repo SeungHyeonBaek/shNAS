@@ -10,8 +10,9 @@ MAX_UPLOAD=int(os.environ.get('NAS_MAX_UPLOAD',str(10*1024**3))); SESSION_TTL=in
 VENDOR_SUFFIXES={'.mjs','.js','.css','.bcmap','.pfb','.ttf','.woff2','.map','.wasm',
                  '.html','.webmanifest','.png','.svg','.jpg','.jpeg','.md','.ico'}
 DB=Path(os.environ.get('NAS_DB',str(ROOT/'.shnas.db'))); _SECRET_VALUE=os.environ.get('NAS_SECRET','');
+if not _SECRET_VALUE: raise RuntimeError('missing-nas-secret');
 if _SECRET_VALUE=='dev-secret-change-me': raise RuntimeError('insecure-nas-secret');
-SECRET=(_SECRET_VALUE or secrets.token_urlsafe(48)).encode(); FAILED={}; FAILED_LOCK=__import__('threading').Lock()
+SECRET=_SECRET_VALUE.encode(); FAILED={}; FAILED_LOCK=__import__('threading').Lock()
 SHARE_FAILED={}; SHARE_FAILED_LOCK=__import__('threading').Lock(); SHARE_RATE_LIMIT=int(os.environ.get('NAS_SHARE_RATE_LIMIT','5')); SHARE_FAILED_MAX_KEYS=max(1,int(os.environ.get('NAS_SHARE_RATE_MAX_KEYS','10000')))
 LEGACY_USER=os.environ.get('NAS_USER','admin'); LEGACY_PASSWORD=os.environ.get('NAS_PASSWORD') or secrets.token_urlsafe(32); BOOTSTRAP_TOKEN=os.environ.get('NAS_BOOTSTRAP_TOKEN','')
 RATE_WINDOW=int(os.environ.get('NAS_LOGIN_RATE_WINDOW','300')); RATE_LIMIT=int(os.environ.get('NAS_LOGIN_RATE_LIMIT','5')); FAILED_MAX_KEYS=max(1,int(os.environ.get('NAS_LOGIN_RATE_MAX_KEYS','10000')))
