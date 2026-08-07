@@ -344,6 +344,44 @@ def run_contract(py_port, rs_port, uid, py_root, rs_root):
     assert_eq("python cancel markers removed",(py_root/"homes"/uid/".uploads"/f"{py_cid}.parts").exists(),False)
     assert_eq("rust cancel markers removed",(rs_root/"homes"/uid/".uploads"/f"{rs_cid}.parts").exists(),False)
 
+    # Public shares: full + range transfers consume max_downloads atomically.
+    share_dto={"scope":"home","path":"direct.bin","expires":0,"max_downloads":2,"password":"","upload_only":False}
+    ps=request(py_port,"POST","/api/v2/shares",share_dto,common_py);rs=request(rs_port,"POST","/api/v2/shares",share_dto,common_rs)
+    assert_eq("share create status",ps[0],rs[0]);py_share,rs_share=ps[1]["id"],rs[1]["id"]
+    p=request_binary(py_port,"GET",f"/s/{py_share}",b"",{},False);r=request_binary(rs_port,"GET",f"/s/{rs_share}",b"",{},False)
+    assert_eq("share full status",p[0],r[0]);assert_eq("share full bytes",p[1],r[1]);assert_eq("share full payload",p[1],direct_payload)
+    p=request_binary(py_port,"GET",f"/s/{py_share}",b"",{"Range":"bytes=10-99"},False);r=request_binary(rs_port,"GET",f"/s/{rs_share}",b"",{"Range":"bytes=10-99"},False)
+    assert_eq("share range status",p[0],r[0]);assert_eq("share range bytes",p[1],r[1]);assert_eq("share range payload",p[1],direct_payload[10:100])
+    p=request_binary(py_port,"GET",f"/s/{py_share}",b"",{},False);r=request_binary(rs_port,"GET",f"/s/{rs_share}",b"",{},False)
+    assert_eq("share exhausted status",p[0],r[0]);assert_eq("share exhausted status value",p[0],404)
+    p=request(py_port,"GET","/api/v2/shares?scope=home",headers={"Cookie":py_cookie});r=request(rs_port,"GET","/api/v2/shares?scope=home",headers={"Cookie":rs_cookie})
+    def stable_shares(body):return sorted([{"path":x["path"],"revoked":x["revoked"],"max_downloads":x["max_downloads"],"download_count":x["download_count"],"upload_only":x["upload_only"],"password_protected":x["password_protected"]} for x in body["shares"]],key=lambda x:x["path"])
+    assert_eq("share list stable dto",stable_shares(p[1]),stable_shares(r[1]))
+
+    # Protected link uses the browser unlock cookie rather than exposing a password in the URL.
+    protected_dto={"scope":"home","path":"sequential.bin","expires":0,"max_downloads":0,"password":"share-pass-123","upload_only":False}
+    ps=request(py_port,"POST","/api/v2/shares",protected_dto,common_py);rs=request(rs_port,"POST","/api/v2/shares",protected_dto,common_rs);py_protected,rs_protected=ps[1]["id"],rs[1]["id"]
+    p=request_binary(py_port,"GET",f"/s/{py_protected}",b"",{},False);r=request_binary(rs_port,"GET",f"/s/{rs_protected}",b"",{},False)
+    assert_eq("protected gate status",p[0],r[0]);assert_eq("protected gate marker",b"Protected link" in p[1],b"Protected link" in r[1])
+    form=b"password=share-pass-123"
+    p=request_binary(py_port,"POST",f"/s/{py_protected}/unlock",form,{"Content-Type":"application/x-www-form-urlencoded"},False);r=request_binary(rs_port,"POST",f"/s/{rs_protected}/unlock",form,{"Content-Type":"application/x-www-form-urlencoded"},False)
+    assert_eq("share unlock status",p[0],r[0]);assert_eq("share unlock redirect",header(p[2],"location").replace(py_protected,"<id>"),header(r[2],"location").replace(rs_protected,"<id>"))
+    py_share_cookie=cookies(p[2]);rs_share_cookie=cookies(r[2])
+    p=request_binary(py_port,"GET",f"/s/{py_protected}",b"",{"Cookie":py_share_cookie},False);r=request_binary(rs_port,"GET",f"/s/{rs_protected}",b"",{"Cookie":rs_share_cookie},False)
+    assert_eq("protected share status",p[0],r[0]);assert_eq("protected share bytes",p[1],r[1]);assert_eq("protected share payload",p[1],sequential)
+
+    # Upload-only file request page and streaming public PUT.
+    request_dto={"scope":"home","path":"ParityDir","expires":0,"max_downloads":0,"password":"","upload_only":True}
+    ps=request(py_port,"POST","/api/v2/shares",request_dto,common_py);rs=request(rs_port,"POST","/api/v2/shares",request_dto,common_rs);py_req,rs_req=ps[1]["id"],rs[1]["id"]
+    p=request_binary(py_port,"GET",f"/r/{py_req}",b"",{},False);r=request_binary(rs_port,"GET",f"/r/{rs_req}",b"",{},False)
+    assert_eq("request page status",p[0],r[0]);assert_eq("request page marker",b"File request" in p[1],b"File request" in r[1])
+    request_payload=bytes((i*31+5)%256 for i in range(131071))
+    p=request_binary(py_port,"PUT",f"/r/{py_req}?name=public.bin",request_payload);r=request_binary(rs_port,"PUT",f"/r/{rs_req}?name=public.bin",request_payload)
+    assert_eq("request upload status",p[0],r[0]);assert_eq("request upload dto",p[1],r[1]);assert_eq("request python bytes",(py_root/"homes"/uid/"ParityDir"/"public.bin").read_bytes(),request_payload);assert_eq("request rust bytes",(rs_root/"homes"/uid/"ParityDir"/"public.bin").read_bytes(),request_payload)
+    p=request_binary(py_port,"DELETE",f"/api/v2/shares/{py_req}?scope=home",b"",common_py);r=request_binary(rs_port,"DELETE",f"/api/v2/shares/{rs_req}?scope=home",b"",common_rs)
+    assert_eq("share revoke status",p[0],r[0]);assert_eq("share revoke dto",strip_dynamic(p[1]),strip_dynamic(r[1]))
+    p=request_binary(py_port,"GET",f"/r/{py_req}",b"",{},False);r=request_binary(rs_port,"GET",f"/r/{rs_req}",b"",{},False);assert_eq("revoked request status",p[0],r[0]);assert_eq("revoked request status value",p[0],404)
+
     # CSRF and logout semantics.
     p = request(py_port, "POST", "/api/v2/logout", {}, {"Cookie":py_cookie,"X-CSRF-Token":"bad"})
     r = request(rs_port, "POST", "/api/v2/logout", {}, {"Cookie":rs_cookie,"X-CSRF-Token":"bad"})

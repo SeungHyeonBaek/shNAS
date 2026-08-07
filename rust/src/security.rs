@@ -10,7 +10,7 @@ use subtle::ConstantTimeEq;
 pub fn password_hash(password: &str) -> String {
     let mut salt = [0u8; 16]; rand::rng().fill_bytes(&mut salt);
     let mut out = [0u8; 32]; pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, 310_000, &mut out);
-    format!("pbkdf2_sha256$310000${}${}", B64.encode(salt), format!("${}", B64.encode(out)))
+    format!("pbkdf2_sha256$310000${}${}", B64.encode(salt), B64.encode(out))
 }
 
 pub fn verify_password(password: &str, verifier: &str) -> bool {
