@@ -7,6 +7,8 @@ mod mutations;
 mod uploads;
 mod shares;
 mod control;
+mod vault;
+mod snapshots;
 mod paths;
 mod server;
 mod webdav;

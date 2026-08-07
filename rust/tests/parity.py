@@ -49,6 +49,15 @@ def env_for(root, port):
     return env
 
 
+def rust_cmd(name, root, port, extra_env=None):
+    cmd=["sudo","-n","docker","run","--rm","--name",name,"--network","host","--user",f"{os.getuid()}:{os.getgid()}","-v",f"{root}:/data"]
+    dev=REPO/"rust"/"target"/"debug"/"shnas"
+    if dev.is_file():cmd += ["-v",f"{dev}:/usr/local/bin/shnas:ro"]
+    cmd += ["-e","NAS_ROOT=/data","-e","NAS_DB=/data/.shnas.db","-e","NAS_HOST=127.0.0.1","-e",f"NAS_PORT={port}","-e",f"NAS_SECRET={SECRET}"]
+    for key,value in (extra_env or {}).items():cmd += ["-e",f"{key}={value}"]
+    cmd += ["shnas-rust:test","shnas","server"]
+    return cmd
+
 def create_fixture(root):
     code = r'''
 from pathlib import Path
@@ -421,7 +430,7 @@ def main():
         shutil.copytree(base, rs_root, copy_function=shutil.copy2)
         py_port, rs_port = free_port(), free_port()
         py_proc = subprocess.Popen([sys.executable, str(REPO/"server.py")], cwd=REPO, env=env_for(py_root, py_port), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
-        cmd=["sudo","-n","docker","run","--rm","--name",name,"--network","host","--user",f"{os.getuid()}:{os.getgid()}","-v",f"{rs_root}:/data","-e","NAS_ROOT=/data","-e","NAS_DB=/data/.shnas.db","-e","NAS_HOST=127.0.0.1","-e",f"NAS_PORT={rs_port}","-e",f"NAS_SECRET={SECRET}","-e","NAS_FEATURE_RESUMABLE_UPLOAD=1","-e","NAS_FEATURE_WEBDAV=1","shnas-rust:test","shnas","server"]
+        cmd=rust_cmd(name,rs_root,rs_port,{"NAS_FEATURE_RESUMABLE_UPLOAD":"1","NAS_FEATURE_WEBDAV":"1"})
         rust_proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
             wait_health(py_port); wait_health(rs_port)
