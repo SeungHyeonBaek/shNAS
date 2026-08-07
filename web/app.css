@@ -397,15 +397,26 @@ body.uploads-open .workspace{padding-bottom:calc(var(--upload-panel-height,180px
 }
 
 /* Row density drives both row height and thumbnail size. */
-html{--row-thumb:40px;--row-pad:10px}
-html[data-density=compact]{--row-thumb:28px;--row-pad:6px}
-html[data-density=roomy]{--row-thumb:72px;--row-pad:12px}
+html{--row-thumb:40px;--row-glyph:19px;--row-glyph-font:13px;--row-pad:10px}
+html[data-density=compact]{--row-thumb:28px;--row-glyph:15px;--row-glyph-font:10px;--row-pad:6px}
+html[data-density=roomy]{--row-thumb:72px;--row-glyph:34px;--row-glyph-font:20px;--row-pad:12px}
 .file-row{padding-block:var(--row-pad)}
 .file-row .type{width:var(--row-thumb);height:var(--row-thumb)}
 html[data-density=roomy] .file-row b{font-size:16px}
 .density{flex:none}
 .density button{min-width:34px;padding:6px 8px;font-size:12px;font-weight:800;letter-spacing:0}
 .density button[aria-checked=true]{background:var(--ink);color:var(--paper)}
+
+@media (max-width:768px){
+ html{--row-thumb:36px;--row-glyph:18px;--row-glyph-font:12px}
+ html[data-density=compact]{--row-thumb:28px;--row-glyph:15px;--row-glyph-font:10px}
+ html[data-density=roomy]{--row-thumb:56px;--row-glyph:27px;--row-glyph-font:17px}
+}
+@media (max-width:420px){
+ html{--row-thumb:34px;--row-glyph:17px;--row-glyph-font:11px}
+ html[data-density=compact]{--row-thumb:26px;--row-glyph:14px;--row-glyph-font:10px}
+ html[data-density=roomy]{--row-thumb:50px;--row-glyph:24px;--row-glyph-font:16px}
+}
 .archive-head{flex-wrap:wrap}
 
 /* Full-bleed viewer: the media fills the space, chrome stays out of the way. */
@@ -1050,9 +1061,9 @@ html:not([data-custom-theme="persona4"]) #filesPage .file-name{
 }
 html:not([data-custom-theme="persona4"]) #filesPage .file-name:hover{background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px}
 html:not([data-custom-theme="persona4"]) #filesPage .type{
- width:40px;height:40px;border:1px solid currentColor;border-radius:3px;font-size:11px;font-weight:900
+ width:var(--row-thumb);height:var(--row-thumb);border:1px solid currentColor;border-radius:3px;font-size:var(--row-glyph-font);font-weight:900
 }
-html:not([data-custom-theme="persona4"]) #filesPage .type svg{width:19px;height:19px}
+html:not([data-custom-theme="persona4"]) #filesPage .type svg{width:var(--row-glyph);height:var(--row-glyph)}
 html:not([data-custom-theme="persona4"]) #filesPage .file-copy{display:grid;gap:2px;min-width:0}
 html:not([data-custom-theme="persona4"]) #filesPage .file-copy b{font-weight:700}
 html:not([data-custom-theme="persona4"]) #filesPage .file-copy small,
@@ -1088,7 +1099,7 @@ html:not([data-custom-theme="persona4"]) .notice{border-color:#987929;background
  html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort[data-sort="modified"],
  html:not([data-custom-theme="persona4"]) #filesPage .file-row .modified{display:none}
  html:not([data-custom-theme="persona4"]) #filesPage .file-row{min-height:60px;padding-block:8px}
- html:not([data-custom-theme="persona4"]) #filesPage .type{width:34px;height:34px}
+ html:not([data-custom-theme="persona4"]) #filesPage .type{width:var(--row-thumb);height:var(--row-thumb)}
  html:not([data-custom-theme="persona4"]) #filesPage .file-name{gap:8px;padding-inline:2px}
  html:not([data-custom-theme="persona4"]) #filesPage .file-copy small{font-size:11px}
 }
@@ -1096,7 +1107,7 @@ html:not([data-custom-theme="persona4"]) .notice{border-color:#987929;background
  html:not([data-custom-theme="persona4"]) .workspace{padding:16px 13px 22px}
  html:not([data-custom-theme="persona4"]) #filesPage .list-header,
  html:not([data-custom-theme="persona4"]) #filesPage .file-row{grid-template-columns:24px minmax(88px,1fr) 66px 34px}
- html:not([data-custom-theme="persona4"]) #filesPage .type{width:30px;height:30px}
+ html:not([data-custom-theme="persona4"]) #filesPage .type{width:var(--row-thumb);height:var(--row-thumb)}
 }
 .mobile-media{display:none!important}
 .type.vault-lock{overflow:hidden}
