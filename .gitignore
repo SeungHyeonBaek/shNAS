@@ -6,3 +6,5 @@ artifacts/
 
 # Agent session state is tool-managed and never belongs in the project repository.
 .gjc/
+
+rust/target/
