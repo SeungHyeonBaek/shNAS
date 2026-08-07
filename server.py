@@ -456,6 +456,10 @@ def _db_migrations():
    # the encrypted file and are never passed to the normal media renderer.
    "ALTER TABLE encrypted_vault_items ADD COLUMN thumbnail_ciphertext_size INTEGER NOT NULL DEFAULT 0 CHECK(thumbnail_ciphertext_size>=0)"
   ])
+ if not c.execute('SELECT 1 FROM schema_migrations WHERE version=46').fetchone():
+  apply_migration(46,[
+   "ALTER TABLE upload_sessions ADD COLUMN part_size INTEGER NOT NULL DEFAULT 0 CHECK(part_size>=0)"
+  ])
  migrate_mutation_identities(c)
  rewrap_totp_credentials(c)
  return c
@@ -609,7 +613,7 @@ def reconcile_upload_sessions(c, now=None):
     c.execute("UPDATE upload_publications SET state='failed',updated=? WHERE upload_id=? AND state='prepared'",(now,session['id']))
   c.execute("UPDATE upload_sessions SET state='expired',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE state IN ('created','uploading') AND finalizing=0 AND expires<=?",(now,now))
   c.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",(now,))
-  for session in c.execute("SELECT id,owner_id,quota_owner_id,scope,total_bytes,reservation_id,expires FROM upload_sessions WHERE state IN ('created','uploading') AND expires>? AND (lease_token IS NULL OR lease_expires<=?)",(now,now)).fetchall():
+  for session in c.execute("SELECT id,owner_id,quota_owner_id,scope,total_bytes,reservation_id,expires,part_size FROM upload_sessions WHERE state IN ('created','uploading') AND expires>? AND (lease_token IS NULL OR lease_expires<=?)",(now,now)).fetchall():
    reservation=session['reservation_id']
    exists=reservation and c.execute('SELECT 1 FROM quota_reservations WHERE id=?',(reservation,)).fetchone()
    if not exists:
@@ -618,9 +622,12 @@ def reconcile_upload_sessions(c, now=None):
     c.execute('UPDATE upload_sessions SET reservation_id=? WHERE id=?',(reservation,session['id']))
    else: c.execute('UPDATE quota_reservations SET expires=? WHERE id=?',(session['expires'],reservation))
    root=reconcile_scope_root(session['scope'],session['owner_id'],c)
-   part=internal_dir(root,'.uploads')/(session['id']+'.part')
-   actual=0
-   if part.exists():
+   part=internal_dir(root,'.uploads')/(session['id']+'.part');actual=0
+   if int(session['part_size'] or 0)>0:
+    if part.exists() and (part.is_symlink() or not part.is_file() or part.stat().st_size!=session['total_bytes']):raise ValueError('invalid-upload-part')
+    received=upload_parallel_received(session,root)
+    actual=sum(upload_parallel_expected(session,index)[1] for index in received)
+   elif part.exists():
     if part.is_symlink() or not part.is_file(): raise ValueError('invalid-upload-part')
     actual=part.stat().st_size
     if actual>session['total_bytes']:
@@ -1331,6 +1338,43 @@ def item(p,root):
   try: entry['entries']=sum(1 for child in p.iterdir() if not child.name.startswith('.'))
   except OSError: entry['entries']=None
  return entry
+LIST_PAGE_LIMIT=300
+LIST_PAGE_TTL=90.0
+LIST_PAGE_MAX_CURSORS=16
+LIST_PAGE_CACHE={}
+LIST_PAGE_LOCK=threading.Lock()
+def list_directory_page(user_id,scope,root,directory,cursor='',limit=LIST_PAGE_LIMIT):
+ limit=min(500,max(50,int(limit)));now=time.monotonic();path=rel(directory,root);token='';offset=0
+ with LIST_PAGE_LOCK:
+  expired=[key for key,value in LIST_PAGE_CACHE.items() if value['expires']<=now]
+  for key in expired:LIST_PAGE_CACHE.pop(key,None)
+  if cursor:
+   match=re.fullmatch(r'([A-Za-z0-9_-]{20,128})\.(\d{1,9})',cursor)
+   if not match:raise ValueError('invalid-list-cursor')
+   token,raw_offset=match.groups();state=LIST_PAGE_CACHE.get(token)
+   if not state or state['user_id']!=user_id or state['scope']!=scope or state['path']!=path:raise ValueError('invalid-list-cursor')
+   entries=state['entries'];folders=state['folders'];offset=int(raw_offset);state['expires']=now+LIST_PAGE_TTL
+  else:
+   entries=[];folders=0
+   with os.scandir(directory) as scan:
+    for entry in scan:
+     if entry.name.startswith('.'):continue
+     try:is_directory=entry.is_dir(follow_symlinks=False)
+     except OSError:continue
+     folders+=int(is_directory);entries.append((not is_directory,entry.name.casefold(),entry.name,is_directory))
+   entries.sort(key=lambda value:(value[0],value[1],value[2]));entries=[(value[2],value[3]) for value in entries]
+   token=secrets.token_urlsafe(24)
+   if len(LIST_PAGE_CACHE)>=LIST_PAGE_MAX_CURSORS:
+    oldest=min(LIST_PAGE_CACHE,key=lambda key:LIST_PAGE_CACHE[key]['expires']);LIST_PAGE_CACHE.pop(oldest,None)
+   LIST_PAGE_CACHE[token]={'user_id':user_id,'scope':scope,'path':path,'entries':entries,'folders':folders,'expires':now+LIST_PAGE_TTL}
+ total=len(entries);page=entries[offset:offset+limit];rows=[]
+ for name,_ in page:
+  try:rows.append(item(directory/name,root))
+  except (FileNotFoundError,OSError):continue
+ next_offset=offset+len(page);next_cursor=f'{token}.{next_offset}' if next_offset<total else ''
+ if not next_cursor:
+  with LIST_PAGE_LOCK:LIST_PAGE_CACHE.pop(token,None)
+ return rows,next_cursor,total,folders
 def register_shared_owner_tx(c, owner_id, path, created=None):
  c.execute('INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created',
            (path,owner_id,int(time.time()) if created is None else int(created)))
@@ -3318,10 +3362,66 @@ def queue_derivative(owner, scope, root, path, preset):
   c.commit()
  finally: c.close()
  return derivative_id
-def resumable_create(owner,scope,root,path,name,total,key='',retain=0,guest_verifier=''):
+UPLOAD_PART_MIN=4*1024*1024
+UPLOAD_PART_MAX=32*1024*1024
+def upload_parallel_root(root,ident,create=False):
+ if not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9_-]{20,128}',ident): raise ValueError('invalid-upload')
+ base=internal_dir(root,'.uploads'); parts=base/(ident+'.parts')
+ if create: parts.mkdir(mode=0o770,exist_ok=True)
+ if parts.exists() and (parts.is_symlink() or not parts.is_dir()): raise ValueError('invalid-upload-part')
+ return parts
+def upload_parallel_marker(root,ident,index,create=False):
+ if not isinstance(index,int) or index<0: raise ValueError('invalid-upload-part')
+ parts=upload_parallel_root(root,ident,create=create); marker=parts/(str(index)+'.ok')
+ if marker.exists() and (marker.is_symlink() or not marker.is_file()): raise ValueError('invalid-upload-part')
+ return marker
+def upload_parallel_expected(row,index):
+ size=int(row['part_size'] or 0); total=int(row['total_bytes'])
+ if size<=0: raise ValueError('parallel-upload-disabled')
+ count=(total+size-1)//size if total else 0
+ if index<0 or index>=count: raise ValueError('invalid-upload-part')
+ start=index*size; return start,min(size,total-start)
+def upload_parallel_received(row,root):
+ size=int(row['part_size'] or 0); total=int(row['total_bytes'])
+ if size<=0:return []
+ count=(total+size-1)//size if total else 0; received=[]
+ parts=upload_parallel_root(root,row['id'])
+ if not parts.exists():return received
+ for index in range(count):
+  marker=upload_parallel_marker(root,row['id'],index)
+  if not marker.exists():continue
+  try: marker_size=int(marker.read_text().strip())
+  except (OSError,ValueError):raise ValueError('invalid-upload-part')
+  _,expected=upload_parallel_expected(row,index)
+  if marker_size!=expected:raise ValueError('invalid-upload-part')
+  received.append(index)
+ return received
+def ensure_parallel_upload_file(root,row):
+ uploads=internal_dir(root,'.uploads'); target=uploads/(row['id']+'.part'); lock=uploads/(row['id']+'.alloc.lock')
+ lock_fd=os.open(lock,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+ try:
+  fcntl.flock(lock_fd,fcntl.LOCK_EX)
+  if not target.exists():
+   fd=os.open(target,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o660)
+   try:os.ftruncate(fd,int(row['total_bytes']));os.fsync(fd)
+   finally:os.close(fd)
+  if target.is_symlink() or not target.is_file() or target.stat().st_size!=int(row['total_bytes']):raise ValueError('invalid-upload-part')
+ finally:
+  fcntl.flock(lock_fd,fcntl.LOCK_UN);os.close(lock_fd)
+ return target
+def remove_parallel_upload_state(root,ident):
+ try:
+  parts=upload_parallel_root(root,ident)
+  if parts.exists():shutil.rmtree(parts)
+ except (OSError,ValueError):pass
+ try:(internal_dir(root,'.uploads')/(ident+'.alloc.lock')).unlink(missing_ok=True)
+ except OSError:pass
+def resumable_create(owner,scope,root,path,name,total,key='',retain=0,guest_verifier='',part_size=0):
  require_feature('resumable_upload')
  valid_name(name)
  if not isinstance(total,int) or total<0 or total>MAX_UPLOAD or (key and (not isinstance(key,str) or len(key)>128)): raise ValueError('invalid-upload')
+ if isinstance(part_size,bool) or not isinstance(part_size,int) or (part_size and not UPLOAD_PART_MIN<=part_size<=UPLOAD_PART_MAX):raise ValueError('invalid-upload-part-size')
+ if total==0:part_size=0
  # A folder upload names a subtree that may not exist yet; create it inside the scope.
  destination=scoped_path(root,path)
  if not destination.exists():
@@ -3350,7 +3450,7 @@ def resumable_create(owner,scope,root,path,name,total,key='',retain=0,guest_veri
     if not reclaimable:
      c.rollback(); raise ValueError('upload-destination-busy')
     c.execute("UPDATE upload_sessions SET state='revoked',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE id=?",(now,stale['id']))
-   c.execute("INSERT INTO upload_sessions(id,owner_id,scope,path,name,total_bytes,received_bytes,state,expires,created,updated,reservation_id,idempotency_key,quota_owner_id,retain_seconds,guest_file_verifier) VALUES(?,?,?,?,?,?,0,'created',?,?,?,?,?,?,?,?)",(ident,owner['id'],scope,path,name,total,expires,now,now,rid,key or None,quota_owner_id,int(retain or 0),guest_verifier or None))
+   c.execute("INSERT INTO upload_sessions(id,owner_id,scope,path,name,total_bytes,received_bytes,state,expires,created,updated,reservation_id,idempotency_key,quota_owner_id,retain_seconds,guest_file_verifier,part_size) VALUES(?,?,?,?,?,?,0,'created',?,?,?,?,?,?,?,?,?)",(ident,owner['id'],scope,path,name,total,expires,now,now,rid,key or None,quota_owner_id,int(retain or 0),guest_verifier or None,int(part_size or 0)))
    c.execute('UPDATE quota_reservations SET expires=? WHERE id=?',(expires,rid))
    c.commit()
   finally:
@@ -4810,6 +4910,21 @@ class Handler(BaseHTTPRequestHandler):
   c.close()
   return row
  def auth(self,csrf=False): return bool(self.user(csrf))
+ def serve_file_accel(self,p,download=False):
+  fd=None
+  try:
+   fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW);s=os.fstat(fd)
+   if not stat.S_ISREG(s.st_mode):raise OSError(errno.EINVAL,'not-regular-file')
+   resolved=Path(p).resolve(strict=True);relative=resolved.relative_to(ROOT.resolve())
+  except (OSError,ValueError):
+   if fd is not None:os.close(fd)
+   return self.send_error(404)
+  os.close(fd);label=resolved.name
+  self.send_response(200);self.send_header('Content-Type',mimetypes.guess_type(label)[0] or 'application/octet-stream');self.send_header('Accept-Ranges','bytes')
+  self.security();self.send_header('Cache-Control','private, no-store');self.send_header('Vary','Cookie, Authorization')
+  self.send_header('Content-Disposition',('attachment' if download else 'inline')+"; filename*=UTF-8''"+urllib.parse.quote(label))
+  self.send_header('X-Accel-Redirect','/__shnas_data__/'+urllib.parse.quote(relative.as_posix(),safe='/'))
+  self.end_headers()
  def serve_file(self,p,download=False,transfer_id=None,name=None,cache=None,etag=None,security_fn=None):
   transfer_token=None if transfer_id is None else transfer_id.get('transfer_token')
   transfer_fence=None if transfer_id is None else transfer_id.get('transfer_fence')
@@ -5052,15 +5167,15 @@ class Handler(BaseHTTPRequestHandler):
     p=safe_path('dragonball-concept.html',STATIC)
     if not p.is_file(): return self.send_error(404)
     return self.serve_file(p,cache='no-store',security_fn=self.persona_security)
-   if u.path in ('/','/assets/app.css','/assets/persona4-theme.css','/assets/dragonball-live.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
-    static={'/':'index.html','/assets/app.css':'app.css','/assets/persona4-theme.css':'persona4-theme.css','/assets/dragonball-live.css':'dragonball-live.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
+   if u.path in ('/','/assets/app.css','/assets/persona4-theme.css','/assets/dragonball-live.css','/assets/app.js','/assets/manifest.json','/assets/sw.js','/assets/icon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png','/assets/request.js','/legacy','/assets/legacy.css','/assets/legacy.js'):
+    static={'/':'index.html','/assets/app.css':'app.css','/assets/persona4-theme.css':'persona4-theme.css','/assets/dragonball-live.css':'dragonball-live.css','/assets/app.js':'app.js','/assets/manifest.json':'manifest.json','/assets/sw.js':'sw.js','/assets/icon.svg':'icon.svg','/assets/icon-180.png':'icon-180.png','/assets/icon-192.png':'icon-192.png','/assets/icon-512.png':'icon-512.png','/assets/request.js':'request.js','/legacy':'legacy.html','/assets/legacy.css':'legacy.css','/assets/legacy.js':'legacy.js'}
     if u.path=='/' and legacy_client_preferred(self.headers.get('User-Agent',''),q.get('client',[''])[0]):
      self.send_response(303); self.send_header('Location','/legacy'); self.send_header('Content-Length','0'); self.security(); self.end_headers(); return
     p=safe_path(static[u.path],STATIC)
     if u.path=='/':
      body=p.read_bytes()
      for asset in ('app.css','persona4-theme.css','app.js'):
-      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-secperf2'.encode(),body)
+      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-perf3'.encode(),body)
      self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
      if self.command!='HEAD': self.wfile.write(body)
      return
@@ -5296,14 +5411,17 @@ class Handler(BaseHTTPRequestHandler):
     if u.path.endswith('/list'):
      scope=q.get('scope',['home'])[0]
      p=scoped_path(root,q.get('path',[''])[0])
+     if q.get('paged',['0'])[0]=='1':
+      try:limit=int(q.get('limit',[str(LIST_PAGE_LIMIT)])[0]);rows,next_cursor,total,folders=list_directory_page(x['id'],scope,root,p,q.get('cursor',[''])[0],limit)
+      except ValueError as error:return self.error2(str(error),400)
+      if scope=='shared' and rows:annotate_shared_expiry(rows);annotate_shared_owners(rows,x)
+      return self.json({'path':rel(p,root),'items':rows,'next_cursor':next_cursor,'total':total,'folders':folders},v2=True)
      rows=sorted([item(a,root) for a in p.iterdir() if not a.name.startswith('.')],key=lambda a:(not a['directory'],a['name'].casefold()))
-     # Shared files carry their scheduled deletion so the client can show it.
-     if scope=='shared' and rows:
-      annotate_shared_expiry(rows); annotate_shared_owners(rows,x)
+     if scope=='shared' and rows:annotate_shared_expiry(rows);annotate_shared_owners(rows,x)
      return self.json({'path':rel(p,root),'items':rows},v2=True)
     if u.path.endswith(('/download','/preview')):
      path=q.get('path',[''])[0]; touch_metadata(x,q.get('scope',['home'])[0],path)
-     return self.serve_file(scoped_path(root,path),u.path.endswith('/download'))
+     return self.serve_file_accel(scoped_path(root,path),u.path.endswith('/download'))
     if u.path.endswith('/storage'):
      return self.json(storage_summary(x,q.get('scope',['home'])[0]),v2=True)
     return self.json({'version':'2.1','scope':q.get('scope',['home'])[0]},v2=True)
@@ -5311,9 +5429,15 @@ class Handler(BaseHTTPRequestHandler):
     x=self.user(v2=True,files=True)
     if not x:return
     c=db()
-    try: row=c.execute('SELECT id,received_bytes,total_bytes,state,expires FROM upload_sessions WHERE id=? AND owner_id=?',(u.path.rsplit('/',1)[-1],x['id'])).fetchone()
+    try: row=c.execute('SELECT * FROM upload_sessions WHERE id=? AND owner_id=?',(u.path.rsplit('/',1)[-1],x['id'])).fetchone()
     finally: c.close()
     if not row:return self.error2('upload-session-not-found',404)
+    if q.get('parts',['0'])[0]=='1':
+     try:
+      status_root=principal_root(x,row['scope']);received=upload_parallel_received(row,status_root) if int(row['part_size'] or 0)>0 else []
+      received_bytes=sum(upload_parallel_expected(row,index)[1] for index in received) if int(row['part_size'] or 0)>0 else int(row['received_bytes'])
+     except (OSError,ValueError):return self.error2('invalid-upload-part',500)
+     return self.json({'v':1,'id':row['id'],'received_bytes':received_bytes,'total_bytes':row['total_bytes'],'state':row['state'],'expires':row['expires'],'part_size':int(row['part_size'] or 0),'received_parts':received},v2=True)
     return self.json({'v':1,'id':row['id'],'received_bytes':row['received_bytes'],'total_bytes':row['total_bytes'],'state':row['state'],'expires':row['expires']},v2=True)
    if u.path=='/api/v2/media/gallery':
     try: require_feature('media')
@@ -6434,7 +6558,7 @@ class Handler(BaseHTTPRequestHandler):
      c.commit()
     finally:c.close()
     if action in ('reject','revoke','expire'):
-     root=principal_root(x,row['scope']); (internal_dir(root,'.uploads')/(ident+'.part')).unlink(missing_ok=True); release_quota(row['reservation_id'])
+     root=principal_root(x,row['scope']); (internal_dir(root,'.uploads')/(ident+'.part')).unlink(missing_ok=True); remove_parallel_upload_state(root,ident); release_quota(row['reservation_id'])
     return self.json({'v':1,'id':ident,'state':state,'approved':bool(approved)},v2=True)
    if u.path in ('/api/v2/media/index','/api/v2/media/derivatives','/api/v2/media/mobile-upload','/api/v2/uploads/resumable','/api/v2/uploads/resumable/complete'):
     x=self.user(True,True,True)
@@ -6462,7 +6586,13 @@ class Handler(BaseHTTPRequestHandler):
       root=principal_root(x,row['scope']); part=internal_dir(root,'.uploads')/(ident+'.part')
       if row['total_bytes']==0 and not part.exists():
        with part.open('xb'): pass
-      if row['received_bytes']!=row['total_bytes'] or not part.is_file() or part.is_symlink() or part.stat().st_size!=row['total_bytes']: c.rollback(); return self.error2('incomplete-upload',409)
+      if int(row['part_size'] or 0)>0:
+       try:
+        received=upload_parallel_received(row,root);expected_count=(int(row['total_bytes'])+int(row['part_size'])-1)//int(row['part_size']) if row['total_bytes'] else 0
+       except (OSError,ValueError):c.rollback();return self.error2('invalid-upload-part',500)
+       if len(received)!=expected_count or not part.is_file() or part.is_symlink() or part.stat().st_size!=row['total_bytes']:c.rollback();return self.error2('incomplete-upload',409)
+       c.execute('UPDATE upload_sessions SET received_bytes=? WHERE id=?',(row['total_bytes'],ident))
+      elif row['received_bytes']!=row['total_bytes'] or not part.is_file() or part.is_symlink() or part.stat().st_size!=row['total_bytes']: c.rollback(); return self.error2('incomplete-upload',409)
       retained=retain_upload_source(part); artifact_bytes,artifact_sha256,bound=retained[2:5]
       if artifact_bytes!=row['total_bytes']:
        c.rollback(); return self.error2('incomplete-upload',409)
@@ -6507,15 +6637,17 @@ class Handler(BaseHTTPRequestHandler):
        invalidate_stored_bytes()
       finally:c.close()
      finally:close_retained_upload(retained)
+     remove_parallel_upload_state(root,ident)
      if row['scope']=='shared':
       chosen=row['retain_seconds'] if 'retain_seconds' in row.keys() else 0
       try: register_shared_expiry(x['id'],published_path,chosen or SHARED_TTL_DEFAULT)
       except ValueError: pass
      return self.json({'v':1,'id':ident,'state':'complete','path':published_path},201,v2=True)
     allowed={'v','scope','path','name','total_bytes'}
-    if not allowed.issubset(set(d)) or not set(d).issubset(allowed|{'idempotency_key','retain_seconds','guest_file_password'}) or d.get('v')!=1:
+    if not allowed.issubset(set(d)) or not set(d).issubset(allowed|{'idempotency_key','retain_seconds','guest_file_password','part_size'}) or d.get('v')!=1:
      return self.error2('invalid-resumable-dto',400)
-    total=d['total_bytes']
+    total=d['total_bytes'];part_size=d.get('part_size',0)
+    if isinstance(part_size,bool) or not isinstance(part_size,int) or (part_size and not UPLOAD_PART_MIN<=part_size<=UPLOAD_PART_MAX):return self.error2('invalid-upload-part-size',400)
     retain=0
     guest_verifier=''
     if is_guest(x):
@@ -6527,7 +6659,7 @@ class Handler(BaseHTTPRequestHandler):
     if scope=='shared' and d.get('retain_seconds') is not None:
      try: retain=clamp_shared_ttl(d.get('retain_seconds'))
      except ValueError as error: return self.error2(str(error),400,details={'ttl_max':SHARED_TTL_MAX})
-    try: ident,expires=resumable_create(x,scope,root,path,d['name'],total,d.get('idempotency_key',''),retain,guest_verifier)
+    try: ident,expires=resumable_create(x,scope,root,path,d['name'],total,d.get('idempotency_key',''),retain,guest_verifier,part_size)
     except sqlite3.IntegrityError: return self.error2('upload-destination-busy',409)
     except ValueError as error:
      code=str(error)
@@ -6767,7 +6899,59 @@ class Handler(BaseHTTPRequestHandler):
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,128}',ident): return self.error2('upload-session-not-found',404)
     n=int(self.headers.get('Content-Length','0')); match=re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',self.headers.get('Content-Range',''))
     if not match or n<0 or n>MAX_UPLOAD:return self.error2('invalid-content-range',400)
-    start,end,total=map(int,match.groups()); now=int(time.time()); lease=secrets.token_urlsafe(24)
+    start,end,total=map(int,match.groups());now=int(time.time());part_values=q.get('part',[])
+    if part_values:
+     if len(part_values)!=1 or not re.fullmatch(r'\d{1,9}',part_values[0]):return self.error2('invalid-upload-part',400)
+     index=int(part_values[0]);c=db()
+     try:row=c.execute("SELECT * FROM upload_sessions WHERE id=? AND owner_id=?",(ident,x['id'])).fetchone()
+     finally:c.close()
+     if not row or not row['approved'] or row['state'] not in ('created','uploading') or row['expires']<=now:return self.error2('upload-session-not-ready',409)
+     if int(row['part_size'] or 0)<=0:return self.error2('parallel-upload-disabled',409)
+     try:expected_start,expected_size=upload_parallel_expected(row,index)
+     except ValueError:return self.error2('invalid-upload-part',400)
+     if total!=row['total_bytes'] or start!=expected_start or end!=start+expected_size-1 or n!=expected_size:return self.error2('invalid-content-range',409)
+     root=principal_root(x,row['scope'])
+     try:target=ensure_parallel_upload_file(root,row);parts=upload_parallel_root(root,ident,create=True);marker=upload_parallel_marker(root,ident,index,create=True)
+     except (OSError,ValueError):return self.error2('invalid-upload-part',500)
+     lock_path=parts/(str(index)+'.lock');lock_fd=os.open(lock_path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+     try:
+      try:fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+      except BlockingIOError:return self.error2('upload-part-busy',409)
+      if marker.exists():
+       try:stored=int(marker.read_text().strip())
+       except (OSError,ValueError):return self.error2('invalid-upload-part',500)
+       if stored!=expected_size:return self.error2('invalid-upload-part',500)
+       left=n
+       while left:
+        block=self.rfile.read(min(left,1024*1024))
+        if not block:raise OSError('upload-disconnected')
+        left-=len(block)
+       return self.json({'v':1,'id':ident,'part':index,'size':expected_size,'already_present':True},v2=True)
+      fd=os.open(target,os.O_RDWR|os.O_NOFOLLOW);left=n;written_total=0
+      try:
+       while left:
+        block=self.rfile.read(min(left,1024*1024))
+        if not block:raise OSError('upload-disconnected')
+        written=os.pwrite(fd,block,start+written_total)
+        if written!=len(block):raise OSError('upload-short-write')
+        written_total+=written;left-=written
+       os.fsync(fd)
+      finally:os.close(fd)
+      marker_tmp=parts/('.'+str(index)+'-'+secrets.token_urlsafe(8)+'.ok.tmp')
+      try:
+       marker_tmp.write_text(str(expected_size));marker_fd=os.open(marker_tmp,os.O_RDONLY|os.O_NOFOLLOW);os.fsync(marker_fd);os.close(marker_fd);os.replace(marker_tmp,marker)
+      finally:marker_tmp.unlink(missing_ok=True)
+      c=db()
+      try:
+       c.execute('BEGIN IMMEDIATE');fresh=c.execute("SELECT state,expires FROM upload_sessions WHERE id=? AND owner_id=?",(ident,x['id'])).fetchone()
+       if not fresh or fresh['state'] not in ('created','uploading') or fresh['expires']<=int(time.time()):c.rollback();return self.error2('upload-session-not-ready',409)
+       renewed=max(int(row['expires']),int(time.time())+min(SESSION_TTL,86400))
+       c.execute("UPDATE upload_sessions SET received_bytes=MIN(total_bytes,received_bytes+?),state='uploading',updated=?,expires=? WHERE id=? AND owner_id=?",(expected_size,int(time.time()),renewed,ident,x['id']));c.execute('UPDATE quota_reservations SET expires=? WHERE id=?',(renewed,row['reservation_id']));c.commit()
+      finally:c.close()
+      return self.json({'v':1,'id':ident,'part':index,'size':expected_size},v2=True)
+     finally:
+      fcntl.flock(lock_fd,fcntl.LOCK_UN);os.close(lock_fd)
+    lease=secrets.token_urlsafe(24)
     c=db()
     try:
      c.execute('BEGIN IMMEDIATE')
@@ -6935,8 +7119,8 @@ class Handler(BaseHTTPRequestHandler):
     c.commit()
    finally: c.close()
    try:
-    part=internal_dir(principal_root(x,row['scope']),'.uploads')/(ident+'.part')
-    part.unlink(missing_ok=True)
+    cancel_root=principal_root(x,row['scope']);part=internal_dir(cancel_root,'.uploads')/(ident+'.part')
+    part.unlink(missing_ok=True);remove_parallel_upload_state(cancel_root,ident)
    except (OSError,ValueError,PermissionError): pass
    return self.json({'v':1,'cancelled':True},v2=True)
   if u.path=='/api/v2/trash':

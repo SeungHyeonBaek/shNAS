@@ -1250,17 +1250,17 @@ function syncSort(){
 }
 function bindListHeader(){
  const master=$('#selectAll');
- if(master)master.onchange=()=>{
-  const rows=fileRenderRows.length?fileRenderRows:sortedItems();
-  selected.clear();
-  if(master.checked)for(const item of rows)selected.add(item.path);
-  for(const row of $$('.file-row'))row.querySelector('input').checked=master.checked;
+ if(master)master.onchange=async()=>{
+  const checked=master.checked;if(checked&&fileListCursor)await loadAllFilePages();
+  const rows=fileRenderRows.length?fileRenderRows:sortedItems();selected.clear();
+  if(checked)for(const item of rows)selected.add(item.path);
+  for(const row of $$('.file-row'))row.querySelector('input').checked=checked;
   syncSelectionUi();
  };
  for(const button of $$('.col-sort'))button.onclick=()=>{
-  const key=button.dataset.sort;
+  const key=button.dataset.sort,wasPaged=fileListPaged||!!fileListCursor;
   if(key===sortKey)ascending=!ascending; else {sortKey=key;ascending=true}
-  renderFiles();
+  if(wasPaged)loadFiles();else renderFiles();
  };
 }
 bindListHeader();
@@ -1925,8 +1925,9 @@ function sortedItems(){
 }
 const FILE_RENDER_BATCH=300;
 let lastPicked='',fileRenderRows=[],fileRenderIndex=new Map(),fileRenderCount=0,fileRenderObserver=null,fileRenderToken=0;
+let fileListCursor='',fileListTotal=0,fileListFolders=0,fileListPaged=false,fileListPageLoading=false,fileListContext=null,fileListSyntheticCount=0;
 function syncSelectionUi(){
- const total=fileRenderRows.length,chosen=[...selected].reduce((count,path)=>count+(fileRenderIndex.has(path)?1:0),0);
+ const total=fileListPaged?fileListTotal:fileRenderRows.length,chosen=[...selected].reduce((count,path)=>count+(fileRenderIndex.has(path)?1:0),0);
  const master=$('#selectAll');
  if(master){
   master.checked=!!total&&chosen===total;
@@ -1977,32 +1978,40 @@ function bindFileRows(nodes){
   if(!x.encrypted_vault&&!secureItem)bindRowDrag(row,x);else row.draggable=false;
  }
 }
+function armFileRenderSentinel(token){
+ if(token!==fileRenderToken||fileRenderObserver||(!fileListCursor&&fileRenderCount>=fileRenderRows.length))return;
+ const host=$('#fileList');if(!host)return;host.querySelector('.file-render-sentinel')?.remove();
+ const sentinel=document.createElement('div');sentinel.className='file-render-sentinel';sentinel.setAttribute('aria-hidden','true');host.append(sentinel);
+ fileRenderObserver=new IntersectionObserver(async entries=>{
+  if(!entries.some(entry=>entry.isIntersecting))return;
+  fileRenderObserver?.disconnect();fileRenderObserver=null;sentinel.remove();
+  if(token!==fileRenderToken)return;
+  if(fileRenderCount<fileRenderRows.length)appendFileRenderBatch(token);
+  else if(fileListCursor){await loadNextFilePage(token,false);if(token===fileRenderToken)appendFileRenderBatch(token)}
+ },{rootMargin:'1200px 0px'});fileRenderObserver.observe(sentinel);
+}
 function appendFileRenderBatch(token){
  if(token!==fileRenderToken)return;
  const host=$('#fileList');if(!host)return;
  fileRenderObserver?.disconnect();fileRenderObserver=null;host.querySelector('.file-render-sentinel')?.remove();
  const batch=fileRenderRows.slice(fileRenderCount,fileRenderCount+FILE_RENDER_BATCH);
- if(!batch.length)return;
- const template=document.createElement('template');template.innerHTML=batch.map(fileRowHtml).join('');
- const nodes=[...template.content.querySelectorAll('.file-row')];host.append(template.content);fileRenderCount+=batch.length;bindFileRows(nodes);
- syncSelectionUi();loadThumbnails();loadVaultListThumbnails();
- if(fileRenderCount<fileRenderRows.length){
-  const sentinel=document.createElement('div');sentinel.className='file-render-sentinel';sentinel.setAttribute('aria-hidden','true');host.append(sentinel);
-  fileRenderObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){fileRenderObserver?.disconnect();fileRenderObserver=null;appendFileRenderBatch(token)}},{rootMargin:'1200px 0px'});
-  fileRenderObserver.observe(sentinel);
+ if(batch.length){
+  const template=document.createElement('template');template.innerHTML=batch.map(fileRowHtml).join('');
+  const nodes=[...template.content.querySelectorAll('.file-row')];host.append(template.content);fileRenderCount+=batch.length;bindFileRows(nodes);
+  syncSelectionUi();loadThumbnails();loadVaultListThumbnails();
  }
+ armFileRenderSentinel(token);
 }
 function renderFiles(){
  ensureVaultHomeButton();crumbs();applyScopeAccess();
  fileRenderObserver?.disconnect();fileRenderObserver=null;fileRenderToken++;
- const rows=sortedItems(),token=fileRenderToken;fileRenderRows=rows;fileRenderIndex=new Map(rows.map(item=>[item.path,item]));fileRenderCount=0;
- $('#count').textContent=t('count.items',rows.length);const folders=rows.filter(x=>x.directory).length;
- if($('#statItems'))$('#statItems').textContent=String(rows.length);if($('#statFolders'))$('#statFolders').textContent=String(folders);
- $('#empty').classList.toggle('hidden',!!rows.length);if($('#listHeader'))$('#listHeader').hidden=!rows.length||gallery;
+ const rows=fileListPaged?items.slice():sortedItems(),token=fileRenderToken;fileRenderRows=rows;fileRenderIndex=new Map(rows.map(item=>[item.path,item]));fileRenderCount=0;
+ const total=fileListPaged?fileListTotal:rows.length,folders=fileListPaged?fileListFolders:rows.filter(x=>x.directory).length;
+ $('#count').textContent=t('count.items',total);if($('#statItems'))$('#statItems').textContent=String(total);if($('#statFolders'))$('#statFolders').textContent=String(folders);
+ $('#empty').classList.toggle('hidden',!!total);if($('#listHeader'))$('#listHeader').hidden=!total||gallery;
  const readOnlyScope=scopeAccess()==='read',emptyBody=$('#empty')?.querySelector('p');
  if(emptyBody){emptyBody.dataset.i18n=readOnlyScope?'files.emptyReadOnly':'files.emptyBody';emptyBody.textContent=t(emptyBody.dataset.i18n)}
- $('#fileList').replaceChildren();
- if(rows.length)appendFileRenderBatch(token);else syncSelectionUi();
+ $('#fileList').replaceChildren();if(rows.length||fileListCursor)appendFileRenderBatch(token);else syncSelectionUi();
  syncSort();if(!$('#viewer').classList.contains('hidden'))renderViewer();syncVaultHomeAction();
 }
 // How long a shared upload has left before the sweeper removes it.
@@ -2092,8 +2101,27 @@ async function vaultBrowseItems(folder){
  }
  return rows;
 }
+async function loadNextFilePage(token,render=true){
+ if(!fileListCursor||fileListPageLoading||!fileListContext||token!==fileRenderToken)return;
+ const context=fileListContext,cursor=fileListCursor;fileListPageLoading=true;
+ try{
+  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(context.scope)}&path=${encodeURIComponent(context.path)}&paged=1&limit=${FILE_RENDER_BATCH}&cursor=${encodeURIComponent(cursor)}`,{signal:listAbort?.signal,sessionGeneration:context.generation});
+  if(context.generation!==sessionGeneration||context.request!==listGeneration||context.scope!==scope||context.path!==path||token!==fileRenderToken)return;
+  const added=Array.isArray(d.items)?d.items:[];items.push(...added);fileListCursor=typeof d.next_cursor==='string'?d.next_cursor:'';
+  fileListTotal=Math.max(items.length,(Number(d.total)||0)+fileListSyntheticCount);fileListFolders=(Number(d.folders)||0)+fileListSyntheticCount;
+  fileRenderRows=items.slice();for(const item of added)fileRenderIndex.set(item.path,item);
+  $('#count').textContent=t('count.items',fileListTotal);if($('#statItems'))$('#statItems').textContent=String(fileListTotal);if($('#statFolders'))$('#statFolders').textContent=String(fileListFolders);
+  if(render)appendFileRenderBatch(token);
+ }finally{fileListPageLoading=false}
+}
+async function loadAllFilePages(){
+ const token=fileRenderToken;
+ while(fileListCursor&&token===fileRenderToken){if(fileListPageLoading){await new Promise(resolve=>setTimeout(resolve,25));continue}await loadNextFilePage(token,false)}
+ if(token===fileRenderToken){fileRenderRows=items.slice();fileRenderIndex=new Map(fileRenderRows.map(item=>[item.path,item]));armFileRenderSentinel(token)}
+}
 async function loadFiles(){
  const generation=sessionGeneration,request=++listGeneration;listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;
+ fileListCursor='';fileListTotal=0;fileListFolders=0;fileListPaged=false;fileListPageLoading=false;fileListContext=null;fileListSyntheticCount=0;
  try{
   selected.clear();
   const requestedVaultId=requestedScope==='home'?vaultFolderId(requestedPath):'';
@@ -2103,17 +2131,19 @@ async function loadFiles(){
     if(generation===sessionGeneration&&request===listGeneration&&requestedScope===scope&&requestedPath===path){path='';vaultSessionId='';syncRoute();return loadFiles()}
     return;
    }
-   const folder=vaultFolders.find(value=>value.id===requestedVaultId);
-   if(!folder)throw Error(t('error.vault-not-found'));
-   vaultMeta=folder;items=await vaultBrowseItems(folder);
-   if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
+   const folder=vaultFolders.find(value=>value.id===requestedVaultId);if(!folder)throw Error(t('error.vault-not-found'));
+   vaultMeta=folder;items=await vaultBrowseItems(folder);if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
    renderFiles();$('#listError').classList.add('hidden');return;
   }
-  const vaultSummary=requestedScope==='home'&&!requestedPath&&!me?.guest?await loadVaultSummary():null;
-  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}`,{signal:controller.signal,sessionGeneration:generation});
+  const vaultSummary=requestedScope==='home'&&!requestedPath&&!me?.guest?await loadVaultSummary():null,usePaged=sortKey==='name'&&ascending;
+  const suffix=usePaged?`&paged=1&limit=${FILE_RENDER_BATCH}`:'';
+  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}${suffix}`,{signal:controller.signal,sessionGeneration:generation});
   if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
-  items=d.items||[];if(vaultSummary?.vaults?.length)items.unshift(...vaultSummary.vaults.map(vaultHomeItem));renderFiles();$('#listError').classList.add('hidden')
- }catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=[];renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}
+  items=Array.isArray(d.items)?d.items:[];const vaultItems=vaultSummary?.vaults?.length?vaultSummary.vaults.map(vaultHomeItem):[];if(vaultItems.length)items.unshift(...vaultItems);
+  fileListPaged=usePaged;fileListSyntheticCount=vaultItems.length;fileListCursor=usePaged&&typeof d.next_cursor==='string'?d.next_cursor:'';
+  fileListTotal=usePaged?(Number(d.total)||0)+fileListSyntheticCount:items.length;fileListFolders=usePaged?(Number(d.folders)||0)+fileListSyntheticCount:items.filter(item=>item.directory).length;
+  if(usePaged)fileListContext={generation,request,scope:requestedScope,path:requestedPath};renderFiles();$('#listError').classList.add('hidden')
+ }catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;items=[];fileListPaged=false;renderFiles();$('#listError').textContent=t('files.loadFailed',e.message);$('#listError').classList.remove('hidden')}
 }
 async function loadQuota(){const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();clearQuota();try{const d=await json(`/api/v2/storage?scope=${encodeURIComponent(requestedScope)}`,{signal:controller.signal,sessionGeneration:generation});if(generation!==sessionGeneration||requestedScope!==scope||controller!==quotaAbort)return;const used=Math.max(0,Number(d.used)||0),quota=Math.max(0,Number(d.quota_bytes)||0),free=Math.max(0,Number(d.free)||0);if(requestedScope==='shared'){$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.sharedPolicy');return}if(requestedScope==='home'&&me){me.usage_bytes=used;me.quota_bytes=quota}const pct=quota?Math.min(100,used/quota*100):0;if(requestedScope.startsWith('team:')){if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.teamPolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.teamUnlimitedPolicy')}$('#meter').style.width=`${pct}%`;return}if(quota){$('#quota').textContent=`${fmt(used)} / ${fmt(quota)}`;$('#quotaText').textContent=t('quota.free',fmt(free));$('#quotaPolicy').textContent=t('quota.homePolicy')}else{$('#quota').textContent=t('label.unlimited');$('#quotaText').textContent=t('quota.used',fmt(used));$('#quotaPolicy').textContent=t('quota.homeUnlimitedPolicy')}$('#meter').style.width=`${pct}%`}catch(e){if(e.name!=='AbortError'&&generation===sessionGeneration&&requestedScope===scope&&controller===quotaAbort){clearQuota();toast(e.message,true)}}}
 function previewUrl(x,kind='preview'){
@@ -3503,7 +3533,7 @@ function saveQueue(){
   if(privacyMode){sessionStorage.removeItem(QUEUE_KEY);return}
   const resumable=uploads.filter(u=>!['done','expired','revoked'].includes(u.status)&&!u.terminal).slice(-RESUME_LIMIT).map(u=>u.kind==='vault'
    ?{kind:'vault',name:u.name,size:u.size,type:u.type,scope:'vault',path:u.path,key:u.key||'',itemId:u.itemId||'',vaultId:u.vaultId||u.targetFolder?.id||'',fingerprint:u.fingerprint||'',lastModified:u.lastModified||0,offset:u.offset||0,expires:u.expires||0,status:u.status,needsFile:true}
-   :{kind:'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,id:u.id||'',key:u.key||'',url:u.url||'',offset:u.offset||0,expires:u.expires||0,status:u.status,completionPending:!!u.completionPending,needsFile:true});
+   :{kind:'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,id:u.id||'',key:u.key||'',url:u.url||'',offset:u.offset||0,expires:u.expires||0,partSize:u.partSize||0,partParallel:u.partParallel||1,status:u.status,completionPending:!!u.completionPending,needsFile:true});
   sessionStorage.setItem(QUEUE_KEY,JSON.stringify(resumable));
  }catch{}
 }
@@ -3525,7 +3555,7 @@ async function restoreQueue(){
    if((typeof u.url!=='string'&&u.url!=null)||(u.completionPending!=null&&typeof u.completionPending!=='boolean'))continue;
    const completionPending=!!u.completionPending;
    if(!completionPending&&!file&&!(typeof u.id==='string'&&u.id&&(u.offset||0)>0))continue;
-   restored.push({...u,kind:'file',url:u.url||'',completionPending,generation:sessionGeneration,file,needsFile:!file&&!completionPending,
+   restored.push({...u,kind:'file',url:u.url||'',partSize:Number.isSafeInteger(u.partSize)?u.partSize:0,partParallel:Number.isSafeInteger(u.partParallel)?u.partParallel:1,completionPending,generation:sessionGeneration,file,needsFile:!file&&!completionPending,
     status:completionPending?'pending':file?'queued':'needsFile',percent:completionPending?100:(u.size?Math.floor((u.offset||0)/u.size*100):0),
     speedBps:0,speedUpdatedAt:0,error:completionPending?t('upload.err.checkResult'):file?'':t('upload.err.interrupted')});
   }
@@ -3785,23 +3815,107 @@ async function resolveWithoutFile(u){
  }catch(e){u.status='failed';u.error=e.message}
  finally{renderUploads();pumpUploads()}
 }
-function uploadStatusUrl(id){return `/api/v2/uploads/resumable/${encodeURIComponent(id)}`}
+function uploadStatusUrl(id,parts=false){return `/api/v2/uploads/resumable/${encodeURIComponent(id)}${parts?'?parts=1':''}`}
 const UPLOAD_STATES=new Set(['created','uploading','complete','expired','revoked']);
-function uploadStatusDto(d,u){return exactDto(d,['id','received_bytes','total_bytes','state','expires'])&&d.id===u.id&&Number.isSafeInteger(d.received_bytes)&&d.total_bytes===u.size&&Number.isSafeInteger(d.expires)&&d.expires>0&&d.received_bytes>=0&&d.received_bytes<=u.size&&UPLOAD_STATES.has(d.state)}
+function uploadStatusDto(d,u){
+ const base=d&&d.id===u.id&&Number.isSafeInteger(d.received_bytes)&&d.total_bytes===u.size&&Number.isSafeInteger(d.expires)&&d.expires>0&&d.received_bytes>=0&&d.received_bytes<=u.size&&UPLOAD_STATES.has(d.state);
+ if(!base)return false;
+ if(Object.hasOwn(d,'part_size'))return exactDto(d,['id','received_bytes','total_bytes','state','expires','part_size','received_parts'])&&Number.isSafeInteger(d.part_size)&&d.part_size>=0&&Array.isArray(d.received_parts)&&d.received_parts.every(index=>Number.isSafeInteger(index)&&index>=0);
+ return exactDto(d,['id','received_bytes','total_bytes','state','expires']);
+}
 function terminalUpload(u,state){forgetUpload(u);u.terminal=true;u.file=null;u.needsFile=false;u.completionPending=false;u.status=state==='expired'?'expired':'revoked';u.error=t(state==='expired'?'upload.err.expired':'upload.err.revoked')}
 function completeUpload(u){forgetUpload(u);u.percent=100;u.offset=u.size;u.speedBps=0;u.speedUpdatedAt=0;u.status='done';u.error='';u.file=null;u.guestFilePassword='';u.needsFile=false;u.completionPending=false;loadFiles();loadQuota()}
-async function uploadStatus(u){const d=await json(uploadStatusUrl(u.id));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;return d}
+async function uploadStatus(u){const d=await json(uploadStatusUrl(u.id,!!u.partSize));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;if(Object.hasOwn(d,'part_size')){u.partSize=d.part_size;u.receivedParts=d.received_parts||[]}return d}
 async function syncUploadOffset(u){const status=await uploadStatus(u);u.offset=status.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;return status}
 function pendingCompletion(u,message=''){u.completionPending=true;u.needsFile=false;u.status='pending';u.error=message||t('upload.err.publishing')}
-async function startUpload(u){if(!u||u.generation!==sessionGeneration||u.terminal)return;if(!u.file&&!u.completionPending){await resolveWithoutFile(u);return}if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');renderUploads();return}u.controller?.abort();u.controller=new AbortController();u.paused=false;u.finalizationTimedOut=false;u.speedBps=0;u.speedUpdatedAt=0;u.status=u.completionPending?'verifying':'uploading';u.error='';renderUploads();try{if(!u.id){
-   // An iCloud placeholder must be materialised before the session is opened: the
-   // server binds a total size up front, and a size that changes mid-transfer
-   // cannot be recovered from.
+const MIB=1024*1024;
+function uploadTransportPlan(file){
+ const connection=navigator.connection||{},mobile=matchMedia('(max-width:768px)').matches,memory=Number(navigator.deviceMemory)||0,downlink=Number(connection.downlink)||0,saveData=!!connection.saveData;
+ let partSize=8*MIB,parallel=2;
+ if(!mobile&&!saveData&&(memory===0||memory>=8)){partSize=16*MIB;parallel=3}
+ if(!mobile&&!saveData&&file.size>=1024*MIB&&downlink>=80&&(memory===0||memory>=8)){partSize=32*MIB;parallel=3}
+ if(file.size<=partSize)parallel=1;
+ return {partSize,parallel};
+}
+function parallelUploadRetryable(error){return !navigator.onLine||error?.networkFailure||!error?.code||['upload-part-busy','upload-session-not-ready'].includes(error.code)}
+async function uploadParallelParts(u,status){
+ const partSize=Number(status.part_size),partCount=Math.ceil(u.size/partSize),received=new Set(status.received_parts||[]),missing=[];
+ for(let index=0;index<partCount;index++)if(!received.has(index))missing.push(index);
+ let completed=status.received_bytes||0,cursor=0;const started=performance.now(),startedBytes=completed;
+ u.offset=completed;u.percent=u.size?Math.floor(completed/u.size*100):100;refreshUploadProgress(u);
+ async function sendPart(index){
+  const start=index*partSize,end=Math.min(u.size,start+partSize);let attempt=0;
+  for(;;){
+   if(u.controller?.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
+   const slice=await readSlice(u,u.file,start,end);
+   try{
+    await request(`${u.url}?part=${index}`,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}});
+    if(!received.has(index)){received.add(index);completed+=end-start}
+    const elapsed=Math.max(.05,(performance.now()-started)/1000);u.speedBps=Math.max(0,completed-startedBytes)/elapsed;u.speedUpdatedAt=Date.now();u.offset=completed;u.percent=u.size?Math.floor(completed/u.size*100):100;refreshUploadProgress(u);return;
+   }catch(error){
+    if(error?.name==='AbortError')throw error;
+    if(++attempt>8||!parallelUploadRetryable(error))throw error;
+    u.status='retrying';u.error=t('upload.err.retrying',attempt);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(12000,500*2**(attempt-1))));u.status='uploading';u.error='';renderUploads();
+   }
+  }
+ }
+ async function worker(){for(;;){const position=cursor++;if(position>=missing.length)return;await sendPart(missing[position])}}
+ const workers=Array.from({length:Math.min(Math.max(1,u.partParallel||2),missing.length)},()=>worker()),results=await Promise.allSettled(workers),failed=results.find(result=>result.status==='rejected');
+ if(failed)throw failed.reason;u.offset=u.size;u.percent=100;refreshUploadProgress(u);
+}
+async function finalizeUploadSession(u){
+ const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;
+ try{completed=await post('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}
+ if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'));
+ return completed;
+}
+async function startUpload(u){
+ if(!u||u.generation!==sessionGeneration||u.terminal)return;
+ if(!u.file&&!u.completionPending){await resolveWithoutFile(u);return}
+ if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');renderUploads();return}
+ u.controller?.abort();u.controller=new AbortController();u.paused=false;u.finalizationTimedOut=false;u.speedBps=0;u.speedUpdatedAt=0;u.status=u.completionPending?'verifying':'uploading';u.error='';renderUploads();
+ try{
+  if(!u.id){
    if(!await materialiseFile(u))return;
-   u.key||=crypto.randomUUID();const body={v:1,scope:u.scope,path:u.path,name:u.name,total_bytes:u.size,idempotency_key:u.key};
-   if(u.scope==='shared'&&u.retain)body.retain_seconds=u.retain;
-   if(me?.guest&&u.scope==='shared')body.guest_file_password=u.guestFilePassword;
-   const d=await post('/api/v2/uploads/resumable',body,{signal:u.controller.signal});if(!exactDto(d,['id','expires','upload_url'])||typeof d.id!=='string'||!d.id||!routeUrl(d.upload_url,/^\/api\/v2\/uploads\/resumable\/[A-Za-z0-9_-]{20,128}$/)||!Number.isSafeInteger(d.expires)||d.expires<=0)throw Error(t('upload.err.badCreate'));u.id=d.id;u.url=d.upload_url;u.expires=d.expires}if(!u.url)throw Error(t('upload.err.noUrl'));let status=await syncUploadOffset(u),conflicts=0;if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}if(u.completionPending&&u.offset<u.size){u.completionPending=false;u.needsFile=!u.file;u.status=u.file?'resumable':'needsFile';u.error=t('upload.err.incomplete');return}while(status.state!=='complete'&&u.offset<u.size){if(!u.file){u.needsFile=true;u.status='needsFile';return}const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}try{const chunkStarted=performance.now(),r=await request(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));const elapsed=Math.max(.05,(performance.now()-chunkStarted)/1000),confirmed=d.received_bytes-start,instantSpeed=confirmed/elapsed;u.speedBps=u.speedBps?u.speedBps*.65+instantSpeed*.35:instantSpeed;u.speedUpdatedAt=Date.now();u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;refreshUploadProgress(u);status=d;if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0}catch(e){if(!['invalid-content-range','upload-offset-conflict','upload-lease-conflict'].includes(e.code))throw e;if(++conflicts>8)throw Error(t('upload.err.conflict'));if(e.code==='upload-lease-conflict'){u.status='retrying';u.error=t('upload.err.retrying',conflicts);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*2**(conflicts-1))))}status=await syncUploadOffset(u)}}if(status.state!=='complete'){if(u.offset!==u.size)throw Error(t('upload.err.notComplete'));const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;try{completed=await post('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'))}completeUpload(u)}catch(e){if(e.name==='AbortError'&&u.finalizationTimedOut)pendingCompletion(u,t('upload.err.finalizeTimeout'));else if(e.name==='AbortError')u.status=u.paused?'paused':'offline';else if(u.offset===u.size&&(!navigator.onLine||e.networkFailure||['upload-session-not-ready','upload-lease-conflict'].includes(e.code)))pendingCompletion(u);else if(!navigator.onLine||e.networkFailure){u.status='offline';u.error=t('upload.err.network')}else{u.status='failed';u.error=e.message+(e.requestId?` (${e.requestId})`:'')}}finally{u.controller=null;u.finalizationTimedOut=false;renderUploads();pumpUploads()}}
+   const plan=uploadTransportPlan(u.file);u.partSize=plan.partSize;u.partParallel=plan.parallel;u.key||=crypto.randomUUID();
+   const body={v:1,scope:u.scope,path:u.path,name:u.name,total_bytes:u.size,idempotency_key:u.key,part_size:u.partSize};
+   if(u.scope==='shared'&&u.retain)body.retain_seconds=u.retain;if(me?.guest&&u.scope==='shared')body.guest_file_password=u.guestFilePassword;
+   const d=await post('/api/v2/uploads/resumable',body,{signal:u.controller.signal});
+   if(!exactDto(d,['id','expires','upload_url'])||typeof d.id!=='string'||!d.id||!routeUrl(d.upload_url,/^\/api\/v2\/uploads\/resumable\/[A-Za-z0-9_-]{20,128}$/)||!Number.isSafeInteger(d.expires)||d.expires<=0)throw Error(t('upload.err.badCreate'));
+   u.id=d.id;u.url=d.upload_url;u.expires=d.expires;saveQueue();
+  }
+  if(!u.url)throw Error(t('upload.err.noUrl'));
+  let status=await syncUploadOffset(u),conflicts=0;
+  if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}
+  if(status.state==='complete'){completeUpload(u);return}
+  if(u.completionPending&&u.offset<u.size){u.completionPending=false;u.needsFile=!u.file;u.status=u.file?'resumable':'needsFile';u.error=t('upload.err.incomplete');return}
+  if(Number(status.part_size)>0){
+   if(!u.file&&u.offset<u.size){u.needsFile=true;u.status='needsFile';return}
+   await uploadParallelParts(u,status);status=await syncUploadOffset(u);
+  }else{
+   while(status.state!=='complete'&&u.offset<u.size){
+    if(!u.file){u.needsFile=true;u.status='needsFile';return}
+    const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;
+    try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}
+    try{
+     const chunkStarted=performance.now(),r=await request(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();
+     if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));
+     const elapsed=Math.max(.05,(performance.now()-chunkStarted)/1000),confirmed=d.received_bytes-start,instantSpeed=confirmed/elapsed;u.speedBps=u.speedBps?u.speedBps*.65+instantSpeed*.35:instantSpeed;u.speedUpdatedAt=Date.now();u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;refreshUploadProgress(u);status=d;
+     if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0;
+    }catch(e){
+     if(!['invalid-content-range','upload-offset-conflict','upload-lease-conflict'].includes(e.code))throw e;if(++conflicts>8)throw Error(t('upload.err.conflict'));
+     if(e.code==='upload-lease-conflict'){u.status='retrying';u.error=t('upload.err.retrying',conflicts);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(15000,1000*2**(conflicts-1))))}status=await syncUploadOffset(u);
+    }
+   }
+  }
+  if(status.state!=='complete'){
+   if(u.offset!==u.size)throw Error(t('upload.err.notComplete'));await finalizeUploadSession(u);
+  }
+  completeUpload(u);
+ }catch(e){
+  if(e.name==='AbortError'&&u.finalizationTimedOut)pendingCompletion(u,t('upload.err.finalizeTimeout'));else if(e.name==='AbortError')u.status=u.paused?'paused':'offline';else if(u.offset===u.size&&(!navigator.onLine||e.networkFailure||['upload-session-not-ready','upload-lease-conflict'].includes(e.code)))pendingCompletion(u);else if(!navigator.onLine||e.networkFailure){u.status='offline';u.error=t('upload.err.network')}else{u.status='failed';u.error=e.message+(e.requestId?` (${e.requestId})`:'')}
+ }finally{u.controller=null;u.finalizationTimedOut=false;renderUploads();pumpUploads()}
+}
 const SLICE_READ_BUDGET_MS=180000;
 class SliceStalled extends Error{}
 // Reading one byte is enough to make iOS start the iCloud download; waiting for it
@@ -3858,7 +3972,7 @@ async function readSlice(u,file,start,end){
 function queueUploads(files,passwords=new Map()){
  const snapshot={scope,path,generation:sessionGeneration},wasEmpty=!uploads.length;
  const folderPath=file=>{const relative=file.webkitRelativePath||'';if(!relative||!relative.includes('/'))return snapshot.path;const parent=relative.split('/').slice(0,-1).join('/');return snapshot.path?snapshot.path+'/'+parent:parent};
- const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?retainSeconds:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));
+ const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),partSize:0,partParallel:1,receivedParts:[],offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?retainSeconds:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));
  uploads.push(...added);added.forEach(persistUpload);
  if(wasEmpty)setUploadPanelExpanded(added.length<=8);
  renderUploads();pumpUploads();
@@ -4803,7 +4917,7 @@ function clearTotpHandoff(){if(!totpHandoffActive)return;totpHandoffActive=false
 $('#modal').addEventListener('close',clearTotpHandoff);
 $('#modal').addEventListener('close',()=>{if(vaultDialogSession){vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 window.addEventListener('online',()=>uploads.filter(u=>u.file&&['failed','queued','offline'].includes(u.status)&&u.generation===sessionGeneration).forEach(startUploadEntry));
-if('serviceWorker'in navigator){let swReloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swReloading)return;swReloading=true;location.reload()});navigator.serviceWorker.register('/assets/sw.js?v=20260807-20',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
+if('serviceWorker'in navigator){let swReloading=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(swReloading)return;swReloading=true;location.reload()});navigator.serviceWorker.register('/assets/sw.js?v=20260807-21',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
 $('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{$('#fileList').className='file-list';renderFiles()}};
 $('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{const entry=items.find(item=>item.path===p);if(entry?.encrypted_vault_item){const item=vaultMeta?.items?.find(value=>value.id===entry.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE',sessionGeneration:generation});vaultNames.delete(item.id)}else if(entry?.encrypted_vault){const folder=vaultFolders.find(value=>value.id===entry.vault_id);if(!await verifyVaultPassphrase(folder)){failed.push(`${p}: ${t('vault.deletePasswordCancelled')}`);continue}await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation})}else await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);selected.clear();await loadVaultSummary();await loadFiles();await loadQuota()}};
  $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureItems=entries.filter(entry=>entry.encrypted_vault_item);if(entries.some(entry=>entry.encrypted_vault))return toast(t('vault.moveUnavailable'),true);if(secureItems.length){if(secureItems.length!==entries.length)return toast(t('vault.moveUnavailable'),true);return vaultTargetPicker('move',secureItems)}folderPicker('move',[...selected])};
