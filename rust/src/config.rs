@@ -23,6 +23,9 @@ pub struct Config {
     pub trash_ttl_days: i64,
     pub version_keep: i64,
     pub version_ttl_days: i64,
+    pub shared_ttl_max: i64,
+    pub shared_ttl_default: i64,
+    pub upload_publish_attempts: u64,
 }
 
 fn env_i64(name: &str, default: i64) -> Result<i64> {
@@ -65,6 +68,9 @@ impl Config {
             trash_ttl_days: env_i64("NAS_TRASH_TTL_DAYS", 30)?,
             version_keep: env_i64("NAS_VERSION_KEEP", 10)?,
             version_ttl_days: env_i64("NAS_VERSION_TTL_DAYS", 90)?,
+            shared_ttl_max: env_i64("NAS_SHARED_TTL_MAX", 86_400)?,
+            shared_ttl_default: env_i64("NAS_SHARED_TTL_DEFAULT", 1_800)?,
+            upload_publish_attempts: env_u64("NAS_UPLOAD_PUBLISH_ATTEMPTS", 64)?,
         })
     }
 }

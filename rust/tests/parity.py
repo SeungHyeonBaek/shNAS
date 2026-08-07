@@ -111,6 +111,16 @@ def request(port, method, path, body=None, headers=None, raw=False):
     return status, json.loads(data or b"{}"), result_headers
 
 
+
+def request_binary(port, method, path, payload=b"", headers=None, parse_json=True):
+    conn=http.client.HTTPConnection("127.0.0.1",port,timeout=30)
+    headers=dict(headers or {})
+    headers.setdefault("Content-Length",str(len(payload)))
+    conn.request(method,path,payload,headers)
+    response=conn.getresponse();data=response.read();result_headers=response.getheaders();status=response.status;conn.close()
+    if not parse_json:return status,data,result_headers
+    return status,json.loads(data or b"{}"),result_headers
+
 def cookies(headers):
     return "; ".join(v.split(";", 1)[0] for k, v in headers if k.lower() == "set-cookie")
 
@@ -153,7 +163,7 @@ def normalize_storage(body):
     return body
 
 
-def run_contract(py_port, rs_port, uid):
+def run_contract(py_port, rs_port, uid, py_root, rs_root):
     # Authentication errors.
     p = request(py_port, "POST", "/api/v2/login", {"username": USERNAME, "password": "wrong"})
     r = request(rs_port, "POST", "/api/v2/login", {"username": USERNAME, "password": "wrong"})
@@ -261,6 +271,79 @@ def run_contract(py_port, rs_port, uid):
     r=request(rs_port,"GET","/api/v2/files/list?scope=home&path=",headers={"Cookie":rs_cookie})
     assert_eq("post lifecycle list",stable_listing(p[1]),stable_listing(r[1]))
 
+    # Direct streaming PUT upload.
+    direct_payload=bytes((i*17+3)%256 for i in range(256*1024+37))
+    direct_path="/api/v2/files/upload?scope=home&path=&name=direct.bin"
+    p=request_binary(py_port,"PUT",direct_path,direct_payload,{**common_py,"Content-Type":"application/octet-stream"})
+    r=request_binary(rs_port,"PUT",direct_path,direct_payload,{**common_rs,"Content-Type":"application/octet-stream"})
+    assert_eq("direct upload status",p[0],r[0])
+    def stable_item(body):return {k:v for k,v in body.items() if k not in {"request_id","modified","revision"}}
+    assert_eq("direct upload dto",stable_item(p[1]),stable_item(r[1]))
+    assert_eq("direct upload python bytes",(py_root/"homes"/uid/"direct.bin").read_bytes(),direct_payload)
+    assert_eq("direct upload rust bytes",(rs_root/"homes"/uid/"direct.bin").read_bytes(),direct_payload)
+
+    # Legacy sequential resumable upload, including idempotent create and status.
+    sequential=bytes((i*29+11)%256 for i in range(2*1024*1024+333))
+    create_dto={"v":1,"scope":"home","path":"","name":"sequential.bin","total_bytes":len(sequential),"idempotency_key":"parity-sequential-v1"}
+    pc=request(py_port,"POST","/api/v2/uploads/resumable",create_dto,common_py)
+    rc=request(rs_port,"POST","/api/v2/uploads/resumable",create_dto,common_rs)
+    assert_eq("sequential create status",pc[0],rc[0]);py_sid,rs_sid=pc[1]["id"],rc[1]["id"]
+    pc2=request(py_port,"POST","/api/v2/uploads/resumable",create_dto,common_py);rc2=request(rs_port,"POST","/api/v2/uploads/resumable",create_dto,common_rs)
+    assert_eq("sequential idempotent status",pc2[0],rc2[0]);assert_eq("python idempotent id",pc2[1]["id"],py_sid);assert_eq("rust idempotent id",rc2[1]["id"],rs_sid)
+    split=700*1024
+    for start,end_exclusive in ((0,split),(split,len(sequential))):
+        payload=sequential[start:end_exclusive];end=end_exclusive-1
+        ph={**common_py,"Content-Type":"application/octet-stream","Content-Range":f"bytes {start}-{end}/{len(sequential)}"}
+        rh={**common_rs,"Content-Type":"application/octet-stream","Content-Range":f"bytes {start}-{end}/{len(sequential)}"}
+        p=request_binary(py_port,"PUT",f"/api/v2/uploads/resumable/{py_sid}",payload,ph)
+        r=request_binary(rs_port,"PUT",f"/api/v2/uploads/resumable/{rs_sid}",payload,rh)
+        assert_eq(f"sequential chunk {start} status",p[0],r[0])
+        assert_eq(f"sequential chunk {start} bytes",p[1]["received_bytes"],r[1]["received_bytes"])
+    p=request(py_port,"GET",f"/api/v2/uploads/resumable/{py_sid}",headers={"Cookie":py_cookie})
+    r=request(rs_port,"GET",f"/api/v2/uploads/resumable/{rs_sid}",headers={"Cookie":rs_cookie})
+    assert_eq("sequential status",{k:p[1][k] for k in ("received_bytes","total_bytes","state")},{k:r[1][k] for k in ("received_bytes","total_bytes","state")})
+    p=request(py_port,"POST","/api/v2/uploads/resumable/complete",{"v":1,"id":py_sid},common_py)
+    r=request(rs_port,"POST","/api/v2/uploads/resumable/complete",{"v":1,"id":rs_sid},common_rs)
+    assert_eq("sequential complete status",p[0],r[0]);assert_eq("sequential complete path",p[1]["path"],r[1]["path"])
+    assert_eq("sequential final python bytes",(py_root/"homes"/uid/p[1]["path"]).read_bytes(),sequential)
+    assert_eq("sequential final rust bytes",(rs_root/"homes"/uid/r[1]["path"]).read_bytes(),sequential)
+
+    # Parallel resumable: three parts, out of order, and one duplicate retry.
+    part_size=4*1024*1024
+    parallel=bytes((i*7+19)%256 for i in range(2*part_size+12345))
+    pdto={"v":1,"scope":"home","path":"","name":"parallel.bin","total_bytes":len(parallel),"part_size":part_size}
+    pc=request(py_port,"POST","/api/v2/uploads/resumable",pdto,common_py);rc=request(rs_port,"POST","/api/v2/uploads/resumable",pdto,common_rs)
+    assert_eq("parallel create status",pc[0],rc[0]);py_pid,rs_pid=pc[1]["id"],rc[1]["id"]
+    for index in (2,0,1):
+        start=index*part_size;payload=parallel[start:min(len(parallel),start+part_size)];end=start+len(payload)-1
+        ph={**common_py,"Content-Type":"application/octet-stream","Content-Range":f"bytes {start}-{end}/{len(parallel)}"};rh={**common_rs,"Content-Type":"application/octet-stream","Content-Range":f"bytes {start}-{end}/{len(parallel)}"}
+        p=request_binary(py_port,"PUT",f"/api/v2/uploads/resumable/{py_pid}?part={index}",payload,ph);r=request_binary(rs_port,"PUT",f"/api/v2/uploads/resumable/{rs_pid}?part={index}",payload,rh)
+        assert_eq(f"parallel part {index} status",p[0],r[0]);assert_eq(f"parallel part {index} size",p[1]["size"],r[1]["size"])
+    index=1;start=index*part_size;payload=parallel[start:start+part_size];end=start+len(payload)-1
+    p=request_binary(py_port,"PUT",f"/api/v2/uploads/resumable/{py_pid}?part=1",payload,{**common_py,"Content-Range":f"bytes {start}-{end}/{len(parallel)}"})
+    r=request_binary(rs_port,"PUT",f"/api/v2/uploads/resumable/{rs_pid}?part=1",payload,{**common_rs,"Content-Range":f"bytes {start}-{end}/{len(parallel)}"})
+    assert_eq("parallel duplicate status",p[0],r[0]);assert_eq("parallel duplicate present",p[1].get("already_present"),r[1].get("already_present"))
+    p=request(py_port,"GET",f"/api/v2/uploads/resumable/{py_pid}?parts=1",headers={"Cookie":py_cookie});r=request(rs_port,"GET",f"/api/v2/uploads/resumable/{rs_pid}?parts=1",headers={"Cookie":rs_cookie})
+    assert_eq("parallel parts status",{k:p[1][k] for k in ("received_bytes","total_bytes","state","part_size","received_parts")},{k:r[1][k] for k in ("received_bytes","total_bytes","state","part_size","received_parts")})
+    p=request(py_port,"POST","/api/v2/uploads/resumable/complete",{"v":1,"id":py_pid},common_py);r=request(rs_port,"POST","/api/v2/uploads/resumable/complete",{"v":1,"id":rs_pid},common_rs)
+    assert_eq("parallel complete status",p[0],r[0]);assert_eq("parallel complete path",p[1]["path"],r[1]["path"])
+    assert_eq("parallel final python bytes",(py_root/"homes"/uid/p[1]["path"]).read_bytes(),parallel)
+    assert_eq("parallel final rust bytes",(rs_root/"homes"/uid/r[1]["path"]).read_bytes(),parallel)
+
+    # Cancellation removes preallocated staging and marker state.
+    cancel_payload=bytes((i*13)%256 for i in range(part_size))
+    cdto={"v":1,"scope":"home","path":"","name":"cancel.bin","total_bytes":len(cancel_payload),"part_size":part_size}
+    pc=request(py_port,"POST","/api/v2/uploads/resumable",cdto,common_py);rc=request(rs_port,"POST","/api/v2/uploads/resumable",cdto,common_rs);py_cid,rs_cid=pc[1]["id"],rc[1]["id"]
+    end=len(cancel_payload)-1
+    request_binary(py_port,"PUT",f"/api/v2/uploads/resumable/{py_cid}?part=0",cancel_payload,{**common_py,"Content-Range":f"bytes 0-{end}/{len(cancel_payload)}"})
+    request_binary(rs_port,"PUT",f"/api/v2/uploads/resumable/{rs_cid}?part=0",cancel_payload,{**common_rs,"Content-Range":f"bytes 0-{end}/{len(cancel_payload)}"})
+    p=request_binary(py_port,"DELETE",f"/api/v2/uploads/resumable/{py_cid}",b"",common_py);r=request_binary(rs_port,"DELETE",f"/api/v2/uploads/resumable/{rs_cid}",b"",common_rs)
+    assert_eq("cancel status",p[0],r[0]);assert_eq("cancel dto",{k:p[1][k] for k in ("v","cancelled")},{k:r[1][k] for k in ("v","cancelled")})
+    assert_eq("python cancel staging removed",(py_root/"homes"/uid/".uploads"/f"{py_cid}.part").exists(),False)
+    assert_eq("rust cancel staging removed",(rs_root/"homes"/uid/".uploads"/f"{rs_cid}.part").exists(),False)
+    assert_eq("python cancel markers removed",(py_root/"homes"/uid/".uploads"/f"{py_cid}.parts").exists(),False)
+    assert_eq("rust cancel markers removed",(rs_root/"homes"/uid/".uploads"/f"{rs_cid}.parts").exists(),False)
+
     # CSRF and logout semantics.
     p = request(py_port, "POST", "/api/v2/logout", {}, {"Cookie":py_cookie,"X-CSRF-Token":"bad"})
     r = request(rs_port, "POST", "/api/v2/logout", {}, {"Cookie":rs_cookie,"X-CSRF-Token":"bad"})
@@ -304,7 +387,7 @@ def main():
         rust_proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
             wait_health(py_port); wait_health(rs_port)
-            run_contract(py_port, rs_port, uid)
+            run_contract(py_port, rs_port, uid, py_root, rs_root)
         finally:
             terminate(py_proc); terminate(rust_proc)
             subprocess.run(["sudo","-n","docker","rm","-f",name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

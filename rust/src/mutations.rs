@@ -64,7 +64,7 @@ pub fn internal_dir(root:&Path,name:&str)->Result<PathBuf>{
     match fs::symlink_metadata(&path){
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir()=>bail!("internal-storage-invalid"),
         Ok(_)=>{},
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>fs::create_dir(&path)?,
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{fs::create_dir(&path)?;fs::set_permissions(&path,fs::Permissions::from_mode(0o770))?;},
         Err(e)=>return Err(e.into()),
     }
     if fs::symlink_metadata(&path)?.file_type().is_symlink(){bail!("internal-storage-invalid")}
