@@ -1,9 +1,9 @@
-use crate::{auth, config::Config, db, files, mutations, paths, shares, uploads};
+use crate::{auth, config::Config, control, db, files, mutations, paths, shares, uploads};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
     extract::{ConnectInfo, Path as AxumPath, Query, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Json, Router,
@@ -279,6 +279,25 @@ async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<Str
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};match uploads::cancel(&state.config,&user,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 
+
+
+async fn file_action_get(State(state):State<AppState>,AxumPath(action):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let path=format!("/api/v2/files/{action}");control::get(&state.config,&headers,&path,&query).await
+}
+
+async fn file_metadata_patch(State(state):State<AppState>,AxumPath(path):AxumPath<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    control::patch_metadata(&state.config,&headers,&path,&body).await
+}
+async fn control_get(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,uri:Uri)->Response{
+    control::get(&state.config,&headers,uri.path(),&query).await
+}
+async fn control_post(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,uri:Uri,Json(body):Json<Value>)->Response{
+    let remote=auth::remote_ip(peer,&headers,&state.config);control::post(&state.config,&headers,uri.path(),&body,remote).await
+}
+async fn control_delete(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,uri:Uri)->Response{
+    control::delete(&state.config,&headers,uri.path(),&query).await
+}
+
 async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>)->Response{serve_static(&state.config.static_root.join(path),false).await}
 async fn root(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("index.html"),true).await}
 async fn legacy(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("legacy.html"),true).await}
@@ -305,7 +324,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/files/list",get(files_list))
         .route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
         .route("/api/v2/files/upload",put(direct_upload_handler))
-        .route("/api/v2/files/{action}",post(file_mutation).delete(delete_file))
+        .route("/api/v2/files/{action}",get(file_action_get).post(file_mutation).delete(delete_file).patch(file_metadata_patch))
         .route("/api/v2/uploads/resumable",post(resumable_create))
         .route("/api/v2/uploads/resumable/complete",post(resumable_complete))
         .route("/api/v2/uploads/resumable/{id}",get(resumable_status).put(resumable_put).delete(resumable_cancel))
@@ -315,6 +334,7 @@ pub async fn run()->Result<()> {
         .route("/r/{id}",get(public_request_page).put(public_request_upload))
         .route("/api/v2/trash",get(trash_list).delete(trash_purge_all)).route("/api/v2/trash/restore",post(trash_restore)).route("/api/v2/trash/{id}",delete(trash_purge_one))
         .route("/api/v2/versions",get(versions_list)).route("/api/v2/versions/capture",post(version_capture)).route("/api/v2/versions/restore",post(version_restore))
+        .route("/api/v2/{*rest}",get(control_get).post(control_post).delete(control_delete))
         .route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root))
         .with_state(state);
     let listener=tokio::net::TcpListener::bind(addr).await?;

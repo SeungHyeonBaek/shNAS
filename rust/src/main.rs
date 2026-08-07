@@ -6,6 +6,7 @@ mod files;
 mod mutations;
 mod uploads;
 mod shares;
+mod control;
 mod paths;
 mod server;
 mod webdav;

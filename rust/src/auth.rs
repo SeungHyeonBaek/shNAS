@@ -159,7 +159,7 @@ fn totp_keyring(config:&Config)->Result<HashMap<i64,[u8;32]>> {
     if !out.contains_key(&config.totp_active_version){bail!("totp-active-key-unavailable")}; Ok(out)
 }
 
-fn unprotect_totp(config:&Config, blob:&[u8], expected_version:Option<i64>)->Result<Vec<u8>> {
+pub fn unprotect_totp(config:&Config, blob:&[u8], expected_version:Option<i64>)->Result<Vec<u8>> {
     if blob.len()<33||blob[0]!=2{bail!("totp-secret-invalid")}; let version=i64::from(u32::from_be_bytes(blob[1..5].try_into()?));
     if expected_version.is_some_and(|v|v!=version){bail!("totp-key-version-mismatch")}; let keys=totp_keyring(config)?; let key=keys.get(&version).context("totp-key-unavailable")?;
     let mut aad=b"shNAS-totp-v2\0".to_vec();aad.extend_from_slice(&blob[1..5]); let cipher=Aes256Gcm::new_from_slice(key)?;
@@ -170,7 +170,7 @@ fn totp(secret:&[u8],counter:i64)->String {
     let mut mac=<Hmac<Sha1> as Mac>::new_from_slice(secret).unwrap();mac.update(&(counter as u64).to_be_bytes());let digest=mac.finalize().into_bytes();let offset=(digest[19]&15) as usize;
     let number=(u32::from_be_bytes(digest[offset..offset+4].try_into().unwrap())&0x7fff_ffff)%1_000_000;format!("{number:06}")
 }
-fn verify_totp(secret:&[u8],code:&str,last:i64)->Option<i64>{let current=now()/30;for c in [current-1,current,current+1]{if c>last && totp(secret,c).as_bytes().ct_eq(code.as_bytes()).into(){return Some(c)}}None}
+pub fn verify_totp_code(secret:&[u8],code:&str,last:i64)->Option<i64>{let current=now()/30;for c in [current-1,current,current+1]{if c>last && totp(secret,c).as_bytes().ct_eq(code.as_bytes()).into(){return Some(c)}}None}
 
 fn audit(conn:&rusqlite::Connection,actor:Option<&str>,action:&str,detail:&str)->Result<()> { conn.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?, '', ?,?)",params![actor,action,detail,now()])?;Ok(()) }
 
@@ -195,7 +195,7 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     let credential=conn.query_row("SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?",params![user.id],|r|Ok((r.get::<_,Option<Vec<u8>>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,i64>(2)?))).optional()?;
     if let Some((Some(blob),version,last))=credential { if !trusted {
         let secret=match unprotect_totp(config,&blob,version){Ok(v)=>v,Err(_)=>return Ok(v2_error("two-factor-unavailable",StatusCode::SERVICE_UNAVAILABLE))};
-        if let Some(counter)=verify_totp(&secret,&req.totp_code,last){conn.execute("UPDATE security_credentials SET totp_last_counter=? WHERE user_id=?",params![counter,user.id])?;}
+        if let Some(counter)=verify_totp_code(&secret,&req.totp_code,last){conn.execute("UPDATE security_credentials SET totp_last_counter=? WHERE user_id=?",params![counter,user.id])?;}
         else {
             let recovery=req.recovery_code.trim().to_ascii_lowercase();let mut matched=None;let mut stmt=conn.prepare("SELECT code_hash FROM recovery_codes WHERE user_id=? AND used=0")?;let rows=stmt.query_map(params![user.id],|r|r.get::<_,String>(0))?;
             for row in rows {let hash=row?;if !recovery.is_empty()&&security::verify_password(&recovery,&hash){matched=Some(hash);break}}
@@ -239,6 +239,26 @@ pub fn scope_root(config:&Config,user:&SessionUser,scope:&str)->Result<std::path
     }else{bail!("forbidden")};
     let homes=config.root.join("homes");if root.starts_with(&homes){let exists:i64=conn.query_row("SELECT count(*) FROM users WHERE id=?",params![root.file_name().and_then(|v|v.to_str()).unwrap_or("")],|r|r.get(0))?;if exists==0{bail!("user-not-found")}}
     Ok(root)
+}
+
+
+pub fn totp_available(config:&Config)->bool { totp_keyring(config).is_ok() }
+
+pub fn protect_totp(config:&Config, secret:&[u8], key_version:Option<i64>)->Result<(Vec<u8>,i64)> {
+    let keys=totp_keyring(config)?;
+    let version=key_version.unwrap_or(config.totp_active_version);
+    let key=keys.get(&version).context("totp-key-unavailable")?;
+    let nonce:[u8;12]=rand::random();
+    let mut version_bytes=[0u8;4]; version_bytes.copy_from_slice(&(version as u32).to_be_bytes());
+    let mut aad=b"shNAS-totp-v2\0".to_vec(); aad.extend_from_slice(&version_bytes);
+    let cipher=Aes256Gcm::new_from_slice(key)?;
+    let encrypted=cipher.encrypt(Nonce::from_slice(&nonce),Payload{msg:secret,aad:&aad}).map_err(|_|anyhow::anyhow!("totp-secret-invalid"))?;
+    let mut out=Vec::with_capacity(1+4+12+encrypted.len()); out.push(2); out.extend_from_slice(&version_bytes); out.extend_from_slice(&nonce); out.extend_from_slice(&encrypted);
+    Ok((out,version))
+}
+
+pub fn recovery_codes()->Vec<String>{
+    (0..10).map(|_|format!("{}-{}",hex::encode(rand::random::<[u8;4]>()),hex::encode(rand::random::<[u8;4]>()))).collect()
 }
 
 pub fn capabilities(config:&Config)->Result<Value>{

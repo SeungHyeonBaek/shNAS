@@ -1739,6 +1739,7 @@ dependencies = [
  "chrono",
  "cookie",
  "dashmap",
+ "data-encoding",
  "flate2",
  "futures-util",
  "hex",

@@ -47,6 +47,7 @@ url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
 dashmap = "6"
+data-encoding = "2"
 sha1 = "0.10"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 zeroize = "1"
