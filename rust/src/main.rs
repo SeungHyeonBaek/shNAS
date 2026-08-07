@@ -1,0 +1,29 @@
+mod config;
+mod db;
+mod security;
+mod auth;
+mod files;
+mod paths;
+mod server;
+mod webdav;
+mod workers;
+mod sync_client;
+mod docrender;
+
+use anyhow::{bail, Result};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref().unwrap_or("server") {
+        "server" => server::run().await,
+        "webdav" => webdav::run().await,
+        "notification-worker" => workers::run_notification().await,
+        "archive-dedup-worker" => workers::run_archive_dedup().await,
+        "media-worker" => workers::run_media().await,
+        "maintenance" => workers::run_maintenance(args.collect()).await,
+        "sync" => sync_client::run(args.collect()).await,
+        "docrender" => docrender::run().await,
+        other => bail!("unknown shNAS command: {other}"),
+    }
+}
