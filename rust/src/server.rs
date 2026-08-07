@@ -1,4 +1,4 @@
-use crate::{auth, config::Config, control, db, files, mutations, paths, shares, uploads};
+use crate::{auth, config::Config, control, db, files, mutations, paths, shares, snapshots, uploads, vault};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -281,6 +281,77 @@ async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<Str
 
 
 
+
+
+fn snapshot_error(error:anyhow::Error)->Response{
+    let code=error.to_string();let status=match code.as_str(){
+        "snapshot-not-found"|"snapshot-schedule-not-found"|"backup-schedule-not-found"=>StatusCode::NOT_FOUND,
+        "snapshot-limit-reached"|"snapshot-schedule-limit"|"backup-schedule-limit"=>StatusCode::CONFLICT,
+        "backup-schedule-disabled"=>StatusCode::BAD_REQUEST,
+        "forbidden"=>StatusCode::FORBIDDEN,
+        _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
+}
+async fn snapshots_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/snapshots"){Ok(v)=>v,Err(r)=>return r};let scope=query.get("scope").filter(|s|!s.is_empty()).map(String::as_str);if let Some(scope)=scope{if auth::scope_root(&state.config,&user,scope).is_err(){return auth::v2_error("forbidden",StatusCode::FORBIDDEN)}}match (snapshots::list(&state.config,&user,scope),snapshots::schedules(&state.config,&user)){(Ok(items),Ok(schedules))=>auth::v2_ok(json!({"v":1,"snapshots":items,"schedules":schedules})),(Err(e),_)|(_,Err(e))=>snapshot_error(e)}
+}
+async fn snapshot_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let label=field_str(&body,"label","");match snapshots::create(&state.config,&user,scope,label){Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::CREATED,v)},Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_restore(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/restore"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");match snapshots::restore(&state.config,&user,id){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_schedule(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let enabled=body.get("enabled").and_then(Value::as_bool).unwrap_or(true);match snapshots::upsert_schedule(&state.config,&user,scope,interval,keep,enabled){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::delete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_schedule_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::delete_schedule(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
+}
+fn require_admin(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate(config,headers,csrf,false,path)?;if user.role!="admin"{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
+async fn backups_list(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let _user=match require_admin(&state.config,&headers,false,"/api/v2/admin/backups"){Ok(v)=>v,Err(r)=>return r};match (snapshots::backup_list(&state.config),snapshots::restore_list(&state.config)){(Ok(schedules),Ok(restores))=>auth::v2_ok(json!({"v":1,"schedules":schedules,"restores":restores})),(Err(e),_)|(_,Err(e))=>snapshot_error(e)}
+}
+async fn backup_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","");let target=field_str(&body,"target","");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-backup-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-backup-dto",StatusCode::BAD_REQUEST)};match snapshots::backup_create(&state.config,&user,scope,target,interval,keep){Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::CREATED,v)},Err(e)=>snapshot_error(e)}
+}
+async fn backup_toggle(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups/toggle"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");let Some(enabled)=body.get("enabled").and_then(Value::as_bool)else{return auth::v2_error("invalid-backup-dto",StatusCode::BAD_REQUEST)};match snapshots::backup_toggle(&state.config,&user,id,enabled){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+}
+async fn backup_run(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups/run"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");match snapshots::backup_run_now(&state.config,&user,id){Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::ACCEPTED,v)},Err(e)=>snapshot_error(e)}
+}
+async fn backup_restore(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups/restore"){Ok(v)=>v,Err(r)=>return r};let target=field_str(&body,"target","");let snap=field_str(&body,"snapshot_id","");let mode=field_str(&body,"mode","");match snapshots::restore_request(&state.config,&user,target,snap,mode){Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::ACCEPTED,v)},Err(e)=>snapshot_error(e)}
+}
+async fn backup_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::backup_delete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
+}
+
+fn vault_error(error:anyhow::Error)->Response{
+    let code=error.to_string();let status=match code.as_str(){
+        "vault-not-found"|"vault-item-not-found"|"vault-thumbnail-not-found"=>StatusCode::NOT_FOUND,
+        "vault-name-conflict"|"vault-item-conflict"|"vault-item-expired"|"vault-item-incomplete"|"vault-item-not-uploading"|"vault-part-conflict"|"vault-part-busy"|"vault-part-hash-mismatch"=>StatusCode::CONFLICT,
+        "quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,
+        "vault-storage-invalid"|"vault-publish-failed"=>StatusCode::INTERNAL_SERVER_ERROR,
+        _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
+}
+fn vault_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate(config,headers,csrf,true,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
+async fn vault_list(State(state):State<AppState>,headers:HeaderMap)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault"){Ok(v)=>v,Err(r)=>return r};match vault::listing(&state.config,&user){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>vault_error(e)}}
+async fn vault_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault"){Ok(v)=>v,Err(r)=>return r};match vault::create_folder(&state.config,&user,&body){Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>vault_error(e)}}
+async fn vault_rename(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/rename"){Ok(v)=>v,Err(r)=>return r};match vault::rename_folder(&state.config,&user,&id,&body){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_delete_folder(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/delete"){Ok(v)=>v,Err(r)=>return r};match vault::delete_folder(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_item_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items"){Ok(v)=>v,Err(r)=>return r};match vault::create_item(&state.config,&user,&body){Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>vault_error(e)}}
+async fn vault_item_status(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/upload-status"){Ok(v)=>v,Err(r)=>return r};match vault::upload_status(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_item_complete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Json(_body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/complete"){Ok(v)=>v,Err(r)=>return r};match vault::complete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_item_metadata(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/metadata"){Ok(v)=>v,Err(r)=>return r};match vault::metadata(&state.config,&user,&id,&body){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_item_get(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};vault::serve_file(&state.config,&user,&id,false,&headers,method==Method::HEAD).await}
+async fn vault_thumb_get(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};vault::serve_file(&state.config,&user,&id,true,&headers,method==Method::HEAD).await}
+async fn vault_item_put(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};let Some(index)=query.get("part").and_then(|v|v.parse::<u64>().ok())else{return auth::v2_error("invalid-vault-part",StatusCode::BAD_REQUEST)};match vault::put_part(&state.config,&user,&id,index,&headers,body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_thumb_put(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,body:Body)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};match vault::put_thumbnail(&state.config,&user,&id,&headers,body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_item_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};match vault::delete_item(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+
 async fn file_action_get(State(state):State<AppState>,AxumPath(action):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let path=format!("/api/v2/files/{action}");control::get(&state.config,&headers,&path,&query).await
 }
@@ -314,6 +385,7 @@ pub async fn run()->Result<()> {
     fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
     uploads::reconcile_upload_sessions(&config)?;
     shares::reconcile_transfers(&config)?;
+    let _=vault::sweep(&config);
     mutations::reconcile_mutation_journal(&config)?;
     mutations::reconcile_trash_journal(&config)?;
     let addr=(config.host,config.port);let state=AppState{config};
@@ -329,6 +401,20 @@ pub async fn run()->Result<()> {
         .route("/api/v2/uploads/resumable/complete",post(resumable_complete))
         .route("/api/v2/uploads/resumable/{id}",get(resumable_status).put(resumable_put).delete(resumable_cancel))
         .route("/api/v2/storage",get(storage)).route("/api/v2/info",get(info)).route("/api/v2/version",get(info)).route("/api/v2/logout",post(logout))
+        .route("/api/v2/snapshots",get(snapshots_list).post(snapshot_create))
+        .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/schedule",post(snapshot_schedule))
+        .route("/api/v2/snapshots/schedule/{id}",delete(snapshot_schedule_delete)).route("/api/v2/snapshots/{id}",delete(snapshot_delete))
+        .route("/api/v2/admin/backups",get(backups_list).post(backup_create))
+        .route("/api/v2/admin/backups/toggle",post(backup_toggle)).route("/api/v2/admin/backups/run",post(backup_run)).route("/api/v2/admin/backups/restore",post(backup_restore))
+        .route("/api/v2/admin/backups/{id}",delete(backup_delete))
+        .route("/api/v2/vault",get(vault_list).post(vault_create))
+        .route("/api/v2/vault/{id}/rename",post(vault_rename)).route("/api/v2/vault/{id}",delete(vault_delete_folder))
+        .route("/api/v2/vault/items",post(vault_item_create))
+        .route("/api/v2/vault/items/{id}/upload-status",get(vault_item_status))
+        .route("/api/v2/vault/items/{id}/complete",post(vault_item_complete))
+        .route("/api/v2/vault/items/{id}/metadata",axum::routing::patch(vault_item_metadata))
+        .route("/api/v2/vault/items/{id}/thumbnail",get(vault_thumb_get).put(vault_thumb_put))
+        .route("/api/v2/vault/items/{id}",get(vault_item_get).put(vault_item_put).delete(vault_item_delete))
         .route("/api/v2/shares",get(shares_list).post(shares_create)).route("/api/v2/shares/{id}",delete(share_revoke))
         .route("/s/{id}",get(public_share)).route("/s/{id}/unlock",post(public_share_unlock))
         .route("/r/{id}",get(public_request_page).put(public_request_upload))
