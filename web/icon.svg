@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="shNAS cloud">
- <rect width="512" height="512" rx="112" fill="#c9f32b"/>
- <path d="M121 340h-9c-45 0-80-35-80-79 0-39 29-72 68-78 15-67 73-115 142-115 74 0 136 55 145 128 50 3 89 44 89 94 0 32-16 61-42 78" fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
- <path d="M150 276c0-24 18-40 47-40h43c16 0 27 9 27 22s-11 22-27 22h-43c-13 0-21 7-21 17 0 11 8 18 21 18h48" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
- <path d="M291 191v126m0-52c15-20 34-30 55-30 30 0 48 18 48 49v33" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34352f"/>
+      <stop offset="1" stop-color="#242520"/>
+    </linearGradient>
+  </defs>
+  <rect x="13" y="13" width="486" height="486" rx="112" fill="#c9f32b" opacity=".22"/>
+  <rect x="18" y="18" width="476" height="476" rx="108" fill="url(#panel)" stroke="#c9f32b" stroke-width="10"/>
+  <rect x="31" y="31" width="450" height="450" rx="96" fill="none" stroke="#dafa57" stroke-opacity=".34" stroke-width="2"/>
+  <path fill="#f4f5ef" d="M161 350c-41 0-74-31-74-70 0-34 25-63 59-69 14-55 63-95 121-95 62 0 113 45 122 104 38 5 67 37 67 76 0 42-35 76-78 76H161zm39-38h178c22 0 40-17 40-38 0-21-18-38-40-38h-16l-3-18c-6-39-41-68-82-68-40 0-75 28-82 66l-4 24-24 3c-24 3-42 22-42 45 0 24 21 44 46 44h29z"/>
 </svg>
