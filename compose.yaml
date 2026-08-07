@@ -26,7 +26,7 @@ services:
       NAS_PDF_ENGINE_URL: http://pdf-engine:8080
       NAS_TOTP_KEYRING: ${NAS_TOTP_KEYRING:?set NAS_TOTP_KEYRING in .env}
       NAS_TOTP_ACTIVE_KEY_VERSION: ${NAS_TOTP_ACTIVE_KEY_VERSION:-1}
-      NAS_DEVICE_TRUST_TTL: ${NAS_DEVICE_TRUST_TTL:-315360000}
+      NAS_DEVICE_TRUST_TTL: ${NAS_DEVICE_TRUST_TTL:-7776000}
       NAS_SMART_ALLOWLIST: ${NAS_SMART_ALLOWLIST:-}
       NAS_MAX_UPLOAD: ${NAS_MAX_UPLOAD:-10737418240}
       NAS_DEFAULT_QUOTA_BYTES: ${NAS_DEFAULT_QUOTA_BYTES:-107374182400}
@@ -34,14 +34,16 @@ services:
       # Used only to safely migrate an existing single-user installation.
       # `admin` is setup-only; its password cannot log in without the bootstrap capability.
       NAS_USER: ${NAS_USER:-admin}
-      NAS_PASSWORD: ${NAS_PASSWORD:-admin}
-      NAS_BOOTSTRAP_TOKEN: ${NAS_BOOTSTRAP_TOKEN:?set NAS_BOOTSTRAP_TOKEN in .env}
+      NAS_PASSWORD: ${NAS_PASSWORD:-}
+      NAS_BOOTSTRAP_TOKEN: ${NAS_BOOTSTRAP_TOKEN:-}
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health')"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 5s
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     networks:
@@ -160,6 +162,8 @@ services:
       NAS_DAV_TRUSTED_PROXIES: ${NAS_DAV_TRUSTED_PROXIES:?set to nginx proxy CIDR}
     expose:
       - "8081"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # No host port: a TLS-terminating nginx on this private Compose network owns ingress.

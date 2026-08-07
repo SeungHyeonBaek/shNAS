@@ -1,4 +1,4 @@
-const VERSION='shnas-shell-v45-density-speed';
+const VERSION='shnas-shell-v46-vault-resume';
 const SHELL=['/assets/app.css','/assets/persona4-theme.css','/assets/dragonball-live.css','/assets/app.js','/assets/manifest.json'];
 const shellPath=path=>SHELL.includes(path);
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL))));
