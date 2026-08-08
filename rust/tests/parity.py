@@ -52,10 +52,11 @@ def env_for(root, port):
 def rust_cmd(name, root, port, extra_env=None):
     cmd=["sudo","-n","docker","run","--rm","--name",name,"--network","host","--user",f"{os.getuid()}:{os.getgid()}","-v",f"{root}:/data"]
     dev=REPO/"rust"/"target"/"debug"/"shnas"
-    if dev.is_file():cmd += ["-v",f"{dev}:/usr/local/bin/shnas:ro"]
+    image=os.environ.get("SHNAS_RUST_IMAGE","shnas-rust:test")
+    if dev.is_file() and "SHNAS_RUST_IMAGE" not in os.environ:cmd += ["-v",f"{dev}:/usr/local/bin/shnas:ro"]
     cmd += ["-e","NAS_ROOT=/data","-e","NAS_DB=/data/.shnas.db","-e","NAS_HOST=127.0.0.1","-e",f"NAS_PORT={port}","-e",f"NAS_SECRET={SECRET}"]
     for key,value in (extra_env or {}).items():cmd += ["-e",f"{key}={value}"]
-    cmd += ["shnas-rust:test","shnas","server"]
+    cmd += [image,"shnas","server"]
     return cmd
 
 def create_fixture(root):

@@ -1,6 +1,7 @@
 services:
   web:
-    build: .
+    image: shnas-rust:cutover-a7740e4
+    command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
     container_name: shnas-web
@@ -37,7 +38,7 @@ services:
       NAS_PASSWORD: ${NAS_PASSWORD:-}
       NAS_BOOTSTRAP_TOKEN: ${NAS_BOOTSTRAP_TOKEN:-}
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health')"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -51,9 +52,8 @@ services:
       - document-engine
 
   docrender:
-    build:
-      context: .
-      dockerfile: Dockerfile.docrender
+    image: shnas-docrender-rust:cutover-a7740e4
+    command: ["shnas", "docrender"]
     container_name: shnas-docrender
     restart: unless-stopped
     environment:
@@ -67,7 +67,7 @@ services:
     expose:
       - "8090"
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/health"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -148,12 +148,12 @@ services:
       start_period: 120s
 
   webdav:
-    build: .
+    image: shnas-rust:cutover-a7740e4
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
     restart: unless-stopped
-    command: ["python3", "/app/webdav.py"]
+    command: ["shnas", "webdav"]
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_DAV_HOST: "0.0.0.0"
@@ -168,7 +168,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # No host port: a TLS-terminating nginx on this private Compose network owns ingress.
   worker:
-    build: .
+    image: shnas-rust:cutover-a7740e4
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -176,7 +176,7 @@ services:
     depends_on:
       web:
         condition: service_healthy
-    command: ["python3", "/app/nasctl.py", "notification-worker"]
+    command: ["shnas", "notification-worker"]
     environment:
       NAS_WORKER_MODE: "1"
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
@@ -194,7 +194,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    build: .
+    image: shnas-rust:cutover-a7740e4
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -202,9 +202,10 @@ services:
     depends_on:
       web:
         condition: service_healthy
-    command: ["python3", "/app/nasctl.py", "archive-dedup-worker"]
+    command: ["shnas", "archive-dedup-worker"]
     environment:
       NAS_WORKER_MODE: "1"
+      NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_ARCHIVE_DEDUP_ENABLED: ${NAS_ARCHIVE_DEDUP_ENABLED:-0}
       NAS_WORKER_ID: ${NAS_ARCHIVE_DEDUP_WORKER_ID:-archive-dedup-worker}
     user: "1000:1000"
@@ -217,11 +218,13 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    build: .
+    image: shnas-rust:cutover-a7740e4
     container_name: shnas-maintenance-controller
     profiles: ["maintenance"]
-    command: ["python3", "/app/nasctl.py", "maintenance", "/data", "--owner", "deployment-controller"]
+    command: ["shnas", "maintenance"]
     environment:
+      NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
+      NAS_WORKER_ID: deployment-controller
       NAS_COMPOSE_FILE: /app/compose.yaml
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?set explicit outer Compose project name}
       NAS_MAINTENANCE_AUTHORITY: /run/shnas-maintenance
@@ -243,17 +246,18 @@ services:
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
   media-worker:
-    build: .
+    image: shnas-rust:cutover-a7740e4
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
     restart: unless-stopped
-    command: ["python3", "/app/nasctl.py", "media-worker"]
+    command: ["shnas", "media-worker"]
     depends_on:
       web:
         condition: service_healthy
     environment:
       NAS_WORKER_MODE: "1"
+      NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_WORKER_ID: ${NAS_MEDIA_WORKER_ID:-media-worker}
       NAS_MEDIA_TOOL: "ffmpeg"
       NAS_MEDIA_ARTIFACT_ROOT: /data/.media-artifacts
