@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -150,7 +150,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -170,7 +170,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # No host port: a TLS-terminating nginx on this private Compose network owns ingress.
   worker:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -196,7 +196,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -220,7 +220,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     container_name: shnas-maintenance-controller
     profiles: ["maintenance"]
     command: ["shnas", "maintenance"]
@@ -252,7 +252,7 @@ services:
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
   media-worker:
-    image: shnas-rust:vaultquota-8148ec3
+    image: shnas-rust:android-6174ffb
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
