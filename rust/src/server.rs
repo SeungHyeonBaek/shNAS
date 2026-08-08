@@ -430,7 +430,7 @@ async fn serve_static(path:&PathBuf,no_store:bool)->Response{
 
 pub async fn run()->Result<()> {
     let config=Arc::new(Config::load()?);
-    let conn=db::open(&config.db)?;db::require_current_schema(&conn)?;drop(conn);
+    db::initialize(&config)?;
     fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
     uploads::reconcile_upload_sessions(&config)?;
     shares::reconcile_transfers(&config)?;
