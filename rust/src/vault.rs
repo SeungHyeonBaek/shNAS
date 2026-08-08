@@ -12,7 +12,11 @@ use std::{fs::{self,File,OpenOptions},io::{self,Read,Seek,Write},os::fd::AsRawFd
 use tokio::io::{AsyncReadExt,AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
-const CHUNK_OVERHEAD:u64=28;
+pub const VAULT_UPLOAD_PROTOCOL:u64=1;
+pub const VAULT_CHUNK_MIN:u64=1024*1024;
+pub const VAULT_CHUNK_MAX:u64=32*1024*1024;
+pub const VAULT_PART_OVERHEAD:u64=28;
+const CHUNK_OVERHEAD:u64=VAULT_PART_OVERHEAD;
 const MIN_ITER:i64=600_000;
 const MAX_ITER:i64=1_000_000;
 const MAX_META:usize=8192;
@@ -36,7 +40,7 @@ fn thumb_attempt(config:&Config,user:&str,vault:&str,item:&str,create:bool)->Res
 
 #[derive(Clone)]struct ItemRow{id:String,user_id:String,vault_id:String,name_nonce:Vec<u8>,name_ciphertext:Vec<u8>,plaintext:u64,chunk:u64,count:u64,ciphertext:u64,storage:String,state:String,reservation:Option<String>,created:i64,updated:i64,expires:i64,thumb:u64}
 fn read_item(r:&rusqlite::Row<'_>)->rusqlite::Result<ItemRow>{Ok(ItemRow{id:r.get("id")?,user_id:r.get("user_id")?,vault_id:r.get::<_,Option<String>>("vault_id")?.unwrap_or_else(||r.get("user_id").unwrap_or_default()),name_nonce:r.get("name_nonce")?,name_ciphertext:r.get("name_ciphertext")?,plaintext:r.get::<_,i64>("plaintext_size")?.max(0) as u64,chunk:r.get::<_,i64>("chunk_size")?.max(0) as u64,count:r.get::<_,i64>("chunk_count")?.max(0) as u64,ciphertext:r.get::<_,i64>("ciphertext_size")?.max(0) as u64,storage:r.get("storage")?,state:r.get("state")?,reservation:r.get("reservation_id")?,created:r.get("created")?,updated:r.get("updated")?,expires:r.get("expires")?,thumb:r.get::<_,i64>("thumbnail_ciphertext_size")?.max(0) as u64})}
-fn expected(plain:u64,chunk:u64,count:u64,max_upload:u64)->Result<u64>{if plain>max_upload{bail!("invalid-vault-size")};if !(1024*1024..=8*1024*1024).contains(&chunk){bail!("invalid-vault-chunk-size")};let n=((plain+chunk-1)/chunk).max(1);if count!=n{bail!("invalid-vault-chunk-count")};Ok((0..count).map(|i|chunk.min(plain.saturating_sub(i*chunk))+CHUNK_OVERHEAD).sum())}
+fn expected(plain:u64,chunk:u64,count:u64,max_upload:u64)->Result<u64>{if plain>max_upload{bail!("invalid-vault-size")};if !(VAULT_CHUNK_MIN..=VAULT_CHUNK_MAX).contains(&chunk){bail!("invalid-vault-chunk-size")};let n=((plain+chunk-1)/chunk).max(1);if count!=n{bail!("invalid-vault-chunk-count")};Ok((0..count).map(|i|chunk.min(plain.saturating_sub(i*chunk))+CHUNK_OVERHEAD).sum())}
 fn ensure_upload_reservation(conn:&Connection,row:&ItemRow,total:u64,expires:i64)->Result<()>{let Some(rid)=row.reservation.as_deref() else{return Ok(())};let now=auth::now();conn.execute("INSERT OR IGNORE INTO quota_reservations(id,user_id,bytes,created,expires) VALUES(?,?,?,?,?)",params![rid,row.user_id,total as i64,now,expires])?;conn.execute("UPDATE quota_reservations SET bytes=?,expires=? WHERE id=? AND user_id=?",params![total as i64,expires,rid,row.user_id])?;Ok(())}
 fn part_size(row:&ItemRow,index:u64)->Result<u64>{if index>=row.count{bail!("invalid-vault-part")};Ok(row.chunk.min(row.plaintext.saturating_sub(index*row.chunk))+CHUNK_OVERHEAD)}
 fn part_offset(row:&ItemRow,index:u64)->Result<u64>{if index>=row.count{bail!("invalid-vault-part")};Ok(index*(row.chunk+CHUNK_OVERHEAD))}
