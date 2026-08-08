@@ -24,7 +24,11 @@ def main():
     pp,rp=port(),port();pn=f"docrender-py-{os.getpid()}";rn=f"docrender-rs-{os.getpid()}";dev=REPO/"rust"/"target"/"debug"/"shnas"
     base=["sudo","-n","docker","run","--rm","--network","host","-e","DOCRENDER_HOST=127.0.0.1","-e",f"DOCRENDER_SECRET={SECRET}"]
     p=subprocess.Popen(base+["--name",pn,"-e",f"DOCRENDER_PORT={pp}","shnas-docrender:latest"],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
-    r=subprocess.Popen(base+["--name",rn,"-e",f"DOCRENDER_PORT={rp}","-v",f"{dev}:/usr/local/bin/shnas:ro","shnas-docrender:latest","shnas","docrender"],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
+    rust_image=os.environ.get("SHNAS_RUST_DOCRENDER_IMAGE")
+    rust_args=base+["--name",rn,"-e",f"DOCRENDER_PORT={rp}"]
+    if rust_image: rust_args += [rust_image,"shnas","docrender"]
+    else: rust_args += ["-v",f"{dev}:/usr/local/bin/shnas:ro","shnas-docrender:latest","shnas","docrender"]
+    r=subprocess.Popen(rust_args,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
     try:
         wait(pp);wait(rp)
         a,b=get(pp,"/health"),get(rp,"/health");eq("health status",a[0],b[0]);eq("health tools",a[1]["tools"],b[1]["tools"])
