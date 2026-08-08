@@ -442,7 +442,7 @@ fn vault_error(error:anyhow::Error)->Response{
         "vault-not-found"|"vault-item-not-found"|"vault-thumbnail-not-found"=>StatusCode::NOT_FOUND,
         "vault-name-conflict"|"vault-item-conflict"|"vault-item-expired"|"vault-item-incomplete"|"vault-item-not-uploading"|"vault-part-conflict"|"vault-part-busy"|"vault-part-hash-mismatch"=>StatusCode::CONFLICT,
         "quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,
-        "vault-storage-invalid"|"vault-publish-failed"=>StatusCode::INTERNAL_SERVER_ERROR,
+        "vault-storage-invalid"|"vault-publish-failed"|"vault-delete-cleanup-failed"=>StatusCode::INTERNAL_SERVER_ERROR,
         _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
 }
 fn vault_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate(config,headers,csrf,true,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
@@ -458,6 +458,7 @@ async fn vault_item_get(AxumPath(id):AxumPath<String>,State(state):State<AppStat
 async fn vault_thumb_get(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};vault::serve_file(&state.config,&user,&id,true,&headers,method==Method::HEAD).await}
 async fn vault_item_put(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};let Some(index)=query.get("part").and_then(|v|v.parse::<u64>().ok())else{return auth::v2_error("invalid-vault-part",StatusCode::BAD_REQUEST)};match vault::put_part(&state.config,&user,&id,index,&headers,body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
 async fn vault_thumb_put(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,body:Body)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};match vault::put_thumbnail(&state.config,&user,&id,&headers,body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
+async fn vault_thumb_claim(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Json(_body):Json<Value>)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};match vault::claim_thumbnail(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
 async fn vault_item_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};match vault::delete_item(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
 
 async fn file_action_get(State(state):State<AppState>,AxumPath(action):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
@@ -546,7 +547,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/vault/items/{id}/upload-status",get(vault_item_status))
         .route("/api/v2/vault/items/{id}/complete",post(vault_item_complete))
         .route("/api/v2/vault/items/{id}/metadata",axum::routing::patch(vault_item_metadata))
-        .route("/api/v2/vault/items/{id}/thumbnail",get(vault_thumb_get).put(vault_thumb_put))
+        .route("/api/v2/vault/items/{id}/thumbnail",get(vault_thumb_get).put(vault_thumb_put)).route("/api/v2/vault/items/{id}/thumbnail/claim",post(vault_thumb_claim))
         .route("/api/v2/vault/items/{id}",get(vault_item_get).put(vault_item_put).delete(vault_item_delete))
         .route("/api/v2/shares",get(shares_list).post(shares_create)).route("/api/v2/shares/{id}",delete(share_revoke))
         .route("/s/{id}",get(public_share)).route("/s/{id}/unlock",post(public_share_unlock))
