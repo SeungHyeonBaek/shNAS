@@ -5175,7 +5175,7 @@ class Handler(BaseHTTPRequestHandler):
     if u.path=='/':
      body=p.read_bytes()
      for asset in ('app.css','persona4-theme.css','app.js'):
-      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260807-perf3'.encode(),body)
+      body=re.sub(fr'/assets/{re.escape(asset)}(?:\?v=[^\"\']*)?'.encode(),f'/assets/{asset}?v=20260808-thumbfix1'.encode(),body)
      self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.security(); self.send_header('Cache-Control','private, no-store'); self.send_header('Vary','Cookie, Authorization'); self.end_headers()
      if self.command!='HEAD': self.wfile.write(body)
      return
@@ -6872,8 +6872,16 @@ class Handler(BaseHTTPRequestHandler):
      fd=os.open(staging,os.O_RDWR|os.O_NOFOLLOW)
      offset=vault_part_offset(row,index);written_total=0
      while left:
-      block=self.rfile.read(min(left,1024*1024))
-      if not block:raise OSError('vault-upload-disconnected')
+      try:
+       block=self.rfile.read(min(left,1024*1024))
+      except (BrokenPipeError,ConnectionAbortedError,ConnectionResetError,TimeoutError):
+       # A client or tunnel can disappear while the request body is still in
+       # flight.  The part has no marker yet, so it is safe to overwrite its
+       # staging range on the next retry.  Do not turn this transport event
+       # into a misleading 400 response or leave a traceback in the worker.
+       self.close_connection=True;return
+      if not block:
+       self.close_connection=True;return
       written=os.pwrite(fd,block,offset+written_total)
       if written!=len(block):raise OSError('vault-upload-short-write')
       digest.update(block);written_total+=written;left-=written
@@ -6884,7 +6892,10 @@ class Handler(BaseHTTPRequestHandler):
      c=db();now=int(time.time())
      try:c.execute("UPDATE encrypted_vault_items SET updated=?,expires=? WHERE id=? AND user_id=? AND state='uploading'",(now,now+86400,ident,x['id']));c.commit()
      finally:c.close()
-     return self.json({'v':1,'id':ident,'part':index,'size':expected},v2=True)
+     try:return self.json({'v':1,'id':ident,'part':index,'size':expected},v2=True)
+     except (BrokenPipeError,ConnectionAbortedError,ConnectionResetError,TimeoutError):
+      # The response itself can also race with a cancelled tunnel stream.
+      self.close_connection=True;return
     finally:
      if fd is not None:os.close(fd)
      if marker_fd is not None:os.close(marker_fd)

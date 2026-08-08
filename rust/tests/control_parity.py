@@ -2,7 +2,7 @@
 import base64, contextlib, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.parse import quote
-from parity import REPO, SECRET, USERNAME, PASSWORD, free_port, env_for, create_fixture, wait_health, request, request_binary, cookies, strip_dynamic, assert_eq, terminate
+from parity import REPO, SECRET, USERNAME, PASSWORD, free_port, env_for, create_fixture, wait_health, request, request_binary, cookies, strip_dynamic, assert_eq, terminate, rust_cmd
 
 KEY=bytes(range(32))
 KEYRING=json.dumps({"1":base64.b64encode(KEY).decode()})
