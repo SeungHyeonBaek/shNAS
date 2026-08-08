@@ -2,7 +2,7 @@ use crate::{config::Config, db, security};
 use aes_gcm::{aead::{Aead, KeyInit, Payload}, Aes256Gcm, Nonce};
 use anyhow::{bail, Context, Result};
 use axum::{extract::ConnectInfo, http::{HeaderMap, HeaderValue, StatusCode}, response::{IntoResponse, Response}, Json};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use base64::{engine::general_purpose::{STANDARD as B64,URL_SAFE_NO_PAD}, Engine as _};
 use cookie::Cookie;
 use hmac::{Hmac, Mac};
 use once_cell::sync::Lazy;
@@ -39,6 +39,17 @@ pub struct SessionUser {
     pub email: String,
     pub timezone: String,
     pub locale: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadTokenClaims {
+    v:u8,
+    uid:String,
+    stag:String,
+    dev:String,
+    exp:i64,
+    nonce:String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,6 +244,36 @@ pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:b
     if files&&(restricted!=0||must_change!=0||state=="password_change_required"){return Err(v2_error("password-change-required",StatusCode::FORBIDDEN))}
     if guest!=0&&!guest_may_call(path){return Err(v2_error("guest-scope-forbidden",StatusCode::FORBIDDEN))}
     Ok(SessionUser{id,username,role,state,quota_bytes:quota,must_change_password:must_change!=0,session_epoch,guest:guest!=0,created,password_changed,privacy_mode:privacy!=0,csrf,sid,restricted:restricted!=0,device_id,display_name,email,timezone,locale})
+}
+
+pub fn issue_upload_token(config:&Config,user:&SessionUser,requested_ttl:i64)->Result<Value>{
+    if config.upload_public_base.is_empty(){return Ok(json!({"v":1,"enabled":false}))}
+    if user.guest{bail!("forbidden")}
+    let now=now();let conn=db::open(&config.db)?;let session_expires:i64=conn.query_row("SELECT expires FROM sessions WHERE id=? AND user_id=? AND revoked=0",params![user.sid,user.id],|r|r.get(0))?;
+    let ttl=requested_ttl.clamp(300,3600);let exp=(now+ttl).min(session_expires);if exp<=now{bail!("authentication-required")}
+    let mut tag_data=b"shnas/upload-session-tag/v1\0".to_vec();tag_data.extend_from_slice(user.sid.as_bytes());let stag=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&tag_data));
+    let claims=UploadTokenClaims{v:1,uid:user.id.clone(),stag,dev:user.device_id.clone(),exp,nonce:security::random_token(18)};
+    let encoded=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?);let mut signed=b"shnas/upload-token/v1\0".to_vec();signed.extend_from_slice(encoded.as_bytes());
+    let signature=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&signed));let token=format!("u1.{encoded}.{signature}");
+    Ok(json!({"v":1,"enabled":true,"token":token,"expires":exp,"upload_base":config.upload_public_base.as_str(),"protocol":1}))
+}
+
+fn bearer(headers:&HeaderMap)->Option<&str>{let raw=headers.get("authorization")?.to_str().ok()?;let(mut parts)=raw.splitn(2,' ');let scheme=parts.next()?;let token=parts.next()?.trim();if scheme.eq_ignore_ascii_case("bearer")&&!token.is_empty(){Some(token)}else{None}}
+
+fn authenticate_upload_token(config:&Config,headers:&HeaderMap,path:&str)->Result<SessionUser,Response>{
+    let token=bearer(headers).ok_or_else(||v2_error("authentication-required",StatusCode::UNAUTHORIZED))?;let parts=token.split('.').collect::<Vec<_>>();if parts.len()!=3||parts[0]!="u1"{return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))}
+    let mut signed=b"shnas/upload-token/v1\0".to_vec();signed.extend_from_slice(parts[1].as_bytes());let expected=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&signed));
+    if !bool::from(expected.as_bytes().ct_eq(parts[2].as_bytes())){return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))}
+    let raw=URL_SAFE_NO_PAD.decode(parts[1]).map_err(|_|v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))?;let claims:UploadTokenClaims=serde_json::from_slice(&raw).map_err(|_|v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))?;
+    let now=now();if claims.v!=1||claims.exp<=now||claims.exp>now+3700||claims.nonce.len()<16{return Err(v2_error("upload-token-expired",StatusCode::UNAUTHORIZED))}
+    let conn=db::open(&config.db).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;let candidates={let mut stmt=conn.prepare("SELECT s.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=? AND COALESCE(s.device_id,'')=? AND s.revoked=0 AND s.expires>? AND s.epoch=u.session_epoch AND u.state NOT IN ('disabled','retired')").map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;stmt.query_map(params![claims.uid,claims.dev,now],|r|r.get::<_,String>(0)).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?.filter_map(Result::ok).collect::<Vec<_>>()};drop(conn);
+    let mut matched=None;for sid in candidates{let mut tag_data=b"shnas/upload-session-tag/v1\0".to_vec();tag_data.extend_from_slice(sid.as_bytes());let tag=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&tag_data));if bool::from(tag.as_bytes().ct_eq(claims.stag.as_bytes())){matched=Some(sid);break}}
+    let Some(sid)=matched else{return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))};let mut synthetic=HeaderMap::new();let cookie=HeaderValue::from_str(&format!("nas_session={sid}")).map_err(|_|v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))?;synthetic.insert("cookie",cookie);
+    let user=authenticate(config,&synthetic,false,true,path)?;if user.id!=claims.uid||user.device_id!=claims.dev{return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))}Ok(user)
+}
+
+pub fn authenticate_upload(config:&Config,headers:&HeaderMap,csrf_required:bool,path:&str)->Result<SessionUser,Response>{
+    if bearer(headers).is_some(){authenticate_upload_token(config,headers,path)}else{authenticate(config,headers,csrf_required,true,path)}
 }
 
 fn guest_may_call(path:&str)->bool{

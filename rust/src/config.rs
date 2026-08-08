@@ -26,6 +26,7 @@ pub struct Config {
     pub shared_ttl_max: i64,
     pub shared_ttl_default: i64,
     pub upload_publish_attempts: u64,
+    pub upload_public_base: Arc<String>,
     pub share_unlock_ttl: i64,
     pub share_rate_limit: usize,
     pub share_failed_max_keys: usize,
@@ -50,6 +51,8 @@ impl Config {
         if secret == "dev-secret-change-me" { bail!("insecure-nas-secret"); }
         let trusted_proxies = env::var("NAS_TRUSTED_PROXIES").unwrap_or_else(|_| "127.0.0.1,::1".into())
             .split(',').map(str::trim).filter(|v| !v.is_empty()).map(ToOwned::to_owned).collect();
+        let upload_public_base=env::var("NAS_UPLOAD_PUBLIC_BASE").unwrap_or_default().trim_end_matches('/').to_owned();
+        if !upload_public_base.is_empty(){let parsed=url::Url::parse(&upload_public_base).context("invalid NAS_UPLOAD_PUBLIC_BASE")?;if parsed.scheme()!="https"||parsed.host_str().is_none()||!matches!(parsed.path(),""|"/")||parsed.query().is_some()||parsed.fragment().is_some()||!parsed.username().is_empty()||parsed.password().is_some(){bail!("invalid-upload-public-base")}}
         Ok(Self {
             root,
             db,
@@ -74,6 +77,7 @@ impl Config {
             shared_ttl_max: env_i64("NAS_SHARED_TTL_MAX", 86_400)?,
             shared_ttl_default: env_i64("NAS_SHARED_TTL_DEFAULT", 1_800)?,
             upload_publish_attempts: env_u64("NAS_UPLOAD_PUBLISH_ATTEMPTS", 64)?,
+            upload_public_base: Arc::new(upload_public_base),
             share_unlock_ttl: env_i64("NAS_SHARE_UNLOCK_TTL", 1_800)?.max(60),
             share_rate_limit: env_u64("NAS_SHARE_RATE_LIMIT", 5)? as usize,
             share_failed_max_keys: env_u64("NAS_SHARE_RATE_MAX_KEYS", 10_000)? as usize,

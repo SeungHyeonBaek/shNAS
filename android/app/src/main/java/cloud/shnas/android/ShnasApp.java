@@ -1,0 +1,38 @@
+package cloud.shnas.android;
+
+import android.app.Application;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
+
+public final class ShnasApp extends Application {
+    public static final String UPLOAD_CHANNEL_ID = "shnas_uploads";
+    private SecureStore secureStore;
+    private SessionStore sessionStore;
+    private ApiClient apiClient;
+    private UploadDb uploadDb;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        secureStore = new SecureStore(this);
+        sessionStore = new SessionStore(this, secureStore);
+        apiClient = new ApiClient(this, sessionStore, secureStore);
+        uploadDb = new UploadDb(this);
+        uploadDb.recoverInterrupted();
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(
+                    UPLOAD_CHANNEL_ID, getString(R.string.upload_channel), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("대용량 파일과 보안 폴더 업로드 진행 상태");
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+    }
+
+    public SecureStore secure() { return secureStore; }
+    public SessionStore session() { return sessionStore; }
+    public ApiClient api() { return apiClient; }
+    public UploadDb uploads() { return uploadDb; }
+
+    public static ShnasApp from(android.content.Context context) {
+        return (ShnasApp) context.getApplicationContext();
+    }
+}
