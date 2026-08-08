@@ -37,16 +37,11 @@ async fn main() -> Result<()> {
         "media-worker" => workers::run_media().await,
         "media-worker-once" => workers::run_media_once().await,
         "maintenance" => workers::run_maintenance(args.collect()).await,
-        "maintenance-test-once" => workers::run_maintenance_once_test().await,
         "sync" => match sync_client::run(args.collect()).await {
             Ok(()) => Ok(()),
             Err(error) => { eprintln!("shNAS sync: {error}"); std::process::exit(1) }
         },
         "docrender" => docrender::run().await,
-        "backup-test-create" => backup::test_create(args.collect()).await,
-        "backup-test-restore" => backup::test_restore(args.collect()).await,
-        "backup-test-finalize" => backup::test_finalize(args.collect()),
-        "backup-test-recover" => backup::test_recover(args.collect()),
         other => bail!("unknown shNAS command: {other}"),
     }
 }

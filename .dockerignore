@@ -1,7 +1,5 @@
 .env
 .git
 .gjc
-__pycache__
-*.pyc
 data
 rust/target

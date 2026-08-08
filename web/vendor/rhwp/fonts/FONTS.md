@@ -79,7 +79,7 @@ CanvasKit은 브라우저 시스템 폰트 폴백을 사용하지 않으므로 `
 ```bash
 curl -L -o '/tmp/NotoSansKR[wght].ttf' \
   https://github.com/google/fonts/raw/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf
-python tools/subset_noto_sans_kr_regular.py \
+tools/subset_noto_sans_kr_regular \
   --source '/tmp/NotoSansKR[wght].ttf'
 ```
 

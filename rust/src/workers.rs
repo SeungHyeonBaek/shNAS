@@ -36,8 +36,6 @@ pub async fn run_notification()->Result<()>{let config=Config::load()?;db::ensur
 pub async fn run_media()->Result<()>{let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("media");loop{let mut worked=false;for _ in 0..64{if media_once(&config,&owner)?.is_none(){break}worked=true}if !worked{sleep(Duration::from_secs(poll())).await}}}
 pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
 
-pub fn media_worker_once_for_test(config:&Config,owner:&str)->Result<Option<String>>{media_once(config,owner)}
-pub fn archive_worker_once_for_test(config:&Config,owner:&str)->Result<Option<String>>{archive_once(config,owner)}
 pub async fn run_media_once()->Result<()> {let config=Config::load()?;let state=media_once(&config,&worker_owner("media-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 pub async fn run_archive_once()->Result<()> {let config=Config::load()?;let state=archive_once(&config,&worker_owner("archive-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 pub async fn run_notification_once()->Result<()> {let config=Config::load()?;let state=notification_once(&config,&worker_owner("notification-once")).await?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
@@ -140,21 +138,4 @@ async fn maintenance_once(config:&Config,owner:&str)->Result<bool>{
 pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
     let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("maintenance");
     loop{if !maintenance_once(&config,&owner).await?{sleep(Duration::from_secs(poll())).await}}
-}
-
-pub async fn run_maintenance_once_test()->Result<()>{
-    if std::env::var("NAS_BACKUP_TEST_MODE").as_deref()!=Ok("1"){bail!("backup-test-mode-required")}
-    let config=Config::load()?;let owner="maintenance-test";let now=auth::now();let _=snapshots::run_due(&config,now);
-    if !maintenance_pending(&config,now)?{println!("idle");return Ok(())}
-    let mut guard=maintenance::Guard::test(&config.root,owner)?;
-    let result=async{
-        if restore_work_pending(&config)?{let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(&config,now)?;}
-        let scheduled=due_backups_once(&config,&mut guard,now).await?;
-        let restored=restore_once(&config,owner,&mut guard).await?;
-        let queued=backup_queue_once(&config,owner,&mut guard).await?;
-        guard.renew()?;
-        println!("{}",serde_json::to_string(&json!({"scheduled":scheduled,"restore":restored,"queue":queued}))?);
-        Ok::<(),anyhow::Error>(())
-    }.await;
-    let release=guard.release();result?;release?;Ok(())
 }

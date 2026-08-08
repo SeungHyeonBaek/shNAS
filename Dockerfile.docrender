@@ -1,11 +1,10 @@
-FROM python:3.12.11-alpine3.22
+ARG SHNAS_RUST_IMAGE=shnas-rust:latest
+FROM ${SHNAS_RUST_IMAGE} AS rustbin
+
+FROM alpine:3.22
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas
-WORKDIR /app
-COPY docrender.py /app/docrender.py
-# Office conversion needs the three LibreOffice filters plus CJK and Latin fonts,
-# or Korean documents render as boxes. ImageMagick brings PSD/RAW/XPS decoding
-# through libraw and ghostscript; libarchive-tools lists RAR and 7z.
 RUN apk add --no-cache \
+      ca-certificates curl libgcc \
       "libreoffice-writer=25.2.5.2-r0" \
       "libreoffice-calc=25.2.5.2-r0" \
       "libreoffice-impress=25.2.5.2-r0" \
@@ -19,7 +18,8 @@ RUN apk add --no-cache \
       "ttf-liberation=2.1.5-r2" \
       "font-noto=2025.05.01-r0" \
       "font-noto-cjk=0_git20220127-r1"
+COPY --from=rustbin /usr/local/bin/shnas /usr/local/bin/shnas
 USER nas
 ENV DOCRENDER_HOST=0.0.0.0 DOCRENDER_PORT=8090
 EXPOSE 8090
-CMD ["python3", "/app/docrender.py"]
+CMD ["shnas","docrender"]
