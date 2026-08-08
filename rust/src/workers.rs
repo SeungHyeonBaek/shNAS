@@ -1,4 +1,4 @@
-use crate::{auth,config::Config,db,media,paths,snapshots};
+use crate::{auth,backup,config::Config,db,maintenance,media,paths,snapshots};
 use anyhow::{bail,Context,Result};
 use rusqlite::{params,Connection,OptionalExtension};
 use serde_json::{json,Value};
@@ -21,7 +21,7 @@ fn media_once(config:&Config,owner:&str)->Result<Option<String>>{let mut conn=db
 
 fn safe_relative(raw:&str)->Result<PathBuf>{let p=Path::new(raw);if raw.is_empty()||p.is_absolute()||p.components().any(|c|matches!(c,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("unsafe-archive-path")};Ok(p.to_path_buf())}
 fn archive_root(config:&Config,payload:&Value)->Result<PathBuf>{if payload.get("version").and_then(Value::as_i64)!=Some(1){bail!("invalid-archive-dedup-job")};let submitter=payload.get("submitter_id").and_then(Value::as_str).context("invalid-archive-dedup-job")?;let scope=payload.get("scope").and_then(Value::as_str).context("invalid-archive-dedup-job")?;let expected=if scope=="shared"{"shared".to_owned()}else if scope=="home"{format!("homes/{submitter}")}else{bail!("archive-root-principal-mismatch")};if payload.get("root").and_then(Value::as_str)!=Some(&expected){bail!("archive-root-principal-mismatch")};let root=config.root.join(expected);let meta=fs::symlink_metadata(&root)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("unsafe-archive-path")};Ok(root)}
-fn sha_path(path:&Path)->Result<(u64,String)>{if path.is_file(){let mut f=File::open(path)?;let mut h=Sha256::new();let mut total=0u64;let mut buf=vec![0u8;1024*1024];loop{let n=f.read(&mut buf)?;if n==0{break}total+=n as u64;h.update(&buf[..n])}return Ok((total,hex::encode(h.finalize())))}let mut h=Sha256::new();let mut total=0u64;let mut rows=WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).filter(|e|e.file_type().is_file()).collect::<Vec<_>>();rows.sort_by_key(|e|e.path().to_path_buf());for e in rows{if e.path().symlink_metadata()?.file_type().is_symlink(){bail!("unsafe-file")};let rel=e.path().strip_prefix(path)?.to_string_lossy();h.update(rel.as_bytes());h.update([0]);let(data_size,digest)=sha_path(e.path())?;total+=data_size;h.update(digest.as_bytes())}Ok((total,hex::encode(h.finalize())))}
+fn sha_path(path:&Path)->Result<(u64,String)>{if path.is_file(){let mut f=File::open(path)?;let mut h=Sha256::new();let mut total=0u64;let mut buf=vec![0u8;1024*1024];loop{let n=f.read(&mut buf)?;if n==0{break}total+=n as u64;h.update(&buf[..n])}return Ok((total,hex::encode(h.finalize())))}let mut h=Sha256::new();let mut total=0u64;let mut rows=WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).filter(|e|e.file_type().is_file()).collect::<Vec<_>>();rows.sort_by_key(|e|e.path().to_path_buf());for e in rows{if e.path().symlink_metadata()?.file_type().is_symlink(){bail!("unsafe-file")};let rel=e.path().strip_prefix(path)?.to_string_lossy();h.update(rel.as_bytes());h.update([0]);let(data_size,digest)=sha_path(e.path())?;total+=data_size;h.update(hex::decode(&digest)?)}Ok((total,hex::encode(h.finalize())))}
 fn artifact(path:&Path,root:&Path)->Result<Value>{let(bytes,sha)=sha_path(path)?;Ok(json!({"path":path.strip_prefix(root)?.to_string_lossy().replace('\\',"/"),"bytes":bytes,"sha256":sha}))}
 fn archive_create(root:&Path,payload:&Value)->Result<Value>{let source=root.join(safe_relative(payload.get("source").and_then(Value::as_str).context("invalid-archive-dedup-job")?)?);let dest_rel=safe_relative(payload.get("destination").and_then(Value::as_str).context("invalid-archive-dedup-job")?)?;let dest=root.join(&dest_rel);if dest.exists(){bail!("destination-exists")};if source.symlink_metadata()?.file_type().is_symlink()||!source.is_dir(){bail!("unsafe-file")};if let Some(parent)=dest.parent(){fs::create_dir_all(parent)?}let format=payload.get("format").and_then(Value::as_str).unwrap_or("");let tmp=dest.with_file_name(format!(".{}.{}.tmp",dest.file_name().unwrap_or_default().to_string_lossy(),crate::security::random_token(8)));match format{"zip"=>{if dest.extension().and_then(|v|v.to_str())!=Some("zip"){bail!("archive-format-mismatch")};let file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;let mut zip=zip::ZipWriter::new(file);let opts=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o640);let mut entries=WalkDir::new(&source).min_depth(1).follow_links(false).into_iter().collect::<Result<Vec<_>,_>>()?;entries.sort_by_key(|e|e.path().to_path_buf());for e in entries{if e.file_type().is_symlink(){let _=fs::remove_file(&tmp);bail!("unsafe-file")};let rel=e.path().strip_prefix(&source)?.to_string_lossy().replace('\\',"/");if e.file_type().is_dir(){zip.add_directory(format!("{rel}/"),opts)?}else if e.file_type().is_file(){zip.start_file(rel,opts)?;let mut f=File::open(e.path())?;std::io::copy(&mut f,&mut zip)?;}}let mut f=zip.finish()?;f.sync_all()?},"tar"=>{if dest.extension().and_then(|v|v.to_str())!=Some("tar"){bail!("archive-format-mismatch")};let file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;let mut tar=tar::Builder::new(file);for e in WalkDir::new(&source).min_depth(1).follow_links(false).into_iter(){let e=e?;if e.file_type().is_symlink(){let _=fs::remove_file(&tmp);bail!("unsafe-file")};let rel=e.path().strip_prefix(&source)?;if e.file_type().is_file(){tar.append_path_with_name(e.path(),rel)?}else if e.file_type().is_dir(){tar.append_dir(rel,e.path())?}}tar.finish()?;tar.into_inner()?.sync_all()?},_=>bail!("invalid-archive-format")};fs::rename(&tmp,&dest)?;Ok(artifact(&dest,root)?)}
 fn sanitize_archive_path(path:&Path)->Result<PathBuf>{if path.as_os_str().is_empty()||path.is_absolute()||path.components().any(|c|matches!(c,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("unsafe-archive-path")};Ok(path.to_path_buf())}
@@ -42,4 +42,114 @@ pub async fn run_media_once()->Result<()> {let config=Config::load()?;let state=
 pub async fn run_archive_once()->Result<()> {let config=Config::load()?;let state=archive_once(&config,&worker_owner("archive-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 pub async fn run_notification_once()->Result<()> {let config=Config::load()?;let state=notification_once(&config,&worker_owner("notification-once")).await?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 
-pub async fn run_maintenance(_args:Vec<String>)->Result<()>{let config=Config::load()?;loop{let now=auth::now();let _=snapshots::run_due(&config,now);for due in snapshots::due_backups(&config,now)?{let _=snapshots::record_backup(&config,&due,"failed","rust-backup-engine-pending",now);}sleep(Duration::from_secs(poll())).await}}
+fn maintenance_pending(config:&Config,now:i64)->Result<bool>{
+    if !snapshots::due_backups(config,now)?.is_empty(){return Ok(true)}
+    let conn=db::open(&config.db)?;
+    let restore:i64=conn.query_row("SELECT count(*) FROM restore_requests WHERE state IN ('queued','running')",[],|r|r.get(0)).unwrap_or(0);
+    if restore>0{return Ok(true)}
+    let queued:i64=conn.query_row("SELECT count(*) FROM worker_jobs WHERE worker='backup' AND ((state='queued' AND retry_at<=? AND attempts<max_attempts) OR (state='running' AND lease_expires<=?))",params![now,now],|r|r.get(0)).unwrap_or(0);
+    Ok(queued>0)
+}
+
+fn recover_restore_requests(config:&Config,now:i64)->Result<usize>{
+    let conn=db::open(&config.db)?;
+    Ok(conn.execute("UPDATE restore_requests SET state='queued',owner=NULL,started=NULL,updated=? WHERE state='running'",params![now])?)
+}
+
+async fn due_backups_once(config:&Config,guard:&mut maintenance::Guard,now:i64)->Result<Vec<Value>>{
+    let mut out=Vec::new();
+    for due in snapshots::due_backups(config,now)?{
+        let result=async {
+            let(keys,active,kek)=backup::keyring_from_env()?;
+            backup::create_backup(&config.root,&due.target,&keys,active,&kek,None,backup::CHUNK_BYTES,||guard.renew()).await
+        }.await;
+        let(state,detail)=match result{Ok(_)=>("succeeded",String::new()),Err(e)=>("failed",e.to_string())};
+        snapshots::record_backup(config,&due,state,&detail,now)?;
+        out.push(json!({"id":due.id,"state":state,"detail":detail}));
+    }
+    Ok(out)
+}
+
+async fn restore_once(config:&Config,owner:&str,guard:&mut maintenance::Guard)->Result<Option<String>>{
+    let now=auth::now();let conn=db::open(&config.db)?;
+    let row=conn.query_row("SELECT id,target,snapshot_id,mode,keyring_env,kek_env FROM restore_requests WHERE state='queued' ORDER BY created,id LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional()?;
+    let Some((id,target,snapshot,mode,keyring_ref,kek_ref))=row else{return Ok(None)};
+    if conn.execute("UPDATE restore_requests SET state='running',owner=?,started=?,updated=? WHERE id=? AND state='queued'",params![owner,now,now,id])?!=1{return Ok(None)}
+    drop(conn);
+    let expected_keyring=std::env::var("NAS_BACKUP_KEYRING_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEYRING".into());
+    let expected_kek=std::env::var("NAS_BACKUP_KEK_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEK".into());
+    let result=async{
+        if keyring_ref!=expected_keyring||kek_ref!=expected_kek{bail!("invalid-backup-secret-ref")}
+        if !matches!(mode.as_str(),"restore"|"verify"){bail!("invalid-restore-request")}
+        let(keys,_active,kek)=backup::keyring_from_env()?;
+        backup::restore_backup(&target,&snapshot,&config.root,&keys,&kek,mode=="verify",||guard.renew()).await
+    }.await;
+    let finished=auth::now();let(state,detail)=match result{Ok(v)=>("succeeded",v),Err(e)=>("failed",e.to_string())};
+    let conn=db::open(&config.db)?;
+    conn.execute("UPDATE restore_requests SET state=?,detail=?,finished=?,updated=? WHERE id=? AND owner=?",params![state,detail.chars().take(512).collect::<String>(),finished,finished,id,owner])?;
+    Ok(Some(state.into()))
+}
+
+fn backup_payload(payload:&Value)->Result<(String,String,i64,String,String,Option<String>)>{
+    let obj=payload.as_object().context("invalid-backup-job")?;
+    if obj.keys().any(|k|!matches!(k.as_str(),"source"|"target"|"active_key_version"|"keyring_env"|"kek_env"|"snapshot_id")){bail!("invalid-backup-job")}
+    let source=obj.get("source").and_then(Value::as_str).context("invalid-backup-job")?.to_owned();
+    let target=obj.get("target").and_then(Value::as_str).context("invalid-backup-job")?.to_owned();
+    let version=obj.get("active_key_version").and_then(Value::as_i64).filter(|v|*v>=1).context("invalid-backup-job")?;
+    let kr=obj.get("keyring_env").and_then(Value::as_str).context("invalid-backup-secret-ref")?.to_owned();
+    let kek=obj.get("kek_env").and_then(Value::as_str).context("invalid-backup-secret-ref")?.to_owned();
+    let snapshot=obj.get("snapshot_id").and_then(Value::as_str).map(ToOwned::to_owned);
+    Ok((source,target,version,kr,kek,snapshot))
+}
+
+async fn backup_queue_once(config:&Config,owner:&str,guard:&mut maintenance::Guard)->Result<Option<String>>{
+    let now=auth::now();let mut conn=db::open(&config.db)?;recover(&conn,now)?;
+    let row=conn.query_row("SELECT id,payload FROM worker_jobs WHERE worker='backup' AND state='queued' AND retry_at<=? AND attempts<max_attempts ORDER BY created,id LIMIT 1",params![now],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;
+    let Some((id,text))=row else{return Ok(None)};let Some(fence)=claim(&mut conn,"backup",&id,owner,3600)? else{return Ok(None)};drop(conn);
+    let result=async{
+        let payload:Value=serde_json::from_str(&text).map_err(|_|anyhow::anyhow!("invalid-backup-job"))?;
+        let(source,target,version,keyring_ref,kek_ref,snapshot)=backup_payload(&payload)?;
+        let expected_keyring=std::env::var("NAS_BACKUP_KEYRING_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEYRING".into());
+        let expected_kek=std::env::var("NAS_BACKUP_KEK_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEK".into());
+        if keyring_ref!=expected_keyring||kek_ref!=expected_kek{bail!("invalid-backup-secret-ref")}
+        let(keys,_active,kek)=backup::keyring_from_env()?;let hb=db::open(&config.db)?;
+        backup::create_backup(Path::new(&source),&target,&keys,version,&kek,snapshot.as_deref(),backup::CHUNK_BYTES,||{
+            guard.renew()?;if !heartbeat(&hb,&id,owner,fence,3600)?{bail!("fenced-job-required")}Ok(())
+        }).await
+    }.await;
+    let conn=db::open(&config.db)?;
+    match result{Ok(_)=>Ok(Some(if terminal(&conn,&id,"backup",owner,fence,"succeeded",None)?{"succeeded"}else{"lost"}.into())),Err(e)=>Ok(Some(fail(&conn,&id,"backup",owner,fence,&e.to_string(),false)?))}
+}
+
+async fn maintenance_once(config:&Config,owner:&str)->Result<bool>{
+    let now=auth::now();let _=snapshots::run_due(config,now);if !maintenance_pending(config,now)?{return Ok(false)}
+    let mut guard=maintenance::Guard::acquire(&config.root,owner)?;
+    let result=async{
+        let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(config,now)?;
+        let _=due_backups_once(config,&mut guard,now).await?;let _=restore_once(config,owner,&mut guard).await?;let _=backup_queue_once(config,owner,&mut guard).await?;guard.renew()?;
+        Ok::<(),anyhow::Error>(())
+    }.await;
+    let release=guard.release();result?;release?;Ok(true)
+}
+
+pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
+    let config=Config::load()?;let owner=worker_owner("maintenance");
+    loop{if !maintenance_once(&config,&owner).await?{sleep(Duration::from_secs(poll())).await}}
+}
+
+pub async fn run_maintenance_once_test()->Result<()>{
+    if std::env::var("NAS_BACKUP_TEST_MODE").as_deref()!=Ok("1"){bail!("backup-test-mode-required")}
+    let config=Config::load()?;let owner="maintenance-test";let now=auth::now();let _=snapshots::run_due(&config,now);
+    if !maintenance_pending(&config,now)?{println!("idle");return Ok(())}
+    let mut guard=maintenance::Guard::test(&config.root,owner)?;
+    let result=async{
+        let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(&config,now)?;
+        let scheduled=due_backups_once(&config,&mut guard,now).await?;
+        let restored=restore_once(&config,owner,&mut guard).await?;
+        let queued=backup_queue_once(&config,owner,&mut guard).await?;
+        guard.renew()?;
+        println!("{}",serde_json::to_string(&json!({"scheduled":scheduled,"restore":restored,"queue":queued}))?);
+        Ok::<(),anyhow::Error>(())
+    }.await;
+    let release=guard.release();result?;release?;Ok(())
+}
