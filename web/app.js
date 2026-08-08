@@ -751,7 +751,7 @@ function vaultUploadPending(vaultId){
 function cancelVaultThumbnailBackfills(vaultId=''){
  for(const entry of vaultThumbnailBackfills.values())if(!vaultId||entry.vaultId===vaultId)entry.controller.abort();
 }
-async function claimVaultThumbnail(item,signal){if(!item||item.thumbnail||item.thumbnail_attempted)return false;try{const result=await post(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail/claim`,{v:1},{signal});item.thumbnail_attempted=true;return result?.claimed===true}catch(error){if(error?.name==='AbortError')throw error;return false}}
+async function claimVaultThumbnail(item,signal){if(!item||item.thumbnail||item.thumbnail_attempted)return false;try{const result=await uploadPost(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail/claim`,{v:1},{signal});item.thumbnail_attempted=true;return result?.claimed===true}catch(error){if(error?.name==='AbortError')throw error;return false}}
 const VAULT_UPLOAD_RETRY_LIMIT=8,VAULT_UPLOAD_PARALLEL=2,VAULT_UPLOAD_FILE_CONCURRENCY=2,VAULT_BATCH_REFRESH_MS=30000;
 let vaultBatchRefreshTimer=0,vaultBatchRefreshFolders=new Set(),vaultUploadThumbnailQueue=[],vaultUploadThumbnailWorker=null,vaultUploadThumbnailActive=null;
 function vaultUploadTransportPlan(file){
@@ -790,7 +790,7 @@ function startVaultUploadThumbnailDrain(){
    try{
     const thumbnail=task.file?.size<=128*1024*1024?await createVaultThumbnail(task.file):null;
     if(controller.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-    if(thumbnail){const payload=await vaultEncrypt(task.fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${task.itemId}`);await request(`/api/v2/vault/items/${encodeURIComponent(task.itemId)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}})}
+    if(thumbnail){const payload=await vaultEncrypt(task.fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${task.itemId}`);await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(task.itemId)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}})}
     else await claimVaultThumbnail({id:task.itemId,thumbnail:false,thumbnail_attempted:false},controller.signal);
    }catch(error){if(error?.name!=='AbortError')console.warn('vault thumbnail deferred',error?.message||error)}
    finally{task.file=null;task.fileKey=null;if(vaultUploadThumbnailActive===task)vaultUploadThumbnailActive=null}
@@ -820,7 +820,7 @@ function updateVaultUploadJob(job,status,error=''){
  renderUploads();syncVaultUploadProgress();
 }
 async function vaultUploadStatus(itemId,signal){
- const d=await json(`/api/v2/vault/items/${encodeURIComponent(itemId)}/upload-status`,{signal});
+ const d=await uploadJson(`/api/v2/vault/items/${encodeURIComponent(itemId)}/upload-status`,{signal});
  if(!d||d.v!==1||d.id!==itemId||!['uploading','complete'].includes(d.state)||typeof d.vault_id!=='string'||!Number.isSafeInteger(d.plaintext_size)||!Number.isSafeInteger(d.chunk_size)||!Number.isSafeInteger(d.chunk_count)||!Array.isArray(d.received_parts)||d.received_parts.some(index=>!Number.isSafeInteger(index)||index<0||index>=d.chunk_count)||typeof d.name_nonce!=='string'||typeof d.name_ciphertext!=='string')throw Error(t('upload.err.badStatus'));
  return d;
 }
@@ -857,9 +857,12 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
    const wrappedFileKey=await vaultEncrypt(targetKey,fileKeyMaterial,'filekey:'+itemId);fileKeyMaterial.fill(0);
    metadata={name:logicalName,type:vaultMimeType(logicalName,file.type),modified:file.lastModified||0,tags:[],favorite:false,file_key:bytesB64(wrappedFileKey)};
    const plan=vaultUploadTransportPlan(file),chunkSize=plan.chunkSize,meta=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+itemId),chunkCount=Math.max(1,Math.ceil(file.size/chunkSize));
-   const response=await post('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:chunkSize,chunk_count:chunkCount},{signal});
-   created={...response,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),received_parts:[]};
-   if(job){job.itemId=itemId;job.vaultId=targetFolder.id;job.chunkSize=chunkSize;job.partParallel=plan.partParallel;job.chunkCount=chunkCount;job.expires=response.expires||0;persistUpload(job);saveQueue()}
+   if(job){job.itemId=itemId;job.vaultId=targetFolder.id;job.chunkSize=chunkSize;job.partParallel=plan.partParallel;job.chunkCount=chunkCount;persistUpload(job);saveQueue()}
+   let response;
+   try{response=await uploadPost('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:chunkSize,chunk_count:chunkCount},{signal})}
+   catch(error){if(error?.code==='vault-item-conflict')response=await vaultUploadStatus(itemId,signal);else throw error}
+   created={...response,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),received_parts:response.received_parts||[]};
+   if(job){job.expires=response.expires||0;persistUpload(job);saveQueue()}
   }
   if(targetFolder.id===vaultMeta?.id&&targetKey===vaultKey)vaultNames.set(created.id,metadata);
   const chunkSize=created.chunk_size||VAULT_CLIENT_CHUNK,chunkCount=created.chunk_count||Math.max(1,Math.ceil(file.size/chunkSize)),received=new Set(created.received_parts||[]);
@@ -878,7 +881,7 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
    let attempt=0;
    for(;;){
     try{
-     await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}?part=${index}`,{method:'PUT',body:payload,signal,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}});
+     await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(created.id)}?part=${index}`,{method:'PUT',body:payload,signal,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}});
      noteVaultPart(index);return;
     }catch(error){
      if(error?.name==='AbortError')throw error;
@@ -899,7 +902,7 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
   }
   async function worker(){for(;;){const position=cursor++;if(position>=missing.length)return;await uploadPart(missing[position])}}
   await Promise.all(Array.from({length:Math.min(Math.max(1,job?.partParallel||VAULT_UPLOAD_PARALLEL),missing.length)},()=>worker()));
-  updateVaultUploadJob(job,'verifying');await post(`/api/v2/vault/items/${encodeURIComponent(created.id)}/complete`,{v:1},{signal});
+  updateVaultUploadJob(job,'verifying');await uploadPost(`/api/v2/vault/items/${encodeURIComponent(created.id)}/complete`,{v:1},{signal});
   // Thumbnail decoding is not part of the upload critical path. Keep only the
   // File handle and CryptoKey, then generate one thumbnail at a time after all
   // secure uploads are idle. Native clients can use the same server protocol.
@@ -952,7 +955,7 @@ function vaultCopyName(name){
 async function vaultTransferPartWithRetry(itemId,index,payload){
  const hash=bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)));let attempt=0;
  for(;;){
-  try{return await request(`/api/v2/vault/items/${encodeURIComponent(itemId)}?part=${index}`,{method:'PUT',body:payload,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}})}
+  try{return await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(itemId)}?part=${index}`,{method:'PUT',body:payload,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}})}
   catch(error){if(error?.name==='AbortError')throw error;if(++attempt>VAULT_UPLOAD_RETRY_LIMIT||!vaultUploadRetryable(error))throw error;await vaultUploadWait(Math.min(15000,750*2**(attempt-1)))}
  }
 }
@@ -961,7 +964,8 @@ async function transferVaultItemStreaming(sourceItem,sourceMeta,sourceKey,target
  const metadata={...sourceMeta,name:logicalName,file_key:bytesB64(wrappedFileKey)},meta=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+itemId),chunkSize=Number(sourceItem.chunk_size),chunkCount=Number(sourceItem.chunk_count),size=Number(sourceItem.plaintext_size);
  let created=null;
  try{
-  created=await post('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:size,chunk_size:chunkSize,chunk_count:chunkCount});
+  try{created=await uploadPost('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:size,chunk_size:chunkSize,chunk_count:chunkCount})}
+  catch(error){if(error?.code==='vault-item-conflict')created=await vaultUploadStatus(itemId);else throw error}
   let cursor=0;
   async function worker(){
    for(;;){
@@ -973,9 +977,9 @@ async function transferVaultItemStreaming(sourceItem,sourceMeta,sourceKey,target
    }
   }
   await Promise.all(Array.from({length:Math.min(VAULT_UPLOAD_PARALLEL,chunkCount)},()=>worker()));
-  await post(`/api/v2/vault/items/${encodeURIComponent(itemId)}/complete`,{v:1});
+  await uploadPost(`/api/v2/vault/items/${encodeURIComponent(itemId)}/complete`,{v:1});
   if(sourceItem.thumbnail){
-   try{const response=await request(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}/thumbnail`),sourceThumb=new Uint8Array(await response.arrayBuffer()),plainThumb=await vaultDecrypt(sourceFileKey,sourceThumb,`thumb:${sourceItem.id}`),targetThumb=await vaultEncrypt(targetFileKey,plainThumb,`thumb:${itemId}`);await request(`/api/v2/vault/items/${encodeURIComponent(itemId)}/thumbnail`,{method:'PUT',body:targetThumb,headers:{'Content-Type':'application/octet-stream'}})}catch{}
+   try{const response=await request(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}/thumbnail`),sourceThumb=new Uint8Array(await response.arrayBuffer()),plainThumb=await vaultDecrypt(sourceFileKey,sourceThumb,`thumb:${sourceItem.id}`),targetThumb=await vaultEncrypt(targetFileKey,plainThumb,`thumb:${itemId}`);await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(itemId)}/thumbnail`,{method:'PUT',body:targetThumb,headers:{'Content-Type':'application/octet-stream'}})}catch{}
   }
   return {id:itemId,metadata};
  }catch(error){if(created?.id)try{await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}`,{method:'DELETE'})}catch{}throw error}
@@ -1403,6 +1407,7 @@ function setCustomTheme(next){
 }
 let currentPage='files';
 let csrf='',me=null,capabilities={media:false,resumable_upload:false,notifications:false,totp:false},scope='home',path='',items=[],selected=new Set(),grid=false,gallery=false,ascending=true,sortKey='name',listGeneration=0,listAbort=null,quotaAbort=null,uploads=[],sessionGeneration=0,drawerFocus=null,transitioning=false,totpHandoffActive=false,privacyMode=false,vaultKey=null,vaultMeta=null;
+let directUploadState={base:'',token:'',expires:0,checkedAt:0,disabledUntil:0,promise:null};
 
 const P4_CAST={
  yuu:{name:'YU',role:'LEAD INVESTIGATOR',quote:'All files present. Let\'s make the truth visible.',hero:'/assets/persona4/ch-yuu.png',icon:'/assets/persona4/icon_yuu.png'},
@@ -1822,6 +1827,7 @@ function toast(text,bad=false){const n=document.createElement('div');n.className
 function errorInfo(data){const error=data?.error,code=typeof error==='object'?error?.code:error,message=typeof error==='object'?error?.message:error;const localized=t('error.'+code,true);return {code,message:(localized==='error.'+code?null:localized)||message||t('error.generic'),requestId:data?.request_id||data?.requestId||error?.request_id||error?.requestId||''}}
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';$('#meter').style.width='0%' }
 function clearPrincipalState(clearCsrf=true){
+ resetDirectUploadState();
  uploadBatchSpeedStates.clear();
  cancelVaultThumbnailBackfills();offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
@@ -1913,6 +1919,52 @@ async function request(url,opt={}){
 }
 async function json(url,opt={}){return (await request(url,opt)).json()}
 function post(url,data,opt={}){return json(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),...opt})}
+function resetDirectUploadState({cooldown=0}={}){
+ directUploadState.base='';directUploadState.token='';directUploadState.expires=0;directUploadState.checkedAt=cooldown?Date.now():0;directUploadState.disabledUntil=cooldown?Date.now()+cooldown:0;directUploadState.promise=null;
+}
+async function ensureDirectUpload(force=false){
+ const now=Date.now(),nowSeconds=Math.floor(now/1000),expired=!!directUploadState.token&&directUploadState.expires<=nowSeconds+45;
+ if(directUploadState.token&&!expired)return directUploadState;
+ if(expired){directUploadState.base='';directUploadState.token='';directUploadState.expires=0}
+ if(!me||me.guest||(!force&&now<directUploadState.disabledUntil))return null;
+ if(directUploadState.promise)return directUploadState.promise;
+ if(!force&&!expired&&now-directUploadState.checkedAt<300000)return null;
+ directUploadState.promise=(async()=>{
+  directUploadState.checkedAt=Date.now();
+  try{
+   const result=await post('/api/v2/upload-token',{v:1,ttl:3600});
+   if(!result||result.v!==1||result.enabled!==true){resetDirectUploadState({cooldown:300000});return null}
+   const base=String(result.upload_base||'').replace(/\/+$/,''),token=String(result.token||''),expires=Number(result.expires)||0,url=new URL(base);
+   if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!token||expires<=Math.floor(Date.now()/1000)+45)throw Error('invalid-direct-upload-capability');
+   directUploadState.base=base;directUploadState.token=token;directUploadState.expires=expires;directUploadState.disabledUntil=0;return directUploadState;
+  }catch(error){
+   if(error?.name==='AbortError')throw error;
+   resetDirectUploadState({cooldown:60000});return null;
+  }
+ })().finally(()=>{directUploadState.promise=null});
+ return directUploadState.promise;
+}
+function directUploadFallbackStatus(status){return status===401||status===404||status===405||status===408||status===425||status===429||status===499||status===500||status===502||status===503||status===504||(status>=520&&status<=524)}
+async function uploadRequest(url,opt={}){
+ const {sessionGeneration:_,...options}=opt;
+ const state=await ensureDirectUpload();
+ if(!state||typeof url!=='string'||!url.startsWith('/api/v2/'))return request(url,opt);
+ const run=async active=>{
+  let response;
+  try{response=await fetch(active.base+url,{credentials:'omit',cache:'no-store',mode:'cors',...options,headers:{...(options.headers||{}),Authorization:`Bearer ${active.token}`}})}
+  catch(failure){if(failure.name==='AbortError')throw failure;const error=Error(failure.message||'network-request-failed');error.code='network-request-failed';error.networkFailure=true;throw error}
+  if(!response.ok){const data=await response.json().catch(()=>null),info=errorInfo(data),error=Error(info.message);Object.assign(error,info,{status:response.status,responseEmpty:!data});throw error}
+  return response;
+ };
+ try{return await run(state)}
+ catch(error){
+  if(error?.name==='AbortError')throw error;
+  if(error?.networkFailure||directUploadFallbackStatus(Number(error?.status||0))){resetDirectUploadState({cooldown:60000});return request(url,opt)}
+  throw error;
+ }
+}
+async function uploadJson(url,opt={}){return (await uploadRequest(url,opt)).json()}
+function uploadPost(url,data,opt={}){return uploadJson(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),...opt})}
 function capabilityDto(value){const keys=['v','capabilities'],features=['media','resumable_upload','notifications','totp','document_preview','document_editing'];return !!value&&value.v===1&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))&&!!value.capabilities&&Object.keys(value.capabilities).length===features.length&&features.every(key=>typeof value.capabilities[key]==='boolean')}
 function applyCapabilities(value){if(!capabilityDto(value))throw Error(t('error.badResponse','capabilities'));capabilities=value.capabilities;$('#galleryToggle').classList.toggle('hidden',!capabilities.media||privacyMode);$('#fileInput').closest('label').classList.toggle('hidden',!capabilities.resumable_upload);$('#mediaInput').closest('label').classList.toggle('hidden',!capabilities.resumable_upload);$('#mobileUpload').classList.toggle('hidden',!capabilities.resumable_upload);if(!capabilities.resumable_upload){uploads.forEach(u=>u.controller?.abort());$('#uploadPanel').classList.add('hidden')}if((!capabilities.media||privacyMode)&&gallery){gallery=false;$('#galleryToggle').setAttribute('aria-pressed','false');$('#galleryToggle').textContent=t('tip.gallery');$('#fileList').className='file-list'}$('#notificationCard').classList.toggle('hidden',!capabilities.notifications);$('#totpEnroll').classList.toggle('hidden',!capabilities.totp)}
 function applyPrivacyShell(){
@@ -3671,7 +3723,7 @@ async function cancelUpload(index){
   if(u.itemId)try{await request(`/api/v2/vault/items/${encodeURIComponent(u.itemId)}`,{method:'DELETE'})}catch{}
   forgetUpload(u);
  }else{
-  if(u.id)try{await request(`/api/v2/uploads/resumable/${encodeURIComponent(u.id)}`,{method:'DELETE'})}catch{}
+  if(u.id)try{await uploadRequest(`/api/v2/uploads/resumable/${encodeURIComponent(u.id)}`,{method:'DELETE'})}catch{}
   forgetUpload(u);
  }
  uploads.splice(index,1);renderUploads();pumpUploads();loadQuota();syncVaultUploadProgress();
@@ -3934,7 +3986,7 @@ function uploadStatusDto(d,u){
 }
 function terminalUpload(u,state){forgetUpload(u);u.terminal=true;u.file=null;u.needsFile=false;u.completionPending=false;u.status=state==='expired'?'expired':'revoked';u.error=t(state==='expired'?'upload.err.expired':'upload.err.revoked')}
 function completeUpload(u){forgetUpload(u);u.percent=100;u.offset=u.size;u.speedBps=0;u.speedUpdatedAt=0;u.status='done';u.error='';u.file=null;u.guestFilePassword='';u.needsFile=false;u.completionPending=false;scheduleUploadBatchRefresh()}
-async function uploadStatus(u){const d=await json(uploadStatusUrl(u.id,!!u.partSize));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;if(Object.hasOwn(d,'part_size')){u.partSize=d.part_size;u.receivedParts=d.received_parts||[]}return d}
+async function uploadStatus(u){const d=await uploadJson(uploadStatusUrl(u.id,!!u.partSize));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;if(Object.hasOwn(d,'part_size')){u.partSize=d.part_size;u.receivedParts=d.received_parts||[]}return d}
 async function syncUploadOffset(u){const status=await uploadStatus(u);u.offset=status.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;return status}
 function pendingCompletion(u,message=''){u.completionPending=true;u.needsFile=false;u.status='pending';u.error=message||t('upload.err.publishing')}
 const MIB=1024*1024;
@@ -3950,7 +4002,7 @@ const UPLOAD_CREATE_RETRY_LIMIT=8,UPLOAD_CREATE_TRANSIENT_STATUS=new Set([408,42
 function uploadCreateRetryable(error){return !navigator.onLine||error?.networkFailure||error?.code==='operation-failed'||UPLOAD_CREATE_TRANSIENT_STATUS.has(Number(error?.status||0))}
 async function createUploadSession(u,body){
  for(let attempt=0;;attempt++){
-  try{return await post('/api/v2/uploads/resumable',body,{signal:u.controller.signal})}
+  try{return await uploadPost('/api/v2/uploads/resumable',body,{signal:u.controller.signal})}
   catch(error){
    if(error?.name==='AbortError'||attempt>=UPLOAD_CREATE_RETRY_LIMIT||!uploadCreateRetryable(error))throw error;
    u.status='retrying';u.error=t('upload.err.retrying',attempt+1);renderUploads();
@@ -3971,7 +4023,7 @@ async function uploadParallelParts(u,status){
    if(u.controller?.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
    const slice=await readSlice(u,u.file,start,end);
    try{
-    await request(`${u.url}?part=${index}`,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}});
+    await uploadRequest(`${u.url}?part=${index}`,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}});
     if(!received.has(index)){received.add(index);completed+=end-start}
     const elapsed=Math.max(.05,(performance.now()-started)/1000);u.speedBps=Math.max(0,completed-startedBytes)/elapsed;u.speedUpdatedAt=Date.now();u.offset=completed;u.percent=u.size?Math.floor(completed/u.size*100):100;refreshUploadProgress(u);return;
    }catch(error){
@@ -3987,7 +4039,7 @@ async function uploadParallelParts(u,status){
 }
 async function finalizeUploadSession(u){
  const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;
- try{completed=await post('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}
+ try{completed=await uploadPost('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}
  if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'));
  return completed;
 }
@@ -4020,7 +4072,7 @@ async function startUpload(u){
     const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;
     try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}
     try{
-     const chunkStarted=performance.now(),r=await request(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();
+     const chunkStarted=performance.now(),r=await uploadRequest(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();
      if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));
      const elapsed=Math.max(.05,(performance.now()-chunkStarted)/1000),confirmed=d.received_bytes-start,instantSpeed=confirmed/elapsed;u.speedBps=u.speedBps?u.speedBps*.65+instantSpeed*.35:instantSpeed;u.speedUpdatedAt=Date.now();u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;refreshUploadProgress(u);status=d;
      if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0;
@@ -5054,7 +5106,7 @@ $('#modal').addEventListener('close',()=>{if(vaultDialogSession){vaultDialogSess
 // The new worker can take control immediately; the current document continues
 // with its in-memory vault key and upload controllers, and the new shell is
 // picked up on the next deliberate navigation/reload.
-if('serviceWorker'in navigator){navigator.serviceWorker.register('/assets/sw.js?v=20260808-vaultthumb2',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
+if('serviceWorker'in navigator){navigator.serviceWorker.register('/assets/sw.js?v=20260809-direct1',{scope:'/'}).then(reg=>{reg.update().catch(()=>{})}).catch(()=>{});}
 $('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{$('#fileList').className='file-list';renderFiles()}};
 $('#deleteSelected').onclick=async()=>{if(!selected.size)return toast(t('select.needed'),true);if(!confirm(t('confirm.trashMany',selected.size)))return;const generation=sessionGeneration,failed=[];for(const p of selected){try{const entry=items.find(item=>item.path===p);if(entry?.encrypted_vault_item){const item=vaultMeta?.items?.find(value=>value.id===entry.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE',sessionGeneration:generation});vaultNames.delete(item.id)}else if(entry?.encrypted_vault){const folder=vaultFolders.find(value=>value.id===entry.vault_id);if(!await verifyVaultPassphrase(folder)){failed.push(`${p}: ${t('vault.deletePasswordCancelled')}`);continue}await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation})}else await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation})}catch(e){if(generation!==sessionGeneration)return;failed.push(`${p}: ${e.message}`)}}if(generation===sessionGeneration){toast(failed.length?t('toast.partial',selected.size-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);selected.clear();await loadVaultSummary();await loadFiles();await loadQuota()}};
  $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureItems=entries.filter(entry=>entry.encrypted_vault_item);if(entries.some(entry=>entry.encrypted_vault))return toast(t('vault.moveUnavailable'),true);if(secureItems.length){if(secureItems.length!==entries.length)return toast(t('vault.moveUnavailable'),true);return vaultTargetPicker('move',secureItems)}folderPicker('move',[...selected])};
