@@ -237,6 +237,10 @@ services:
     user: "0:0"
     read_only: true
     cap_drop: ["ALL"]
+    # The controller runs as uid 0 but normal data is uid 1000 and mode 0700.
+    # Keep every capability dropped except DAC/FOWNER access needed to fence,
+    # secure the SQLite files, snapshot, and restore; Docker stays isolated here.
+    cap_add: ["DAC_OVERRIDE", "FOWNER"]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
