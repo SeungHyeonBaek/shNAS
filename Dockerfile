@@ -15,6 +15,7 @@ RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
 WORKDIR /app
 COPY --from=build /src/target/release/shnas /usr/local/bin/shnas
 COPY web /app/web
+RUN find /app/web -type d -exec chmod 0755 {} + && find /app/web -type f -exec chmod 0644 {} +
 COPY compose.yaml /app/compose.yaml
 RUN mkdir /data /run/shnas-maintenance && chown nas:nas /data && chmod 0700 /run/shnas-maintenance
 USER nas
