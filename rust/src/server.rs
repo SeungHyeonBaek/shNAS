@@ -477,7 +477,15 @@ async fn control_delete(State(state):State<AppState>,headers:HeaderMap,Query(que
     control::delete(&state.config,&headers,uri.path(),&query).await
 }
 
-async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>)->Response{serve_static(&state.config.static_root.join(path),false).await}
+async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>)->Response{
+    let service_worker=path=="sw.js";
+    let mut response=serve_static(&state.config.static_root.join(path),false).await;
+    if service_worker&&response.status().is_success(){
+        response.headers_mut().insert("service-worker-allowed",HeaderValue::from_static("/"));
+        response.headers_mut().insert("cache-control",HeaderValue::from_static("no-cache"));
+    }
+    response
+}
 async fn root(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("index.html"),true).await}
 async fn legacy(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("legacy.html"),true).await}
 async fn serve_static(path:&PathBuf,no_store:bool)->Response{

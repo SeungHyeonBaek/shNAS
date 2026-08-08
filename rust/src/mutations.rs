@@ -116,7 +116,9 @@ pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,in
     }
     let Some(owner_id)=owner_id else{return Ok(None)};
     let mut conn=db::open(&config.db)?;
-    let tx=conn.transaction()?;
+    // Quota reservation is a read/modify/write critical section. A deferred
+    // transaction can fail while upgrading to a writer under concurrent uploads.
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
     if state.1!="active"{bail!("account-not-active")}
     let timestamp=auth::now();
