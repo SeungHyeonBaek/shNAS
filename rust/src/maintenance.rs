@@ -97,18 +97,6 @@ impl Guard {
         })();
         match setup { Ok((file,path,proof))=>Ok(Self{adapter:Some(adapter),file,path,proof,ttl:TTL,released:false}), Err(e)=>{let _=adapter.start();Err(e)} }
     }
-    pub fn test(root:&Path,owner:&str)->Result<Self>{
-        if std::env::var("NAS_BACKUP_TEST_MODE").as_deref()!=Ok("1"){bail!("backup-test-mode-required")}
-        if owner.is_empty()||owner.len()>128{bail!("invalid-maintenance-fence")}
-        let path=root.parent().unwrap_or_else(||Path::new(".")).join(".shnas-maintenance-test.lock");
-        if let Some(parent)=path.parent(){fs::create_dir_all(parent)?}
-        let mut file=OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(&path)?;
-        if unsafe{libc::flock(file.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}!=0{bail!("maintenance-in-progress")}
-        let n=now();let proof=json!({"version":1,"nonce":uuid::Uuid::new_v4().simple().to_string(),"owner":owner,"pid":std::process::id(),"acquired":n,"expires":n+TTL});
-        file.set_len(0)?;file.seek(SeekFrom::Start(0))?;file.write_all(&serde_json::to_vec(&proof)?)?;file.sync_all()?;
-        if let Some(parent)=path.parent(){fsync_dir(parent)?}
-        Ok(Self{adapter:None,file,path,proof,ttl:TTL,released:false})
-    }
     fn write_proof(&mut self)->Result<()> { self.file.set_len(0)?;self.file.seek(SeekFrom::Start(0))?;self.file.write_all(&serde_json::to_vec(&self.proof)?)?;self.file.sync_all()?;if let Some(parent)=self.path.parent(){fsync_dir(parent)?}Ok(()) }
     fn assert_proof(&mut self)->Result<()> {
         if now()>=self.proof["expires"].as_i64().unwrap_or(0){bail!("maintenance-proof-stale")}

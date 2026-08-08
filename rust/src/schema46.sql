@@ -1,4 +1,4 @@
--- shNAS canonical schema 46. Generated from the Python reference migration result.
+-- shNAS canonical schema 46. Canonical production schema after migration convergence.
 -- Runtime initialization seeds schema_migrations and feature_flags separately.
 
 CREATE TABLE activity(id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT,path TEXT,detail TEXT,created INTEGER);
