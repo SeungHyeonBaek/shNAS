@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:uploadfix-9c44676
+    image: shnas-rust:uploadfix2-40f56a0
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
