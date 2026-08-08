@@ -20,7 +20,7 @@ pub fn usage(root:&Path)->u64 {
 
 pub fn vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){usage(&root)}else{0}}
 
-fn mime_for(name:&str)->String {
+pub fn mime_for(name:&str)->String {
     let suffix=Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
     let custom=match suffix.as_str(){"hwp"=>Some("application/x-hwp"),"hwpx"=>Some("application/hwp+zip"),"md"=>Some("text/markdown"),"yml"|"yaml"=>Some("text/yaml"),"toml"|"log"|"ini"|"conf"=>Some("text/plain"),"heic"=>Some("image/heic"),"heif"=>Some("image/heif"),"avif"=>Some("image/avif"),"mkv"=>Some("video/x-matroska"),"m4v"=>Some("video/x-m4v"),"opus"=>Some("audio/opus"),"flac"=>Some("audio/flac"),"7z"=>Some("application/x-7z-compressed"),"zst"=>Some("application/zstd"),_=>None};
     custom.map(str::to_owned).or_else(||mime_guess::from_path(name).first_raw().map(str::to_owned)).unwrap_or_else(||"application/octet-stream".into())
@@ -52,9 +52,23 @@ pub fn list_directory(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,
 
 pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){if let Ok(conn)=db::open(&config.db){let _=conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,'[]',0,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET accessed=excluded.accessed",params![user.id,scope,path,auth::now()]);}}
 
+pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str)->Result<(PathBuf,String)>{
+    let root=auth::scope_root(config,user,scope)?;
+    let target=paths::safe_path(&root,raw_path)?;
+    let meta=fs::symlink_metadata(&target)?;
+    if meta.file_type().is_symlink()||!meta.is_file(){bail!("not-found")};
+    let resolved=fs::canonicalize(&target)?;
+    let canonical_root=fs::canonicalize(&root)?;
+    if resolved!=canonical_root&&!resolved.starts_with(&canonical_root){bail!("path-outside-root")};
+    let name=resolved.file_name().and_then(|v|v.to_str()).unwrap_or("file").to_owned();
+    Ok((resolved,name))
+}
+
 pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,download:bool)->Result<Response>{
-    let root=auth::scope_root(config,user,scope)?;let target=paths::safe_path(&root,raw_path)?;let meta=fs::symlink_metadata(&target)?;if meta.file_type().is_symlink()||!meta.is_file(){bail!("not-found")};let resolved=fs::canonicalize(&target)?;let relative=resolved.strip_prefix(fs::canonicalize(&config.root)?)?;let rel=relative.components().map(|c|utf8_percent_encode(&c.as_os_str().to_string_lossy(),URL_QUOTE_SET).to_string()).collect::<Vec<_>>().join("/");
-    let name=resolved.file_name().and_then(|v|v.to_str()).unwrap_or("file");let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
+    let(resolved,name)=transfer_target(config,user,scope,raw_path)?;
+    let relative=resolved.strip_prefix(fs::canonicalize(&config.root)?)?;
+    let rel=relative.components().map(|c|utf8_percent_encode(&c.as_os_str().to_string_lossy(),URL_QUOTE_SET).to_string()).collect::<Vec<_>>().join("/");
+    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(&name,URL_QUOTE_SET).to_string();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(&name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
 }
 
 pub fn capabilities_me(config:&Config,user:&SessionUser)->Result<Value>{

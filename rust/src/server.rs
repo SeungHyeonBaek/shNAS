@@ -111,15 +111,28 @@ async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):
     }
 }
 
-async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,download:bool,path_name:&'static str)->Response{
+async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,method:&Method,download:bool,path_name:&'static str)->Response{
     let user=match auth::authenticate(&state.config,&headers,false,true,path_name){Ok(value)=>value,Err(response)=>return response};
     let scope=query.get("scope").map(String::as_str).unwrap_or("home");
     let path=query.get("path").map(String::as_str).unwrap_or("");
     files::touch_metadata(&state.config,&user,scope,path);
-    match files::accel_response(&state.config,&user,scope,path,download){Ok(response)=>response,Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+    let direct=std::env::var("NAS_DIRECT_DOWNLOAD").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
+    if direct{
+        return match files::transfer_target(&state.config,&user,scope,path){
+            Ok((target,label))=>{
+                let mime=files::mime_for(&label);
+                let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;
+                if download{response=attachment(response,&label)}
+                response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
+                response
+            },
+            Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
+        };
+    }
+    match files::accel_response(&state.config,&user,scope,path,download){Ok(mut response)=>{response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
 }
-async fn download(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,query,true,"/api/v2/files/download").await}
-async fn preview(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>)->Response{file_transfer(state,headers,query,false,"/api/v2/files/preview").await}
+async fn download(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>,method:Method)->Response{file_transfer(state,headers,query,&method,true,"/api/v2/files/download").await}
+async fn preview(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>,method:Method)->Response{file_transfer(state,headers,query,&method,false,"/api/v2/files/preview").await}
 
 async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/storage"){Ok(value)=>value,Err(response)=>return response};
