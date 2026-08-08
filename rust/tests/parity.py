@@ -167,6 +167,10 @@ def normalize_storage(body):
     body = strip_dynamic(body)
     for key in ("physical_total", "physical_used", "physical_free"):
         body.pop(key, None)
+    # Top-level free is capped by live filesystem free space, which can move
+    # between the sequential Python and Rust requests. quota_free_bytes keeps
+    # the stable policy value in the semantic comparison.
+    body.pop("free", None)
     appliance = body.get("appliance", {})
     for key in ("total", "used", "free"):
         appliance.pop(key, None)
