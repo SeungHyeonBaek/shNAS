@@ -622,6 +622,8 @@ function renderVaultModal(){
  modal(`<h2 id="modalTitle">${esc(vaultMeta.name||t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><label class="button-link">${esc(t('vault.uploadFolder'))}<input id="vaultFolderInput" type="file" webkitdirectory directory multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultUploadProgress" class="vault-upload-progress hidden" role="status" aria-live="polite"><span id="vaultUploadProgressText"></span><progress id="vaultUploadProgressBar" max="100" value="0"></progress></div><div id="vaultFileList" class="vault-file-list">${rows||`<p class="empty-inline">${esc(t('vault.empty'))}</p>`}</div>`);
  $('#vaultFileInput').onchange=secureFileUpload;
  $('#vaultFolderInput').onchange=secureFileUpload;
+ $('#vaultFileInput').onclick=event=>armUploadInput(event.currentTarget,true);
+ $('#vaultFolderInput').onclick=event=>armUploadInput(event.currentTarget,true);
  const vaultFolderLabel=$('#vaultFolderInput')?.closest('label');
  vaultFolderLabel?.addEventListener('click',event=>{
   if(event.target instanceof HTMLInputElement)return;
@@ -861,11 +863,11 @@ async function startVaultUploadJob(job){
  if(!job.file){job.status='needsFile';job.error=t('upload.err.vaultLocked');renderUploads();return}
  if(!job.targetFolder||!job.targetKey){job.status='paused';job.error=t('upload.err.vaultLocked');renderUploads();return}
  if(!navigator.onLine){job.status='offline';job.error=t('upload.err.offline');renderUploads();return}
- job.controller?.abort();job.controller=new AbortController();job.status='uploading';job.error='';job.speedBps=0;job.speedUpdatedAt=0;renderUploads();
+ const targetFolderId=job.vaultId||job.targetFolder.id;job.controller?.abort();job.controller=new AbortController();job.status='uploading';job.error='';job.speedBps=0;job.speedUpdatedAt=0;renderUploads();
  try{
   if(job.status==='done')return;
   const result=await uploadVaultFile(job.file,job.targetFolder,job.targetKey,{refresh:false,announce:false,throwOnError:true,job,signal:job.controller.signal});
-  if(result){forgetUpload(job);toast(t('vault.uploaded'));await loadVaultSummary();if(vaultKey&&vaultBrowsePath()&&job.targetFolder.id===vaultFolderId())await loadFiles();loadQuota()}
+  if(result){forgetUpload(job);toast(t('vault.uploaded'));await loadVaultSummary();if(vaultKey&&vaultBrowsePath()&&targetFolderId===vaultFolderId())await loadFiles();loadQuota();job.targetKey=null;job.targetFolder=null}
  }catch{}finally{job.controller=null;renderUploads();pumpUploads();syncVaultUploadProgress()}
 }
 async function uploadVaultFiles(files){return queueVaultUploads([...files],vaultMeta,vaultKey)}
@@ -1131,7 +1133,7 @@ async function deleteVaultItem(item){
   await loadQuota();
  }catch(error){toast(error.message,true)}
 }
-function lockVault(showToast=false){const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse)$('#modal').close();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+function lockVault(showToast=false,{preserveUploads=false}={}){const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
@@ -1739,6 +1741,7 @@ function toast(text,bad=false){const n=document.createElement('div');n.className
 function errorInfo(data){const error=data?.error,code=typeof error==='object'?error?.code:error,message=typeof error==='object'?error?.message:error;const localized=t('error.'+code,true);return {code,message:(localized==='error.'+code?null:localized)||message||t('error.generic'),requestId:data?.request_id||data?.requestId||error?.request_id||error?.requestId||''}}
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';$('#meter').style.width='0%' }
 function clearPrincipalState(clearCsrf=true){
+ uploadBatchSpeedStates.clear();
  offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;vaultNames.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
  sessionStorage.removeItem('shnas-upload-metadata-v2');
@@ -3601,6 +3604,8 @@ function uploadSummary(){
 }
 const UPLOAD_SPEED_STALE_MS=20000;
 let uploadMetricsTimer=0;
+const UPLOAD_BATCH_SPEED_STALE_MS=30000,UPLOAD_BATCH_SPEED_ALPHA=.2;
+const uploadBatchSpeedStates=new Map();
 function confirmedUploadBytes(u){
  const size=Math.max(0,Number(u?.size)||0),offset=Math.max(0,Number(u?.offset)||0);
  return u?.status==='done'?size:Math.min(size,offset);
@@ -3617,18 +3622,22 @@ function uploadTimeText(seconds){
  const hours=Math.floor(minutes/60),rest=minutes%60;
  return t('upload.timeHours',hours,rest);
 }
-function uploadQueueMetrics(){
- let totalBytes=0,sentBytes=0,speedBps=0;
- for(const u of uploads){
-  totalBytes+=Math.max(0,Number(u.size)||0);
-  sentBytes+=confirmedUploadBytes(u);
-  speedBps+=currentUploadSpeed(u);
- }
- const remainingBytes=Math.max(0,totalBytes-sentBytes);
- return {totalBytes,sentBytes,remainingBytes,speedBps,
-  etaSeconds:speedBps>0&&remainingBytes>0?remainingBytes/speedBps:0,
-  active:uploads.some(u=>u.status==='uploading'),
-  complete:!!uploads.length&&uploads.every(u=>u.status==='done')};
+function uploadBatchSpeed(key,sentBytes,busy,complete){
+ const now=performance.now();let state=uploadBatchSpeedStates.get(key);
+ if(!state){state={busy:false,sentBytes,at:now,lastProgressAt:now,speedBps:0};uploadBatchSpeedStates.set(key,state)}
+ if(complete){state.busy=false;state.sentBytes=sentBytes;state.at=now;state.lastProgressAt=now;state.speedBps=0;return 0}
+ if(!busy){state.busy=false;state.sentBytes=sentBytes;state.at=now;return 0}
+ if(!state.busy||sentBytes<state.sentBytes){state.busy=true;state.sentBytes=sentBytes;state.at=now;state.lastProgressAt=now;state.speedBps=0;return 0}
+ const elapsed=Math.max(.001,(now-state.at)/1000),delta=sentBytes-state.sentBytes;
+ if(delta>0&&elapsed>=.2){const instant=delta/elapsed;state.speedBps=state.speedBps?state.speedBps*(1-UPLOAD_BATCH_SPEED_ALPHA)+instant*UPLOAD_BATCH_SPEED_ALPHA:instant;state.sentBytes=sentBytes;state.at=now;state.lastProgressAt=now}
+ else if(now-state.lastProgressAt>UPLOAD_BATCH_SPEED_STALE_MS)state.speedBps=0;
+ state.busy=true;return state.speedBps;
+}
+function uploadQueueMetrics(source=uploads,key='all'){
+ let totalBytes=0,sentBytes=0;
+ for(const u of source){totalBytes+=Math.max(0,Number(u.size)||0);sentBytes+=confirmedUploadBytes(u)}
+ const remainingBytes=Math.max(0,totalBytes-sentBytes),active=source.some(u=>u.status==='uploading'),busy=source.some(u=>UPLOAD_BUSY.has(u.status)),complete=!!source.length&&source.every(u=>u.status==='done'),speedBps=uploadBatchSpeed(key,sentBytes,busy,complete);
+ return {totalBytes,sentBytes,remainingBytes,speedBps,etaSeconds:speedBps>0&&remainingBytes>0?remainingBytes/speedBps:0,active,complete};
 }
 function uploadMetricsText(metrics=uploadQueueMetrics()){
  const transferred=t('upload.transferred',fmt(metrics.sentBytes),fmt(metrics.totalBytes));
@@ -3721,10 +3730,10 @@ function syncMobileUploadStatus(metrics=uploadQueueMetrics()){
 }
 function syncVaultUploadProgress(){
  const jobs=uploads.filter(u=>u.kind==='vault'),activeJob=jobs.find(u=>['uploading','retrying','verifying'].includes(u.status))||jobs.find(u=>!UPLOAD_SETTLED.has(u.status));
- const total=jobs.length,completed=jobs.filter(u=>u.status==='done').length,current=activeJob?.percent||0;
+ const total=jobs.length,completed=jobs.filter(u=>u.status==='done').length,current=activeJob?.percent||0,metrics=uploadQueueMetrics(jobs,'vault');
  vaultUploadProgress={active:!!activeJob,total,completed,current,currentName:activeJob?.name||''};
  const host=$('#vaultUploadProgress'),bar=$('#vaultUploadProgressBar'),textNode=$('#vaultUploadProgressText');
- if(host){host.classList.toggle('hidden',!activeJob);if(activeJob){const remaining=jobs.filter(u=>!UPLOAD_SETTLED.has(u.status)).length,label=`${t('upload.mobileProgress',remaining,total,Math.round(jobs.reduce((sum,u)=>sum+(u.percent||0),0)/Math.max(1,total)))} · ${uploadFileMetricsText(activeJob)}`;if(textNode)textNode.textContent=label;if(bar)bar.value=current}}
+ if(host){host.classList.toggle('hidden',!activeJob);if(activeJob){const remaining=jobs.filter(u=>!UPLOAD_SETTLED.has(u.status)).length,label=`${t('upload.mobileProgress',remaining,total,Math.round(jobs.reduce((sum,u)=>sum+(u.percent||0),0)/Math.max(1,total)))} · ${uploadMetricsText(metrics)}`;if(textNode)textNode.textContent=label;if(bar)bar.value=current}}
  $('#secureUploadProgress')?.classList.add('hidden');syncMobileUploadStatus(uploadQueueMetrics());
 }
 function setUploadPanelExpanded(expanded){
@@ -3772,20 +3781,30 @@ function bindUploadPanel(){
  };
 }
 bindUploadPanel();
+let uploadPickerActive=false,uploadPickerTimer=0;
+const uploadInputIntents=new WeakMap();
+function finishUploadPicker(){uploadPickerActive=false;if(uploadPickerTimer){clearTimeout(uploadPickerTimer);uploadPickerTimer=0}}
+function markUploadPicker(){uploadPickerActive=true;if(uploadPickerTimer)clearTimeout(uploadPickerTimer);uploadPickerTimer=setTimeout(finishUploadPicker,30000)}
+function captureUploadIntent(forceVault=false){
+ if(forceVault||vaultBrowsePath()){const folder=vaultMeta,key=vaultKey;return {kind:'vault',folder,key}}
+ return {kind:'file'};
+}
+function armUploadInput(input,forceVault=false,intent=null){if(!input)return input;uploadInputIntents.set(input,intent||captureUploadIntent(forceVault));markUploadPicker();return input}
+function takeUploadIntent(input,forceVault=false){const intent=uploadInputIntents.get(input)||captureUploadIntent(forceVault);uploadInputIntents.delete(input);finishUploadPicker();return intent}
 // Mobile browsers may offer the photo library for a generic file input. Keep
 // the upload intent explicit so files and folders are not accidentally routed
 // through the media picker.
 function openMobileUploadMenu(anchor){
  const folderAction=`<button type="button" id="mobileUploadFolder">${esc(t('tip.uploadFolder'))}</button>`;
  rowMenu(`<p class="row-menu-title">${esc(t('action.upload'))}</p><div class="row-menu-items"><button type="button" id="mobileUploadFiles">${esc(t('tip.upload'))}</button>${folderAction}<button type="button" id="mobileUploadMedia">${esc(t('tip.uploadMedia'))}</button></div>`,anchor);
- const trigger=selector=>{closeRowMenu();$(selector)?.click()};
+ const trigger=selector=>{closeRowMenu();armUploadInput($(selector))?.click()};
  $('#mobileUploadFiles').onclick=()=>trigger('#fileInput');
  $('#mobileUploadFolder')?.addEventListener('click',()=>openFolderUploadChooser());
  $('#mobileUploadMedia').onclick=()=>trigger('#mediaInput');
 }
 function openMobileUploadChooser(anchor){
  if(window.matchMedia?.('(max-width:768px)').matches){openMobileUploadMenu(anchor);return}
- $('#fileInput')?.click();
+ armUploadInput($('#fileInput'))?.click();
 }
 const mobileFileUploadLabel=$('#fileInput')?.closest('label');
 mobileFileUploadLabel?.addEventListener('click',event=>{
@@ -3793,11 +3812,12 @@ mobileFileUploadLabel?.addEventListener('click',event=>{
  event.preventDefault();event.stopPropagation();openMobileUploadMenu(mobileFileUploadLabel);
 });
 $('#mobileUpload').onclick=()=>openMobileUploadChooser($('#mobileUpload'));
-function defaultFileUpload(e){const files=[...e.target.files];e.target.value='';uploadSelectedFiles(files)}
-function uploadSelectedFiles(files,forceVault=false){const list=[...files].filter(file=>file&&typeof file.slice==='function');if(!list.length)return;if(forceVault){if(!vaultKey){toast(t('vault.wrongPassphrase'),true);return}uploadVaultFiles(list);return}if(vaultBrowsePath()&&vaultKey){uploadVaultFiles(list).then(()=>loadFiles());return}upload(list)}
+for(const input of [$('#fileInput'),$('#mediaInput'),$('#folderInput')])input?.addEventListener('click',event=>armUploadInput(event.currentTarget));
+function defaultFileUpload(e){const intent=takeUploadIntent(e.target),files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,false,intent)}
+function uploadSelectedFiles(files,forceVault=false,intent=null){const list=[...files].filter(file=>file&&typeof file.slice==='function');if(!list.length)return;const target=intent||captureUploadIntent(forceVault);if(target?.kind==='vault'){if(!target.folder?.id||!target.key){toast(t('vault.wrongPassphrase'),true);return}queueVaultUploads(list,target.folder,target.key).then(()=>{if(vaultKey&&vaultBrowsePath()&&target.folder.id===vaultFolderId())loadFiles()});return}if(forceVault){toast(t('vault.wrongPassphrase'),true);return}upload(list)}
 async function readDirectoryFiles(directory,prefix='',files=[]){for await(const entry of directory.values()){const relative=prefix+entry.name;if(entry.kind==='directory'){await readDirectoryFiles(entry,relative+'/',files);continue}if(entry.kind!=='file')continue;let file=await entry.getFile();try{Object.defineProperty(file,'webkitRelativePath',{value:relative,configurable:true})}catch{try{const copy=new File([file],file.name,{type:file.type,lastModified:file.lastModified});Object.defineProperty(copy,'webkitRelativePath',{value:relative,configurable:true});file=copy}catch{}}files.push(file)}return files}
-async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput';closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);$(fallback)?.click();return}try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}}
-function secureFileUpload(e){const files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,true)}
+async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput',intent=captureUploadIntent(forceVault);closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);armUploadInput($(fallback),forceVault,intent)?.click();return}markUploadPicker();try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault,intent)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}finally{finishUploadPicker()}}
+function secureFileUpload(e){const intent=takeUploadIntent(e.target,true),files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,true,intent)}
 const folderUploadLabel=$('#folderInput')?.closest('label');
 folderUploadLabel?.addEventListener('click',event=>{if(event.target instanceof HTMLInputElement)return;event.preventDefault();event.stopPropagation();openFolderUploadChooser()});
 // Without the original file we can still finish an upload the server already holds.
@@ -4919,7 +4939,7 @@ document.addEventListener('keydown',e=>{
  if(me?.guest&&['g',',','/'].includes(e.key.toLowerCase()))return;
  e.preventDefault();action();
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&privacyMode)lockVault(false)});
+document.addEventListener('visibilitychange',()=>{if(!privacyMode)return;if(document.hidden){if(uploadPickerActive)return;lockVault(false,{preserveUploads:true});return}if(uploadPickerActive)setTimeout(finishUploadPicker,250)});
 // Changing scope is also leaving the secure-folder session. Clear the key before
 // the normal list request starts, so the previous encrypted rows cannot win a race.
 const shnasSelectScope=selectScope;
