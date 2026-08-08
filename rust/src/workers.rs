@@ -42,11 +42,16 @@ pub async fn run_media_once()->Result<()> {let config=Config::load()?;let state=
 pub async fn run_archive_once()->Result<()> {let config=Config::load()?;let state=archive_once(&config,&worker_owner("archive-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 pub async fn run_notification_once()->Result<()> {let config=Config::load()?;let state=notification_once(&config,&worker_owner("notification-once")).await?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 
-fn maintenance_pending(config:&Config,now:i64)->Result<bool>{
-    if !snapshots::due_backups(config,now)?.is_empty(){return Ok(true)}
+fn restore_work_pending(config:&Config)->Result<bool>{
     let conn=db::open(&config.db)?;
     let restore:i64=conn.query_row("SELECT count(*) FROM restore_requests WHERE state IN ('queued','running')",[],|r|r.get(0)).unwrap_or(0);
-    if restore>0{return Ok(true)}
+    Ok(restore>0)
+}
+
+fn maintenance_pending(config:&Config,now:i64)->Result<bool>{
+    if !snapshots::due_backups(config,now)?.is_empty(){return Ok(true)}
+    if restore_work_pending(config)?{return Ok(true)}
+    let conn=db::open(&config.db)?;
     let queued:i64=conn.query_row("SELECT count(*) FROM worker_jobs WHERE worker='backup' AND ((state='queued' AND retry_at<=? AND attempts<max_attempts) OR (state='running' AND lease_expires<=?))",params![now,now],|r|r.get(0)).unwrap_or(0);
     Ok(queued>0)
 }
@@ -125,7 +130,7 @@ async fn maintenance_once(config:&Config,owner:&str)->Result<bool>{
     let now=auth::now();let _=snapshots::run_due(config,now);if !maintenance_pending(config,now)?{return Ok(false)}
     let mut guard=maintenance::Guard::acquire(&config.root,owner)?;
     let result=async{
-        let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(config,now)?;
+        if restore_work_pending(config)?{let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(config,now)?;}
         let _=due_backups_once(config,&mut guard,now).await?;let _=restore_once(config,owner,&mut guard).await?;let _=backup_queue_once(config,owner,&mut guard).await?;guard.renew()?;
         Ok::<(),anyhow::Error>(())
     }.await;
@@ -143,7 +148,7 @@ pub async fn run_maintenance_once_test()->Result<()>{
     if !maintenance_pending(&config,now)?{println!("idle");return Ok(())}
     let mut guard=maintenance::Guard::test(&config.root,owner)?;
     let result=async{
-        let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(&config,now)?;
+        if restore_work_pending(&config)?{let _=backup::recover_restore(&config.root,||guard.renew())?;recover_restore_requests(&config,now)?;}
         let scheduled=due_backups_once(&config,&mut guard,now).await?;
         let restored=restore_once(&config,owner,&mut guard).await?;
         let queued=backup_queue_once(&config,owner,&mut guard).await?;
