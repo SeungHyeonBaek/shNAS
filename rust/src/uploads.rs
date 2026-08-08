@@ -158,7 +158,9 @@ pub fn create(config:&Config,user:&SessionUser,body:&Value)->Result<Value>{
     let reservation=mutations::check_quota(config,Some(&quota_owner),&root,scope,total)?;
     let ident=security::random_token(24);let now=auth::now();let expires=now+config.session_ttl.min(86_400);
     let inserted=(||->Result<()> {
-        let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
+        // Serialize session creation up front instead of letting concurrent
+        // deferred transactions collide during their read-to-write upgrade.
+        let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if let Some(stale)=tx.query_row("SELECT id,received_bytes,expires,lease_expires FROM upload_sessions WHERE owner_id=? AND scope=? AND path=? AND name=? AND state IN ('created','uploading')",params![user.id,scope,raw_path,name],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?))).optional()?{
             let reclaimable=stale.2<=now||(stale.1==0&&stale.3<=now);
             if !reclaimable{bail!("upload-destination-busy")}
