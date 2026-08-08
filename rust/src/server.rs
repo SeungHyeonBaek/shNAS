@@ -5,7 +5,7 @@ use axum::{
     extract::{ConnectInfo, Path as AxumPath, Query, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{any, delete, get, post, put},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -109,6 +109,52 @@ async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):
         Ok(value)=>auth::v2_ok(value),
         Err(error)=>{let code=error.to_string();let status=if code.contains("cursor")||code.contains("path"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)}
     }
+}
+
+
+fn webdav_proxy_error(status:StatusCode)->Response{
+    let body=if status.is_server_error(){"WebDAV proxy unavailable\n"}else{"Invalid WebDAV request\n"};
+    let mut response=Response::new(Body::from(body));
+    *response.status_mut()=status;
+    response.headers_mut().insert("content-type",HeaderValue::from_static("text/plain; charset=utf-8"));
+    response.headers_mut().insert("cache-control",HeaderValue::from_static("no-store"));
+    response.headers_mut().insert("x-content-type-options",HeaderValue::from_static("nosniff"));
+    response
+}
+
+async fn webdav_proxy(method:Method,uri:Uri,headers:HeaderMap,body:Body)->Response{
+    if headers.contains_key("transfer-encoding"){return webdav_proxy_error(StatusCode::BAD_REQUEST)}
+    if let Some(raw)=headers.get("content-length").and_then(|v|v.to_str().ok()){
+        if raw.parse::<u64>().is_err(){return webdav_proxy_error(StatusCode::BAD_REQUEST)}
+    }
+    let raw_target=std::env::var("NAS_DAV_PROXY_URL").unwrap_or_else(|_|"http://webdav:8081".into());
+    let Ok(target)=url::Url::parse(&raw_target) else{return webdav_proxy_error(StatusCode::BAD_GATEWAY)};
+    if !matches!(target.scheme(),"http"|"https")||target.host_str().is_none()||!matches!(target.path(),""|"/")||target.query().is_some()||target.fragment().is_some(){return webdav_proxy_error(StatusCode::BAD_GATEWAY)}
+    let suffix=uri.path_and_query().map(|v|v.as_str()).unwrap_or(uri.path());
+    let endpoint=format!("{}{}",raw_target.trim_end_matches('/'),suffix);
+    let client=match reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build(){Ok(v)=>v,Err(_)=>return webdav_proxy_error(StatusCode::BAD_GATEWAY)};
+    let mut request=client.request(method.clone(),endpoint);
+    let host=headers.get("host").and_then(|v|v.to_str().ok()).filter(|v|!v.is_empty()).or_else(||target.host_str()).unwrap_or("webdav");
+    request=request.header("host",host).header("x-forwarded-proto","https").header("x-forwarded-host",host);
+    const FORWARD:&[&str]=&["authorization","depth","destination","if","if-match","if-none-match","lock-token","overwrite","timeout","content-type","content-length","user-agent","accept","accept-language","translate","brief","range","if-range"];
+    for name in FORWARD{for value in headers.get_all(*name).iter(){request=request.header(*name,value.clone())}}
+    if method!=Method::GET&&method!=Method::HEAD&&method!=Method::OPTIONS||headers.get("content-length").and_then(|v|v.to_str().ok()).is_some_and(|v|v!="0"){
+        request=request.body(reqwest::Body::wrap_stream(http_body_util::BodyExt::into_data_stream(body)));
+    }
+    let backend=match request.send().await{Ok(v)=>v,Err(_)=>return webdav_proxy_error(StatusCode::BAD_GATEWAY)};
+    let status=backend.status();
+    let backend_headers=backend.headers().clone();
+    let response_body=if method==Method::HEAD{Body::empty()}else{Body::from_stream(backend.bytes_stream())};
+    let mut response=Response::new(response_body);
+    *response.status_mut()=status;
+    const HOP:&[&str]=&["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","server","date"];
+    for (name,value) in backend_headers.iter(){if !HOP.contains(&name.as_str()){response.headers_mut().append(name,value.clone());}}
+    if !response.headers().contains_key("cache-control"){response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));}
+    if !response.headers().contains_key("vary"){response.headers_mut().insert("vary",HeaderValue::from_static("Authorization"));}
+    if !response.headers().contains_key("x-content-type-options"){response.headers_mut().insert("x-content-type-options",HeaderValue::from_static("nosniff"));}
+    if !response.headers().contains_key("x-frame-options"){response.headers_mut().insert("x-frame-options",HeaderValue::from_static("DENY"));}
+    if !response.headers().contains_key("referrer-policy"){response.headers_mut().insert("referrer-policy",HeaderValue::from_static("no-referrer"));}
+    response
 }
 
 async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,method:&Method,download:bool,path_name:&'static str)->Response{
@@ -452,6 +498,7 @@ pub async fn run()->Result<()> {
     mutations::reconcile_trash_journal(&config)?;
     let addr=(config.host,config.port);let state=AppState{config};
     let app=Router::new()
+        .route("/dav/",any(webdav_proxy)).route("/dav/{*path}",any(webdav_proxy))
         .route("/api/health",get(health))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
