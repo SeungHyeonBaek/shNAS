@@ -169,7 +169,7 @@ public final class ApiClient {
         connection.setInstanceFollowRedirects(false);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/json");
-        connection.setRequestProperty("User-Agent", "shNAS-Android/0.1");
+        connection.setRequestProperty("User-Agent", "shNAS-Android/0.2");
         if (direct) {
             connection.setRequestProperty("Authorization", "Bearer " + secure.getString(DIRECT_TOKEN));
         } else {

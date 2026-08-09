@@ -85,6 +85,24 @@ public final class SessionStore {
         secure.putString(USER, user);
     }
 
+
+    public synchronized void adoptBrowserSession(String cookieHeader, String csrfValue, String userValue) {
+        cookies.clear();
+        if (cookieHeader != null) {
+            for (String part : cookieHeader.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq <= 0) continue;
+                String name = part.substring(0, eq).trim(), value = part.substring(eq + 1).trim();
+                if (!name.isEmpty() && !value.isEmpty()) cookies.put(name, value);
+            }
+        }
+        csrf = csrfValue == null ? "" : csrfValue;
+        user = userValue == null ? "" : userValue;
+        persistCookies();
+        secure.putString(CSRF, csrf);
+        secure.putString(USER, user);
+    }
+
     public synchronized String csrf() { return csrf; }
     public synchronized String user() { return user; }
     public synchronized boolean hasSession() { return !cookieHeader().isEmpty() && !csrf.isEmpty(); }
