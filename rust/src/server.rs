@@ -1,4 +1,4 @@
-use crate::{auth, config::Config, control, db, documents, editors, files, media, mutations, paths, pdf_tools, shares, snapshots, uploads, vault};
+use crate::{auth, config::Config, control, db, documents, editors, files, media, mutations, paths, pdf_tools, security, shares, snapshots, uploads, vault};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -8,12 +8,15 @@ use axum::{
     routing::{any, delete, get, post, put},
     Json, Router,
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use subtle::ConstantTimeEq;
 use std::{
     collections::HashMap,
     fs,
     net::SocketAddr,
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt,MetadataExt},
     path::{Path,PathBuf},
     sync::Arc,
 };
@@ -177,6 +180,37 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
     }
     match files::accel_response(&state.config,&user,scope,path,download){Ok(mut response)=>{response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
 }
+#[derive(Serialize,Deserialize)]
+struct DownloadTicketClaims{v:u8,rel:String,name:String,dev:u64,ino:u64,size:u64,mtime:i64,mtime_ns:i64,exp:i64}
+
+fn invalid_download_ticket()->Response{auth::v2_error("download-ticket-invalid",StatusCode::NOT_FOUND)}
+
+async fn download_ticket_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/download-ticket"){Ok(value)=>value,Err(response)=>return response};
+    let Some(obj)=body.as_object()else{return auth::v2_error("invalid-download-ticket-dto",StatusCode::BAD_REQUEST)};
+    if obj.len()!=3||body.get("v").and_then(Value::as_i64)!=Some(1)||body.get("scope").and_then(Value::as_str).is_none()||body.get("path").and_then(Value::as_str).is_none(){return auth::v2_error("invalid-download-ticket-dto",StatusCode::BAD_REQUEST)}
+    let scope=body.get("scope").and_then(Value::as_str).unwrap_or("home");let path=body.get("path").and_then(Value::as_str).unwrap_or("");
+    let(resolved,name)=match files::transfer_target(&state.config,&user,scope,path){Ok(value)=>value,Err(_)=>return auth::v2_error("not-found",StatusCode::NOT_FOUND)};
+    let meta=match fs::symlink_metadata(&resolved){Ok(value) if value.is_file()&&!value.file_type().is_symlink()=>value,_=>return auth::v2_error("not-found",StatusCode::NOT_FOUND)};
+    let root=match fs::canonicalize(&state.config.root){Ok(value)=>value,Err(_)=>return auth::v2_error("operation-failed",StatusCode::INTERNAL_SERVER_ERROR)};
+    let rel=match resolved.strip_prefix(&root){Ok(value)=>value.to_string_lossy().replace(char::from(92),"/"),Err(_)=>return auth::v2_error("not-found",StatusCode::NOT_FOUND)};
+    let exp=auth::now()+120;let claims=DownloadTicketClaims{v:1,rel,name,dev:meta.dev(),ino:meta.ino(),size:meta.len(),mtime:meta.mtime(),mtime_ns:meta.mtime_nsec(),exp};
+    let encoded=match serde_json::to_vec(&claims){Ok(value)=>URL_SAFE_NO_PAD.encode(value),Err(_)=>return auth::v2_error("operation-failed",StatusCode::INTERNAL_SERVER_ERROR)};
+    let mut signed=b"shnas/download-ticket/v1\0".to_vec();signed.extend_from_slice(encoded.as_bytes());let signature=URL_SAFE_NO_PAD.encode(security::hmac_sha256(state.config.secret.as_ref().as_slice(),&signed));
+    auth::v2_ok(json!({"v":1,"url":format!("/d/d1.{encoded}.{signature}"),"expires":exp}))
+}
+
+async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPath<String>,method:Method)->Response{
+    let parts=token.split('.').collect::<Vec<_>>();if parts.len()!=3||parts[0]!="d1"{return invalid_download_ticket()}
+    let mut signed=b"shnas/download-ticket/v1\0".to_vec();signed.extend_from_slice(parts[1].as_bytes());let expected=URL_SAFE_NO_PAD.encode(security::hmac_sha256(state.config.secret.as_ref().as_slice(),&signed));
+    if !bool::from(expected.as_bytes().ct_eq(parts[2].as_bytes())){return invalid_download_ticket()}
+    let decoded=match URL_SAFE_NO_PAD.decode(parts[1]){Ok(value)=>value,Err(_)=>return invalid_download_ticket()};let claims=match serde_json::from_slice::<DownloadTicketClaims>(&decoded){Ok(value)=>value,Err(_)=>return invalid_download_ticket()};
+    let now=auth::now();if claims.v!=1||claims.exp<=now||claims.exp>now+180||claims.rel.is_empty()||claims.name.is_empty(){return invalid_download_ticket()}
+    let target=match paths::safe_path(&state.config.root,&claims.rel){Ok(value)=>value,Err(_)=>return invalid_download_ticket()};let meta=match fs::symlink_metadata(&target){Ok(value) if value.is_file()&&!value.file_type().is_symlink()=>value,_=>return invalid_download_ticket()};
+    if meta.dev()!=claims.dev||meta.ino()!=claims.ino||meta.len()!=claims.size||meta.mtime()!=claims.mtime||meta.mtime_nsec()!=claims.mtime_ns||target.file_name().and_then(|v|v.to_str())!=Some(claims.name.as_str()){return invalid_download_ticket()}
+    match files::accel_resolved_response(&state.config,&target,&claims.name,true){Ok(response)=>response,Err(_)=>invalid_download_ticket()}
+}
+
 async fn download(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>,method:Method)->Response{file_transfer(state,headers,query,&method,true,"/api/v2/files/download").await}
 async fn preview(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>,method:Method)->Response{file_transfer(state,headers,query,&method,false,"/api/v2/files/preview").await}
 
@@ -518,7 +552,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
         .route("/api/v2/files/list",get(files_list))
-        .route("/api/v2/files/download",get(download)).route("/api/v2/files/preview",get(preview))
+        .route("/api/v2/files/download",get(download)).route("/api/v2/files/download-ticket",post(download_ticket_create)).route("/d/{token}",get(download_ticket_get)).route("/api/v2/files/preview",get(preview))
         .route("/api/v2/files/upload",put(direct_upload_handler))
         .route("/api/v2/files/{action}",get(file_action_get).post(file_mutation).delete(delete_file).patch(file_metadata_patch))
         .route("/api/v2/uploads/resumable",post(resumable_create))

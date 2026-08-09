@@ -1,5 +1,5 @@
-const VERSION='shnas-shell-v58-direct-upload';
-const ASSET_VERSION='20260809-direct1';
+const VERSION='shnas-shell-v59-download-ticket';
+const ASSET_VERSION='20260809-downloadticket1';
 const SHELL=[`/assets/app.css?v=${ASSET_VERSION}`,`/assets/persona4-theme.css?v=${ASSET_VERSION}`,'/assets/dragonball-live.css?v=20260806-fz9',`/assets/app.js?v=${ASSET_VERSION}`,'/assets/manifest.json','/assets/icon.svg?v=20260807-limecloudsh2-transparent','/assets/icon-192.png?v=20260807-limecloudsh2-transparent','/assets/icon-512.png?v=20260807-limecloudsh2-transparent'];
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
