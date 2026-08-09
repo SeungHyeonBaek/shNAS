@@ -10,8 +10,8 @@ android {
         applicationId 'cloud.shnas.android'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.2.1-webui'
+        versionCode 4
+        versionName '0.2.2-webui'
     }
 
     buildTypes {
