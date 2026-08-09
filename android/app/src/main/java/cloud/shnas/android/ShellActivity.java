@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,6 +25,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
@@ -60,9 +63,28 @@ public final class ShellActivity extends Activity {
         getWindow().setNavigationBarColor(Color.rgb(37, 38, 33));
         getWindow().getDecorView().setSystemUiVisibility(0);
 
+        FrameLayout safeRoot = new FrameLayout(this);
+        safeRoot.setBackgroundColor(Color.rgb(37, 38, 33));
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(37, 38, 33));
-        setContentView(web);
+        safeRoot.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(safeRoot);
+
+        // Android 15+ enforces edge-to-edge for targetSdk 35+. Keep the web
+        // viewport below the status bar / display cutout instead of letting the
+        // system bar cover the shNAS header. The bottom navigation area is
+        // already fitted on the supported navigation modes, so avoid adding a
+        // second bottom inset.
+        if (Build.VERSION.SDK_INT >= 35) {
+            safeRoot.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(
+                        WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, 0);
+                return insets;
+            });
+            safeRoot.requestApplyInsets();
+        }
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
