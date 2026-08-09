@@ -9,7 +9,6 @@ import android.util.Base64;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.security.SecureRandom;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -20,7 +19,6 @@ public final class SecureStore {
     private static final String KEY_ALIAS = "shnas_android_store_v1";
     private static final String PREFS = "secure_store";
     private final SharedPreferences prefs;
-    private final SecureRandom random = new SecureRandom();
 
     public SecureStore(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -44,10 +42,13 @@ public final class SecureStore {
     }
 
     public String seal(byte[] plain) throws Exception {
-        byte[] iv = new byte[12];
-        random.nextBytes(iv);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key(), new GCMParameterSpec(128, iv));
+        // AndroidKeyStore requires a provider-generated IV for encryption when
+        // randomized encryption is enabled (the secure default). Persist that
+        // IV beside the ciphertext and provide it only during decryption.
+        cipher.init(Cipher.ENCRYPT_MODE, key());
+        byte[] iv = cipher.getIV();
+        if (iv == null || iv.length != 12) throw new IllegalStateException("invalid AndroidKeyStore GCM IV");
         byte[] encrypted = cipher.doFinal(plain);
         ByteBuffer out = ByteBuffer.allocate(1 + iv.length + encrypted.length);
         out.put((byte) iv.length).put(iv).put(encrypted);
