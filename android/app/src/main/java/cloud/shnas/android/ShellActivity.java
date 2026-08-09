@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.database.Cursor;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -14,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
@@ -47,6 +49,7 @@ import java.util.List;
 public final class ShellActivity extends Activity {
     private static final String HOME = "https://shnas.cloud/";
     private static final int PICK_FILES = 0x5341;
+    private static final int PICK_FOLDER = 0x5342;
     private final Object pickedLock = new Object();
     private final ArrayList<Uri> pickedUris = new ArrayList<>();
     private WebView web;
@@ -55,6 +58,10 @@ public final class ShellActivity extends Activity {
     private volatile String browserCookies = "";
     private volatile String preparedVaultId = "";
     private volatile String preparedVaultKey = "";
+    private volatile String pendingFolderContext = "";
+    private volatile boolean pendingFolderVault;
+    private volatile String pendingFolderVaultId = "";
+    private volatile String pendingFolderVaultKey = "";
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override public void onCreate(Bundle state) {
@@ -179,6 +186,20 @@ public final class ShellActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_FOLDER) {
+            String rawContext = pendingFolderContext;
+            boolean vault = pendingFolderVault;
+            String vaultId = pendingFolderVaultId, vaultKey = pendingFolderVaultKey;
+            pendingFolderContext = ""; pendingFolderVault = false; pendingFolderVaultId = ""; pendingFolderVaultKey = "";
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (SecurityException ignored) { }
+                new Thread(() -> enqueueFolderTree(tree, rawContext, vault, vaultId, vaultKey), "shnas-folder-scan").start();
+            }
+            return;
+        }
         if (requestCode != PICK_FILES || fileCallback == null) return;
         if (resultCode == RESULT_OK && data != null) {
             persistReadPermissions(data);
@@ -223,6 +244,87 @@ public final class ShellActivity extends Activity {
                 catch (SecurityException ignored) { }
             }
         }
+    }
+
+    private static final class TreeFile {
+        final Uri uri; final String relative;
+        TreeFile(Uri uri, String relative) { this.uri = uri; this.relative = relative; }
+    }
+
+    private String documentName(Uri documentUri) {
+        String[] projection = {DocumentsContract.Document.COLUMN_DISPLAY_NAME};
+        try (Cursor c = getContentResolver().query(documentUri, projection, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (Exception ignored) { }
+        return "folder";
+    }
+
+    private List<TreeFile> scanTree(Uri treeUri) throws Exception {
+        String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri root = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId);
+        String rootName = documentName(root);
+        ArrayList<TreeFile> out = new ArrayList<>();
+        scanTreeChildren(treeUri, rootId, rootName + "/", out, 0);
+        return out;
+    }
+
+    private void scanTreeChildren(Uri treeUri, String parentId, String prefix, ArrayList<TreeFile> out, int depth) throws Exception {
+        if (depth > 128) throw new IllegalStateException("폴더 깊이가 너무 큽니다.");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+        String[] projection = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor c = getContentResolver().query(children, projection, null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
+                if (id == null || name == null || name.isEmpty()) continue;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    scanTreeChildren(treeUri, id, prefix + name + "/", out, depth + 1);
+                    continue;
+                }
+                Uri uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                out.add(new TreeFile(uri, prefix + name));
+                if (out.size() > 100_000) throw new IllegalStateException("폴더의 파일이 너무 많습니다.");
+            }
+        }
+    }
+
+    private void enqueueFolderTree(Uri tree, String rawContext, boolean vault, String vaultId, String sealedVaultKey) {
+        int added = 0; String error = "";
+        try {
+            JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            List<TreeFile> files = scanTree(tree);
+            if (files.isEmpty()) throw new IllegalStateException("선택한 폴더가 비어 있습니다.");
+            UploadDb db = ShnasApp.from(this).uploads();
+            String scope = context.optString("scope", "home"), basePath = context.optString("path", "");
+            long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
+            for (TreeFile entry : files) {
+                FileSource.Meta meta = FileSource.meta(this, entry.uri);
+                if (meta.size < 0) continue;
+                if (vault) {
+                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException("보안 폴더 키가 없습니다.");
+                    db.insertVault(entry.uri.toString(), entry.relative, meta.mime, meta.size, meta.modified, vaultId, sealedVaultKey);
+                } else {
+                    String remotePath = FolderUploadPath.parent(basePath, entry.relative);
+                    String leaf = FolderUploadPath.leaf(entry.relative);
+                    db.insertNormal(entry.uri.toString(), leaf, meta.mime, meta.size, meta.modified, scope, remotePath, retain);
+                }
+                added++;
+            }
+        } catch (Exception e) { error = e.getMessage() == null ? "폴더를 읽을 수 없습니다." : e.getMessage(); }
+        final int count = added; final String message = error;
+        runOnUiThread(() -> {
+            if (count > 0) {
+                UploadScheduler.scheduleFromForeground(this);
+                if (web != null) web.evaluateJavascript("window.__shnasSyncNativeUploads?.()", null);
+                Toast.makeText(this, count + "개 파일을 백그라운드 업로드에 추가했습니다.", Toast.LENGTH_SHORT).show();
+            } else if (!message.isEmpty()) {
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private String safeCookies() {
@@ -286,10 +388,33 @@ public final class ShellActivity extends Activity {
                     row.put("size", job.size); row.put("done", job.doneBytes); row.put("state", job.state);
                     row.put("error", job.error == null ? "" : job.error); row.put("updated", job.updated);
                     out.put(row);
-                    if (out.length() >= 50) break;
+                    if (out.length() >= 120) break;
                 }
                 return out.toString();
             } catch (Exception ignored) { return "[]"; }
+        }
+
+        @JavascriptInterface public boolean pickFolder(String rawContext, boolean vault) {
+            if (!trustedPage || rawContext == null || rawContext.isEmpty()) return false;
+            try {
+                JSONObject context = new JSONObject(rawContext);
+                browserCookies = safeCookies();
+                if (!syncBrowserSession(context)) return false;
+                if (vault && (preparedVaultId.isEmpty() || preparedVaultKey.isEmpty())) return false;
+                pendingFolderContext = rawContext; pendingFolderVault = vault;
+                pendingFolderVaultId = vault ? preparedVaultId : "";
+                pendingFolderVaultKey = vault ? preparedVaultKey : "";
+                runOnUiThread(() -> {
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                    try { startActivityForResult(picker, PICK_FOLDER); }
+                    catch (ActivityNotFoundException e) {
+                        pendingFolderContext = ""; pendingFolderVault = false; pendingFolderVaultId = ""; pendingFolderVaultKey = "";
+                        Toast.makeText(ShellActivity.this, "폴더 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return true;
+            } catch (Exception ignored) { return false; }
         }
 
         @JavascriptInterface public int enqueueNormal(String rawContext) {
@@ -402,34 +527,65 @@ public final class ShellActivity extends Activity {
               }).catch(()=>{});
             } catch (_) {}
           };
+          const inNativeVault = input => input?.id === 'vaultFileInput' || input?.id === 'vaultFolderInput'
+            || (typeof vaultBrowsePath === 'function' && !!vaultBrowsePath());
+          const prepareNativeVault = async () => {
+            try {
+              if (!(typeof vaultKey !== 'undefined' && vaultKey && typeof vaultMeta === 'object' && vaultMeta?.id)) return false;
+              const raw=await crypto.subtle.exportKey('raw',vaultKey);
+              return !!ShNASAndroid.prepareVault(String(vaultMeta.id),b64(raw));
+            } catch (_) { return false; }
+          };
+          const nativeFolderUpload = async forceVault => {
+            const ctx=context(); if(ctx.guest) return false;
+            const useVault=!!forceVault || (typeof vaultBrowsePath==='function' && !!vaultBrowsePath());
+            prepareTransport();
+            if(useVault && !(await prepareNativeVault())) return false;
+            try{return !!ShNASAndroid.pickFolder(JSON.stringify(ctx),useVault)}catch(_){return false}
+          };
+          if(typeof openFolderUploadChooser==='function'){
+            const webFolderUploadChooser=openFolderUploadChooser;
+            openFolderUploadChooser=async function(forceVault=false){
+              try{if(await nativeFolderUpload(forceVault)){try{closeRowMenu()}catch(_){};return}}catch(_){}
+              return webFolderUploadChooser(forceVault);
+            };
+          }
           document.addEventListener('click', event => {
             const input = event.target;
             if (!(input instanceof HTMLInputElement) || input.type !== 'file') return;
+            if (['folderInput','vaultFolderInput'].includes(input.id)) {
+              event.preventDefault(); event.stopImmediatePropagation();
+              nativeFolderUpload(input.id === 'vaultFolderInput').then(ok=>{if(!ok)try{toast('폴더 선택기를 열 수 없습니다.',true)}catch(_){}});
+              return;
+            }
             if (!['fileInput','mediaInput','vaultFileInput'].includes(input.id)) return;
             prepareTransport();
-            if (input.id === 'vaultFileInput') {
-              try {
-                if (typeof vaultKey !== 'undefined' && vaultKey && vaultKey.extractable && typeof vaultMeta === 'object' && vaultMeta?.id) {
-                  crypto.subtle.exportKey('raw', vaultKey).then(raw => ShNASAndroid.prepareVault(String(vaultMeta.id), b64(raw))).catch(()=>{});
-                }
-              } catch (_) {}
-            }
+            if (inNativeVault(input)) prepareNativeVault();
           }, true);
-          document.addEventListener('change', event => {
+          document.addEventListener('change', async event => {
             const input = event.target;
             if (!(input instanceof HTMLInputElement) || input.type !== 'file' || !input.files?.length) return;
             if (!['fileInput','mediaInput','vaultFileInput'].includes(input.id)) return;
             const ctx = context();
             if (ctx.guest) return;
+            const useVault=inNativeVault(input);
+            // Keep the web handler from starting a second upload while the
+            // Android bridge prepares the Vault key and queues the selected URI.
+            event.preventDefault(); event.stopImmediatePropagation();
+            if (useVault && !(await prepareNativeVault())) {
+              try { toast('보안 폴더 키를 Android 업로드에 전달하지 못했습니다.',true); } catch (_) {}
+              return;
+            }
             let count = 0;
             try {
-              count = input.id === 'vaultFileInput'
+              count = useVault
                 ? Number(ShNASAndroid.enqueueVault(JSON.stringify(ctx)))
                 : Number(ShNASAndroid.enqueueNormal(JSON.stringify(ctx)));
             } catch (_) { count = 0; }
-            if (!(count > 0)) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
+            if (!(count > 0)) {
+              try { toast('Android 업로드 큐에 파일을 추가하지 못했습니다.',true); } catch (_) {}
+              return;
+            }
             input.value = '';
             try { toast(`${count}개 파일을 Android 백그라운드 업로드에 추가했습니다.`); } catch (_) {}
           }, true);
