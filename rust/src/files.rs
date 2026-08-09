@@ -64,11 +64,16 @@ pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str
     Ok((resolved,name))
 }
 
-pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,download:bool)->Result<Response>{
-    let(resolved,name)=transfer_target(config,user,scope,raw_path)?;
-    let relative=resolved.strip_prefix(fs::canonicalize(&config.root)?)?;
+pub fn accel_resolved_response(config:&Config,resolved:&Path,name:&str,download:bool)->Result<Response>{
+    let canonical_root=fs::canonicalize(&config.root)?;let resolved=fs::canonicalize(resolved)?;
+    if resolved!=canonical_root&&!resolved.starts_with(&canonical_root){bail!("path-outside-root")};
+    let relative=resolved.strip_prefix(&canonical_root)?;
     let rel=relative.components().map(|c|utf8_percent_encode(&c.as_os_str().to_string_lossy(),URL_QUOTE_SET).to_string()).collect::<Vec<_>>().join("/");
-    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(&name,URL_QUOTE_SET).to_string();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(&name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
+    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
+}
+
+pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,download:bool)->Result<Response>{
+    let(resolved,name)=transfer_target(config,user,scope,raw_path)?;accel_resolved_response(config,&resolved,&name,download)
 }
 
 pub fn capabilities_me(config:&Config,user:&SessionUser)->Result<Value>{
