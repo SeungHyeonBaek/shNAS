@@ -22,7 +22,8 @@
         <activity android:name=".UploadQueueActivity" android:exported="false" />
         <activity android:name=".VaultActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="false" />
-        <activity android:name=".LoginActivity" android:exported="true">
+        <activity android:name=".LoginActivity" android:exported="false" />
+        <activity android:name=".ShellActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

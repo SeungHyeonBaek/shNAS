@@ -12,11 +12,11 @@ import java.util.UUID;
 
 public final class UploadDb extends SQLiteOpenHelper {
     private static final String DB_NAME = "uploads.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final class Job {
         public String id, uri, name, mime, kind, scope, path, vaultId, vaultKey, remoteId, remoteUrl, state, error;
-        public long size, modified, partSize, doneBytes, created, updated;
+        public long size, modified, partSize, doneBytes, created, updated, retainSeconds;
         public int attempts;
         public long remaining() { return Math.max(0, size - doneBytes); }
         public int percent() { return size <= 0 ? 100 : (int) Math.min(100, doneBytes * 100 / size); }
@@ -44,30 +44,38 @@ public final class UploadDb extends SQLiteOpenHelper {
                 "state TEXT NOT NULL," +
                 "error TEXT NOT NULL DEFAULT ''," +
                 "attempts INTEGER NOT NULL DEFAULT 0," +
+                "retain_seconds INTEGER NOT NULL DEFAULT 0," +
                 "created INTEGER NOT NULL," +
                 "updated INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX uploads_state_idx ON uploads(state,created)");
         db.execSQL("CREATE INDEX uploads_kind_state_idx ON uploads(kind,state,created)");
     }
 
-    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) { throw new IllegalStateException("unsupported upload DB upgrade"); }
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion == 1 && newVersion >= 2) { db.execSQL("ALTER TABLE uploads ADD COLUMN retain_seconds INTEGER NOT NULL DEFAULT 0"); return; }
+        throw new IllegalStateException("unsupported upload DB upgrade");
+    }
 
     public synchronized String insertNormal(String uri, String name, String mime, long size, long modified, String scope, String path) {
-        return insert(uri, name, mime, size, modified, "normal", scope, path, "", "");
+        return insertNormal(uri, name, mime, size, modified, scope, path, 0);
+    }
+
+    public synchronized String insertNormal(String uri, String name, String mime, long size, long modified, String scope, String path, long retainSeconds) {
+        return insert(uri, name, mime, size, modified, "normal", scope, path, "", "", retainSeconds);
     }
 
     public synchronized String insertVault(String uri, String name, String mime, long size, long modified, String vaultId, String sealedVaultKey) {
-        return insert(uri, name, mime, size, modified, "vault", "vault", "", vaultId, sealedVaultKey);
+        return insert(uri, name, mime, size, modified, "vault", "vault", "", vaultId, sealedVaultKey, 0);
     }
 
-    private String insert(String uri, String name, String mime, long size, long modified, String kind, String scope, String path, String vaultId, String vaultKey) {
+    private String insert(String uri, String name, String mime, long size, long modified, String kind, String scope, String path, String vaultId, String vaultKey, long retainSeconds) {
         long now = System.currentTimeMillis();
         String id = UUID.randomUUID().toString();
         ContentValues v = new ContentValues();
         v.put("id", id); v.put("uri", uri); v.put("name", name); v.put("mime", mime == null ? "" : mime);
         v.put("kind", kind); v.put("scope", scope); v.put("path", path == null ? "" : path); v.put("vault_id", vaultId == null ? "" : vaultId);
         v.put("vault_key", vaultKey == null ? "" : vaultKey); v.put("size", Math.max(0, size)); v.put("modified", Math.max(0, modified));
-        v.put("state", "queued"); v.put("created", now); v.put("updated", now);
+        v.put("state", "queued"); v.put("retain_seconds", Math.max(0, retainSeconds)); v.put("created", now); v.put("updated", now);
         getWritableDatabase().insertOrThrow("uploads", null, v);
         return id;
     }
@@ -93,7 +101,7 @@ public final class UploadDb extends SQLiteOpenHelper {
         Job j = new Job();
         j.id = s(c,"id"); j.uri=s(c,"uri"); j.name=s(c,"name"); j.mime=s(c,"mime"); j.kind=s(c,"kind"); j.scope=s(c,"scope"); j.path=s(c,"path");
         j.vaultId=s(c,"vault_id"); j.vaultKey=s(c,"vault_key"); j.remoteId=s(c,"remote_id"); j.remoteUrl=s(c,"remote_url"); j.state=s(c,"state"); j.error=s(c,"error");
-        j.size=l(c,"size"); j.modified=l(c,"modified"); j.partSize=l(c,"part_size"); j.doneBytes=l(c,"done_bytes"); j.created=l(c,"created"); j.updated=l(c,"updated"); j.attempts=i(c,"attempts");
+        j.size=l(c,"size"); j.modified=l(c,"modified"); j.partSize=l(c,"part_size"); j.doneBytes=l(c,"done_bytes"); j.created=l(c,"created"); j.updated=l(c,"updated"); j.retainSeconds=l(c,"retain_seconds"); j.attempts=i(c,"attempts");
         return j;
     }
     private static String s(Cursor c,String n){return c.getString(c.getColumnIndexOrThrow(n));}

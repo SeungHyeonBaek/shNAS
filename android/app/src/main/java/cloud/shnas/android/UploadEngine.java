@@ -89,6 +89,7 @@ public final class UploadEngine {
             JSONObject body = new JSONObject();
             body.put("v",1); body.put("scope",job.scope); body.put("path",job.path); body.put("name",job.name);
             body.put("total_bytes",job.size); body.put("idempotency_key",job.id); body.put("part_size",NORMAL_PART);
+            if ("shared".equals(job.scope) && job.retainSeconds >= 60) body.put("retain_seconds", job.retainSeconds);
             JSONObject created = retryJson(() -> api.uploadPostJson("/api/v2/uploads/resumable", body), job, "업로드 세션 생성");
             remoteId = created.getString("id"); remoteUrl = created.getString("upload_url");
             db.setRemote(job.id, remoteId, remoteUrl, NORMAL_PART); job.remoteId=remoteId; job.remoteUrl=remoteUrl;
