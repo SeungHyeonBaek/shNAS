@@ -200,7 +200,7 @@ async fn download_ticket_create(State(state):State<AppState>,headers:HeaderMap,J
     auth::v2_ok(json!({"v":1,"url":format!("/d/d1.{encoded}.{signature}"),"expires":exp}))
 }
 
-async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPath<String>,method:Method)->Response{
+async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPath<String>,headers:HeaderMap,method:Method)->Response{
     let parts=token.split('.').collect::<Vec<_>>();if parts.len()!=3||parts[0]!="d1"{return invalid_download_ticket()}
     let mut signed=b"shnas/download-ticket/v1\0".to_vec();signed.extend_from_slice(parts[1].as_bytes());let expected=URL_SAFE_NO_PAD.encode(security::hmac_sha256(state.config.secret.as_ref().as_slice(),&signed));
     if !bool::from(expected.as_bytes().ct_eq(parts[2].as_bytes())){return invalid_download_ticket()}
@@ -208,6 +208,8 @@ async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPa
     let now=auth::now();if claims.v!=1||claims.exp<=now||claims.exp>now+180||claims.rel.is_empty()||claims.name.is_empty(){return invalid_download_ticket()}
     let target=match paths::safe_path(&state.config.root,&claims.rel){Ok(value)=>value,Err(_)=>return invalid_download_ticket()};let meta=match fs::symlink_metadata(&target){Ok(value) if value.is_file()&&!value.file_type().is_symlink()=>value,_=>return invalid_download_ticket()};
     if meta.dev()!=claims.dev||meta.ino()!=claims.ino||meta.len()!=claims.size||meta.mtime()!=claims.mtime||meta.mtime_nsec()!=claims.mtime_ns||target.file_name().and_then(|v|v.to_str())!=Some(claims.name.as_str()){return invalid_download_ticket()}
+    let direct=std::env::var("NAS_DIRECT_DOWNLOAD").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
+    if direct{let mime=files::mime_for(&claims.name);return attachment(private_file(&target,&claims.name,&headers,&method,Some(&mime)).await,&claims.name)}
     match files::accel_resolved_response(&state.config,&target,&claims.name,true){Ok(response)=>response,Err(_)=>invalid_download_ticket()}
 }
 
