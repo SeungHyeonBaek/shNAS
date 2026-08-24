@@ -1,0 +1,15 @@
+[Unit]
+Description=Sync shNAS dedicated rclone config
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+Environment=SHNAS_RCLONE_SOURCE=/home/ubuntu/my/shNAS/secrets/rclone.conf
+ExecStart=/home/ubuntu/my/shNAS/scripts/sync_rclone_config.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/my/shNAS/data/.shnas-rclone
+RestrictAddressFamilies=AF_UNIX

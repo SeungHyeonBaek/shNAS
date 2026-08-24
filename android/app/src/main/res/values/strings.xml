@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">shNAS</string>
     <string name="upload_channel">shNAS 업로드</string>
+    <string name="asset_statements" translatable="false">[{&quot;include&quot;:&quot;https://shnas.cloud/.well-known/assetlinks.json&quot;}]</string>
 </resources>

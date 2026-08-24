@@ -19,6 +19,8 @@ public final class ShnasApp extends Application {
         apiClient = new ApiClient(this, sessionStore, secureStore);
         uploadDb = new UploadDb(this);
         uploadDb.recoverInterrupted();
+        UploadScheduler.reconcileRemoteCleanup(this);
+        AutoBackupScheduler.reconcile(this);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(
                     UPLOAD_CHANNEL_ID, getString(R.string.upload_channel), NotificationManager.IMPORTANCE_LOW);

@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "cloud.shnas.android.debug",
+      "sha256_cert_fingerprints": [
+        "D5:A0:2A:3A:C3:5F:31:26:F3:6E:9C:48:0C:47:43:E8:AF:75:FD:31:4F:9B:FB:82:74:35:7E:77:73:7B:26:0E"
+      ]
+    }
+  }
+]

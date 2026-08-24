@@ -81,6 +81,16 @@ impl ComposeAdapter {
     }
 }
 
+pub fn set_ungated_read_only(enabled:bool)->Result<Value>{
+    let adapter=ComposeAdapter::new()?;let ids=adapter.inventory()?;let samba=ids.get("samba").context("maintenance-writer-inventory:samba")?;
+    let before=adapter.running(samba)?;
+    if enabled&&before{if !adapter.compose(&["stop","samba"])?.status.success(){bail!("maintenance-samba-stop-failed")}}
+    if !enabled&&!before{if !adapter.compose(&["start","samba"])?.status.success(){bail!("maintenance-samba-start-failed")}}
+    let current=adapter.inventory()?;if current!=ids{bail!("maintenance-writer-inventory:changed")}
+    let after=adapter.running(samba)?;if enabled&&after{bail!("maintenance-samba-live")}if !enabled&&!after{bail!("maintenance-samba-not-running")}
+    Ok(json!({"v":1,"service":"samba","read_only":enabled,"was_running":before,"running":after}))
+}
+
 pub struct Guard { adapter:Option<ComposeAdapter>, file:File, path:PathBuf, proof:Value, ttl:i64, released:bool }
 impl Guard {
     pub fn acquire(root:&Path,owner:&str)->Result<Self>{
@@ -105,6 +115,7 @@ impl Guard {
         if let Some(adapter)=self.adapter.as_ref(){adapter.assert_quiescent()?}Ok(())
     }
     pub fn renew(&mut self)->Result<()> { let n=now();let expires=self.proof["expires"].as_i64().unwrap_or(0);if self.ttl>10&&n<expires-self.ttl/3{return Ok(())}self.assert_proof()?;self.proof["expires"]=json!(n+self.ttl);self.write_proof() }
+    pub fn leave_quiesced(mut self)->Result<Value>{self.assert_proof()?;let proof=self.proof.clone();self.adapter.take();let _=unsafe{libc::flock(self.file.as_raw_fd(),libc::LOCK_UN)};self.released=true;Ok(proof)}
     pub fn release(&mut self)->Result<()> { if self.released{return Ok(())}let _=unsafe{libc::flock(self.file.as_raw_fd(),libc::LOCK_UN)};self.released=true;if let Some(adapter)=self.adapter.as_mut(){adapter.start()?}Ok(()) }
 }
 impl Drop for Guard { fn drop(&mut self){let _=self.release();} }

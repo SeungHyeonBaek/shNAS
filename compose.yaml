@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260819-r121-backup-progress
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -26,9 +26,21 @@ services:
       NAS_DAV_PROXY_URL: ${NAS_DAV_PROXY_URL:-http://webdav:8081}
       NAS_OFFICE_JWT_SECRET: ${NAS_OFFICE_JWT_SECRET:?set NAS_OFFICE_JWT_SECRET in .env}
       NAS_PDF_ENGINE_URL: http://pdf-engine:8080
+      NAS_RESOURCE_LIMIT_DIR: /data/.resource-limits
+      NAS_RESOURCE_PDF_BASE_BYTES: ${NAS_RESOURCE_PDF_BASE_BYTES:-1342177280}
+      NAS_RESOURCE_PDF_MEDIUM_BYTES: ${NAS_RESOURCE_PDF_MEDIUM_BYTES:-2147483648}
+      NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
+      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-805306368}
+      NAS_RESOURCE_OFFICE_MEDIUM_BYTES: ${NAS_RESOURCE_OFFICE_MEDIUM_BYTES:-2147483648}
+      NAS_RESOURCE_OFFICE_MAX_BYTES: ${NAS_RESOURCE_OFFICE_MAX_BYTES:-12884901888}
+      NAS_RESOURCE_APPLY_WAIT_MS: ${NAS_RESOURCE_APPLY_WAIT_MS:-4500}
+      NAS_RESOURCE_CONCURRENT_EXTRA_BYTES: ${NAS_RESOURCE_CONCURRENT_EXTRA_BYTES:-268435456}
       NAS_TOTP_KEYRING: ${NAS_TOTP_KEYRING:?set NAS_TOTP_KEYRING in .env}
       NAS_TOTP_ACTIVE_KEY_VERSION: ${NAS_TOTP_ACTIVE_KEY_VERSION:-1}
       NAS_DEVICE_TRUST_TTL: ${NAS_DEVICE_TRUST_TTL:-7776000}
+      NAS_PASSKEY_RP_ID: ${NAS_PASSKEY_RP_ID:-shnas.cloud}
+      NAS_PASSKEY_ORIGIN: ${NAS_PASSKEY_ORIGIN:-https://shnas.cloud}
+      NAS_PASSKEY_ANDROID_ORIGINS: ${NAS_PASSKEY_ANDROID_ORIGINS:-android:apk-key-hash:1aAqOsNfMSbzbpxIDEdD6K91_TFPm_uCdDV-d3N7Jg4}
       NAS_SMART_ALLOWLIST: ${NAS_SMART_ALLOWLIST:-}
       NAS_MAX_UPLOAD: ${NAS_MAX_UPLOAD:-10737418240}
       NAS_UPLOAD_PUBLIC_BASE: ${NAS_UPLOAD_PUBLIC_BASE:-}
@@ -39,16 +51,22 @@ services:
       NAS_USER: ${NAS_USER:-admin}
       NAS_PASSWORD: ${NAS_PASSWORD:-}
       NAS_BOOTSTRAP_TOKEN: ${NAS_BOOTSTRAP_TOKEN:-}
+      NAS_RCLONE_BIN: /usr/bin/rclone
+      NAS_RCLONE_CONFIG: /run/shnas-rclone/rclone.conf
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 5s
+    read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:ro
     networks:
       - default
       - document-engine
@@ -81,7 +99,7 @@ services:
       - /tmp:rw,nosuid,size=768m
 
   office:
-    image: onlyoffice/documentserver:latest
+    image: onlyoffice/documentserver@sha256:3ab6ebc7c605e5a32b7ae3ff19daed4925090245acc8100ce2230bd766c88212
     container_name: shnas-office
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/shnas-office-entrypoint.sh"]
@@ -150,11 +168,14 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260814-r104-passkey
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
     restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
     command: ["shnas", "webdav"]
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
@@ -164,13 +185,16 @@ services:
       NAS_DAV_TRUSTED_PROXIES: ${NAS_DAV_TRUSTED_PROXIES:?set to nginx proxy CIDR}
     expose:
       - "8081"
+    read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # No host port: a TLS-terminating nginx on this private Compose network owns ingress.
   worker:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260814-r104-passkey
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -196,7 +220,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260814-r104-passkey
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -220,9 +244,9 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260819-r121-backup-progress
     container_name: shnas-maintenance-controller
-    profiles: ["maintenance"]
+    restart: unless-stopped
     command: ["shnas", "maintenance"]
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
@@ -230,29 +254,52 @@ services:
       NAS_COMPOSE_FILE: /app/compose.yaml
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?set explicit outer Compose project name}
       NAS_MAINTENANCE_AUTHORITY: /run/shnas-maintenance
+      NAS_RESOURCE_LIMIT_DIR: /data/.resource-limits
+      NAS_RESOURCE_PDF_CONTAINER: shnas-pdf-engine
+      NAS_RESOURCE_OFFICE_CONTAINER: shnas-office
+      NAS_RESOURCE_PDF_BASE_BYTES: ${NAS_RESOURCE_PDF_BASE_BYTES:-1342177280}
+      NAS_RESOURCE_PDF_MEDIUM_BYTES: ${NAS_RESOURCE_PDF_MEDIUM_BYTES:-2147483648}
+      NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
+      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-805306368}
+      NAS_RESOURCE_OFFICE_MEDIUM_BYTES: ${NAS_RESOURCE_OFFICE_MEDIUM_BYTES:-2147483648}
+      NAS_RESOURCE_OFFICE_MAX_BYTES: ${NAS_RESOURCE_OFFICE_MAX_BYTES:-12884901888}
+      NAS_RESOURCE_IDLE_SECONDS: ${NAS_RESOURCE_IDLE_SECONDS:-300}
+      NAS_RESOURCE_HOST_RESERVE_BYTES: ${NAS_RESOURCE_HOST_RESERVE_BYTES:-0}
+      NAS_RESOURCE_CONCURRENT_EXTRA_BYTES: ${NAS_RESOURCE_CONCURRENT_EXTRA_BYTES:-268435456}
+      NAS_RESOURCE_PRESSURE_PERCENT: ${NAS_RESOURCE_PRESSURE_PERCENT:-82}
+      NAS_RESOURCE_PRESSURE_STEP_BYTES: ${NAS_RESOURCE_PRESSURE_STEP_BYTES:-536870912}
       NAS_BACKUP_KEK_ENV: ${NAS_BACKUP_KEK_ENV:-NAS_BACKUP_KEK}
       NAS_BACKUP_KEYRING_ENV: ${NAS_BACKUP_KEYRING_ENV:-NAS_BACKUP_KEYRING}
       NAS_BACKUP_KEY_VERSION: ${NAS_BACKUP_KEY_VERSION:-1}
       NAS_BACKUP_KEK: ${NAS_BACKUP_KEK:?set base64 KEK in .env}
       NAS_BACKUP_KEYRING: ${NAS_BACKUP_KEYRING:?set base64 keyring JSON in .env}
+      NAS_RCLONE_BIN: /usr/bin/rclone
+      NAS_RCLONE_CONFIG: /run/shnas-rclone/rclone.conf
+      RCLONE_TPSLIMIT: "2"
+      RCLONE_TPSLIMIT_BURST: "1"
+      RCLONE_DRIVE_PACER_MIN_SLEEP: "500ms"
+      RCLONE_DRIVE_PACER_BURST: "1"
+      NAS_RCLONE_MIN_INTERVAL_MS: "500"
+      NAS_BACKUP_BATCH_DIR: /data/.backup-batches
     user: "0:0"
     read_only: true
     cap_drop: ["ALL"]
     # The controller runs as uid 0 but normal data is uid 1000 and mode 0700.
-    # Keep every capability dropped except DAC/FOWNER access needed to fence,
-    # secure the SQLite files, snapshot, and restore; Docker stays isolated here.
-    cap_add: ["DAC_OVERRIDE", "FOWNER"]
+    # Keep every capability dropped except DAC/FOWNER plus CHOWN needed to preserve
+    # snapshot artifact ownership across the root controller and uid-1000 web; Docker stays isolated here.
+    cap_add: ["DAC_OVERRIDE", "FOWNER", "CHOWN"]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
+      - /tmp:rw,noexec,nosuid,size=96m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:rw
       - ./compose.yaml:/app/compose.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
   media-worker:
-    image: shnas-rust:downloadticketfix-9366a29
+    image: shnas-rust:all-features-20260814-r104-passkey
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
@@ -280,7 +327,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.media-artifacts:/data/.media-artifacts:rw
     # A host root-owned SMART timer may only submit normalized allowlisted observations.
   samba:
-    image: ghcr.io/servercontainers/samba@sha256:d0b1f9121df0a1fe6b0096bc86440237339f6e2ab9c10a152f80f65c9b033cdc
+    image: shnas-samba:shared-admin-r1
     labels:
       com.shnas.writer: "true"
     hostname: SHNAS
@@ -290,8 +337,16 @@ services:
     environment:
       SAMBA_CONF_WORKGROUP: "WORKGROUP"
       SAMBA_CONF_SERVER_STRING: "SHNAS Personal Cloud"
-      SAMBA_VOLUME_CONFIG_shared: "[shared]; path=/shares/shared; valid users = @shnas; guest ok = no; read only = no; browseable = yes; force group = shnas; create mask = 0660; directory mask = 2770; hide dot files = yes; veto files = /.shnas.db*/.trash/.versions/; follow symlinks = no; wide links = no"
-      SAMBA_VOLUME_CONFIG_homes: "[homes]; path = %H; valid users = %S; guest ok = no; browseable = no; read only = no; force group = shnas; create mask = 0660; directory mask = 0770; follow symlinks = no; wide links = no"
+      NETBIOS_DISABLE: "1"
+      SAMBA_GLOBAL_CONFIG_interfaces: "127.0.0.1 100.66.221.54/32"
+      SAMBA_GLOBAL_CONFIG_bind_SPACE_interfaces_SPACE_only: "yes"
+      SAMBA_GLOBAL_CONFIG_server_SPACE_min_SPACE_protocol: "SMB2_10"
+      ACCOUNT_shnasadmin: ${NAS_SMB_PASSWORD:?set NAS_SMB_PASSWORD in .env}
+      GROUPS_shnasadmin: "shnas"
+      # SMB is intentionally limited to the shared area. shNAS home isolation is app-level/UUID-based,
+      # so exporting Samba homes would not preserve the same authorization boundary.
+      # Auth runs as shnasadmin, while filesystem I/O is forced to UID/GID 1000 to match shNAS web storage.
+      SAMBA_VOLUME_CONFIG_shared: "[shared]; path=/shares/shared; valid users = shnasadmin; guest ok = no; read only = no; browseable = yes; force user = shnasfs; force group = shnas; create mask = 0660; directory mask = 2770; hide dot files = yes; veto files = /.shnas.db*/.trash/.versions/; follow symlinks = no; wide links = no"
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/shares
       - samba-state:/var/lib/samba

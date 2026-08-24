@@ -1,0 +1,4 @@
+FROM ghcr.io/servercontainers/samba@sha256:d0b1f9121df0a1fe6b0096bc86440237339f6e2ab9c10a152f80f65c9b033cdc
+USER root
+RUN addgroup -g 1000 shnas \
+ && adduser -D -H -u 1000 -G shnas -s /bin/false shnasfs

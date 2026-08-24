@@ -119,6 +119,13 @@ CREATE INDEX encrypted_vault_items_owner_idx ON encrypted_vault_items(user_id,st
 
 CREATE INDEX encrypted_vault_items_vault_idx ON encrypted_vault_items(vault_id,state,created);
 
+-- Secure-folder pages are ordered by the latest metadata update. Keep the
+-- tenant and vault columns in the same index so a paged listing does not scan
+-- the whole vault and sort it in a temporary B-tree.
+CREATE INDEX encrypted_vault_items_listing_idx ON encrypted_vault_items(user_id,vault_id,state,updated DESC,id DESC);
+
+CREATE INDEX encrypted_vault_items_owner_updated_idx ON encrypted_vault_items(user_id,state,updated DESC,id DESC);
+
 CREATE INDEX file_metadata_owner_scope_path_idx ON file_metadata(owner_id,scope,path);
 
 CREATE INDEX folder_grants_subject_idx ON folder_grants(subject_kind,subject_id);
@@ -142,6 +149,9 @@ CREATE INDEX quota_reservations_user_idx ON quota_reservations(user_id);
 CREATE INDEX restore_requests_state_idx ON restore_requests(state,created);
 
 CREATE INDEX sessions_user_idx ON sessions(user_id);
+
+CREATE UNIQUE INDEX sessions_active_device_idx ON sessions(user_id,device_id)
+WHERE revoked=0 AND device_id IS NOT NULL AND device_id<>'';
 
 CREATE INDEX share_transfers_lease_idx ON share_transfers(state,lease_expires);
 

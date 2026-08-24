@@ -1,4 +1,4 @@
-ARG STIRLING_IMAGE=docker.stirlingpdf.com/stirlingtools/stirling-pdf:2.10.1
+ARG STIRLING_IMAGE=ghcr.io/stirling-tools/stirling-pdf@sha256:950c596db26e0764f642def2fd4f9ee904ff2ac16d83fe621ff731b771d9b385
 FROM ${STIRLING_IMAGE}
 
 # The upstream full image includes OCRmyPDF but not Korean or Japanese data.

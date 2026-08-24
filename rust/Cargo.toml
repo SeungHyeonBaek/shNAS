@@ -48,6 +48,7 @@ url = "2"
 urlencoding = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 walkdir = "2"
+webauthn-rs = "=0.5.5"
 dashmap = "6"
 data-encoding = "2"
 sha1 = "0.10"

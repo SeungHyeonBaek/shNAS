@@ -3,6 +3,7 @@ package cloud.shnas.android;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -14,10 +15,13 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.util.Base64;
+import android.util.Log;
 import android.webkit.CookieManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -32,12 +36,33 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.credentials.CreateCredentialResponse;
+import androidx.credentials.CreatePublicKeyCredentialRequest;
+import androidx.credentials.CreatePublicKeyCredentialResponse;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.GetPublicKeyCredentialOption;
+import androidx.credentials.PublicKeyCredential;
+import androidx.credentials.exceptions.CreateCredentialException;
+import androidx.credentials.exceptions.GetCredentialException;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.Collections;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Production shNAS web shell + Android OS integrations.
@@ -47,6 +72,7 @@ import java.util.List;
  * persistent queue, preserving UIDT/foreground-service background transfers.
  */
 public final class ShellActivity extends Activity {
+    private static final String TAG = "ShnasShell";
     private static final String HOME = "https://shnas.cloud/";
     private static final int PICK_FILES = 0x5341;
     private static final int PICK_FOLDER = 0x5342;
@@ -62,10 +88,21 @@ public final class ShellActivity extends Activity {
     private volatile boolean pendingFolderVault;
     private volatile String pendingFolderVaultId = "";
     private volatile String pendingFolderVaultKey = "";
+    private volatile String pendingFileContext = "";
+    private volatile boolean pendingFileVault;
+    private volatile String pendingFileVaultId = "";
+    private volatile String pendingFileVaultKey = "";
+    private volatile boolean pendingNativeFilePicker;
+    private volatile int navigationBottomInset;
+    private CredentialManager credentialManager;
+    private CancellationSignal passkeySignal;
+    private final ExecutorService passkeyIo = Executors.newSingleThreadExecutor();
+    private final Executor passkeyMain = command -> runOnUiThread(command);
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        credentialManager = CredentialManager.create(this);
         getWindow().setStatusBarColor(Color.rgb(37, 38, 33));
         getWindow().setNavigationBarColor(Color.rgb(37, 38, 33));
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -78,16 +115,16 @@ public final class ShellActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(safeRoot);
 
-        // Android 15+ enforces edge-to-edge for targetSdk 35+. Keep the web
-        // viewport below the status bar / display cutout instead of letting the
-        // system bar cover the shNAS header. The bottom navigation area is
-        // already fitted on the supported navigation modes, so avoid adding a
-        // second bottom inset.
+        // Keep the normal WebView layout unchanged. Only the video viewer
+        // needs the Android navigation-bar inset; moving the whole page would
+        // incorrectly lift the app's own bottom menu.
         if (Build.VERSION.SDK_INT >= 35) {
             safeRoot.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(
-                        WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+                        WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.navigationBars());
+                navigationBottomInset = safe.bottom;
                 view.setPadding(safe.left, safe.top, safe.right, 0);
+                if (web != null) web.post(this::applyWebNavigationInset);
                 return insets;
             });
             safeRoot.requestApplyInsets();
@@ -96,6 +133,7 @@ public final class ShellActivity extends Activity {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, false);
+        seedNativeSessionCookies(cookies);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -120,6 +158,7 @@ public final class ShellActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view, String url) {
                 trustedPage = trustedUri(Uri.parse(url));
+                applyWebNavigationInset();
                 if (trustedPage) {
                     browserCookies = safeCookies();
                     installBridgeScript();
@@ -136,6 +175,7 @@ public final class ShellActivity extends Activity {
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                Log.d(TAG, "WebView file chooser requested mode=" + (params == null ? -1 : params.getMode()));
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 clearPickedUris();
                 browserCookies = safeCookies();
@@ -154,21 +194,76 @@ public final class ShellActivity extends Activity {
                 try { startActivityForResult(picker, PICK_FILES); }
                 catch (ActivityNotFoundException e) {
                     fileCallback = null;
+                    Log.e(TAG, "WebView file chooser activity not found", e);
                     Toast.makeText(ShellActivity.this, "파일 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
                     return false;
+                }
+                return true;
+            }
+
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                if (message != null) {
+                    Log.d(TAG, "JS " + message.messageLevel() + " " + message.sourceId() + ":" + message.lineNumber() + " " + message.message());
                 }
                 return true;
             }
         });
 
         web.setDownloadListener(new AuthenticatedDownloadListener());
+        boolean refreshedWebCache = refreshWebCacheAfterUpgrade();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 77);
         }
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
-        if (state == null) web.loadUrl(HOME); else web.restoreState(state);
+        if (state == null || refreshedWebCache) web.loadUrl(HOME + "?android_build=" + appVersionCode()); else web.restoreState(state);
+    }
+
+    private long appVersionCode() {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (Exception ignored) { return 0L; }
+    }
+
+    private boolean refreshWebCacheAfterUpgrade() {
+        long build = appVersionCode();
+        long seen = getSharedPreferences("shnas-shell", MODE_PRIVATE).getLong("web-cache-build", -1L);
+        if (seen == build) return false;
+        web.clearCache(true);
+        getSharedPreferences("shnas-shell", MODE_PRIVATE).edit().putLong("web-cache-build", build).apply();
+        Log.i(TAG, "Cleared WebView cache for app build " + build);
+        return true;
+    }
+
+    private void applyWebNavigationInset() {
+        if (web == null) return;
+        String value = Math.max(0, navigationBottomInset) + "px";
+        web.evaluateJavascript("document.documentElement.style.setProperty('--shnas-android-nav-bottom','" + value + "')", null);
+    }
+
+    /**
+     * Native login is kept for recovery/first-run, but the application surface
+     * is the same WebView shell as the browser.  Copy the already authenticated
+     * native cookie jar before the first navigation so a native login does not
+     * land on a second, apparently logged-out product.
+     */
+    private void seedNativeSessionCookies(CookieManager cookies) {
+        try {
+            String header = ShnasApp.from(this).session().cookieHeader();
+            if (header.isEmpty()) return;
+            for (String part : header.split(";")) {
+                String value = part.trim();
+                if (value.isEmpty() || !value.contains("=")) continue;
+                String name = value.substring(0, value.indexOf('='));
+                String flags = name.equals("nas_session") || name.startsWith("nas_device_") ? "; HttpOnly" : "";
+                cookies.setCookie(HOME, value + "; Path=/; Secure; SameSite=Strict" + flags);
+            }
+            if (Build.VERSION.SDK_INT >= 21) cookies.flush();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not seed the WebView session from native storage", e);
+        }
     }
 
     private boolean trustedUri(Uri uri) {
@@ -191,6 +286,7 @@ public final class ShellActivity extends Activity {
             boolean vault = pendingFolderVault;
             String vaultId = pendingFolderVaultId, vaultKey = pendingFolderVaultKey;
             pendingFolderContext = ""; pendingFolderVault = false; pendingFolderVaultId = ""; pendingFolderVaultKey = "";
+            Log.d(TAG, "Folder picker result=" + resultCode + " vault=" + vault + " hasUri=" + (data != null && data.getData() != null));
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 Uri tree = data.getData();
                 try {
@@ -200,7 +296,20 @@ public final class ShellActivity extends Activity {
             }
             return;
         }
+        if (requestCode == PICK_FILES && pendingNativeFilePicker) {
+            String rawContext = pendingFileContext;
+            boolean vault = pendingFileVault;
+            String vaultId = pendingFileVaultId, vaultKey = pendingFileVaultKey;
+            pendingFileContext = ""; pendingFileVault = false; pendingFileVaultId = ""; pendingFileVaultKey = ""; pendingNativeFilePicker = false;
+            Log.d(TAG, "Native file picker result=" + resultCode + " vault=" + vault + " hasData=" + (data != null && (data.getData() != null || data.getClipData() != null)));
+            if (resultCode == RESULT_OK && data != null) {
+                persistReadPermissions(data);
+                new Thread(() -> enqueuePickedFiles(data, rawContext, vault, vaultId, vaultKey), "shnas-file-queue").start();
+            }
+            return;
+        }
         if (requestCode != PICK_FILES || fileCallback == null) return;
+        Log.d(TAG, "WebView file picker result=" + resultCode + " hasData=" + (data != null && (data.getData() != null || data.getClipData() != null)));
         if (resultCode == RESULT_OK && data != null) {
             persistReadPermissions(data);
             rememberPickedUris(data);
@@ -251,6 +360,29 @@ public final class ShellActivity extends Activity {
         TreeFile(Uri uri, String relative) { this.uri = uri; this.relative = relative; }
     }
 
+    private static final class PendingNormalUpload {
+        final Uri uri; final String name, mime, scope, path;
+        final long size, modified, retain;
+        PendingNormalUpload(Uri uri, String name, String mime, long size, long modified, String scope, String path, long retain) {
+            this.uri = uri; this.name = name; this.mime = mime; this.size = size; this.modified = modified;
+            this.scope = scope; this.path = path == null ? "" : path; this.retain = retain;
+        }
+        String key() { return path + String.valueOf((char) 0) + name; }
+        String displayName() { return path.isEmpty() ? name : path + "/" + name; }
+    }
+
+    private static String nativeVaultLogicalName(String value) {
+        String raw = value == null ? "" : value.replace('\\', '/');
+        StringBuilder out = new StringBuilder();
+        for (String part : raw.split("/")) {
+            String clean = part.trim();
+            if (clean.isEmpty() || ".".equals(clean) || "..".equals(clean)) continue;
+            if (out.length() > 0) out.append('/');
+            out.append(clean);
+        }
+        return out.toString();
+    }
+
     private String documentName(Uri documentUri) {
         String[] projection = {DocumentsContract.Document.COLUMN_DISPLAY_NAME};
         try (Cursor c = getContentResolver().query(documentUri, projection, null, null, null)) {
@@ -293,36 +425,290 @@ public final class ShellActivity extends Activity {
     }
 
     private void enqueueFolderTree(Uri tree, String rawContext, boolean vault, String vaultId, String sealedVaultKey) {
-        int added = 0; String error = "";
+        int added = 0, skipped = 0; String error = "";
         try {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            if (!syncBrowserSession(context)) throw new IllegalStateException("웹 로그인 세션을 확인할 수 없습니다. 앱을 다시 열어주세요.");
             List<TreeFile> files = scanTree(tree);
             if (files.isEmpty()) throw new IllegalStateException("선택한 폴더가 비어 있습니다.");
-            UploadDb db = ShnasApp.from(this).uploads();
             String scope = context.optString("scope", "home"), basePath = context.optString("path", "");
             long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
+            ArrayList<PendingNormalUpload> pending = new ArrayList<>();
             for (TreeFile entry : files) {
                 FileSource.Meta meta = FileSource.meta(this, entry.uri);
-                if (meta.size < 0) continue;
+                if (meta.size < 0) { skipped++; continue; }
                 if (vault) {
                     if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException("보안 폴더 키가 없습니다.");
-                    db.insertVault(entry.uri.toString(), entry.relative, meta.mime, meta.size, meta.modified, vaultId, sealedVaultKey);
+                    pending.add(new PendingNormalUpload(entry.uri, nativeVaultLogicalName(entry.relative), meta.mime, meta.size, meta.modified, "vault", "", retain));
                 } else {
                     String remotePath = FolderUploadPath.parent(basePath, entry.relative);
                     String leaf = FolderUploadPath.leaf(entry.relative);
-                    db.insertNormal(entry.uri.toString(), leaf, meta.mime, meta.size, meta.modified, scope, remotePath, retain);
+                    pending.add(new PendingNormalUpload(entry.uri, leaf, meta.mime, meta.size, meta.modified, scope, remotePath, retain));
                 }
-                added++;
+            }
+            if (!pending.isEmpty()) {
+                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "보안 폴더 업로드", vaultId, sealedVaultKey);
+                else resolveNativeConflictsAndEnqueue(pending, skipped, "폴더 업로드");
+                return;
             }
         } catch (Exception e) { error = e.getMessage() == null ? "폴더를 읽을 수 없습니다." : e.getMessage(); }
-        final int count = added; final String message = error;
+        finishNativeQueue("Folder scan", added, skipped, error);
+    }
+
+    private List<Uri> urisFrom(Intent data) {
+        ArrayList<Uri> out = new ArrayList<>();
+        if (data == null) return out;
+        if (data.getData() != null) out.add(data.getData());
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                Uri uri = data.getClipData().getItemAt(i).getUri();
+                if (uri != null && !out.contains(uri)) out.add(uri);
+            }
+        }
+        return out;
+    }
+
+    private void enqueuePickedFiles(Intent data, String rawContext, boolean vault, String vaultId, String sealedVaultKey) {
+        int added = 0, skipped = 0; String error = "";
+        try {
+            JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            if (!syncBrowserSession(context)) throw new IllegalStateException("웹 로그인 세션을 확인할 수 없습니다. 앱을 다시 열어주세요.");
+            List<Uri> uris = urisFrom(data);
+            if (uris.isEmpty()) throw new IllegalStateException("선택된 파일이 없습니다.");
+            String scope = context.optString("scope", "home"), basePath = context.optString("path", "");
+            long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
+            ArrayList<PendingNormalUpload> pending = new ArrayList<>();
+            for (Uri uri : uris) {
+                FileSource.persistReadPermission(this, uri);
+                FileSource.Meta meta = FileSource.meta(this, uri);
+                if (meta.size < 0) { skipped++; continue; }
+                if (vault) {
+                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException("보안 폴더 키가 없습니다.");
+                    pending.add(new PendingNormalUpload(uri, nativeVaultLogicalName(meta.name), meta.mime, meta.size, meta.modified, "vault", "", retain));
+                } else {
+                    pending.add(new PendingNormalUpload(uri, meta.name, meta.mime, meta.size, meta.modified, scope, basePath, retain));
+                }
+            }
+            if (!pending.isEmpty()) {
+                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "보안 파일 업로드", vaultId, sealedVaultKey);
+                else resolveNativeConflictsAndEnqueue(pending, skipped, "파일 업로드");
+                return;
+            }
+        } catch (Exception e) { error = e.getMessage() == null ? "파일을 읽을 수 없습니다." : e.getMessage(); }
+        finishNativeQueue("File queue", added, skipped, error);
+    }
+
+    private JSONObject nativeConflictBody(List<PendingNormalUpload> pending, Set<String> only) throws Exception {
+        if (pending.isEmpty()) throw new IllegalArgumentException("업로드할 파일이 없습니다.");
+        JSONArray entries = new JSONArray();
+        for (PendingNormalUpload item : pending) {
+            if (only != null && !only.contains(item.key())) continue;
+            entries.put(new JSONObject().put("path", item.path).put("name", item.name));
+        }
+        return new JSONObject().put("v", 1).put("scope", pending.get(0).scope).put("entries", entries);
+    }
+
+    private Set<String> nativeConflictKeys(JSONObject response) throws Exception {
+        if (response.optInt("v", 0) != 1) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+        JSONArray conflicts = response.optJSONArray("conflicts");
+        if (conflicts == null) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+        HashSet<String> keys = new HashSet<>();
+        for (int i = 0; i < conflicts.length(); i++) {
+            JSONObject item = conflicts.optJSONObject(i);
+            if (item == null || !item.has("path") || !item.has("name")) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+            keys.add(item.optString("path", "") + String.valueOf((char) 0) + item.optString("name", ""));
+        }
+        return keys;
+    }
+
+    private void resolveNativeConflictsAndEnqueue(List<PendingNormalUpload> pending, int skipped, String source) {
+        try {
+            JSONObject response = ShnasApp.from(this).api().uploadPostJson("/api/v2/uploads/conflicts", nativeConflictBody(pending, null));
+            Set<String> conflicts = nativeConflictKeys(response);
+            if (conflicts.isEmpty()) {
+                enqueueNativePending(pending, skipped, source);
+                return;
+            }
+            runOnUiThread(() -> showNativeConflictDialog(pending, conflicts, skipped, source));
+        } catch (Exception e) {
+            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "중복 파일을 확인하지 못했습니다." : e.getMessage());
+        }
+    }
+
+    private void showNativeConflictDialog(List<PendingNormalUpload> pending, Set<String> conflicts, int skipped, String source) {
+        StringBuilder message = new StringBuilder("같은 이름의 항목 ").append(conflicts.size()).append("개가 이미 있습니다.\n\n");
+        int shown = 0;
+        for (PendingNormalUpload item : pending) {
+            if (!conflicts.contains(item.key())) continue;
+            if (shown++ < 12) message.append("• ").append(item.displayName()).append('\n');
+        }
+        if (conflicts.size() > 12) message.append("• 외 ").append(conflicts.size() - 12).append("개\n");
+        message.append("\n전체 파일에 같은 작업을 적용합니다.");
+        new AlertDialog.Builder(this)
+                .setTitle("중복 파일 확인")
+                .setMessage(message.toString())
+                .setNegativeButton("취소", (dialog, which) -> Toast.makeText(this, "업로드를 취소했습니다.", Toast.LENGTH_SHORT).show())
+                .setNeutralButton("전체 건너뛰기", (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, false))
+                .setPositiveButton("전체 덮어쓰기", (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, true))
+                .show();
+    }
+
+    private void finishNativeConflictChoice(List<PendingNormalUpload> pending, Set<String> conflicts, int skipped, String source, boolean overwrite) {
+        Toast.makeText(this, overwrite ? "기존 파일을 처리하는 중입니다…" : "중복 파일을 건너뛰는 중입니다…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                if (overwrite) {
+                    JSONObject body = nativeConflictBody(pending, conflicts).put("policy", "overwrite");
+                    JSONObject response = ShnasApp.from(this).api().uploadPostJson("/api/v2/uploads/conflicts/resolve", body);
+                    if (response.optInt("v", 0) != 1 || !response.has("resolved") || !response.has("missing")) throw new IllegalStateException("기존 파일을 처리하지 못했습니다.");
+                }
+                ArrayList<PendingNormalUpload> selected = new ArrayList<>();
+                for (PendingNormalUpload item : pending) if (overwrite || !conflicts.contains(item.key())) selected.add(item);
+                enqueueNativePending(selected, skipped + (pending.size() - selected.size()), source);
+            } catch (Exception e) {
+                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "기존 파일을 처리하지 못했습니다." : e.getMessage());
+            }
+        }, "shnas-conflict-choice").start();
+    }
+
+    private void enqueueNativePending(List<PendingNormalUpload> pending, int skipped, String source) {
+        int added = 0;
+        try {
+            UploadDb db = ShnasApp.from(this).uploads();
+            for (PendingNormalUpload item : pending) {
+                db.insertNormal(item.uri.toString(), item.name, item.mime, item.size, item.modified, item.scope, item.path, item.retain);
+                added++;
+            }
+        } catch (Exception e) {
+            finishNativeQueue(source, added, skipped, e.getMessage() == null ? "업로드 큐에 추가하지 못했습니다." : e.getMessage());
+            return;
+        }
+        finishNativeQueue(source, added, skipped, "");
+    }
+
+    private void resolveNativeVaultConflictsAndEnqueue(List<PendingNormalUpload> pending, int skipped, String source, String vaultId, String sealedVaultKey) {
+        byte[] folderKey = null;
+        try {
+            folderKey = ShnasApp.from(this).secure().unseal(sealedVaultKey);
+            if (folderKey.length != 32) throw new IllegalStateException("보안 폴더 키를 복원하지 못했습니다.");
+            Map<String, String> existing = new HashMap<>();
+            // Names are encrypted, so the client must inspect every item for a
+            // complete duplicate check. Keep that guarantee, but page the
+            // ciphertext metadata so a large vault is never materialized as one
+            // oversized JSON response.
+            String cursor = "";
+            do {
+                StringBuilder request = new StringBuilder("/api/v2/vault?paged=1&vault_id=")
+                        .append(Uri.encode(vaultId)).append("&limit=200");
+                if (!cursor.isEmpty()) request.append("&cursor=").append(Uri.encode(cursor));
+                JSONObject page = ShnasApp.from(this).api().getJson(request.toString());
+                JSONArray vaults = page.optJSONArray("vaults");
+                JSONObject folder = vaults == null || vaults.length() == 0
+                        ? null : vaults.optJSONObject(0);
+                if (folder == null || !vaultId.equals(folder.optString("id", ""))) {
+                    throw new IllegalStateException("보안 폴더를 찾을 수 없습니다.");
+                }
+                JSONArray items = folder.optJSONArray("items");
+                if (items != null) {
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null) continue;
+                        JSONObject metadata = VaultCrypto.decryptMetadata(item, folderKey);
+                        String logical = nativeVaultLogicalName(metadata.optString("name", ""));
+                        String itemId = item.optString("id", "");
+                        if (!logical.isEmpty() && !itemId.isEmpty()) existing.put(logical, itemId);
+                    }
+                }
+                String next = page.optString("next_cursor", "");
+                if (next.equals(cursor)) throw new IllegalStateException("보안 폴더 목록 커서가 반복됩니다.");
+                cursor = next;
+            } while (!cursor.isEmpty());
+
+            Map<String, String> conflicts = new HashMap<>();
+            for (PendingNormalUpload item : pending) {
+                String logical = nativeVaultLogicalName(item.name);
+                String existingId = existing.get(logical);
+                if (existingId != null && !existingId.isEmpty()) conflicts.put(logical, existingId);
+            }
+            if (conflicts.isEmpty()) {
+                enqueueNativeVaultPending(pending, skipped, source, vaultId, sealedVaultKey);
+                return;
+            }
+            Map<String, String> conflictCopy = new HashMap<>(conflicts);
+            runOnUiThread(() -> showNativeVaultConflictDialog(pending, conflictCopy, skipped, source, vaultId, sealedVaultKey));
+        } catch (Exception e) {
+            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "보안 폴더의 중복 파일을 확인하지 못했습니다." : e.getMessage());
+        } finally {
+            if (folderKey != null) Arrays.fill(folderKey, (byte) 0);
+        }
+    }
+
+    private void showNativeVaultConflictDialog(List<PendingNormalUpload> pending, Map<String, String> conflicts, int skipped, String source, String vaultId, String sealedVaultKey) {
+        StringBuilder message = new StringBuilder("같은 경로의 보안 파일 ").append(conflicts.size()).append("개가 이미 있습니다.\n\n");
+        int shown = 0;
+        for (PendingNormalUpload item : pending) {
+            if (!conflicts.containsKey(nativeVaultLogicalName(item.name))) continue;
+            if (shown++ < 12) message.append("• ").append(item.displayName()).append('\n');
+        }
+        if (conflicts.size() > 12) message.append("• 외 ").append(conflicts.size() - 12).append("개\n");
+        message.append("\n전체 파일에 같은 작업을 적용합니다.");
+        new AlertDialog.Builder(this)
+                .setTitle("중복 파일 확인")
+                .setMessage(message.toString())
+                .setNegativeButton("취소", (dialog, which) -> Toast.makeText(this, "업로드를 취소했습니다.", Toast.LENGTH_SHORT).show())
+                .setNeutralButton("전체 건너뛰기", (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, false))
+                .setPositiveButton("전체 덮어쓰기", (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, true))
+                .show();
+    }
+
+    private void finishNativeVaultConflictChoice(List<PendingNormalUpload> pending, Map<String, String> conflicts, int skipped, String source, String vaultId, String sealedVaultKey, boolean overwrite) {
+        Toast.makeText(this, overwrite ? "기존 보안 파일을 처리하는 중입니다…" : "중복 보안 파일을 건너뛰는 중입니다…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                if (overwrite) {
+                    for (String itemId : new HashSet<>(conflicts.values())) {
+                        ShnasApp.from(this).api().deleteJson("/api/v2/vault/items/" + Uri.encode(itemId));
+                    }
+                }
+                ArrayList<PendingNormalUpload> selected = new ArrayList<>();
+                for (PendingNormalUpload item : pending) {
+                    if (overwrite || !conflicts.containsKey(nativeVaultLogicalName(item.name))) selected.add(item);
+                }
+                enqueueNativeVaultPending(selected, skipped + (pending.size() - selected.size()), source, vaultId, sealedVaultKey);
+            } catch (Exception e) {
+                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "기존 보안 파일을 처리하지 못했습니다." : e.getMessage());
+            }
+        }, "shnas-vault-conflict-choice").start();
+    }
+
+    private void enqueueNativeVaultPending(List<PendingNormalUpload> pending, int skipped, String source, String vaultId, String sealedVaultKey) {
+        int added = 0;
+        try {
+            UploadDb db = ShnasApp.from(this).uploads();
+            for (PendingNormalUpload item : pending) {
+                db.insertVault(item.uri.toString(), nativeVaultLogicalName(item.name), item.mime, item.size, item.modified, vaultId, sealedVaultKey);
+                added++;
+            }
+        } catch (Exception e) {
+            finishNativeQueue(source, added, skipped, e.getMessage() == null ? "보안 파일을 업로드 큐에 추가하지 못했습니다." : e.getMessage());
+            return;
+        }
+        finishNativeQueue(source, added, skipped, "");
+    }
+
+    private void finishNativeQueue(String source, int count, int skipped, String error) {
+        final String message = error == null ? "" : error;
+        Log.d(TAG, source + " finished added=" + count + " skipped=" + skipped + " error=" + (message.isEmpty() ? "none" : message));
         runOnUiThread(() -> {
             if (count > 0) {
-                UploadScheduler.scheduleFromForeground(this);
+                boolean scheduled = UploadScheduler.scheduleFromForeground(this);
                 if (web != null) web.evaluateJavascript("window.__shnasSyncNativeUploads?.()", null);
-                Toast.makeText(this, count + "개 파일을 백그라운드 업로드에 추가했습니다.", Toast.LENGTH_SHORT).show();
+                String suffix = skipped > 0 ? " · " + skipped + "개 제외" : "";
+                Toast.makeText(this, count + "개 파일을 백그라운드 업로드에 추가했습니다." + suffix + (scheduled ? "" : " 큐에서 재시도하세요."), Toast.LENGTH_SHORT).show();
             } else if (!message.isEmpty()) {
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            } else if (skipped > 0) {
+                Toast.makeText(this, "업로드할 파일이 없습니다. 중복 또는 파일 크기 확인 실패 항목을 제외했습니다.", Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -338,6 +724,7 @@ public final class ShellActivity extends Activity {
         String csrf = context.optString("csrf", ""), user = context.optString("user", "");
         if (context.optBoolean("guest", false) || csrf.isEmpty() || browserCookies.isEmpty()) return false;
         ShnasApp.from(this).session().adoptBrowserSession(browserCookies, csrf, user);
+        UploadScheduler.reconcileRemoteCleanup(this);
         return ShnasApp.from(this).session().hasSession();
     }
 
@@ -349,10 +736,194 @@ public final class ShellActivity extends Activity {
     private void clearNativeSecrets() {
         preparedVaultId = "";
         preparedVaultKey = "";
+        pendingFolderContext = "";
+        pendingFolderVault = false;
+        pendingFolderVaultId = "";
+        pendingFolderVaultKey = "";
+        pendingFileContext = "";
+        pendingFileVault = false;
+        pendingFileVaultId = "";
+        pendingFileVaultKey = "";
+        pendingNativeFilePicker = false;
         clearPickedUris();
     }
 
+
+    private void dispatchPasskeyState(String operation, String state, String code, String message) {
+        JSONObject detail = new JSONObject();
+        try {
+            detail.put("operation", operation == null ? "" : operation);
+            detail.put("state", state == null ? "" : state);
+            detail.put("code", code == null ? "" : code);
+            detail.put("message", message == null ? "" : message);
+        } catch (Exception ignored) { }
+        String payload = detail.toString();
+        runOnUiThread(() -> {
+            if (web == null || !trustedPage) return;
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('shnas:android-passkey',{detail:" + payload + "}));", null);
+        });
+    }
+
+    private String passkeyFriendly(Exception e) {
+        if (e instanceof ApiException) {
+            String code = ((ApiException) e).code;
+            if ("passkey-unavailable".equals(code)) return "이 계정에 등록된 Passkey가 없습니다. 설정에서 먼저 이 기기를 등록하세요.";
+            if ("passkey-login-throttled".equals(code)) return "Passkey 시도가 너무 많습니다. 잠시 후 다시 시도하세요.";
+            if ("passkey-challenge-invalid".equals(code)) return "Passkey 요청이 만료되었습니다. 다시 시도하세요.";
+            if ("passkey-verification-failed".equals(code)) return "Passkey 확인에 실패했습니다. 다시 시도하거나 비밀번호로 로그인하세요.";
+            if ("passkey-recent-login-required".equals(code)) return "보안을 위해 현재 비밀번호를 다시 확인한 뒤 등록해 주세요.";
+            if ("passkey-already-registered".equals(code)) return "이미 등록된 Passkey입니다.";
+        }
+        String message = e == null ? "" : e.getMessage();
+        return message == null || message.trim().isEmpty() ? "Passkey 작업을 완료하지 못했습니다." : message;
+    }
+
+    private String passkeyCode(Exception e) {
+        return e instanceof ApiException ? ((ApiException) e).code : "passkey-native-error";
+    }
+
+    private boolean beginNativePasskeyLogin(String rawUsername) {
+        if (!trustedPage || credentialManager == null) return false;
+        String username = rawUsername == null ? "" : rawUsername.trim();
+        if (username.isEmpty()) return false;
+        if (passkeySignal != null) passkeySignal.cancel();
+        dispatchPasskeyState("login", "working", "", "Android 보안 확인을 준비하는 중입니다…");
+        passkeyIo.execute(() -> {
+            try {
+                JSONObject start = ShnasApp.from(this).api().passkeyAuthStart(username);
+                String challengeId = start.getString("challenge_id");
+                String options = start.getJSONObject("options").toString();
+                runOnUiThread(() -> requestNativePasskeyLogin(username, challengeId, options));
+            } catch (Exception e) {
+                dispatchPasskeyState("login", "error", passkeyCode(e), passkeyFriendly(e));
+            }
+        });
+        return true;
+    }
+
+    private void requestNativePasskeyLogin(String username, String challengeId, String options) {
+        try {
+            passkeySignal = new CancellationSignal();
+            GetPublicKeyCredentialOption option = new GetPublicKeyCredentialOption(options, null, Collections.emptySet());
+            GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+            credentialManager.getCredentialAsync(this, request, passkeySignal, passkeyMain,
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override public void onResult(GetCredentialResponse response) {
+                            Credential credential = response.getCredential();
+                            if (!(credential instanceof PublicKeyCredential)) {
+                                dispatchPasskeyState("login", "error", "passkey-native-response", "지원되지 않는 Passkey 응답입니다.");
+                                return;
+                            }
+                            String credentialJson = ((PublicKeyCredential) credential).getAuthenticationResponseJson();
+                            passkeyIo.execute(() -> finishNativePasskeyLogin(username, challengeId, credentialJson));
+                        }
+                        @Override public void onError(GetCredentialException e) {
+                            dispatchPasskeyState("login", "error", "passkey-cancelled", passkeyFriendly(e));
+                        }
+                    });
+        } catch (Exception e) {
+            dispatchPasskeyState("login", "error", passkeyCode(e), passkeyFriendly(e));
+        }
+    }
+
+    private void finishNativePasskeyLogin(String username, String challengeId, String credentialJson) {
+        try {
+            JSONObject result = ShnasApp.from(this).api().passkeyAuthFinish(username, challengeId, credentialJson);
+            if (result.optBoolean("restricted", false)) {
+                dispatchPasskeyState("login", "error", "password-change-required", "먼저 비밀번호를 변경해야 합니다. 비밀번호로 로그인해 주세요.");
+                return;
+            }
+            runOnUiThread(() -> {
+                CookieManager cookies = CookieManager.getInstance();
+                seedNativeSessionCookies(cookies);
+                browserCookies = ShnasApp.from(ShellActivity.this).session().cookieHeader();
+                dispatchPasskeyState("login", "success", "", "지문 / Passkey 로그인이 완료되었습니다.");
+                if (web != null) web.postDelayed(() -> web.loadUrl(HOME + "?android_build=" + appVersionCode() + "&passkey=1"), 120);
+            });
+        } catch (Exception e) {
+            dispatchPasskeyState("login", "error", passkeyCode(e), passkeyFriendly(e));
+        }
+    }
+
+    private boolean beginNativePasskeyRegistration(String rawContext) {
+        if (!trustedPage || credentialManager == null) return false;
+        try {
+            JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            browserCookies = safeCookies();
+            if (!syncBrowserSession(context)) {
+                dispatchPasskeyState("register", "error", "auth-required", "로그인 상태를 확인한 뒤 다시 시도하세요.");
+                return false;
+            }
+        } catch (Exception e) {
+            dispatchPasskeyState("register", "error", "invalid-context", "로그인 상태를 확인하지 못했습니다.");
+            return false;
+        }
+        if (passkeySignal != null) passkeySignal.cancel();
+        dispatchPasskeyState("register", "working", "", "Android Passkey 등록을 준비하는 중입니다…");
+        passkeyIo.execute(() -> {
+            try {
+                JSONObject start = ShnasApp.from(this).api().passkeyRegisterStart();
+                String challengeId = start.getString("challenge_id");
+                String options = start.getJSONObject("options").toString();
+                runOnUiThread(() -> requestNativePasskeyRegistration(challengeId, options));
+            } catch (Exception e) {
+                dispatchPasskeyState("register", "error", passkeyCode(e), passkeyFriendly(e));
+            }
+        });
+        return true;
+    }
+
+    private void requestNativePasskeyRegistration(String challengeId, String options) {
+        try {
+            passkeySignal = new CancellationSignal();
+            CreatePublicKeyCredentialRequest request = new CreatePublicKeyCredentialRequest(options, null, false, null, false, false);
+            credentialManager.createCredentialAsync(this, request, passkeySignal, passkeyMain,
+                    new CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException>() {
+                        @Override public void onResult(CreateCredentialResponse response) {
+                            if (!(response instanceof CreatePublicKeyCredentialResponse)) {
+                                dispatchPasskeyState("register", "error", "passkey-native-response", "지원되지 않는 Passkey 등록 응답입니다.");
+                                return;
+                            }
+                            String credentialJson = ((CreatePublicKeyCredentialResponse) response).getRegistrationResponseJson();
+                            passkeyIo.execute(() -> finishNativePasskeyRegistration(challengeId, credentialJson));
+                        }
+                        @Override public void onError(CreateCredentialException e) {
+                            dispatchPasskeyState("register", "error", "passkey-cancelled", passkeyFriendly(e));
+                        }
+                    });
+        } catch (Exception e) {
+            dispatchPasskeyState("register", "error", passkeyCode(e), passkeyFriendly(e));
+        }
+    }
+
+    private void finishNativePasskeyRegistration(String challengeId, String credentialJson) {
+        try {
+            String label = (Build.MANUFACTURER + " " + Build.MODEL).trim();
+            ShnasApp.from(this).api().passkeyRegisterFinish(challengeId, credentialJson, label.isEmpty() ? "Android" : label);
+            dispatchPasskeyState("register", "success", "", "이 기기의 지문 / Passkey 등록이 완료되었습니다.");
+        } catch (Exception e) {
+            dispatchPasskeyState("register", "error", passkeyCode(e), passkeyFriendly(e));
+        }
+    }
+
     private final class NativeBridge {
+        @JavascriptInterface public boolean supportsPasskeys() {
+            return trustedPage && credentialManager != null;
+        }
+
+        @JavascriptInterface public String passkeyDeviceLabel() {
+            String label = (Build.MANUFACTURER + " " + Build.MODEL).trim();
+            return label.isEmpty() ? "Android" : label;
+        }
+
+        @JavascriptInterface public boolean beginPasskeyLogin(String username) {
+            return beginNativePasskeyLogin(username);
+        }
+
+        @JavascriptInterface public boolean beginPasskeyRegistration(String rawContext) {
+            return beginNativePasskeyRegistration(rawContext);
+        }
+
         @JavascriptInterface public boolean setDirectUpload(String base, String bearer, long expires) {
             if (!trustedPage) return false;
             try {
@@ -371,9 +942,74 @@ public final class ShellActivity extends Activity {
                 if (raw.length != 32) return false;
                 preparedVaultKey = ShnasApp.from(ShellActivity.this).secure().seal(raw);
                 preparedVaultId = vaultId;
+                Log.d(TAG, "Vault key prepared by WebCrypto vault=" + vaultId);
                 return true;
-            } catch (Exception ignored) { return false; }
+            } catch (Exception e) { Log.e(TAG, "WebCrypto vault key preparation failed", e); return false; }
             finally { if (raw != null) Arrays.fill(raw, (byte) 0); }
+        }
+
+        /**
+         * Unlock the vault for the native upload queue. The raw folder key only
+         * exists for the duration of this call and is sealed with the Android
+         * Keystore before it is retained by the bridge.
+         */
+        @JavascriptInterface public boolean unlockVault(String vaultId, String rawFolder, String passphrase) {
+            return !unlockVaultKey(vaultId, rawFolder, passphrase).isEmpty();
+        }
+
+        /** Returns the already verified data key so the WebView does not run PBKDF2 a second time. */
+        @JavascriptInterface public String unlockVaultKey(String vaultId, String rawFolder, String passphrase) {
+            if (!trustedPage || vaultId == null || vaultId.isEmpty() || rawFolder == null || passphrase == null) return "";
+            byte[] raw = null;
+            try {
+                JSONObject folder = new JSONObject(rawFolder);
+                if (!vaultId.equals(folder.optString("id", ""))) return "";
+                raw = VaultCrypto.unlockFolder(folder, passphrase);
+                if (raw.length != 32) return "";
+                preparedVaultKey = ShnasApp.from(ShellActivity.this).secure().seal(raw);
+                preparedVaultId = vaultId;
+                Log.d(TAG, "Vault unlocked natively vault=" + vaultId);
+                return VaultCrypto.b64s(raw);
+            } catch (Exception e) {
+                Log.e(TAG, "Native vault unlock failed vault=" + vaultId, e);
+                return "";
+            } finally {
+                if (raw != null) Arrays.fill(raw, (byte) 0);
+            }
+        }
+
+        @JavascriptInterface public boolean isVaultPrepared(String vaultId) {
+            return trustedPage && vaultId != null && vaultId.equals(preparedVaultId) && !preparedVaultKey.isEmpty();
+        }
+
+        @JavascriptInterface public void clearPreparedVault() {
+            if (trustedPage) {
+                preparedVaultId = "";
+                preparedVaultKey = "";
+                pendingFolderContext = "";
+                pendingFolderVault = false;
+                pendingFolderVaultId = "";
+                pendingFolderVaultKey = "";
+                pendingFileContext = "";
+                pendingFileVault = false;
+                pendingFileVaultId = "";
+                pendingFileVaultKey = "";
+                pendingNativeFilePicker = false;
+            }
+        }
+
+        @JavascriptInterface public boolean openAutoBackupSettings(String rawContext) {
+            if (!trustedPage) return false;
+            try {
+                JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+                browserCookies = safeCookies();
+                if (!syncBrowserSession(context)) return false;
+                runOnUiThread(() -> startActivity(new Intent(ShellActivity.this, AutoBackupActivity.class)));
+                return true;
+            } catch (Exception e) {
+                Log.w(TAG, "Could not open automatic media backup settings", e);
+                return false;
+            }
         }
 
         @JavascriptInterface public String queueSnapshot() {
@@ -381,17 +1017,52 @@ public final class ShellActivity extends Activity {
             try {
                 JSONArray out = new JSONArray();
                 long cutoff = System.currentTimeMillis() - 5 * 60_000L;
-                for (UploadDb.Job job : ShnasApp.from(ShellActivity.this).uploads().all()) {
+                long queueSpeed = UploadEngine.currentOverallSpeedBps(), queueSpeedUpdated = UploadEngine.currentOverallSpeedUpdated();
+                for (UploadDb.Job job : ShnasApp.from(ShellActivity.this).uploads().allOldestFirst()) {
+                    if ("revoked".equals(job.state)) continue;
                     if ("done".equals(job.state) && job.updated < cutoff) continue;
                     JSONObject row = new JSONObject();
                     row.put("id", job.id); row.put("name", job.name); row.put("kind", job.kind);
-                    row.put("size", job.size); row.put("done", job.doneBytes); row.put("state", job.state);
-                    row.put("error", job.error == null ? "" : job.error); row.put("updated", job.updated);
+                    String destination = job.path == null ? "" : job.path.trim();
+                    String displayName = destination.isEmpty() ? job.name : destination + "/" + job.name;
+                    row.put("displayName", displayName); row.put("scope", job.scope); row.put("path", job.path == null ? "" : job.path); row.put("vaultId", job.vaultId == null ? "" : job.vaultId);
+                    row.put("size", job.size); row.put("done", job.effectiveDoneBytes()); row.put("confirmedDone", job.doneBytes); row.put("liveBytes", job.liveBytes); row.put("percent", job.percent()); row.put("speedBps", job.speedBps); row.put("speedUpdated", job.speedUpdated); row.put("overallSpeedBps", queueSpeed); row.put("overallSpeedUpdated", queueSpeedUpdated); row.put("state", job.state);
+                    row.put("partSize", job.partSize); row.put("attempts", job.attempts); row.put("remaining", job.remaining());
+                    row.put("error", job.error == null ? "" : job.error); row.put("created", job.created); row.put("updated", job.updated);
                     out.put(row);
-                    if (out.length() >= 120) break;
                 }
                 return out.toString();
             } catch (Exception ignored) { return "[]"; }
+        }
+
+        @JavascriptInterface public boolean pauseUpload(String id) {
+            if (!trustedPage || id == null || id.isEmpty()) return false;
+            return UploadScheduler.pauseOne(ShellActivity.this, id);
+        }
+
+        @JavascriptInterface public boolean resumeUpload(String id) {
+            if (!trustedPage || id == null || id.isEmpty()) return false;
+            return UploadScheduler.resumeOne(ShellActivity.this, id);
+        }
+
+        @JavascriptInterface public boolean resumeAllUploads() {
+            if (!trustedPage) return false;
+            return UploadScheduler.resumeAllFromForeground(ShellActivity.this);
+        }
+
+        @JavascriptInterface public boolean cancelUpload(String id) {
+            if (!trustedPage || id == null || id.isEmpty()) return false;
+            return UploadScheduler.cancelOne(ShellActivity.this, id);
+        }
+
+        @JavascriptInterface public boolean removeFailedUpload(String id) {
+            if (!trustedPage || id == null || id.isEmpty()) return false;
+            return UploadScheduler.removeFailed(ShellActivity.this, id);
+        }
+
+        @JavascriptInterface public int clearFailedUploads() {
+            if (!trustedPage) return 0;
+            return UploadScheduler.clearFailed(ShellActivity.this);
         }
 
         @JavascriptInterface public boolean pickFolder(String rawContext, boolean vault) {
@@ -399,22 +1070,63 @@ public final class ShellActivity extends Activity {
             try {
                 JSONObject context = new JSONObject(rawContext);
                 browserCookies = safeCookies();
-                if (!syncBrowserSession(context)) return false;
-                if (vault && (preparedVaultId.isEmpty() || preparedVaultKey.isEmpty())) return false;
+                boolean sessionReady = syncBrowserSession(context);
+                if (!sessionReady) Log.w(TAG, "Folder picker opened before native session sync; queue will retry sync");
+                if (vault && (preparedVaultId.isEmpty() || preparedVaultKey.isEmpty())) {
+                    Log.w(TAG, "Vault folder picker rejected because native key is not prepared");
+                    return false;
+                }
                 pendingFolderContext = rawContext; pendingFolderVault = vault;
                 pendingFolderVaultId = vault ? preparedVaultId : "";
                 pendingFolderVaultKey = vault ? preparedVaultKey : "";
+                Log.d(TAG, "Opening native folder picker vault=" + vault + " sessionReady=" + sessionReady);
                 runOnUiThread(() -> {
                     Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
                     try { startActivityForResult(picker, PICK_FOLDER); }
-                    catch (ActivityNotFoundException e) {
+                    catch (Exception e) {
                         pendingFolderContext = ""; pendingFolderVault = false; pendingFolderVaultId = ""; pendingFolderVaultKey = "";
+                        Log.e(TAG, "Native folder picker failed to launch", e);
                         Toast.makeText(ShellActivity.this, "폴더 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
                     }
                 });
                 return true;
-            } catch (Exception ignored) { return false; }
+            } catch (Exception e) { Log.e(TAG, "Native folder picker request failed", e); return false; }
+        }
+
+        @JavascriptInterface public boolean pickFiles(String rawContext, boolean vault) {
+            if (!trustedPage || rawContext == null || rawContext.isEmpty()) return false;
+            try {
+                JSONObject context = new JSONObject(rawContext);
+                if (context.optBoolean("guest", false)) return false;
+                browserCookies = safeCookies();
+                boolean sessionReady = syncBrowserSession(context);
+                if (!sessionReady) Log.w(TAG, "File picker opened before native session sync; queue will retry sync");
+                if (vault && (preparedVaultId.isEmpty() || preparedVaultKey.isEmpty())) {
+                    Log.w(TAG, "Vault file picker rejected because native key is not prepared");
+                    return false;
+                }
+                pendingFileContext = rawContext; pendingFileVault = vault;
+                pendingFileVaultId = vault ? preparedVaultId : "";
+                pendingFileVaultKey = vault ? preparedVaultKey : "";
+                pendingNativeFilePicker = true;
+                clearPickedUris();
+                Log.d(TAG, "Opening native file picker vault=" + vault + " sessionReady=" + sessionReady);
+                runOnUiThread(() -> {
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*")
+                            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try { startActivityForResult(picker, PICK_FILES); }
+                    catch (Exception e) {
+                        pendingFileContext = ""; pendingFileVault = false; pendingFileVaultId = ""; pendingFileVaultKey = ""; pendingNativeFilePicker = false;
+                        Log.e(TAG, "Native file picker failed to launch", e);
+                        Toast.makeText(ShellActivity.this, "파일 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return true;
+            } catch (Exception e) { Log.e(TAG, "Native file picker request failed", e); return false; }
         }
 
         @JavascriptInterface public int enqueueNormal(String rawContext) {
@@ -423,20 +1135,27 @@ public final class ShellActivity extends Activity {
             if (uris.isEmpty()) return 0;
             try {
                 JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+                if (context.optBoolean("guest", false)) return 0;
                 if (!syncBrowserSession(context)) return 0;
                 String scope = context.optString("scope", "home"), path = context.optString("path", "");
                 long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
-                int added = 0;
-                UploadDb db = ShnasApp.from(ShellActivity.this).uploads();
+                int skipped = 0;
+                ArrayList<PendingNormalUpload> pending = new ArrayList<>();
                 for (Uri uri : uris) {
                     FileSource.persistReadPermission(ShellActivity.this, uri);
                     FileSource.Meta meta = FileSource.meta(ShellActivity.this, uri);
-                    if (meta.size < 0) continue;
-                    db.insertNormal(uri.toString(), meta.name, meta.mime, meta.size, meta.modified, scope, path, retain);
-                    added++;
+                    if (meta.size < 0) { skipped++; continue; }
+                    pending.add(new PendingNormalUpload(uri, meta.name, meta.mime, meta.size, meta.modified, scope, path, retain));
                 }
-                if (added > 0) runOnUiThread(() -> { UploadScheduler.scheduleFromForeground(ShellActivity.this); if (web != null) web.evaluateJavascript("window.__shnasSyncNativeUploads?.()", null); });
-                return added;
+                final int skippedCount = skipped;
+                if (pending.isEmpty()) {
+                    finishNativeQueue("Browser file queue", 0, skippedCount, "");
+                    return 0;
+                }
+                new Thread(() -> resolveNativeConflictsAndEnqueue(pending, skippedCount, "Browser file queue"), "shnas-browser-conflict-check").start();
+                // The queue is being processed asynchronously. Tell the JS
+                // change handler not to fall back to a second web upload.
+                return -1;
             } catch (Exception ignored) { return 0; }
         }
 
@@ -447,18 +1166,24 @@ public final class ShellActivity extends Activity {
             try {
                 JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
                 if (!syncBrowserSession(context)) return 0;
-                int added = 0;
-                UploadDb db = ShnasApp.from(ShellActivity.this).uploads();
                 String vaultId = preparedVaultId, sealedKey = preparedVaultKey;
+                int skipped = 0;
+                ArrayList<PendingNormalUpload> pending = new ArrayList<>();
                 for (Uri uri : uris) {
                     FileSource.persistReadPermission(ShellActivity.this, uri);
                     FileSource.Meta meta = FileSource.meta(ShellActivity.this, uri);
-                    if (meta.size < 0) continue;
-                    db.insertVault(uri.toString(), meta.name, meta.mime, meta.size, meta.modified, vaultId, sealedKey);
-                    added++;
+                    if (meta.size < 0) { skipped++; continue; }
+                    pending.add(new PendingNormalUpload(uri, nativeVaultLogicalName(meta.name), meta.mime, meta.size, meta.modified, "vault", "", 0));
                 }
-                if (added > 0) runOnUiThread(() -> { UploadScheduler.scheduleFromForeground(ShellActivity.this); if (web != null) web.evaluateJavascript("window.__shnasSyncNativeUploads?.()", null); });
-                return added;
+                final int skippedCount = skipped;
+                if (pending.isEmpty()) {
+                    finishNativeQueue("Browser secure file queue", 0, skippedCount, "");
+                    return 0;
+                }
+                new Thread(() -> resolveNativeVaultConflictsAndEnqueue(pending, skippedCount, "Browser secure file queue", vaultId, sealedKey), "shnas-browser-vault-conflict-check").start();
+                // The full vault preflight is asynchronous. Do not let the
+                // WebView enqueue the same files through its fallback path.
+                return -1;
             } catch (Exception ignored) { return 0; }
         }
     }
@@ -473,33 +1198,175 @@ public final class ShellActivity extends Activity {
             try { uploads=current.filter(u=>!u.nativeId); return nativeOriginalSaveQueue(); }
             finally { uploads=current; }
           };
+          const nativeOriginalUnlockVaultKey = typeof unlockVaultKey === 'function' ? unlockVaultKey : null;
+          if (nativeOriginalUnlockVaultKey) unlockVaultKey = async function(folder, passphrase){
+            const key=await nativeOriginalUnlockVaultKey(folder, passphrase);
+            // PBKDF2 must stay asynchronous in the WebView. Calling the Java
+            // bridge here performs 600,000 iterations synchronously on the
+            // WebView/UI thread and makes a correct password look frozen.
+            // Export only the already verified WebCrypto data key for the
+            // native upload queue; this is a 32-byte operation.
+            let raw=null;
+            try{
+              if(folder?.id&&key)ShNASAndroid.prepareVault(String(folder.id),b64(raw=new Uint8Array(await crypto.subtle.exportKey('raw',key))));
+            }catch(_){ }
+            finally{if(raw)raw.fill(0)}
+            return key;
+          };
+          const nativeOriginalLockVault = typeof lockVault === 'function' ? lockVault : null;
+          if (nativeOriginalLockVault) lockVault = function(...args){
+            try { ShNASAndroid.clearPreparedVault?.(); } catch (_) {}
+            return nativeOriginalLockVault.apply(this, args);
+          };
+          const nativeOriginalClearPrincipalState = typeof clearPrincipalState === 'function' ? clearPrincipalState : null;
+          if (nativeOriginalClearPrincipalState) clearPrincipalState = function(...args){
+            try { ShNASAndroid.clearPreparedVault?.(); } catch (_) {}
+            return nativeOriginalClearPrincipalState.apply(this, args);
+          };
+          const nativeStates = new Map();
+          const nativeDismissed = new Set();
+          try {
+            const saved=JSON.parse(localStorage.getItem('shnas-native-dismissed-v1')||'[]');
+            if(Array.isArray(saved)) for(const id of saved) if(typeof id==='string'&&id) nativeDismissed.add(id);
+          } catch (_) {}
+          const persistNativeDismissed=()=>{try{localStorage.setItem('shnas-native-dismissed-v1',JSON.stringify([...nativeDismissed].slice(-200)))}catch(_){}};
+          let nativeHadActiveRows = false;
+          let nativeFailedCount = 0;
+          const nativeSettled = status => ['done','expired','revoked'].includes(status);
+          const nativeDismissible = status => ['done','failed','expired','revoked'].includes(status);
+          const nativeActive = status => ['queued','uploading','retrying','verifying','paused','offline'].includes(status);
           const nativeOriginalUploadAction = typeof uploadAction === 'function' ? uploadAction : null;
-          if (nativeOriginalUploadAction) uploadAction = u => u?.nativeId ? '' : nativeOriginalUploadAction(u);
-          const nativeSpeeds = new Map();
+          if (nativeOriginalUploadAction) uploadAction = u => {
+            if (!u?.nativeId) return nativeOriginalUploadAction(u);
+            if (nativeSettled(u.status)) return '';
+            if (['uploading','queued','retrying','verifying'].includes(u.status)) return 'pause';
+            if (['paused','offline'].includes(u.status)) return 'resume';
+            if (u.status==='failed') return 'retry';
+            return '';
+          };
+          let nativeVaultRefreshTimer = 0;
+          let nativeFileRefreshTimer = 0;
+          const requestNativeFileRefresh = () => {
+            if (nativeFileRefreshTimer) clearTimeout(nativeFileRefreshTimer);
+            nativeFileRefreshTimer = setTimeout(() => {
+              nativeFileRefreshTimer = 0;
+              try {
+                if (typeof scheduleUploadBatchRefresh === 'function') { scheduleUploadBatchRefresh(); return; }
+                if (typeof currentPage !== 'undefined' && currentPage === 'files' && typeof loadFiles === 'function') loadFiles();
+              } catch (_) {}
+            }, 250);
+          };
+          const requestNativeVaultRefresh = () => {
+            if (nativeVaultRefreshTimer) clearTimeout(nativeVaultRefreshTimer);
+            nativeVaultRefreshTimer = setTimeout(() => {
+              nativeVaultRefreshTimer = 0;
+              try {
+                if (typeof refreshVault === 'function') {
+                  Promise.resolve(refreshVault()).catch(() => {});
+                  return;
+                }
+                if (typeof loadVaultSummary !== 'function') return;
+                Promise.resolve(loadVaultSummary()).then(() => {
+                  if (typeof vaultBrowsePath === 'function' && vaultBrowsePath() && typeof loadFiles === 'function') return loadFiles();
+                  if (document.querySelector('#modal')?.open && typeof vaultKey !== 'undefined' && vaultKey && typeof renderVaultModal === 'function') renderVaultModal();
+                  return null;
+                }).catch(() => {});
+              } catch (_) {}
+            }, 250);
+          };
           const syncNativeUploads = () => {
             try {
-              const rows=JSON.parse(ShNASAndroid.queueSnapshot()||'[]'), seen=new Set(), now=Date.now();
-              for (const row of rows) {
+              const rows=JSON.parse(ShNASAndroid.queueSnapshot()||'[]'), seen=new Set();
+              let failedCount=0;
+              for (const [nativeOrder,row] of rows.entries()) {
                 if (!row?.id || !Number.isFinite(Number(row.size))) continue;
-                const nativeId=String(row.id); seen.add(nativeId);
+                const nativeId=String(row.id);
+                const status=['queued','uploading','retrying','verifying','done','failed','expired','paused','offline','revoked'].includes(String(row.state))?String(row.state):'uploading';
+                if(status==='failed'||status==='expired') failedCount++;
+                const previous=nativeStates.get(nativeId);
+                nativeStates.set(nativeId,status);
+                if(status==='revoked'){nativeDismissed.add(nativeId);persistNativeDismissed();continue;}
+                if (status==='done' && previous!=='done') row.kind==='vault'?requestNativeVaultRefresh():requestNativeFileRefresh();
+                if(status==='failed'&&previous===undefined){nativeDismissed.add(nativeId);persistNativeDismissed();continue;}
+                if(status==='failed'&&previous&&previous!=='failed'){
+                  nativeDismissed.delete(nativeId);persistNativeDismissed();
+                  try{if(typeof setUploadPanelDismissed==='function')setUploadPanelDismissed(false)}catch(_){ }
+                  try{if(typeof setUploadPanelExpanded==='function')setUploadPanelExpanded(true)}catch(_){ }
+                }
+                if (nativeActive(status)&&nativeDismissed.delete(nativeId)) persistNativeDismissed();
+                if (nativeDismissed.has(nativeId)) continue;
+                seen.add(nativeId);
                 let job=uploads.find(u=>u.nativeId===nativeId);
                 const size=Math.max(0,Number(row.size)||0), offset=Math.min(size,Math.max(0,Number(row.done)||0));
-                const old=nativeSpeeds.get(nativeId), elapsed=old?Math.max(.001,(now-old.at)/1000):0, delta=old?Math.max(0,offset-old.bytes):0;
-                let speed=job?.speedBps||0; if(delta>0&&elapsed>0)speed=delta/elapsed; else if(old&&now-old.at>20000)speed=0;
-                nativeSpeeds.set(nativeId,{bytes:offset,at:now});
-                const status=['queued','uploading','retrying','verifying','done','failed','paused','offline'].includes(String(row.state))?String(row.state):'uploading';
+                const speed=Math.max(0,Number(row.speedBps)||0),speedUpdated=Math.max(0,Number(row.speedUpdated)||0),overallSpeed=Math.max(0,Number(row.overallSpeedBps)||0),overallSpeedUpdated=Math.max(0,Number(row.overallSpeedUpdated)||0);
                 if(!job){
-                  job={nativeId,kind:row.kind==='vault'?'vault':'file',name:String(row.name||'upload'),size,type:'',scope:'',path:'',generation:sessionGeneration,file:null,offset,percent:size?Math.floor(offset*100/size):100,speedBps:speed,speedUpdatedAt:now,status,error:String(row.error||''),controller:null,terminal:false,needsFile:false};
+                  job={nativeId,nativeOrder,kind:row.kind==='vault'?'vault':'file',name:String(row.displayName||row.name||'upload'),size,type:'',scope:String(row.scope||''),path:String(row.path||''),vaultId:String(row.vaultId||''),generation:sessionGeneration,file:null,offset,percent:size?Math.floor(offset*100/size):100,speedBps:status==='uploading'?speed:0,speedUpdatedAt:status==='uploading'?speedUpdated:0,overallSpeedBps:overallSpeed,overallSpeedUpdatedAt:overallSpeedUpdated,status,error:String(row.error||''),controller:null,terminal:false,needsFile:false};
                   uploads.push(job);
                 }else{
-                  job.name=String(row.name||job.name);job.size=size;job.offset=offset;job.percent=size?Math.floor(offset*100/size):100;job.status=status;job.error=String(row.error||'');job.speedBps=status==='uploading'?speed:0;job.speedUpdatedAt=now;
+                  job.nativeOrder=nativeOrder;job.name=String(row.displayName||row.name||job.name);job.size=size;job.offset=offset;job.percent=size?Math.floor(offset*100/size):100;job.status=status;job.error=String(row.error||'');job.scope=String(row.scope||job.scope||'');job.path=String(row.path||job.path||'');job.vaultId=String(row.vaultId||job.vaultId||'');job.speedBps=status==='uploading'?speed:0;job.speedUpdatedAt=status==='uploading'?speedUpdated:0;job.overallSpeedBps=overallSpeed;job.overallSpeedUpdatedAt=overallSpeedUpdated;
                 }
               }
+              nativeFailedCount=failedCount;
+              window.__shnasNativeFailedCount=failedCount;
               uploads=uploads.filter(u=>!u.nativeId||seen.has(u.nativeId));
+              const hasActiveRows=rows.some(row=>row?.id&&nativeActive(String(row.state)));
+              if(hasActiveRows&&!nativeHadActiveRows){
+                nativeHadActiveRows=true;
+                try{if(typeof setUploadPanelDismissed==='function')setUploadPanelDismissed(false)}catch(_){ }
+                try{if(typeof setUploadPanelExpanded==='function')setUploadPanelExpanded(true)}catch(_){ }
+              }else if(!hasActiveRows)nativeHadActiveRows=false;
               if(rows.length||uploads.some(u=>u.nativeId))renderUploads();
+              else if(typeof syncUploadFailedShortcut==='function')syncUploadFailedShortcut();
             } catch (_) {}
           };
           window.__shnasSyncNativeUploads=syncNativeUploads;
+          window.__shnasDismissNativeUpload=(id)=>{
+            const target=String(id||'');
+            if(!target)return;
+            nativeDismissed.add(target);
+            persistNativeDismissed();
+            uploads=uploads.filter(job=>!job.nativeId||String(job.nativeId)!==target);
+            renderUploads();
+          };
+          window.__shnasRevealNativeFailedUploads=()=>{
+            try{
+              const rows=JSON.parse(ShNASAndroid.queueSnapshot()||'[]');
+              for(const row of rows)if(row?.id&&String(row.state)==='failed')nativeDismissed.delete(String(row.id));
+              persistNativeDismissed();
+              if(typeof setUploadPanelDismissed==='function')setUploadPanelDismissed(false);
+              if(typeof setUploadPanelExpanded==='function')setUploadPanelExpanded(true);
+              syncNativeUploads();
+            }catch(_){}
+          };
+          window.__shnasForgetNativeUpload=(id)=>{
+            const target=String(id||'');if(!target)return;
+            nativeDismissed.add(target);nativeStates.delete(target);persistNativeDismissed();
+            uploads=uploads.filter(job=>!job.nativeId||String(job.nativeId)!==target);
+            renderUploads();
+          };
+          window.__shnasForgetNativeUploads=()=>{
+            try{
+              const rows=JSON.parse(ShNASAndroid.queueSnapshot()||'[]');
+              for(const row of rows)if(row?.id&&String(row.state)==='failed'){const id=String(row.id);nativeDismissed.add(id);nativeStates.delete(id)}
+            }catch(_){}
+            nativeFailedCount=0;window.__shnasNativeFailedCount=0;persistNativeDismissed();
+            uploads=uploads.filter(job=>!job.nativeId||!['failed','needsFile','mismatch','expired'].includes(job.status));
+            renderUploads();
+          };
+          window.__shnasClearNativeUploadDismissals=()=>{nativeDismissed.clear();persistNativeDismissed()};
+          window.__shnasDismissNativeUploads=()=>{
+            for(const job of uploads)if(job?.nativeId&&nativeDismissible(job.status))nativeDismissed.add(String(job.nativeId));
+            persistNativeDismissed();
+            nativeHadActiveRows=uploads.some(job=>job?.nativeId&&nativeActive(job.status));
+            uploads=uploads.filter(job=>!job.nativeId||!nativeDismissed.has(String(job.nativeId)));
+            renderUploads();
+          };
+          document.addEventListener('click', event => {
+            try {
+              const target = event.target;
+              if (target && typeof target.closest === 'function' && target.closest('#uploadPanelClose')) window.__shnasDismissNativeUploads();
+            } catch (_) {}
+          }, true);
           setInterval(syncNativeUploads,1000);
           syncNativeUploads();
           try {
@@ -520,6 +1387,142 @@ public final class ShellActivity extends Activity {
             user: typeof me === 'object' && me ? String(me.username || me.id || '') : '',
             guest: !!(typeof me === 'object' && me && me.guest)
           });
+
+          const androidPasskeySupported = () => {
+            try { return typeof ShNASAndroid.supportsPasskeys === 'function' && !!ShNASAndroid.supportsPasskeys(); }
+            catch (_) { return false; }
+          };
+          const androidEsc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+          const androidPasskeyApi = async (method, path, body) => {
+            const ctx=context(), headers={'Accept':'application/json'};
+            if(method!=='GET') headers['X-CSRF-Token']=ctx.csrf||'';
+            if(body!==undefined){headers['Content-Type']='application/json';}
+            const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers,body:body===undefined?undefined:JSON.stringify(body)});
+            let value={};try{value=await response.json()}catch(_){ }
+            if(!response.ok){const error=value?.error||{};const e=new Error(error.message||error.code||`HTTP ${response.status}`);e.code=error.code||`http-${response.status}`;throw e}
+            return value;
+          };
+          const installAndroidPasskeyStyle = () => {
+            if(document.querySelector('#shnasAndroidPasskeyStyle'))return;
+            const style=document.createElement('style');style.id='shnasAndroidPasskeyStyle';
+            style.textContent=`
+              #androidPasskeyLogin{width:100%;margin-top:8px;min-height:44px;background:var(--ink,#252621);color:var(--paper,#f5f2e9);border:2px solid var(--ink,#252621);font-weight:900;white-space:nowrap}
+              #androidPasskeyLogin:disabled{opacity:.55;cursor:wait}
+              #shnasAndroidPasskeyCard .setting-actions{display:flex;gap:8px;flex-wrap:wrap}
+              #shnasAndroidPasskeyCard .setting-actions button{white-space:nowrap}
+              #shnasAndroidPasskeyList{margin-top:10px}
+              #shnasAndroidPasskeyList .android-passkey-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+              #shnasAndroidPasskeyList .android-passkey-row>div{min-width:0}
+              #shnasAndroidPasskeyList .android-passkey-row strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+              #shnasAndroidPasskeyList .android-passkey-row small{display:block;opacity:.68;margin-top:2px}
+              #shnasAndroidPasskeyList .android-passkey-row button{flex:0 0 auto;white-space:nowrap}
+              html[data-custom-theme="persona4"] #androidPasskeyLogin{background:var(--p4-black);color:var(--p4-yellow);border-color:var(--p4-black);box-shadow:3px 3px 0 var(--p4-yellow)}
+              html[data-custom-theme="persona4"] #shnasAndroidPasskeyCard{border-color:var(--p4-black)}
+              @media(max-width:520px){#shnasAndroidPasskeyCard .setting-actions{display:grid;grid-template-columns:1fr 1fr}#shnasAndroidPasskeyCard .setting-actions button{width:100%}}
+            `;
+            document.head.appendChild(style);
+          };
+          const installAndroidPasskeyLogin = () => {
+            if(!androidPasskeySupported())return;
+            const form=document.querySelector('#loginForm');if(!form||document.querySelector('#androidPasskeyLogin'))return;
+            const submit=form.querySelector('button[type="submit"]');if(!submit)return;
+            const button=document.createElement('button');button.id='androidPasskeyLogin';button.type='button';button.textContent='◉  지문 / Passkey로 로그인';
+            submit.insertAdjacentElement('afterend',button);
+            button.addEventListener('click',()=>{
+              const user=document.querySelector('#username')?.value?.trim()||'';
+              const error=document.querySelector('#loginError');
+              if(!user){if(error)error.textContent='사용자 이름을 먼저 입력하세요.';document.querySelector('#username')?.focus();return}
+              if(error)error.textContent='';button.disabled=true;button.textContent='Android 보안 확인 준비 중…';
+              try{if(!ShNASAndroid.beginPasskeyLogin(user)){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인';if(error)error.textContent='지문 로그인을 시작할 수 없습니다.'}}
+              catch(_){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인';if(error)error.textContent='지문 로그인을 시작할 수 없습니다.'}
+            });
+          };
+          const androidPasskeyStatus = (message, error=false) => {
+            const node=document.querySelector('#shnasAndroidPasskeyStatus');if(!node)return;
+            node.textContent=message||'';node.classList.toggle('error',!!error);
+          };
+          const loadAndroidPasskeys = async () => {
+            const card=document.querySelector('#shnasAndroidPasskeyCard');if(!card||!context().user)return;
+            const list=card.querySelector('#shnasAndroidPasskeyList');if(!list)return;
+            androidPasskeyStatus('등록된 Passkey를 확인하는 중입니다…');
+            try{
+              const value=await androidPasskeyApi('GET','/api/v2/passkeys');
+              const rows=Array.isArray(value.passkeys)?value.passkeys:[];
+              const device=(()=>{try{return String(ShNASAndroid.passkeyDeviceLabel?.()||'Android')}catch(_){return 'Android'}})();
+              list.innerHTML=rows.length?rows.map(row=>{
+                const created=Number(row.created)>0?new Date(Number(row.created)*1000).toLocaleString():'';
+                const used=Number(row.last_used)>0?` · 최근 사용 ${new Date(Number(row.last_used)*1000).toLocaleString()}`:'';
+                const current=String(row.label||'')===device?' · 이 기기':'';
+                return `<div class="android-passkey-row" data-passkey-id="${androidEsc(row.id)}"><div><strong>${androidEsc(row.label||'Passkey')}${androidEsc(current)}</strong><small>${androidEsc(created+used)}</small></div><button type="button" class="danger" data-passkey-revoke>해제</button></div>`;
+              }).join(''):'<p class="muted">등록된 Passkey가 없습니다. 이 기기를 등록하면 다음 로그인부터 지문을 사용할 수 있습니다.</p>';
+              for(const button of list.querySelectorAll('[data-passkey-revoke]'))button.addEventListener('click',async()=>{
+                const row=button.closest('[data-passkey-id]'),id=row?.dataset.passkeyId||'';if(!id)return;
+                if(!confirm('이 Passkey를 해제할까요? 해제 후에는 이 인증 정보로 로그인할 수 없습니다.'))return;
+                button.disabled=true;
+                try{await androidPasskeyApi('DELETE','/api/v2/passkeys/'+encodeURIComponent(id));androidPasskeyStatus('Passkey를 해제했습니다.');await loadAndroidPasskeys()}
+                catch(e){button.disabled=false;androidPasskeyStatus(e?.message||'Passkey를 해제하지 못했습니다.',true)}
+              });
+              androidPasskeyStatus(rows.length?`${rows.length}개의 Passkey가 등록되어 있습니다.`:'아직 등록된 Passkey가 없습니다.');
+            }catch(e){list.innerHTML='';androidPasskeyStatus(e?.message||'Passkey 목록을 불러오지 못했습니다.',true)}
+          };
+          const openAndroidPasskeyRegistration = () => {
+            if(typeof modal!=='function'){androidPasskeyStatus('등록 화면을 열 수 없습니다.',true);return}
+            modal(`<form id="shnasAndroidPasskeyReauth" class="form"><h2>이 기기에 지문 로그인 등록</h2><p class="muted">Passkey 추가 전 현재 비밀번호를 한 번 더 확인합니다. 등록 과정에서는 Android가 지문·얼굴 또는 기기 잠금을 요청합니다.</p><label><span>현재 비밀번호</span><input name="current_password" type="password" autocomplete="current-password" required></label><div class="card-actions"><button type="button" id="shnasAndroidPasskeyCancel">취소</button><button type="submit" class="lime">확인하고 등록</button></div><p id="shnasAndroidPasskeyReauthStatus" class="error" role="alert"></p></form>`);
+            const form=document.querySelector('#shnasAndroidPasskeyReauth');
+            document.querySelector('#shnasAndroidPasskeyCancel')?.addEventListener('click',()=>document.querySelector('#modal')?.close());
+            form?.addEventListener('submit',async event=>{
+              event.preventDefault();const submit=form.querySelector('button[type="submit"]'),status=form.querySelector('#shnasAndroidPasskeyReauthStatus');
+              submit.disabled=true;if(status)status.textContent='비밀번호를 확인하는 중입니다…';
+              try{
+                await androidPasskeyApi('POST','/api/v2/passkeys/reauth',{v:1,current_password:form.elements.current_password.value});
+                if(status)status.textContent='';document.querySelector('#modal')?.close();androidPasskeyStatus('Android 보안 확인을 기다리는 중입니다…');
+                if(!ShNASAndroid.beginPasskeyRegistration(JSON.stringify(context())))throw new Error('Passkey 등록을 시작할 수 없습니다.');
+              }catch(e){submit.disabled=false;if(status)status.textContent=e?.code==='invalid-credentials'?'현재 비밀번호가 올바르지 않습니다.':(e?.message||'Passkey 등록을 시작하지 못했습니다.')}
+            });
+          };
+          const installAndroidPasskeySettings = () => {
+            if(!androidPasskeySupported())return;
+            const security=document.querySelector('#securityHeading')?.closest('.admin-section');
+            const grid=security?.querySelector('.settings-grid');if(!grid||document.querySelector('#shnasAndroidPasskeyCard'))return;
+            const card=document.createElement('article');card.id='shnasAndroidPasskeyCard';card.className='setting-card';
+            card.innerHTML='<h3>지문 / Passkey</h3><p class="muted">Android 지문·얼굴 또는 기기 잠금으로 비밀번호 없이 로그인합니다. 등록된 인증 정보는 계정별로 관리됩니다.</p><div class="setting-actions"><button id="shnasAndroidPasskeyRegister" class="lime" type="button">이 기기에 등록</button><button id="shnasAndroidPasskeyRefresh" type="button">목록 새로고침</button></div><p id="shnasAndroidPasskeyStatus" class="muted" role="status"></p><div id="shnasAndroidPasskeyList"></div>';
+            grid.appendChild(card);
+            card.querySelector('#shnasAndroidPasskeyRegister')?.addEventListener('click',openAndroidPasskeyRegistration);
+            card.querySelector('#shnasAndroidPasskeyRefresh')?.addEventListener('click',loadAndroidPasskeys);
+            if(context().user)loadAndroidPasskeys();
+          };
+          const installAndroidPasskeyUi = () => {installAndroidPasskeyStyle();installAndroidPasskeyLogin();installAndroidPasskeySettings();};
+          window.addEventListener('shnas:android-passkey',event=>{
+            const detail=event?.detail||{},operation=String(detail.operation||''),state=String(detail.state||''),message=String(detail.message||'');
+            if(operation==='login'){
+              const button=document.querySelector('#androidPasskeyLogin'),error=document.querySelector('#loginError');
+              if(state==='working'){if(button){button.disabled=true;button.textContent='Android 보안 확인 중…'};if(error)error.textContent=''}
+              if(state==='error'){if(button){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인'};if(error)error.textContent=message||'지문 로그인에 실패했습니다.'}
+            }
+            if(operation==='register'){
+              if(state==='working')androidPasskeyStatus(message||'Android 보안 확인 중입니다…');
+              if(state==='error')androidPasskeyStatus(message||'Passkey 등록에 실패했습니다.',true);
+              if(state==='success'){androidPasskeyStatus(message||'Passkey 등록이 완료되었습니다.');loadAndroidPasskeys()}
+            }
+          });
+          installAndroidPasskeyUi();
+          document.addEventListener('click',event=>{if(event.target?.closest?.('[data-page="settings"]'))setTimeout(loadAndroidPasskeys,80)},true);
+          new MutationObserver(installAndroidPasskeyUi).observe(document.documentElement,{childList:true,subtree:true});
+          const installAutoBackupSettings = () => {
+            try {
+              const page=document.querySelector('#settingsPage');
+              if(!page||document.querySelector('#shnasAndroidAutoBackup'))return;
+              const section=document.createElement('section');
+              section.id='shnasAndroidAutoBackup';section.className='admin-section';
+              section.innerHTML='<div class="admin-top"><div><h3>Android 사진 자동 백업</h3><p class="muted">Wi-Fi/충전 조건, 사진·동영상 선택과 촬영 연·월별 저장 경로를 설정합니다.</p></div><button id="shnasAndroidAutoBackupOpen" class="lime">자동 백업 설정</button></div>';
+              page.appendChild(section);
+              section.querySelector('#shnasAndroidAutoBackupOpen')?.addEventListener('click',()=>{
+                try{if(!ShNASAndroid.openAutoBackupSettings(JSON.stringify(context())))toast?.('로그인 상태를 확인한 뒤 다시 시도하세요.',true)}catch(_){try{toast?.('자동 백업 설정을 열 수 없습니다.',true)}catch(__){}}
+              });
+            } catch (_) {}
+          };
+          installAutoBackupSettings();
+          new MutationObserver(installAutoBackupSettings).observe(document.documentElement,{childList:true,subtree:true});
           const prepareTransport = () => {
             try {
               if (typeof ensureDirectUpload === 'function') ensureDirectUpload(true).then(s => {
@@ -530,23 +1533,68 @@ public final class ShellActivity extends Activity {
           const inNativeVault = input => input?.id === 'vaultFileInput' || input?.id === 'vaultFolderInput'
             || (typeof vaultBrowsePath === 'function' && !!vaultBrowsePath());
           const prepareNativeVault = async () => {
+            let raw=null;
             try {
               if (!(typeof vaultKey !== 'undefined' && vaultKey && typeof vaultMeta === 'object' && vaultMeta?.id)) return false;
-              const raw=await crypto.subtle.exportKey('raw',vaultKey);
+              if (typeof ShNASAndroid.isVaultPrepared === 'function' && ShNASAndroid.isVaultPrepared(String(vaultMeta.id))) return true;
+              raw=new Uint8Array(await crypto.subtle.exportKey('raw',vaultKey));
               return !!ShNASAndroid.prepareVault(String(vaultMeta.id),b64(raw));
             } catch (_) { return false; }
+            finally { if(raw)raw.fill(0); }
           };
-          const nativeFolderUpload = async forceVault => {
+          const nativeVaultReady = () => {
+            try {
+              return !!(typeof vaultMeta === 'object' && vaultMeta?.id && typeof ShNASAndroid.isVaultPrepared === 'function' && ShNASAndroid.isVaultPrepared(String(vaultMeta.id)));
+            } catch (_) { return false; }
+          };
+          const openBrowserFolderPicker = forceVault => {
+            const fallback=forceVault?'#vaultFolderInput':'#folderInput',intent=typeof captureUploadIntent==='function'?captureUploadIntent(forceVault):null;
+            allowBrowserFolderPicker();
+            try { closeRowMenu(); armUploadInput($(fallback),forceVault,intent)?.click(); return true; } catch (_) { return false; }
+          };
+          const nativeFolderUpload = forceVault => {
             const ctx=context(); if(ctx.guest) return false;
             const useVault=!!forceVault || (typeof vaultBrowsePath==='function' && !!vaultBrowsePath());
             prepareTransport();
-            if(useVault && !(await prepareNativeVault())) return false;
+            // Do not wait for a WebCrypto export here. Waiting loses the
+            // user's click activation and a WebView file picker may then do
+            // nothing. The native unlock hook prepares the key synchronously;
+            // otherwise the caller opens the browser fallback immediately.
+            if(useVault && !nativeVaultReady()) return false;
             try{return !!ShNASAndroid.pickFolder(JSON.stringify(ctx),useVault)}catch(_){return false}
+          };
+          const nativeFileUpload = forceVault => {
+            const ctx=context(); if(ctx.guest) return false;
+            const useVault=!!forceVault || (typeof vaultBrowsePath==='function' && !!vaultBrowsePath());
+            prepareTransport();
+            if(useVault && !nativeVaultReady()) return false;
+            try{return typeof ShNASAndroid.pickFiles==='function'&&!!ShNASAndroid.pickFiles(JSON.stringify(ctx),useVault)}catch(_){return false}
+          };
+          let browserFolderPickerAllowed=false, browserFolderPickerTimer=0, nativeFolderWebFallback=null;
+          const allowBrowserFolderPicker=()=>{
+            browserFolderPickerAllowed=true;
+            if(browserFolderPickerTimer)clearTimeout(browserFolderPickerTimer);
+            browserFolderPickerTimer=setTimeout(()=>{browserFolderPickerAllowed=false;browserFolderPickerTimer=0},2000);
+          };
+          const consumeBrowserFolderPicker=()=>{
+            if(!browserFolderPickerAllowed)return false;
+            browserFolderPickerAllowed=false;
+            if(browserFolderPickerTimer){clearTimeout(browserFolderPickerTimer);browserFolderPickerTimer=0}
+            return true;
           };
           if(typeof openFolderUploadChooser==='function'){
             const webFolderUploadChooser=openFolderUploadChooser;
+            nativeFolderWebFallback=webFolderUploadChooser;
             openFolderUploadChooser=async function(forceVault=false){
+              const useVault=!!forceVault || (typeof vaultBrowsePath==='function' && !!vaultBrowsePath());
+              if(useVault && !nativeVaultReady()){
+                try{if(await prepareNativeVault()&&nativeFolderUpload(forceVault)){try{closeRowMenu()}catch(_){};return}}catch(_){ }
+                try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
+                return;
+              }
               try{if(await nativeFolderUpload(forceVault)){try{closeRowMenu()}catch(_){};return}}catch(_){}
+              if(useVault){try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }return}
+              allowBrowserFolderPicker();
               return webFolderUploadChooser(forceVault);
             };
           }
@@ -554,8 +1602,37 @@ public final class ShellActivity extends Activity {
             const input = event.target;
             if (!(input instanceof HTMLInputElement) || input.type !== 'file') return;
             if (['folderInput','vaultFolderInput'].includes(input.id)) {
+              if(input.id==='vaultFolderInput' && !nativeVaultReady()){
+                event.preventDefault(); event.stopImmediatePropagation();
+                prepareNativeVault().then(ok=>{
+                  const opened=ok&&nativeFolderUpload(true);
+                  if(!opened)try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
+                }).catch(()=>{try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }});
+                return;
+              }
+              if(consumeBrowserFolderPicker())return;
               event.preventDefault(); event.stopImmediatePropagation();
-              nativeFolderUpload(input.id === 'vaultFolderInput').then(ok=>{if(!ok)try{toast('폴더 선택기를 열 수 없습니다.',true)}catch(_){}});
+              const forceVault=input.id === 'vaultFolderInput',ok=nativeFolderUpload(forceVault);
+              if(ok)return;
+              if(forceVault){try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }return}
+              allowBrowserFolderPicker();
+              try{
+                if(nativeFolderWebFallback)nativeFolderWebFallback(input.id==='vaultFolderInput');
+                else input.click();
+              }catch(_){try{toast('폴더 선택기를 열 수 없습니다.',true)}catch(_){}
+              }
+              return;
+            }
+            if(inNativeVault(input)&&!['folderInput','vaultFolderInput'].includes(input.id)){
+              event.preventDefault(); event.stopImmediatePropagation();
+              if(nativeVaultReady()){
+                if(!nativeFileUpload(true))try{toast('파일 선택기를 열 수 없습니다.',true)}catch(_){ }
+              }else{
+                prepareNativeVault().then(ok=>{
+                  const opened=ok&&nativeFileUpload(true);
+                  if(!opened)try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
+                }).catch(()=>{try{toast('보안 폴더 파일 선택기를 열 수 없습니다.',true)}catch(_){ }});
+              }
               return;
             }
             if (!['fileInput','mediaInput','vaultFileInput'].includes(input.id)) return;
@@ -569,11 +1646,14 @@ public final class ShellActivity extends Activity {
             const ctx = context();
             if (ctx.guest) return;
             const useVault=inNativeVault(input);
+            const files=[...input.files];
+            const intent=useVault&&typeof captureUploadIntent==='function'?captureUploadIntent(true):null;
             // Keep the web handler from starting a second upload while the
             // Android bridge prepares the Vault key and queues the selected URI.
             event.preventDefault(); event.stopImmediatePropagation();
             if (useVault && !(await prepareNativeVault())) {
-              try { toast('보안 폴더 키를 Android 업로드에 전달하지 못했습니다.',true); } catch (_) {}
+              input.value='';
+              try { uploadSelectedFiles(files,true,intent); } catch (_) { try { toast('보안 폴더 업로드를 시작하지 못했습니다.',true); } catch (_) {} }
               return;
             }
             let count = 0;
@@ -582,8 +1662,13 @@ public final class ShellActivity extends Activity {
                 ? Number(ShNASAndroid.enqueueVault(JSON.stringify(ctx)))
                 : Number(ShNASAndroid.enqueueNormal(JSON.stringify(ctx)));
             } catch (_) { count = 0; }
+            if (count === -1) {
+              input.value = '';
+              return;
+            }
             if (!(count > 0)) {
-              try { toast('Android 업로드 큐에 파일을 추가하지 못했습니다.',true); } catch (_) {}
+              input.value='';
+              try { uploadSelectedFiles(files,useVault,intent); } catch (_) { try { toast('업로드를 시작하지 못했습니다.',true); } catch (_) {} }
               return;
             }
             input.value = '';
@@ -646,6 +1731,8 @@ public final class ShellActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (passkeySignal != null) passkeySignal.cancel();
+        passkeyIo.shutdownNow();
         clearNativeSecrets();
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (web != null) {

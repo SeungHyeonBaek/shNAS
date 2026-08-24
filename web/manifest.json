@@ -11,22 +11,16 @@
   "theme_color": "#252621",
   "icons": [
     {
-      "src": "/assets/icon-192.png?v=20260807-limecloudsh2-transparent",
+      "src": "/assets/icon-192.png?v=20260818-r113-design11-appicon",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/icon-512.png?v=20260807-limecloudsh2-transparent",
+      "src": "/assets/icon-512.png?v=20260818-r113-design11-appicon",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/assets/icon.svg?v=20260807-limecloudsh2-transparent",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect shNAS Phase 7 observability every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Persistent=true
+AccuracySec=15s
+Unit=shnas-observability.service
+
+[Install]
+WantedBy=timers.target

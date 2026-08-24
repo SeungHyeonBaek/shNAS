@@ -1,4 +1,4 @@
-use crate::{config::Config, db, security};
+use crate::{config::Config, db, lifecycle, security};
 use aes_gcm::{aead::{Aead, KeyInit, Payload}, Aes256Gcm, Nonce};
 use anyhow::{bail, Context, Result};
 use axum::{extract::ConnectInfo, http::{HeaderMap, HeaderValue, StatusCode}, response::{IntoResponse, Response}, Json};
@@ -6,7 +6,7 @@ use base64::{engine::general_purpose::{STANDARD as B64,URL_SAFE_NO_PAD}, Engine 
 use cookie::Cookie;
 use hmac::{Hmac, Mac};
 use once_cell::sync::Lazy;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha1::Sha1;
@@ -56,19 +56,29 @@ struct UploadTokenClaims {
 pub struct LoginRequest {
     #[serde(default)] pub username: String,
     #[serde(default)] pub password: String,
+    #[serde(default)] pub remember: bool,
     #[serde(default, alias="totpCode", alias="code")] pub totp_code: String,
     #[serde(default, alias="recoveryCode")] pub recovery_code: String,
     #[serde(default)] pub bootstrap_token: String,
 }
 
 #[derive(Debug)]
-struct LoginUser {
-    id:String, username:String, role:String, state:String, password_verifier:String,
-    quota_bytes:i64, must_change_password:bool, session_epoch:i64, guest:bool,
-    created:i64, password_changed:i64,
+pub(crate) struct LoginUser {
+    pub(crate) id:String, pub(crate) username:String, pub(crate) role:String, pub(crate) state:String, pub(crate) password_verifier:String,
+    pub(crate) quota_bytes:i64, pub(crate) must_change_password:bool, pub(crate) session_epoch:i64, pub(crate) guest:bool,
+    pub(crate) created:i64, pub(crate) password_changed:i64,
 }
 
 pub fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
+
+fn login_cookie(name:&str,value:&str,remember:bool,ttl:i64,http_only:bool,secure:bool)->String {
+    let mut cookie=format!("{name}={value}");
+    if remember { cookie.push_str(&format!("; Max-Age={}",ttl.max(0))); }
+    if http_only { cookie.push_str("; HttpOnly"); }
+    cookie.push_str("; SameSite=Strict; Path=/");
+    if secure { cookie.push_str("; Secure"); }
+    cookie
+}
 
 fn request_id() -> String { hex::encode(rand::random::<[u8;8]>()) }
 
@@ -105,7 +115,7 @@ pub fn device_cookie_name(user_id:&str)->String {
     let digest=Sha256::digest(user_id.as_bytes()); format!("nas_device_{}",hex::encode(digest)[..32].to_owned())
 }
 
-fn supplied_device(cookies:&HashMap<String,String>, user_id:&str)->String {
+pub(crate) fn supplied_device(cookies:&HashMap<String,String>, user_id:&str)->String {
     cookies.get(&device_cookie_name(user_id)).or_else(||cookies.get("nas_device_id")).cloned().unwrap_or_default()
 }
 
@@ -116,34 +126,97 @@ fn device_label(user_agent:&str)->String {
     format!("{browser} · {platform}")
 }
 
-fn registered_device(config:&Config,user_id:&str, supplied:&str)->Result<Option<String>> {
-    if supplied.len()<20 || supplied.len()>128 {return Ok(None)}
-    let conn=db::open(&config.db)?;
-    conn.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0",params![supplied,user_id],|r|r.get(0)).optional().map_err(Into::into)
+fn valid_client_instance(value:&str)->bool {
+    (20..=128).contains(&value.len()) && value.bytes().all(|byte|byte.is_ascii_alphanumeric()||matches!(byte,b'.'|b'_'|b'-'))
 }
 
-fn ensure_device(config:&Config,user_id:&str,supplied:&str,user_agent:&str)->Result<String> {
-    let conn=db::open(&config.db)?; let timestamp=now();
+pub(crate) fn client_instance(headers:&HeaderMap)->String {
+    headers.get("x-nas-client-instance").and_then(|value|value.to_str().ok()).filter(|value|valid_client_instance(value)).unwrap_or("").to_owned()
+}
+
+fn client_key(config:&Config,user_id:&str,instance:&str)->Option<String> {
+    if !valid_client_instance(instance){return None}
+    let mut data=b"shnas/device-client/v1\0".to_vec();data.extend_from_slice(user_id.as_bytes());data.push(0);data.extend_from_slice(instance.as_bytes());
+    Some(hex::encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&data)))
+}
+
+fn device_cutoff(config:&Config,timestamp:i64)->i64 { timestamp.saturating_sub(config.device_ttl.max(86_400)) }
+
+fn registered_device(config:&Config,user_id:&str, supplied:&str)->Result<Option<String>> {
+    if supplied.len()<20 || supplied.len()>128 {return Ok(None)}
+    let conn=db::open(&config.db)?;let timestamp=now();
+    conn.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0 AND last_seen>?",params![supplied,user_id,device_cutoff(config,timestamp)],|r|r.get(0)).optional().map_err(Into::into)
+}
+
+pub fn reconcile_access_state(config:&Config,user:&SessionUser)->Result<()> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;let timestamp=now();let cutoff=device_cutoff(config,timestamp);
+    tx.execute("DELETE FROM sessions WHERE user_id=? AND (expires<=? OR revoked=1 OR epoch<>?)",params![user.id,timestamp,user.session_epoch])?;
+    tx.execute("UPDATE devices SET revoked=1 WHERE user_id=? AND revoked=0 AND last_seen<=? AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.user_id=devices.user_id AND s.device_id=devices.id AND s.revoked=0 AND s.expires>? AND s.epoch=?)",params![user.id,cutoff,timestamp,user.session_epoch])?;
+    tx.execute("DELETE FROM sessions WHERE user_id=? AND (revoked=1 OR EXISTS(SELECT 1 FROM devices d WHERE d.id=sessions.device_id AND d.user_id=sessions.user_id AND d.revoked=1))",params![user.id])?;
+    tx.commit()?;Ok(())
+}
+
+pub(crate) fn ensure_device(config:&Config,user_id:&str,supplied:&str,user_agent:&str,instance:&str)->Result<String> {
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;let timestamp=now();let cutoff=device_cutoff(config,timestamp);let key=client_key(config,user_id,instance);
+    tx.execute("UPDATE devices SET revoked=1 WHERE user_id=? AND revoked=0 AND last_seen<=? AND NOT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=devices.user_id AND s.device_id=devices.id AND s.revoked=0 AND s.expires>? AND s.epoch=u.session_epoch AND u.state NOT IN ('disabled','retired'))",params![user_id,cutoff,timestamp])?;
+    tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND EXISTS(SELECT 1 FROM devices d WHERE d.id=sessions.device_id AND d.user_id=sessions.user_id AND d.revoked=1)",params![user_id])?;
+    if let Some(ref key)=key {
+        if let Some(id)=tx.query_row("SELECT id FROM devices WHERE user_id=? AND client_key=? AND revoked=0 AND last_seen>? ORDER BY last_seen DESC LIMIT 1",params![user_id,key,cutoff],|r|r.get::<_,String>(0)).optional()? {
+            if supplied.len()>=20&&supplied.len()<=128&&supplied!=id {
+                tx.execute("UPDATE devices SET revoked=1 WHERE id=? AND user_id=? AND revoked=0",params![supplied,user_id])?;
+                tx.execute("UPDATE sessions SET revoked=1 WHERE device_id=? AND user_id=?",params![supplied,user_id])?;
+            }
+            tx.execute("UPDATE devices SET last_seen=?,label=? WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),id,user_id])?;tx.commit()?;return Ok(id)
+        }
+    }
     if supplied.len()>=20 && supplied.len()<=128 {
-        if let Some(id)=conn.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0",params![supplied,user_id],|r|r.get::<_,String>(0)).optional()? {
-            conn.execute("UPDATE devices SET last_seen=?,label=? WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),id,user_id])?; return Ok(id)
+        if let Some(id)=tx.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0 AND last_seen>?",params![supplied,user_id,cutoff],|r|r.get::<_,String>(0)).optional()? {
+            tx.execute("UPDATE devices SET last_seen=?,label=?,client_key=COALESCE(?,client_key) WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),key,id,user_id])?;tx.commit()?;return Ok(id)
         }
     }
     let id=security::random_token(24);
-    conn.execute("INSERT INTO devices(id,user_id,label,created,last_seen,revoked) VALUES(?,?,?,?,?,0)",params![id,user_id,device_label(user_agent),timestamp,timestamp])?;
-    Ok(id)
+    tx.execute("INSERT INTO devices(id,user_id,label,created,last_seen,revoked,client_key) VALUES(?,?,?,?,?,0,?)",params![id,user_id,device_label(user_agent),timestamp,timestamp,key])?;tx.commit()?;Ok(id)
 }
 
-fn make_session(config:&Config,user:&LoginUser,restricted:bool,device_id:&str)->Result<(String,String)> {
-    let mut conn=db::open(&config.db)?; let tx=conn.transaction()?; let timestamp=now(); let expires=timestamp+config.session_ttl;
+fn bind_device_client_key(config:&Config,user_id:&str,device_id:&str,user_agent:&str,instance:&str)->Result<bool> {
+    let Some(key)=client_key(config,user_id,instance)else{return Ok(false)};let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;let timestamp=now();
+    let current=tx.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0",params![device_id,user_id],|r|r.get::<_,String>(0)).optional()?;let Some(current)=current else{tx.commit()?;return Ok(false)};
+    if let Some(other)=tx.query_row("SELECT id FROM devices WHERE user_id=? AND client_key=? AND revoked=0 AND id<>? ORDER BY last_seen DESC LIMIT 1",params![user_id,key,current],|r|r.get::<_,String>(0)).optional()? {
+        tx.execute("UPDATE devices SET revoked=1 WHERE id=? AND user_id=?",params![other,user_id])?;tx.execute("UPDATE sessions SET revoked=1 WHERE device_id=? AND user_id=?",params![other,user_id])?;
+    }
+    tx.execute("UPDATE devices SET client_key=?,last_seen=?,label=? WHERE id=? AND user_id=? AND revoked=0",params![key,timestamp,device_label(user_agent),current,user_id])?;tx.commit()?;Ok(true)
+}
+
+pub fn bind_current_device(config:&Config,user:&SessionUser,headers:&HeaderMap)->Result<bool> {
+    if user.device_id.is_empty(){return Ok(false)}let ua=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");bind_device_client_key(config,&user.id,&user.device_id,ua,&client_instance(headers))
+}
+
+pub(crate) fn make_session(config:&Config,user:&LoginUser,restricted:bool,device_id:&str)->Result<(String,String)> {
+    let mut conn=db::open(&config.db)?; let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?; let timestamp=now(); let expires=timestamp+config.session_ttl;
     tx.execute("DELETE FROM sessions WHERE user_id=? AND (expires<=? OR revoked=1 OR epoch<?)",params![user.id,timestamp,user.session_epoch])?;
+    // Sessions created before device binding have no reliable way to identify
+    // their originating installation. Retire those legacy sessions as soon
+    // as this account logs in through a bound device; otherwise an upgrade
+    // would leave an apparently unbounded set of active sessions behind.
+    if !device_id.is_empty() {
+        tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND revoked=0 AND (device_id IS NULL OR device_id='')",params![user.id])?;
+    }
     if let Some((sid,csrf))=tx.query_row("SELECT id,csrf FROM sessions WHERE user_id=? AND device_id=? AND revoked=0 AND expires>? AND epoch=? ORDER BY created DESC LIMIT 1",params![user.id,device_id,timestamp,user.session_epoch],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
         tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND device_id=? AND revoked=0 AND id<>?",params![user.id,device_id,sid])?;
         tx.execute("UPDATE sessions SET expires=?,restricted=? WHERE id=? AND user_id=? AND revoked=0",params![expires,restricted as i64,sid,user.id])?;
         tx.commit()?; return Ok((sid,csrf))
     }
     let sid=security::random_token(32); let csrf=security::random_token(24);
-    tx.execute("INSERT INTO sessions(id,user_id,csrf,expires,epoch,revoked,restricted,created,device_id) VALUES(?,?,?,?,?,0,?,?,?)",params![sid,user.id,csrf,expires,user.session_epoch,restricted as i64,timestamp,device_id])?;
+    // The partial unique index below closes the concurrent-login race. A
+    // conflict means another request won the insert, so reuse that session
+    // instead of returning an internal error to the user.
+    let inserted=tx.execute("INSERT INTO sessions(id,user_id,csrf,expires,epoch,revoked,restricted,created,device_id) VALUES(?,?,?,?,?,0,?,?,?) ON CONFLICT DO NOTHING",params![sid,user.id,csrf,expires,user.session_epoch,restricted as i64,timestamp,device_id])?;
+    if inserted==0 {
+        let (existing_sid,existing_csrf)=tx.query_row("SELECT id,csrf FROM sessions WHERE user_id=? AND device_id=? AND revoked=0 AND expires>? AND epoch=? ORDER BY created DESC LIMIT 1",params![user.id,device_id,timestamp,user.session_epoch],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("session-conflict-without-existing-row")?;
+        tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND device_id=? AND revoked=0 AND id<>?",params![user.id,device_id,existing_sid])?;
+        tx.execute("UPDATE sessions SET expires=?,restricted=? WHERE id=? AND user_id=? AND revoked=0",params![expires,restricted as i64,existing_sid,user.id])?;
+        tx.commit()?; return Ok((existing_sid,existing_csrf));
+    }
     tx.commit()?; Ok((sid,csrf))
 }
 
@@ -216,11 +289,11 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     }}
     clear_failed(&key);let expired=password_expired(config,&user);if expired{conn.execute("UPDATE users SET must_change_password=1,state='password_change_required' WHERE id=? AND state='active'",params![user.id])?;audit(&conn,Some(&user.id),"security.password.expired","")?;}
     conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;
-    let restricted=expired||user.state=="password_change_required"||user.must_change_password;let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,user_agent)?;let (sid,csrf)=make_session(config,&user,restricted,&device)?;audit(&conn,Some(&user.id),"login",&remote_ip(peer,headers,config).to_string())?;
+    let restricted=expired||user.state=="password_change_required"||user.must_change_password;let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,user_agent,&client_instance(headers))?;let (sid,csrf)=make_session(config,&user,restricted,&device)?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;audit(&conn,Some(&user.id),"login",&remote_ip(peer,headers,config).to_string())?;
     let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};
     let body=json!({"csrf":csrf,"user":user.username,"restricted":restricted});let mut response=(StatusCode::OK,Json(body)).into_response();apply_common_headers(response.headers_mut());
-    response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_session={sid}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);
-    response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);
+    response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,req.remember,config.session_ttl,true,secure))?);
+    response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,req.remember,config.session_ttl,false,secure))?);
     response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);
     Ok(response)
 }
@@ -231,11 +304,12 @@ pub fn guest_login(config:&Config,peer:SocketAddr,headers:&HeaderMap)->Result<Re
     let mut conn=db::open(&config.db)?;let enabled=conn.query_row("SELECT value FROM settings WHERE name='guest_access'",[],|r|r.get::<_,String>(0)).optional()?.is_some_and(|v|v=="1");if !enabled{return Ok(v2_error("guest-access-disabled",StatusCode::FORBIDDEN))}
     let mut user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username='guest'",[],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
     if user.is_none(){let id=uuid::Uuid::new_v4().to_string();let pw=security::random_token(32);conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;fs::create_dir_all(config.root.join("homes").join(&id))?;user=Some(conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE id=?",params![id],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?}))?)}
-    let user=user.unwrap();let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let ua=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua)?;let(sid,csrf)=make_session(config,&user,false,&device)?;audit(&conn,Some(&user.id),"login.guest",&ip.to_string())?;clear_failed(&key);
+    let user=user.unwrap();let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let ua=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua,&client_instance(headers))?;let(sid,csrf)=make_session(config,&user,false,&device)?;audit(&conn,Some(&user.id),"login.guest",&ip.to_string())?;clear_failed(&key);
     let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"request_id":hex::encode(rand::random::<[u8;8]>()),"v":1,"csrf":csrf,"user":user.username,"guest":true}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_session={sid}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
 }
 
 pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:bool,path:&str)->Result<SessionUser,Response>{
+    if csrf_required&&lifecycle::require_writable(config).is_err(){return Err(v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE))}
     let cookies=parse_cookies(headers);let sid=cookies.get("nas_session").cloned().unwrap_or_default();let conn=db::open(&config.db).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;
     let row=conn.query_row("SELECT u.id,u.username,u.role,u.state,u.quota_bytes,u.must_change_password,u.session_epoch,u.guest,u.created,COALESCE(u.password_changed,0),COALESCE(u.privacy_mode,0),COALESCE(u.display_name,''),COALESCE(u.email,''),COALESCE(u.timezone,''),COALESCE(u.locale,''),s.csrf,s.expires,s.epoch,s.revoked,s.restricted,COALESCE(s.device_id,'') FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?",params![sid],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?,r.get::<_,i64>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,String>(11)?,r.get::<_,String>(12)?,r.get::<_,String>(13)?,r.get::<_,String>(14)?,r.get::<_,String>(15)?,r.get::<_,i64>(16)?,r.get::<_,i64>(17)?,r.get::<_,i64>(18)?,r.get::<_,i64>(19)?,r.get::<_,String>(20)?))).optional().map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;
     let Some((id,username,role,state,quota,must_change,session_epoch,guest,created,password_changed,privacy,display_name,email,timezone,locale,csrf,expires,epoch,revoked,restricted,device_id))=row else{return Err(v2_error("authentication-required",StatusCode::UNAUTHORIZED))};
@@ -273,12 +347,13 @@ fn authenticate_upload_token(config:&Config,headers:&HeaderMap,path:&str)->Resul
 }
 
 pub fn authenticate_upload(config:&Config,headers:&HeaderMap,csrf_required:bool,path:&str)->Result<SessionUser,Response>{
+    if csrf_required&&lifecycle::require_writable(config).is_err(){return Err(v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE))}
     if bearer(headers).is_some(){authenticate_upload_token(config,headers,path)}else{authenticate(config,headers,csrf_required,true,path)}
 }
 
 fn guest_may_call(path:&str)->bool{
-    const EXACT:&[&str]=&["/api/v2/me","/api/v2/logout","/api/v2/capabilities","/api/v2/security/policy","/api/v2/shared/policy","/api/v2/files/list","/api/v2/files/download","/api/v2/files/preview","/api/v2/files/thumbnail","/api/v2/files/document","/api/v2/files/archive-list","/api/v2/files/archive-member","/api/v2/files/guest-edit","/api/v2/files/office-session","/api/v2/files/office-save-as","/api/v2/files/office-convert-save","/api/v2/files/hwp-session","/api/v2/files/text-session","/api/v2/files/hwp-content","/api/v2/files/text-content","/api/v2/files/hwp-save","/api/v2/files/text-save","/api/v2/files/hwp-save-as","/api/v2/files/text-save-as","/api/v2/files/delete","/api/v2/files/mkdir","/api/v2/files/rename","/api/v2/files/move","/api/v2/storage","/api/v2/info","/api/v2/version","/api/v2/trash","/api/v2/uploads/resumable","/api/v2/uploads/resumable/complete"];
-    EXACT.contains(&path)||path.starts_with("/api/v2/uploads/resumable/")
+    const EXACT:&[&str]=&["/api/v2/me","/api/v2/logout","/api/v2/capabilities","/api/v2/security/policy","/api/v2/shared/policy","/api/v2/files/list","/api/v2/files/download","/api/v2/files/preview","/api/v2/files/thumbnail","/api/v2/files/document","/api/v2/files/archive-list","/api/v2/files/archive-member","/api/v2/files/guest-edit","/api/v2/files/office-session","/api/v2/files/office-save-as","/api/v2/files/office-convert-save","/api/v2/files/hwp-session","/api/v2/files/text-session","/api/v2/files/hwp-content","/api/v2/files/text-content","/api/v2/files/hwp-save","/api/v2/files/text-save","/api/v2/files/hwp-save-as","/api/v2/files/text-save-as","/api/v2/files/delete","/api/v2/files/mkdir","/api/v2/files/rename","/api/v2/files/move","/api/v2/storage","/api/v2/info","/api/v2/version","/api/v2/trash","/api/v2/uploads/resumable","/api/v2/uploads/resumable/complete","/api/v2/uploads/conflicts"];
+    EXACT.contains(&path)||path.starts_with("/api/v2/uploads/resumable/")||path.starts_with("/api/v2/uploads/conflicts/")
 }
 
 pub fn scope_root(config:&Config,user:&SessionUser,scope:&str)->Result<std::path::PathBuf>{
@@ -316,4 +391,37 @@ pub fn capabilities(config:&Config)->Result<Value>{
     let conn=db::open(&config.db)?;let mut features=HashMap::new();let mut stmt=conn.prepare("SELECT name,enabled FROM feature_flags")?;for row in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?!=0)))?{let(k,v)=row?;features.insert(k,v);};
     let totp=totp_keyring(config).is_ok();let preview=std::env::var("NAS_DOCRENDER_URL").is_ok();let editing=std::env::var("NAS_OFFICE_PUBLIC_URL").is_ok()&&std::env::var("NAS_OFFICE_JWT_SECRET").is_ok()&&std::env::var("NAS_OFFICE_CALLBACK_BASE").is_ok();
     Ok(json!({"v":1,"capabilities":{"media":*features.get("media").unwrap_or(&false),"resumable_upload":*features.get("resumable_upload").unwrap_or(&false),"notifications":true,"totp":totp,"document_preview":preview,"document_editing":editing}}))
+}
+
+
+#[cfg(test)]
+mod device_identity_tests {
+    use super::*;
+    use crate::config::Config;
+    use std::{fs,net::IpAddr,path::Path,sync::Arc};
+
+    #[test]
+    fn remember_login_controls_cookie_persistence(){
+        let transient=login_cookie("nas_session","abc",false,3600,true,true);
+        assert!(!transient.contains("Max-Age="));
+        assert!(transient.contains("HttpOnly"));
+        assert!(transient.ends_with("; Secure"));
+        let persistent=login_cookie("nas_session","abc",true,3600,true,true);
+        assert!(persistent.contains("Max-Age=3600"));
+        let csrf=login_cookie("nas_csrf","xyz",false,3600,false,true);
+        assert!(!csrf.contains("HttpOnly"));
+        assert!(!csrf.contains("Max-Age="));
+    }
+
+    fn cfg(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"device-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100}}
+    fn setup()->(tempfile::TempDir,Config,LoginUser){let temporary=tempfile::tempdir().unwrap();let root=temporary.path().join("data");fs::create_dir(&root).unwrap();let config=cfg(&root);db::initialize(&config).unwrap();let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,password_changed) VALUES('user-1','tester','user','x',0,'active',0,0,1,1)",[]).unwrap();drop(conn);let user=LoginUser{id:"user-1".into(),username:"tester".into(),role:"user".into(),state:"active".into(),password_verifier:"x".into(),quota_bytes:0,must_change_password:false,session_epoch:0,guest:false,created:1,password_changed:1};(temporary,config,user)}
+
+    #[test]
+    fn stable_client_instance_reuses_device_and_session(){let(_tmp,config,user)=setup();let ua="Mozilla/5.0 Chrome/140 Linux";let first=ensure_device(&config,&user.id,"",ua,"client-installation-aaaaaaaa").unwrap();let second=ensure_device(&config,&user.id,"",ua,"client-installation-aaaaaaaa").unwrap();assert_eq!(first,second);let(sid1,_)=make_session(&config,&user,false,&first).unwrap();let(sid2,_)=make_session(&config,&user,false,&second).unwrap();assert_eq!(sid1,sid2);let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM devices WHERE user_id=? AND revoked=0",params![user.id],|r|r.get::<_,i64>(0)).unwrap(),1);assert_eq!(conn.query_row("SELECT count(*) FROM sessions WHERE user_id=? AND revoked=0",params![user.id],|r|r.get::<_,i64>(0)).unwrap(),1);drop(conn);let third=ensure_device(&config,&user.id,"",ua,"client-installation-bbbbbbbb").unwrap();assert_ne!(first,third)}
+
+    #[test]
+    fn client_instance_never_substitutes_for_trusted_device_cookie(){let(_tmp,config,user)=setup();let id=ensure_device(&config,&user.id,"","Mozilla/5.0 Chrome/140 Linux","client-installation-cccccccc").unwrap();assert!(registered_device(&config,&user.id,"").unwrap().is_none());assert_eq!(registered_device(&config,&user.id,&id).unwrap().as_deref(),Some(id.as_str()));let conn=db::open(&config.db).unwrap();conn.execute("UPDATE devices SET last_seen=? WHERE id=?",params![now()-config.device_ttl-1,id]).unwrap();drop(conn);assert!(registered_device(&config,&user.id,&id).unwrap().is_none())}
+
+    #[test]
+    fn authenticated_binding_consolidates_duplicate_legacy_devices(){let(_tmp,config,user)=setup();let ua="Mozilla/5.0 Chrome/140 Linux";let old=ensure_device(&config,&user.id,"",ua,"").unwrap();let current=ensure_device(&config,&user.id,"",ua,"").unwrap();assert_ne!(old,current);let conn=db::open(&config.db).unwrap();let key=client_key(&config,&user.id,"client-installation-dddddddd").unwrap();conn.execute("UPDATE devices SET client_key=? WHERE id=?",params![key,old]).unwrap();drop(conn);let _=make_session(&config,&user,false,&old).unwrap();let _=make_session(&config,&user,false,&current).unwrap();assert!(bind_device_client_key(&config,&user.id,&current,ua,"client-installation-dddddddd").unwrap());let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT revoked FROM devices WHERE id=?",params![old],|r|r.get::<_,i64>(0)).unwrap(),1);assert_eq!(conn.query_row("SELECT revoked FROM devices WHERE id=?",params![current],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(conn.query_row("SELECT count(*) FROM sessions WHERE device_id=? AND revoked=0",params![old],|r|r.get::<_,i64>(0)).unwrap(),0)}
 }

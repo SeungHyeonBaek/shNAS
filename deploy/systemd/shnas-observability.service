@@ -1,0 +1,16 @@
+[Unit]
+Description=shNAS Phase 7 observability collector
+After=docker.service local-fs.target shnas-storage-health.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/observability_collector.py --repo /home/ubuntu/my/shNAS --tls-host shnas.cloud
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=false
+TimeoutStartSec=60

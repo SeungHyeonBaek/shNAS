@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "policy": "A client profile is supportable only after both minimum schema and its feature-contract runtime evidence are satisfied by the exact server release.",
+  "server_baselines": {
+    "production-r90": {
+      "image_id": "sha256:076f74ecd71c8ed212a861c331899113f7917260af5e076b0b5c75fff3bef0be",
+      "schema": 47,
+      "profiles": ["core-nas"]
+    },
+    "phase8-r95-candidate": {
+      "image_id": "sha256:128b3d953fa469ae82b0c1c9abea337e5992ba6b40a49ad6db73ec224efee9e2",
+      "binary_sha256": "3447921f38feac1063c354caab30ac6d6c3a680de9439dec46c6987454ba8726",
+      "schema": 47,
+      "profiles": ["core-nas"]
+    },
+    "phase5-r91-tested": {
+      "image_id": "sha256:5c5b17e9ee24c9c64cefa98c3da387264a0d5ca7de2f94b58d370b1a8bc486eb",
+      "schema": 48,
+      "profiles": ["core-nas", "windows-sync-phase5"]
+    },
+    "phase6-r92-tested": {
+      "image_id": "sha256:44030c62c041f1bb4d00fcd60159b6f1a0a6d396db2a0c0ec069373cfb32738a",
+      "schema": 49,
+      "profiles": ["core-nas", "windows-sync-phase5", "android-auto-media-phase6"]
+    }
+  },
+  "profiles": {
+    "core-nas": {
+      "minimum_schema": 47,
+      "client_artifact": null,
+      "required_contracts": ["core-v2-api", "webdav", "snapshot-backup-recovery"]
+    },
+    "windows-sync-phase5": {
+      "minimum_schema": 48,
+      "client_artifact": {
+        "kind": "windows-x64-exe",
+        "sha256": "9b2e3e093c46e612e0ea1cb02be10e40d14f02b783a57d55e40d40cdef3bb177"
+      },
+      "package_sha256": "ae3c9652e1740aad47e7283e58777c5c0fcbf8b9c70c49eb5564afde5a6d7ec0",
+      "required_contracts": ["sync-change-feed-v1", "stable-file-id", "resumable-update", "conflict-copy"]
+    },
+    "android-auto-media-phase6": {
+      "minimum_schema": 49,
+      "client_artifact": {
+        "kind": "android-apk",
+        "sha256": "cd92a951c5057dd07eb5fd6eccccbfd27dc16466bf8865554a8f909c4fd02c65"
+      },
+      "required_contracts": ["resumable-upload", "media-index-outbox-v1", "media-gallery-v1", "media-derivative-v1"]
+    }
+  },
+  "phase9_requirement": "The combined RC must be built from one exact server source/image that satisfies schema >=49 plus both Phase5 sync and Phase6 media contracts, then rerun both native client acceptance suites against that exact image before those clients are advertised as supported."
+}

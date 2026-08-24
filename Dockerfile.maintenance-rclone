@@ -1,0 +1,4 @@
+FROM shnas-rust:all-features-20260814-r104-passkey
+USER root
+RUN apk add --no-cache rclone
+USER nas

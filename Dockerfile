@@ -1,5 +1,5 @@
-FROM rust:1.88-alpine3.22 AS build
-RUN apk add --no-cache musl-dev gcc
+FROM rust:1.88-alpine3.22@sha256:9dfaae478ecd298b6b5a039e1f2cc4fc040fc818a2de9aa78fa714dea036574d AS build
+RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf
 WORKDIR /src
 COPY rust/Cargo.toml rust/Cargo.lock* ./
 RUN mkdir src \
@@ -9,9 +9,9 @@ RUN mkdir src \
 COPY rust/src ./src
 RUN touch src/main.rs && cargo build --release
 
-FROM alpine:3.22
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg docker-cli docker-cli-compose libgcc
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools docker-cli docker-cli-compose libgcc libcrypto3
 WORKDIR /app
 COPY --from=build /src/target/release/shnas /usr/local/bin/shnas
 COPY web /app/web

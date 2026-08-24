@@ -15,6 +15,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ApiClient {
     public static final String MAIN_BASE = "https://shnas.cloud";
@@ -27,6 +28,7 @@ public final class ApiClient {
     private final Context context;
     private final SessionStore session;
     private final SecureStore secure;
+    private final ConcurrentHashMap<Long, HttpURLConnection> activeConnections = new ConcurrentHashMap<>();
     private volatile long directCheckedAtMs = 0;
 
     public ApiClient(Context context, SessionStore session, SecureStore secure) {
@@ -36,7 +38,7 @@ public final class ApiClient {
     }
 
     public JSONObject login(String username, String password, String totp, String recovery) throws Exception {
-        session.clear(); clearDirectUpload(); directCheckedAtMs = 0;
+        session.clearSession(); clearDirectUpload(); directCheckedAtMs = 0;
         JSONObject body = new JSONObject();
         body.put("username", username);
         body.put("password", password);
@@ -47,7 +49,42 @@ public final class ApiClient {
         String user = result.optString("user", username);
         if (csrf.isEmpty()) throw new IOException("로그인 응답에 CSRF 토큰이 없습니다.");
         session.setIdentity(csrf, user);
+        UploadScheduler.reconcileRemoteCleanup(context);
         return result;
+    }
+
+    public JSONObject passkeyAuthStart(String username) throws Exception {
+        session.clearSession(); clearDirectUpload(); directCheckedAtMs = 0;
+        return requestJson("POST", "/api/v2/passkeys/auth/start",
+                new JSONObject().put("v", 1).put("username", username), false, false);
+    }
+
+    public JSONObject passkeyAuthFinish(String username, String challengeId, String credentialJson) throws Exception {
+        JSONObject body = new JSONObject()
+                .put("v", 1)
+                .put("username", username)
+                .put("challenge_id", challengeId)
+                .put("credential", new JSONObject(credentialJson));
+        JSONObject result = requestJson("POST", "/api/v2/passkeys/auth/finish", body, false, false);
+        String csrf = result.optString("csrf", "");
+        String user = result.optString("user", username);
+        if (csrf.isEmpty()) throw new IOException("Passkey 로그인 응답에 CSRF 토큰이 없습니다.");
+        session.setIdentity(csrf, user);
+        UploadScheduler.reconcileRemoteCleanup(context);
+        return result;
+    }
+
+    public JSONObject passkeyRegisterStart() throws Exception {
+        return requestJson("POST", "/api/v2/passkeys/register/start", new JSONObject().put("v", 1), true, false);
+    }
+
+    public JSONObject passkeyRegisterFinish(String challengeId, String credentialJson, String label) throws Exception {
+        JSONObject body = new JSONObject()
+                .put("v", 1)
+                .put("challenge_id", challengeId)
+                .put("credential", new JSONObject(credentialJson))
+                .put("label", label == null ? "Android" : label);
+        return requestJson("POST", "/api/v2/passkeys/register/finish", body, true, false);
     }
 
     public JSONObject getJson(String path) throws Exception { return requestJson("GET", path, null, false, false); }
@@ -64,7 +101,7 @@ public final class ApiClient {
         directCheckedAtMs = System.currentTimeMillis();
         if (!result.optBoolean("enabled", false)) { clearDirectUpload(); return false; }
         String base = result.optString("upload_base", ""), token = result.optString("token", ""); long expires = result.optLong("expires", 0);
-        if (!base.startsWith("https://") || token.isEmpty() || expires <= System.currentTimeMillis()/1000L) throw new IOException("직접 업로드 토큰 응답이 올바르지 않습니다.");
+        if (!isAllowedDirectBase(base) || token.isEmpty() || expires <= System.currentTimeMillis()/1000L + 30L) throw new IOException("직접 업로드 토큰 응답이 올바르지 않습니다.");
         setDirectUpload(base, token, expires); return true;
     }
 
@@ -80,7 +117,7 @@ public final class ApiClient {
     private synchronized void clearDirectAfterFailure(){ clearDirectUpload(); directCheckedAtMs=System.currentTimeMillis(); }
 
     public synchronized void setDirectUpload(String base, String bearer, long expiresEpochSeconds) {
-        if (base == null || !base.startsWith("https://") || bearer == null || bearer.isEmpty()) return;
+        if (!isAllowedDirectBase(base) || bearer == null || bearer.isEmpty() || expiresEpochSeconds <= System.currentTimeMillis() / 1000L + 30L) return;
         secure.putString(DIRECT_BASE, base.replaceAll("/+$", ""));
         secure.putString(DIRECT_TOKEN, bearer);
         secure.putString(DIRECT_EXPIRES, Long.toString(expiresEpochSeconds));
@@ -92,7 +129,7 @@ public final class ApiClient {
 
     public synchronized boolean hasDirectUpload() {
         String base = secure.getString(DIRECT_BASE), token = secure.getString(DIRECT_TOKEN), raw = secure.getString(DIRECT_EXPIRES);
-        if (base.isEmpty() || token.isEmpty()) return false;
+        if (!isAllowedDirectBase(base) || token.isEmpty()) { clearDirectUpload(); return false; }
         try {
             long expires = Long.parseLong(raw);
             if (expires > 0 && expires <= System.currentTimeMillis() / 1000L + 30) {
@@ -100,6 +137,26 @@ public final class ApiClient {
             }
         } catch (Exception ignored) {}
         return true;
+    }
+
+    static boolean isAllowedDirectBase(String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        try {
+            URL url = new URL(raw);
+            return "https".equalsIgnoreCase(url.getProtocol())
+                    && "upload.shnas.cloud".equalsIgnoreCase(url.getHost())
+                    && (url.getPort() == -1 || url.getPort() == 443)
+                    && (url.getPath().isEmpty() || "/".equals(url.getPath()))
+                    && url.getQuery() == null && url.getRef() == null
+                    && url.getUserInfo() == null;
+        } catch (Exception ignored) { return false; }
+    }
+
+    /** Interrupting a Java thread does not reliably abort Android's blocking URL connection. */
+    public void cancelThread(Thread thread) {
+        if (thread == null) return;
+        HttpURLConnection connection = activeConnections.get(thread.getId());
+        if (connection != null) connection.disconnect();
     }
 
     private JSONObject requestJson(String method, String path, JSONObject body, boolean csrf, boolean uploadPlane) throws Exception {
@@ -116,6 +173,7 @@ public final class ApiClient {
             if (text.isEmpty()) return new JSONObject();
             return new JSONObject(text);
         } finally {
+            activeConnections.remove(Thread.currentThread().getId(), connection);
             connection.disconnect();
         }
     }
@@ -149,12 +207,19 @@ public final class ApiClient {
             if (direct && transportFailure(e)) clearDirectAfterFailure();
             throw e;
         } finally {
-            if (connection != null) connection.disconnect();
+            if (connection != null) {
+                activeConnections.remove(Thread.currentThread().getId(), connection);
+                connection.disconnect();
+            }
         }
     }
 
     public JSONObject uploadPutBytes(String path, byte[] payload, Map<String, String> headers) throws Exception {
-        return uploadPutStream(path, new java.io.ByteArrayInputStream(payload), payload.length, headers, null);
+        return uploadPutBytes(path, payload, headers, null);
+    }
+
+    public JSONObject uploadPutBytes(String path, byte[] payload, Map<String, String> headers, ProgressSink sink) throws Exception {
+        return uploadPutStream(path, new java.io.ByteArrayInputStream(payload), payload.length, headers, sink);
     }
 
     private HttpURLConnection open(String method, String path, boolean csrf, boolean uploadPlane) throws Exception {
@@ -162,6 +227,9 @@ public final class ApiClient {
         String base = direct ? secure.getString(DIRECT_BASE) : MAIN_BASE;
         URL url = new URL(path.startsWith("http://") || path.startsWith("https://") ? path : base + (path.startsWith("/") ? path : "/" + path));
         if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("HTTPS가 아닌 서버는 허용하지 않습니다.");
+        if (direct && uploadPlane && !"upload.shnas.cloud".equalsIgnoreCase(url.getHost())) {
+            throw new IOException("허용되지 않은 직접 업로드 주소입니다.");
+        }
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(20_000);
@@ -177,6 +245,7 @@ public final class ApiClient {
             if (!cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
             if (csrf && !session.csrf().isEmpty()) connection.setRequestProperty("X-CSRF-Token", session.csrf());
         }
+        activeConnections.put(Thread.currentThread().getId(), connection);
         return connection;
     }
 
