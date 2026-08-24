@@ -1,4 +1,4 @@
-use crate::{auth, backup, config::Config, control, db, documents, editors, files, lifecycle, media, mutations, paths, passkeys, pdf_tools, security, shares, snapshots, sync_catalog, uploads, vault};
+use crate::{auth, backup, config::Config, control, db, documents, editors, files, http_clients, lifecycle, media, mutations, paths, passkeys, pdf_tools, security, shares, snapshots, sync_catalog, uploads, vault};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -183,8 +183,8 @@ async fn webdav_proxy(method:Method,uri:Uri,headers:HeaderMap,body:Body)->Respon
     if !matches!(target.scheme(),"http"|"https")||target.host_str().is_none()||!matches!(target.path(),""|"/")||target.query().is_some()||target.fragment().is_some(){return webdav_proxy_error(StatusCode::BAD_GATEWAY)}
     let suffix=uri.path_and_query().map(|v|v.as_str()).unwrap_or(uri.path());
     let endpoint=format!("{}{}",raw_target.trim_end_matches('/'),suffix);
-    let client=match reqwest::Client::builder().timeout(std::time::Duration::from_secs(120)).build(){Ok(v)=>v,Err(_)=>return webdav_proxy_error(StatusCode::BAD_GATEWAY)};
-    let mut request=client.request(method.clone(),endpoint);
+    let client=http_clients::webdav();
+    let mut request=client.request(method.clone(),endpoint).timeout(std::time::Duration::from_secs(120));
     let host=headers.get("host").and_then(|v|v.to_str().ok()).filter(|v|!v.is_empty()).or_else(||target.host_str()).unwrap_or("webdav");
     request=request.header("host",host).header("x-forwarded-proto","https").header("x-forwarded-host",host);
     const FORWARD:&[&str]=&["authorization","depth","destination","if","if-match","if-none-match","lock-token","overwrite","timeout","content-type","content-length","user-agent","accept","accept-language","translate","brief","range","if-range"];

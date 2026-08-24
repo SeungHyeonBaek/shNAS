@@ -1,4 +1,4 @@
-use crate::{config::Config, security};
+use crate::{config::Config, perf, security};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OpenFlags};
 use std::{
@@ -11,7 +11,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 52;
+pub const SCHEMA_VERSION: i64 = 53;
 const FEATURE_NAMES: [&str; 7] = [
     "backup",
     "restore",
@@ -58,13 +58,27 @@ fn private_sqlite_files(path: &Path) -> Result<()> {
 }
 
 pub fn open(path: &Path) -> Result<Connection> {
+    perf::db_open_rw();
     if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_FULL_MUTEX)
         .with_context(|| format!("open sqlite {}", path.display()))?;
     conn.busy_timeout(Duration::from_secs(15))?;
+    conn.set_prepared_statement_cache_capacity(128);
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.pragma_update(None, "journal_mode", "WAL")?;
+    let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;
+    if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None, "journal_mode", "WAL")?;}
     conn.pragma_update(None, "secure_delete", "ON")?;
+    Ok(conn)
+}
+
+pub fn open_readonly(path:&Path)->Result<Connection>{
+    perf::db_open_ro();
+    let conn=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_FULL_MUTEX)
+        .with_context(||format!("open sqlite read-only {}",path.display()))?;
+    conn.busy_timeout(Duration::from_secs(15))?;
+    conn.set_prepared_statement_cache_capacity(128);
+    conn.pragma_update(None,"foreign_keys","ON")?;
+    conn.pragma_update(None,"query_only","ON")?;
     Ok(conn)
 }
 
@@ -316,6 +330,79 @@ fn migrate_51_to_52(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+fn migrate_52_to_53(conn: &mut Connection) -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE content_identities(
+           namespace TEXT NOT NULL,
+           path TEXT NOT NULL,
+           device INTEGER NOT NULL,
+           inode INTEGER NOT NULL,
+           size INTEGER NOT NULL,
+           mtime_ns INTEGER NOT NULL,
+           ctime_ns INTEGER NOT NULL,
+           sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+           updated INTEGER NOT NULL,
+           PRIMARY KEY(namespace,path)
+         );
+         CREATE INDEX content_identities_digest_idx ON content_identities(size,sha256);
+         CREATE INDEX content_identities_inode_idx ON content_identities(device,inode,size,mtime_ns,ctime_ns);
+         CREATE TABLE file_catalog(
+           namespace TEXT NOT NULL,
+           path TEXT NOT NULL,
+           parent TEXT NOT NULL,
+           name TEXT NOT NULL,
+           name_fold TEXT NOT NULL,
+           directory INTEGER NOT NULL CHECK(directory IN (0,1)),
+           size INTEGER NOT NULL,
+           modified_ns INTEGER NOT NULL,
+           ctime_ns INTEGER NOT NULL,
+           device INTEGER NOT NULL,
+           inode INTEGER NOT NULL,
+           mime TEXT NOT NULL DEFAULT '',
+           search_text TEXT NOT NULL DEFAULT '',
+           deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)),
+           updated INTEGER NOT NULL,
+           PRIMARY KEY(namespace,path)
+         );
+         CREATE INDEX file_catalog_parent_idx ON file_catalog(namespace,parent,deleted,name_fold,path);
+         CREATE INDEX file_catalog_name_idx ON file_catalog(namespace,deleted,name_fold,path);
+         CREATE INDEX file_catalog_size_idx ON file_catalog(namespace,deleted,size,path);
+         CREATE INDEX file_catalog_inode_idx ON file_catalog(device,inode,namespace,path);
+         CREATE TABLE catalog_directories(
+           namespace TEXT NOT NULL,
+           path TEXT NOT NULL,
+           generation INTEGER NOT NULL DEFAULT 0,
+           last_scan INTEGER NOT NULL DEFAULT 0,
+           mtime_ns INTEGER NOT NULL DEFAULT 0,
+           updated INTEGER NOT NULL,
+           PRIMARY KEY(namespace,path)
+         );
+         CREATE TABLE catalog_state(
+           namespace TEXT PRIMARY KEY,
+           generation INTEGER NOT NULL DEFAULT 0,
+           last_scan INTEGER NOT NULL DEFAULT 0,
+           dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1)),
+           updated INTEGER NOT NULL
+         );
+         CREATE TABLE core_events(
+           seq INTEGER PRIMARY KEY AUTOINCREMENT,
+           namespace TEXT NOT NULL,
+           kind TEXT NOT NULL,
+           path TEXT NOT NULL,
+           old_path TEXT,
+           object_id TEXT,
+           detail TEXT NOT NULL DEFAULT '{}',
+           created INTEGER NOT NULL
+         );
+         CREATE INDEX core_events_namespace_seq_idx ON core_events(namespace,seq);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(53,?)", params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
     let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'", [], |r| r.get(0))?;
     if exists == 0 { return Ok(()); }
@@ -329,6 +416,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             49 => migrate_49_to_50(conn)?,
             50 => migrate_50_to_51(conn)?,
             51 => migrate_51_to_52(conn)?,
+            52 => migrate_52_to_53(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }
@@ -632,6 +720,18 @@ mod tests {
     }
 
     #[test]
+    fn schema52_to_53_adds_content_catalog_and_event_core() {
+        let mut conn=schema52_connection();
+        migrate_52_to_53(&mut conn).expect("migrate 53");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),53);
+        for table in ["content_identities","file_catalog","catalog_directories","catalog_state","core_events"] { let rows:i64=conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|r|r.get(0)).unwrap(); assert_eq!(rows,1,"missing {table}"); }
+        for name in ["namespace","path","device","inode","size","mtime_ns","ctime_ns","sha256","updated"] { assert!(column_names(&conn,"content_identities").contains(&name.to_owned()),"missing content_identities.{name}"); }
+        for name in ["namespace","path","parent","name","name_fold","directory","size","modified_ns","ctime_ns","device","inode","mime","search_text","deleted","updated"] { assert!(column_names(&conn,"file_catalog").contains(&name.to_owned()),"missing file_catalog.{name}"); }
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+        assert_eq!(conn.query_row("SELECT count(*) FROM schema_migrations WHERE version=53",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+
+    #[test]
     fn schema52_additive_backup_progress_catalog_is_idempotent() {
         let conn=schema52_connection();
         ensure_backup_progress_catalog(&conn).expect("create progress catalog");
@@ -642,8 +742,10 @@ mod tests {
         conn.execute("INSERT INTO backup_runs(id,schedule_id,scope,target,state,detail,started,repository_id,snapshot_id,source_owner_id,owner,lease_expires,pruned) VALUES('progress-run','progress-schedule','home','/backup','running','',1,'repo-progress','snap-progress','user-1','worker',999,0)",[]).unwrap();
         conn.execute("INSERT INTO backup_run_progress(run_id,phase,files_done,files_total,bytes_done,bytes_total,started,updated) VALUES('progress-run','uploading',2,4,10,20,1,2)",[]).unwrap();
         let row:(String,i64,i64)=conn.query_row("SELECT phase,files_done,bytes_done FROM backup_run_progress WHERE run_id='progress-run'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(row,("uploading".to_owned(),2,10));
-        ensure_backup_progress_catalog(&conn).expect("idempotent progress catalog");require_current_schema(&conn).expect("schema version remains compatible");
-        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),52);
+        ensure_backup_progress_catalog(&conn).expect("idempotent progress catalog");
+        require_current_schema(&conn).expect_err("schema52 is intentionally one migration behind current schema53");
+        let mut conn=conn;apply_schema_migrations(&mut conn).expect("migrate current");require_current_schema(&conn).expect("schema current");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),53);
     }
 
     #[test]

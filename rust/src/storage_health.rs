@@ -137,6 +137,8 @@ pub fn backend_profile(
             "native_snapshot":native,
             "native_checksum":native,
             "native_scrub":native,
+            "reflink":matches!(filesystem,"btrfs"|"xfs"|"bcachefs"),
+            "send_receive":matches!(filesystem,"btrfs"|"zfs"),
             "self_healing":if native {"conditional"} else {"unavailable"},
             "smart":smart_capability,
         }

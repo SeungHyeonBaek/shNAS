@@ -1,5 +1,11 @@
 mod config;
 mod db;
+mod http_clients;
+mod content_identity;
+mod catalog;
+mod storage_backend;
+mod perf;
+mod scheduler;
 mod security;
 mod auth;
 mod passkeys;
@@ -41,6 +47,8 @@ async fn main() -> Result<()> {
         "archive-dedup-worker-once" => workers::run_archive_once().await,
         "media-worker" => workers::run_media().await,
         "media-worker-once" => workers::run_media_once().await,
+        "catalog-worker" => workers::run_catalog().await,
+        "catalog-worker-once" => workers::run_catalog_once().await,
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "snapshot-schedules-run-once" => {
             let config=config::Config::load()?;db::ensure_current_schema(&config)?;

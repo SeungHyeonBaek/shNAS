@@ -3,3 +3,10 @@
 .gjc
 data
 rust/target
+secrets
+.design-backups
+.hotfix-evidence
+.ops-backups
+.shnas.db
+*.core
+android/*.core

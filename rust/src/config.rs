@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use std::{env, net::IpAddr, path::PathBuf, sync::Arc};
+use std::{env, net::IpAddr, path::{Path,PathBuf}, sync::Arc};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -83,4 +83,7 @@ impl Config {
             share_failed_max_keys: env_u64("NAS_SHARE_RATE_MAX_KEYS", 10_000)? as usize,
         })
     }
+
+    #[cfg(test)]
+    pub fn test(root:&Path)->Self{Self{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse().unwrap(),port:0,secret:Arc::new(b"shnas-test-secret-material".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:64,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:1000}}
 }

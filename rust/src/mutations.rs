@@ -1,4 +1,4 @@
-use crate::{auth::{self, SessionUser}, config::Config, db, files, paths, security};
+use crate::{auth::{self, SessionUser}, config::Config, content_identity, db, files, paths, perf, security};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -277,8 +277,13 @@ fn finalize_mutation_tx(config:&Config,conn:&Connection,journal:&MutationJournal
             conn.execute(&exact,params![journal.target_path,journal.source_path])?;
         }
     }
+    let namespace=content_identity::namespace(&journal.actor_id,&journal.scope);let now=auth::now();
+    conn.execute("UPDATE content_identities SET path=?||substr(path,?) WHERE namespace=? AND path LIKE ?",params![journal.target_path,(journal.source_path.len()+1) as i64,namespace,format!("{}/%",journal.source_path)])?;
+    conn.execute("UPDATE content_identities SET path=?,updated=? WHERE namespace=? AND path=?",params![journal.target_path,now,namespace,journal.source_path])?;
+    conn.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,0,0,1,?) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated",params![namespace,now])?;
+    conn.execute("INSERT INTO core_events(namespace,kind,path,old_path,detail,created) VALUES(?,?,?,?,?,?)",params![namespace,format!("file.{}",journal.operation),journal.target_path,journal.source_path,json!({"mutation_id":journal.id}).to_string(),now])?;perf::core_event();
     audit_tx(conn,&journal.actor_id,&format!("file.{}",journal.operation),&journal.target_path,json!({"mutation_id":journal.id}))?;
-    conn.execute("UPDATE mutation_journal SET state='committed',updated=? WHERE id=? AND state='prepared'",params![auth::now(),journal.id])?;
+    conn.execute("UPDATE mutation_journal SET state='committed',updated=? WHERE id=? AND state='prepared'",params![now,journal.id])?;
     Ok(())
 }
 

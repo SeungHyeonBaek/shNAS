@@ -1,4 +1,4 @@
-use crate::{auth::SessionUser, config::Config, files, media, mutations, paths};
+use crate::{auth::SessionUser, config::Config, files, http_clients, media, mutations, paths};
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
@@ -28,7 +28,8 @@ async fn docrender_call(endpoint:&str,source:&Path,extra:&[(&str,String)])->Resu
     if !docrender_enabled(){bail!("preview-unavailable")}
     let url=std::env::var("NAS_DOCRENDER_URL")?.trim_end_matches('/').to_owned()+endpoint;
     let secret=std::env::var("NAS_DOCRENDER_SECRET")?;let payload=tokio::fs::read(source).await?;if payload.is_empty(){bail!("preview-empty")}
-    let mut req=reqwest::Client::builder().timeout(std::time::Duration::from_secs(std::env::var("NAS_DOCRENDER_TIMEOUT").ok().and_then(|v|v.parse().ok()).unwrap_or(120))).build()?.post(url).header("content-type","application/octet-stream").header("x-docrender-auth",secret).header("x-docrender-suffix",format!(".{}",suffix(source))).body(payload);
+    let timeout=std::time::Duration::from_secs(std::env::var("NAS_DOCRENDER_TIMEOUT").ok().and_then(|v|v.parse().ok()).unwrap_or(120));
+    let mut req=http_clients::internal().post(url).timeout(timeout).header("content-type","application/octet-stream").header("x-docrender-auth",secret).header("x-docrender-suffix",format!(".{}",suffix(source))).body(payload);
     for(k,v)in extra{req=req.header(*k,v)}let res=req.send().await?;let status=res.status();let ct=res.headers().get("content-type").and_then(|v|v.to_str().ok()).unwrap_or("").to_owned();let body=res.bytes().await?.to_vec();
     if status.is_success(){return Ok((ct,body))}if status.as_u16()==504{bail!("preview-timeout")};if matches!(status.as_u16(),415|422){let code=serde_json::from_slice::<Value>(&body).ok().and_then(|v|v["error"].as_str().map(ToOwned::to_owned)).unwrap_or_else(||"preview-unsupported".into());bail!("{code}")};bail!("preview-unavailable")
 }
