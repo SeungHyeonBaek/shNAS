@@ -111,4 +111,13 @@ public final class SessionStore {
         cookies.clear(); csrf = ""; user = "";
         secure.remove(COOKIES); secure.remove(CSRF); secure.remove(USER);
     }
+
+    public synchronized void clearSession() {
+        cookies.entrySet().removeIf(entry -> {
+            String name = entry.getKey();
+            return !(name.equals("nas_device_id") || name.startsWith("nas_device_"));
+        });
+        csrf = ""; user = "";
+        persistCookies(); secure.remove(CSRF); secure.remove(USER);
+    }
 }

@@ -7,20 +7,30 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+const PASSWORD_ROUNDS:u32=310_000;
+const MAX_PASSWORD_ROUNDS:u32=1_000_000;
+const PASSWORD_SALT_BYTES:usize=16;
+const PASSWORD_HASH_BYTES:usize=32;
+const MAX_PASSWORD_VERIFIER_BYTES:usize=192;
+
 pub fn password_hash(password: &str) -> String {
-    let mut salt = [0u8; 16]; rand::rng().fill_bytes(&mut salt);
-    let mut out = [0u8; 32]; pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, 310_000, &mut out);
-    format!("pbkdf2_sha256$310000${}${}", B64.encode(salt), B64.encode(out))
+    let mut salt = [0u8; PASSWORD_SALT_BYTES]; rand::rng().fill_bytes(&mut salt);
+    let mut out = [0u8; PASSWORD_HASH_BYTES]; pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, PASSWORD_ROUNDS, &mut out);
+    format!("pbkdf2_sha256${PASSWORD_ROUNDS}${}${}", B64.encode(salt), B64.encode(out))
 }
 
 pub fn verify_password(password: &str, verifier: &str) -> bool {
-    let parts: Vec<&str> = verifier.split('$').collect();
-    if parts.len() != 4 || parts[0] != "pbkdf2_sha256" { return false; }
-    let Ok(rounds) = parts[1].parse::<u32>() else { return false; };
-    let Ok(salt) = B64.decode(parts[2]) else { return false; };
-    let Ok(expected) = B64.decode(parts[3]) else { return false; };
-    let mut got = vec![0u8; expected.len()]; pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, rounds, &mut got);
-    got.ct_eq(&expected).into()
+    if verifier.len()>MAX_PASSWORD_VERIFIER_BYTES{return false}
+    let mut parts=verifier.split('$');
+    let(Some(scheme),Some(rounds_text),Some(salt_text),Some(expected_text))=(parts.next(),parts.next(),parts.next(),parts.next())else{return false};
+    if parts.next().is_some()||scheme!="pbkdf2_sha256"{return false}
+    let Ok(rounds)=rounds_text.parse::<u32>()else{return false};
+    if !(PASSWORD_ROUNDS..=MAX_PASSWORD_ROUNDS).contains(&rounds){return false}
+    if salt_text.len()>32||expected_text.len()>64{return false}
+    let Ok(salt)=B64.decode(salt_text)else{return false};if salt.len()!=PASSWORD_SALT_BYTES{return false}
+    let Ok(expected)=B64.decode(expected_text)else{return false};if expected.len()!=PASSWORD_HASH_BYTES{return false}
+    let mut got=[0u8;PASSWORD_HASH_BYTES];pbkdf2_hmac::<Sha256>(password.as_bytes(),&salt,rounds,&mut got);
+    got.ct_eq(expected.as_slice()).into()
 }
 
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8;32] {
@@ -45,4 +55,19 @@ pub fn aes_gcm_decrypt(key: &[u8;32], nonce: &[u8], aad: &[u8], ciphertext: &[u8
     if nonce.len()!=12 { bail!("invalid-nonce"); }
     let cipher=Aes256Gcm::new_from_slice(key)?;
     cipher.decrypt(Nonce::from_slice(nonce),Payload{msg:ciphertext,aad}).map_err(|_| anyhow::anyhow!("decrypt-failed"))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    #[test]
+    fn password_hash_uses_random_salt_and_verifies(){
+        let first=password_hash("correct horse battery staple");let second=password_hash("correct horse battery staple");assert_ne!(first,second,"identical passwords must receive independent random salts");assert!(verify_password("correct horse battery staple",&first));assert!(verify_password("correct horse battery staple",&second));assert!(!verify_password("wrong",&first));
+    }
+
+    #[test]
+    fn password_verifier_rejects_untrusted_cost_and_shape_before_kdf(){
+        let salt=B64.encode([0u8;PASSWORD_SALT_BYTES]);let hash=B64.encode([0u8;PASSWORD_HASH_BYTES]);assert!(!verify_password("pw",&format!("pbkdf2_sha256$1${salt}${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$1000001${salt}${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$310000$AA==${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$310000${salt}$AA==")));assert!(!verify_password("pw",&"x".repeat(MAX_PASSWORD_VERIFIER_BYTES+1)));
+    }
 }

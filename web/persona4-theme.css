@@ -168,7 +168,7 @@ html[data-custom-theme="persona4"] .gate::after{
   height:94%;
   content:"";
   opacity:.94;
-  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1') center bottom/contain no-repeat;
+  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260814-r110-persona-console1') center bottom/contain no-repeat;
   filter:drop-shadow(10px 10px 0 rgba(17,19,21,.25));
   pointer-events:none;
 }
@@ -820,7 +820,14 @@ html[data-custom-theme="persona4"] .toast.bad{background:var(--p4-black);box-sha
   html[data-custom-theme="persona4"] .mark{top:17px;left:18px;font-size:32px}
   html[data-custom-theme="persona4"] dialog{width:calc(100vw - 24px);max-height:88vh;box-shadow:5px 5px 0 var(--p4-black)}
   html[data-custom-theme="persona4"] #modalBody{padding:22px 17px}
-  html[data-custom-theme="persona4"] .upload-panel{right:12px;bottom:calc(78px + env(safe-area-inset-bottom));width:calc(100vw - 24px)}
+  html[data-custom-theme="persona4"] .upload-panel{right:12px;bottom:calc(78px + max(env(safe-area-inset-bottom),var(--shnas-android-nav-bottom,0px)));width:calc(100vw - 24px)}
+  /* The Persona 4 theme overrides the base toast position. Keep transient
+     feedback above the app's fixed bottom menu and Android's gesture area. */
+  html[data-custom-theme="persona4"] #toast{
+    right:10px;
+    bottom:calc(76px + max(env(safe-area-inset-bottom),var(--shnas-android-nav-bottom,0px)));
+    max-width:calc(100vw - 20px);
+  }
 }
 @media (max-width:420px){
   html[data-custom-theme="persona4"] main>header{padding-inline:11px}
@@ -1588,7 +1595,7 @@ html[data-custom-theme="persona4"] #login.gate::after{
   width:min(43vw,550px);
   height:94%;
   opacity:.7;
-  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1') center bottom/contain no-repeat;
+  background:url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260814-r110-persona-console1') center bottom/contain no-repeat;
   filter:drop-shadow(10px 12px 0 rgba(0,0,0,.38));
   animation:p4-auth-hero-breathe 7s ease-in-out infinite;
 }
@@ -1791,7 +1798,7 @@ html[data-custom-theme="persona4"] #login.gate::after{
   width:122vw;
   height:100%;
   opacity:.68;
-  background-image:var(--p4-auth-hero,url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260805-1'));
+  background-image:var(--p4-auth-hero,url('/assets/persona4/login/official-lobby-yuu.jpg?v=20260814-r110-persona-console1'));
   background-position:center center;
   background-size:auto 100%;
   background-repeat:no-repeat;
@@ -1875,4 +1882,260 @@ html[data-custom-theme="persona4"] #login .p4-auth-cast button img{width:100%;he
 @media (prefers-reduced-motion:reduce){
   html[data-custom-theme="persona4"] #login.gate::before,
   html[data-custom-theme="persona4"] #login .p4-auth-cast button{animation:none!important}
+}
+
+/* Character visibility pass ------------------------------------------------
+ * Keep the Persona artwork readable against the yellow/red TV World shapes.
+ * The image assets are unchanged; this only strengthens silhouette contrast
+ * and gives the mobile hero enough physical space to read at a glance.
+ */
+html[data-custom-theme="persona4"] .p4-case-art img{
+  z-index:2;
+  transform:translateX(-50%) scale(1.04);
+  transform-origin:center bottom;
+  filter:
+    drop-shadow(0 0 2px rgba(247,243,231,.98))
+    drop-shadow(0 0 7px rgba(247,243,231,.82))
+    drop-shadow(10px 10px 0 rgba(17,19,21,.36))
+    drop-shadow(0 14px 22px rgba(17,19,21,.24))
+    saturate(1.07)
+    contrast(1.05);
+}
+html[data-custom-theme="persona4"] .p4-hero-badge{z-index:4}
+html[data-custom-theme="persona4"] #login.gate::after{
+  opacity:.82;
+  filter:drop-shadow(10px 12px 0 rgba(23,32,57,.34)) saturate(1.08) contrast(1.05);
+}
+@media (max-width:900px){
+  html[data-custom-theme="persona4"] #login.gate::after{
+    right:-7%;
+    height:68%;
+    opacity:.56;
+  }
+}
+@media (min-width:621px) and (max-width:900px){
+  html[data-custom-theme="persona4"] .p4-case-banner{
+    grid-template-columns:minmax(0,1fr) minmax(290px,42%);
+    min-height:390px;
+  }
+  html[data-custom-theme="persona4"] .p4-case-art{
+    position:relative;
+    width:auto;
+    height:auto;
+    min-height:390px;
+  }
+  html[data-custom-theme="persona4"] .p4-case-art img{
+    top:10px;
+    width:min(108%,440px);
+    height:100%;
+  }
+}
+@media (max-width:620px){
+  html[data-custom-theme="persona4"] .p4-case-banner{min-height:675px}
+  html[data-custom-theme="persona4"] .p4-case-art{height:300px}
+  html[data-custom-theme="persona4"] .p4-case-art img{
+    top:8px;
+    width:min(108%,400px);
+    height:100%;
+    transform:translateX(-50%) scale(1.04);
+  }
+}
+@media (max-width:430px){
+  html[data-custom-theme="persona4"] #login.gate::after{opacity:.52}
+  html[data-custom-theme="persona4"] .p4-case-banner{min-height:660px}
+  html[data-custom-theme="persona4"] .p4-case-art{height:295px}
+  html[data-custom-theme="persona4"] .p4-case-art img{transform:translateX(-50%) scale(1.05)}
+}
+
+/* r110 Persona command deck -----------------------------------------------
+ * Feature parity is preserved with the default shNAS file surface, but the
+ * controls are composed as a Persona-native command deck instead of copying
+ * the default toolbar. Dense commands live in deliberate vertical menus so
+ * medium-width desktop screens never fall into accidental second rows. */
+html[data-custom-theme="persona4"]{
+  --p4-ui-shadow:4px 4px 0 var(--p4-black);
+  --p4-ui-soft:rgba(17,19,21,.08);
+  --p4-ui-selected:rgba(120,230,211,.22);
+  --p4-ui-warning:rgba(243,195,27,.22);
+}
+
+/* Header and shell */
+html[data-custom-theme="persona4"] main>header{
+  position:sticky;top:0;z-index:24;min-height:84px;padding-block:15px;
+  background:color-mix(in srgb,var(--p4-paper) 94%,transparent);
+  border-bottom:2px solid var(--p4-black);box-shadow:0 4px 0 rgba(17,19,21,.06);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+html[data-custom-theme="persona4"] main>header h1{font-size:clamp(28px,3.3vw,44px)}
+html[data-custom-theme="persona4"] .workspace{padding-top:24px}
+html[data-custom-theme="persona4"] .p4-home-frame{max-width:1420px;margin-bottom:30px}
+
+/* Hero / cast */
+html[data-custom-theme="persona4"] .p4-case-banner{grid-template-columns:minmax(0,1.24fr) minmax(280px,.76fr);min-height:338px;box-shadow:7px 7px 0 var(--p4-black)}
+html[data-custom-theme="persona4"] .p4-case-copy{padding-block:34px}
+html[data-custom-theme="persona4"] .p4-case-copy h2{font-size:clamp(55px,7.4vw,112px)}
+html[data-custom-theme="persona4"] .p4-case-note{max-width:500px;margin-top:18px;line-height:1.62}
+html[data-custom-theme="persona4"] .p4-case-art{min-height:338px}
+html[data-custom-theme="persona4"] .p4-case-art::before{left:12%;bottom:22px;width:250px;height:250px}
+html[data-custom-theme="persona4"] .p4-case-art::after{right:9%;bottom:16px;width:145px;height:145px;border-width:11px}
+html[data-custom-theme="persona4"] .p4-case-art img{top:4px;left:50%;width:min(100%,430px);height:calc(100% - 2px);object-fit:contain;object-position:center bottom;transform:translateX(-50%);filter:drop-shadow(8px 8px 0 rgba(17,19,21,.22))}
+html[data-custom-theme="persona4"] .p4-hero-badge{right:18px;top:18px;padding:8px 10px}
+html[data-custom-theme="persona4"] .p4-side-column .p4-cast-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:13px 0 10px}
+html[data-custom-theme="persona4"] .p4-side-column .p4-cast-card{min-height:74px;padding:5px 4px 6px;border:1px solid rgba(247,243,231,.32);background:rgba(247,243,231,.035);font-size:7.5px}
+html[data-custom-theme="persona4"] .p4-side-column .p4-cast-card img{width:100%;aspect-ratio:1;object-fit:contain;background:rgba(247,243,231,.07)}
+html[data-custom-theme="persona4"] .p4-side-column .p4-cast-card[aria-selected="true"]{border-color:var(--p4-yellow);background:rgba(243,195,27,.17);box-shadow:inset 0 -3px 0 var(--p4-yellow)}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member{width:34px;height:34px;min-width:34px;min-height:34px}
+html[data-custom-theme="persona4"] .p4-team-icons .p4-rail-member img{object-fit:cover}
+
+/* Persona-native command deck. */
+html[data-custom-theme="persona4"] #p4Console{margin:0 0 16px}
+html[data-custom-theme="persona4"] .p4-console-bar{
+  display:grid!important;grid-template-columns:minmax(145px,.62fr) minmax(220px,1.38fr) auto;
+  gap:12px;align-items:end;padding:0 0 14px;border-bottom:2px solid var(--p4-black);
+}
+html[data-custom-theme="persona4"] .p4-console-context{display:grid;gap:7px;min-width:0}
+html[data-custom-theme="persona4"] .p4-console-scope{min-width:0}
+html[data-custom-theme="persona4"] .p4-console-scope>.p4-eyebrow{margin-bottom:7px}
+html[data-custom-theme="persona4"] .p4-console-tabs{display:flex;flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
+html[data-custom-theme="persona4"] .p4-console-tabs::-webkit-scrollbar{display:none}
+html[data-custom-theme="persona4"] .p4-console-tabs button{
+  flex:0 0 auto;min-width:0;min-height:36px;padding:7px 11px;border-right:0;background:var(--p4-paper);box-shadow:none!important;
+  font-size:9px;letter-spacing:.08em;white-space:nowrap;transform:none!important;
+}
+html[data-custom-theme="persona4"] .p4-console-tabs button:last-child{border-right:2px solid var(--p4-black)}
+html[data-custom-theme="persona4"] .p4-console-tabs button[aria-selected="true"]{background:var(--p4-black);color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] .p4-console-tabs button:hover:not(:disabled){background:var(--p4-aqua);color:var(--p4-black)}
+html[data-custom-theme="persona4"] .p4-console-tabs button[aria-selected="true"]:hover{background:var(--p4-black);color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] .p4-console-crumbs{display:flex;align-items:center;gap:3px;min-width:0;max-width:100%;min-height:25px;overflow:auto;scrollbar-width:none;color:var(--p4-muted);font-size:8px;font-weight:900;letter-spacing:.05em;white-space:nowrap}
+html[data-custom-theme="persona4"] .p4-console-crumbs.hidden{display:none!important}
+html[data-custom-theme="persona4"] .p4-console-crumbs::-webkit-scrollbar{display:none}
+html[data-custom-theme="persona4"] .p4-console-crumbs button{min-height:24px;padding:3px 5px;border:0;background:transparent;color:var(--p4-muted);box-shadow:none;font-size:8px;white-space:nowrap;transform:none}
+html[data-custom-theme="persona4"] .p4-console-crumbs button:last-child{color:var(--p4-black)}
+html[data-custom-theme="persona4"] .p4-console-crumbs button:hover{background:var(--p4-aqua);color:var(--p4-black);box-shadow:none;transform:none}
+html[data-custom-theme="persona4"] .p4-search-shell{
+  display:flex;align-items:center;gap:8px;width:100%!important;min-width:0!important;min-height:42px;padding:5px 11px;
+  border:2px solid var(--p4-black);background:var(--p4-paper);box-shadow:3px 3px 0 var(--p4-black);
+}
+html[data-custom-theme="persona4"] .p4-search-shell:focus-within{background:#fff;box-shadow:4px 4px 0 var(--p4-aqua)}
+html[data-custom-theme="persona4"] .p4-search-shell span{font-size:16px;font-weight:900}
+html[data-custom-theme="persona4"] .p4-search-shell input{width:100%;min-width:0;padding:3px 0;border:0;outline:0;background:transparent;color:var(--p4-black);font-size:10px;font-weight:900;letter-spacing:.04em}
+html[data-custom-theme="persona4"] .p4-console-tools{display:flex!important;flex-wrap:nowrap!important;align-items:center;justify-content:flex-end;gap:7px;min-width:0}
+html[data-custom-theme="persona4"] .p4-console-tools>button{
+  flex:0 0 auto;min-width:0;min-height:38px;padding:7px 10px;box-shadow:2px 2px 0 var(--p4-black);font-size:8px;letter-spacing:.06em;white-space:nowrap;
+}
+html[data-custom-theme="persona4"] #p4ConsoleBrowse{background:var(--p4-black);color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #p4ConsoleView{background:var(--p4-aqua);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #p4ConsoleView.is-active{box-shadow:inset 0 -4px 0 var(--p4-red),2px 2px 0 var(--p4-black)}
+html[data-custom-theme="persona4"] #p4ConsoleRefresh{background:var(--p4-paper);color:var(--p4-black)}
+html[data-custom-theme="persona4"] #p4ConsoleRefresh[aria-busy="true"]{background:var(--p4-yellow)}
+
+html[data-custom-theme="persona4"] .p4-console-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px;padding:16px 0 11px}
+html[data-custom-theme="persona4"] .p4-console-heading>div:first-child{min-width:0}
+html[data-custom-theme="persona4"] .p4-console-heading h3{margin:0;font:900 clamp(30px,3.6vw,48px)/.82 Impact,Haettenschweiler,P4Title,sans-serif;font-style:italic;letter-spacing:.01em;text-transform:uppercase}
+html[data-custom-theme="persona4"] .p4-console-heading small{display:block;margin-top:5px;color:var(--p4-muted);font-size:9px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+html[data-custom-theme="persona4"] .p4-console-actions{display:flex!important;flex-wrap:nowrap!important;justify-content:flex-end;gap:7px;min-width:0}
+html[data-custom-theme="persona4"] .p4-console-actions button{flex:0 0 auto;min-width:0;min-height:38px;padding:7px 10px;font-size:8px;letter-spacing:.055em;white-space:nowrap}
+html[data-custom-theme="persona4"] #p4ConsoleNewFolder{background:var(--p4-paper)}
+html[data-custom-theme="persona4"] #p4ConsoleVault{background:var(--p4-aqua)}
+html[data-custom-theme="persona4"] #p4ConsoleLockVault{background:var(--p4-black);color:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #p4ConsoleUpload{background:var(--p4-yellow)}
+html[data-custom-theme="persona4"] #p4ConsoleSort{background:var(--p4-paper)}
+html[data-custom-theme="persona4"] .p4-console-actions .hidden{display:none!important}
+
+/* Vertical Persona command menus carry the dense feature set without
+ * reintroducing toolbar wrapping. */
+html[data-custom-theme="persona4"] .p4-command-menu{display:grid;gap:2px}
+html[data-custom-theme="persona4"] .p4-command-menu button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-width:190px;min-height:38px;padding:8px 10px;white-space:nowrap}
+html[data-custom-theme="persona4"] .p4-command-menu button[data-active="true"]{background:var(--p4-yellow);color:var(--p4-black)}
+html[data-custom-theme="persona4"] .p4-command-menu button b{padding:2px 5px;background:var(--p4-black);color:var(--p4-yellow);font-size:7px;letter-spacing:.08em}
+
+/* Search/filter + list utility strip. */
+html[data-custom-theme="persona4"] #p4LiveColumn>.search-panel{margin:10px 0 0;border:2px solid var(--p4-black);box-shadow:3px 3px 0 rgba(17,19,21,.14)}
+html[data-custom-theme="persona4"] #p4LiveColumn>.search-panel>summary{display:flex;align-items:center;min-height:42px;padding:8px 12px;box-shadow:none;font-size:9px;white-space:nowrap}
+html[data-custom-theme="persona4"] #p4LiveColumn>.search-panel[open]>summary{background:var(--p4-yellow);border-bottom:2px solid var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .archive{border:2px solid var(--p4-black);box-shadow:4px 4px 0 rgba(17,19,21,.16)}
+html[data-custom-theme="persona4"] #filesPage .archive-head{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:48px;padding:7px 10px;border-bottom:1px solid var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .archive-head>div:first-child{display:none}
+html[data-custom-theme="persona4"] #filesPage .archive-head .density{margin-left:auto;background:var(--p4-paper)}
+html[data-custom-theme="persona4"] #filesPage .archive-head .density::before{display:flex;align-items:center;padding:0 7px;color:var(--p4-muted);content:"ROW SCALE";font-size:7px;font-weight:900;letter-spacing:.08em;white-space:nowrap}
+html[data-custom-theme="persona4"] #filesPage .list-header{position:sticky;top:84px;z-index:6;min-height:39px;background:color-mix(in srgb,var(--p4-paper) 96%,var(--p4-yellow) 4%);border-bottom:2px solid var(--p4-black)}
+html[data-custom-theme="persona4"] #filesPage .file-row{box-shadow:inset 4px 0 0 transparent;transform:none!important;transition:background-color .12s ease,box-shadow .12s ease}
+html[data-custom-theme="persona4"] #filesPage .file-row:hover,
+html[data-custom-theme="persona4"] #filesPage .file-row:focus-within{background:var(--p4-ui-selected);box-shadow:inset 4px 0 0 var(--p4-aqua);transform:none!important}
+html[data-custom-theme="persona4"] #filesPage .file-row:has(>input[type="checkbox"]:checked){background:color-mix(in srgb,var(--p4-yellow) 18%,var(--p4-paper));box-shadow:inset 4px 0 0 var(--p4-yellow)}
+html[data-custom-theme="persona4"] #filesPage .file-row .size,
+html[data-custom-theme="persona4"] #filesPage .file-row .modified,
+html[data-custom-theme="persona4"] #filesPage .list-header .col-sort[data-sort="size"],
+html[data-custom-theme="persona4"] #filesPage .list-header .col-sort[data-sort="modified"]{text-align:right;justify-content:flex-end;font-variant-numeric:tabular-nums}
+html[data-custom-theme="persona4"] #filesPage .file-row .more{opacity:.42}
+html[data-custom-theme="persona4"] #filesPage .file-row:hover .more,
+html[data-custom-theme="persona4"] #filesPage .file-row:focus-within .more{opacity:1}
+html[data-custom-theme="persona4"] #filesPage .archive-head:has(#selectionActions:not([hidden])) .density{display:none}
+html[data-custom-theme="persona4"] #selectionActions:not([hidden]){display:flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border:2px solid var(--p4-black);background:var(--p4-yellow);box-shadow:3px 3px 0 var(--p4-black)}
+html[data-custom-theme="persona4"] #selectionActions .muted{color:var(--p4-black);font-weight:900}
+
+/* Cards / states */
+html[data-custom-theme="persona4"] .setting-card,
+html[data-custom-theme="persona4"] .dashboard article,
+html[data-custom-theme="persona4"] .p4-side-card{box-shadow:4px 4px 0 rgba(17,19,21,.22)}
+html[data-custom-theme="persona4"] .lifecycle-row:hover,
+html[data-custom-theme="persona4"] .user:hover{background:var(--p4-ui-selected);transform:none}
+html[data-custom-theme="persona4"] .notice{box-shadow:inset 4px 0 0 var(--p4-yellow)}
+html[data-custom-theme="persona4"] .notice[role="alert"],
+html[data-custom-theme="persona4"] #listError:not(.hidden),
+html[data-custom-theme="persona4"] #trashError:not(.hidden){box-shadow:inset 4px 0 0 var(--p4-red)}
+
+/* Login lobby / character framing retained from r109 asset repair. */
+html[data-custom-theme="persona4"] #login.gate::after{right:auto;left:clamp(8px,4vw,72px);bottom:clamp(34px,7vh,82px);width:min(66vw,980px);height:min(48vh,380px);opacity:.9;background-position:left center;background-size:contain;background-repeat:no-repeat;animation:p4-auth-hero-breathe 7s ease-in-out infinite}
+html[data-custom-theme="persona4"] #login .p4-auth-cast>div{gap:1px}
+html[data-custom-theme="persona4"] #login .p4-auth-cast button{width:46px;height:46px;min-width:46px;min-height:46px}
+
+@media (max-width:1050px){
+  html[data-custom-theme="persona4"] .p4-side-column .p4-cast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-custom-theme="persona4"] .p4-console-bar{grid-template-columns:minmax(130px,.55fr) minmax(200px,1.45fr) auto;gap:9px}
+  html[data-custom-theme="persona4"] .p4-console-tools{gap:5px}
+  html[data-custom-theme="persona4"] .p4-console-tools>button{padding-inline:8px;font-size:7.5px}
+  html[data-custom-theme="persona4"] .p4-console-heading{gap:10px}
+  html[data-custom-theme="persona4"] .p4-console-actions{gap:5px}
+  html[data-custom-theme="persona4"] .p4-console-actions button{padding-inline:8px;font-size:7.5px}
+}
+@media (max-width:900px){
+  html[data-custom-theme="persona4"] .p4-console-bar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"context tools" "search search";align-items:end}
+  html[data-custom-theme="persona4"] .p4-console-context{grid-area:context}
+  html[data-custom-theme="persona4"] .p4-search-shell{grid-area:search}
+  html[data-custom-theme="persona4"] .p4-console-tools{grid-area:tools}
+}
+@media (max-width:768px){
+  html[data-custom-theme="persona4"] main>header{min-height:76px;padding-block:12px}
+  html[data-custom-theme="persona4"] #filesPage .list-header{position:static}
+  html[data-custom-theme="persona4"] .p4-case-banner{min-height:500px;box-shadow:5px 5px 0 var(--p4-black)}
+  html[data-custom-theme="persona4"] .p4-case-copy{padding:28px 18px 0;max-width:100%}
+  html[data-custom-theme="persona4"] .p4-case-copy h2{font-size:clamp(52px,15vw,80px)}
+  html[data-custom-theme="persona4"] .p4-case-note{max-width:72%;font-size:11px}
+  html[data-custom-theme="persona4"] .p4-case-art{position:absolute;inset:auto 0 0;height:220px;min-height:0}
+  html[data-custom-theme="persona4"] .p4-case-art img{width:min(88%,350px);height:100%}
+  html[data-custom-theme="persona4"] .p4-side-column .p4-cast-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+  html[data-custom-theme="persona4"] .p4-side-column .p4-cast-card{min-height:0;padding:4px 2px;font-size:7px}
+  html[data-custom-theme="persona4"] #login.gate::after{left:3%;bottom:12px;width:94%;height:215px;opacity:.36;background-position:center bottom}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast>div{display:grid;grid-template-columns:repeat(4,40px);gap:4px;padding-left:0}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast button{width:40px;height:40px;min-width:40px;min-height:40px;margin-left:0}
+}
+@media (max-width:620px){
+  html[data-custom-theme="persona4"] .p4-console-bar{grid-template-columns:1fr;grid-template-areas:"context" "search" "tools";gap:9px}
+  html[data-custom-theme="persona4"] .p4-console-tools{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+  html[data-custom-theme="persona4"] .p4-console-tools>button{width:100%;padding-inline:5px}
+  html[data-custom-theme="persona4"] .p4-console-heading{grid-template-columns:1fr;align-items:start;gap:10px;padding-top:14px}
+  html[data-custom-theme="persona4"] .p4-console-heading h3{font-size:35px}
+  html[data-custom-theme="persona4"] .p4-console-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;justify-content:stretch}
+  html[data-custom-theme="persona4"] .p4-console-actions button{width:100%;padding-inline:4px;font-size:7.5px}
+  html[data-custom-theme="persona4"] #filesPage .archive-head .density::before{display:none}
+}
+@media (max-width:430px){
+  html[data-custom-theme="persona4"] .p4-case-banner{min-height:470px}
+  html[data-custom-theme="persona4"] .p4-case-note{max-width:78%}
+  html[data-custom-theme="persona4"] .p4-case-art{height:205px}
+  html[data-custom-theme="persona4"] .p4-side-column .p4-cast-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  html[data-custom-theme="persona4"] #login .p4-auth-cast{bottom:9px;transform:scale(.82);transform-origin:left bottom}
+  html[data-custom-theme="persona4"] .p4-console-tabs button{padding-inline:8px}
+  html[data-custom-theme="persona4"] .p4-console-actions button{font-size:7px;letter-spacing:.035em}
 }

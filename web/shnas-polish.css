@@ -1,0 +1,980 @@
+/* shNAS design polish layer -------------------------------------------------
+   2026-08-18 / r113-design
+   Keeps the paper + ink + acid-lime identity while tightening hierarchy,
+   data density, motion, transient surfaces, dark mode and mobile ergonomics.
+*/
+
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]){
+  --polish-paper-grid:color-mix(in srgb,var(--ink) 4.5%,transparent);
+  --polish-paper-glow:color-mix(in srgb,var(--lime) 8%,transparent);
+  --polish-surface:color-mix(in srgb,var(--panel) 97%,var(--paper));
+  --polish-surface-soft:color-mix(in srgb,var(--panel) 72%,var(--paper));
+  --polish-line:color-mix(in srgb,var(--ink) 16%,transparent);
+  --polish-line-strong:color-mix(in srgb,var(--ink) 38%,transparent);
+  --polish-muted-soft:color-mix(in srgb,var(--muted) 72%,transparent);
+  --polish-lime-soft:color-mix(in srgb,var(--lime) 13%,transparent);
+  --polish-lime-mid:color-mix(in srgb,var(--lime) 24%,transparent);
+  --polish-danger-soft:color-mix(in srgb,var(--danger) 10%,transparent);
+  --polish-shadow-1:2px 2px 0 color-mix(in srgb,var(--ink) 20%,transparent);
+  --polish-shadow-2:4px 4px 0 color-mix(in srgb,var(--ink) 86%,transparent);
+  --polish-shadow-float:0 18px 50px color-mix(in srgb,var(--ink) 18%,transparent),6px 6px 0 var(--ink);
+  --polish-focus:0 0 0 2px var(--paper),0 0 0 4px var(--lime);
+  --polish-fast:140ms;
+  --polish-mid:220ms;
+  --polish-ease:cubic-bezier(.2,.8,.2,1);
+  --polish-spring:cubic-bezier(.18,.9,.24,1.18);
+  --ui-header-h:78px;
+}
+
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{
+  min-width:0;
+  background-color:var(--paper);
+  background-image:
+    radial-gradient(circle at 11% -8%,var(--polish-lime-soft),transparent 26rem),
+    linear-gradient(90deg,var(--polish-paper-grid) 1px,transparent 1px),
+    linear-gradient(var(--polish-paper-grid) 1px,transparent 1px);
+  background-size:auto,32px 32px,32px 32px;
+  background-attachment:fixed;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"])[data-theme="dark"] body{
+  background-image:
+    radial-gradient(circle at 11% -8%,color-mix(in srgb,var(--lime) 6%,transparent),transparent 28rem),
+    linear-gradient(90deg,color-mix(in srgb,var(--ink) 2.8%,transparent) 1px,transparent 1px),
+    linear-gradient(color-mix(in srgb,var(--ink) 2.8%,transparent) 1px,transparent 1px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) ::selection{
+  background:var(--lime);
+  color:#182000;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) :focus-visible{
+  outline:none!important;
+  box-shadow:var(--polish-focus)!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *{
+  scrollbar-width:thin;
+  scrollbar-color:var(--polish-line-strong) transparent;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar{width:10px;height:10px}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar-track{background:transparent}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar-thumb{
+  background:var(--polish-line-strong);
+  border:3px solid transparent;
+  background-clip:padding-box;
+}
+
+/* Editorial authentication surface. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate{
+  isolation:isolate;
+  overflow:hidden;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate::before{
+  content:"";
+  position:fixed;
+  inset:auto 6vw 7vh auto;
+  width:clamp(180px,22vw,340px);
+  aspect-ratio:1;
+  border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);
+  background:
+    linear-gradient(90deg,transparent 49.6%,color-mix(in srgb,var(--ink) 15%,transparent) 50%,transparent 50.4%),
+    linear-gradient(transparent 49.6%,color-mix(in srgb,var(--ink) 15%,transparent) 50%,transparent 50.4%);
+  transform:rotate(11deg);
+  pointer-events:none;
+  z-index:-1;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .mark{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-height:36px;
+  background:var(--panel);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .mark::before{
+  content:"";
+  width:8px;
+  height:8px;
+  background:var(--lime);
+  border:1px solid var(--ink);
+  box-shadow:1px 1px 0 var(--ink);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel{
+  overflow:visible;
+  background:var(--polish-surface);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel::after{
+  content:"";
+  position:absolute;
+  right:-11px;
+  bottom:-11px;
+  width:42px;
+  height:42px;
+  border-right:1px solid var(--ink);
+  border-bottom:1px solid var(--ink);
+  pointer-events:none;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input{
+  transition:background-color var(--polish-fast) ease,border-color var(--polish-fast) ease,box-shadow var(--polish-fast) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input:hover{border-color:var(--polish-line-strong)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input:focus{background:var(--panel)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel .error:not(:empty){
+  margin:14px 0 0;
+  padding:10px 11px;
+  border-left:3px solid var(--danger);
+  background:var(--polish-danger-soft);
+}
+
+/* Rail: behaves more like a native workspace navigator. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{
+  width:216px;
+  background:color-mix(in srgb,var(--panel) 97%,var(--paper));
+  box-shadow:8px 0 28px color-mix(in srgb,var(--ink) 5%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .app{grid-template-columns:216px minmax(0,1fr)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand{
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  padding-inline:18px;
+  text-align:left;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::before{
+  content:"";
+  width:10px;
+  height:10px;
+  background:var(--lime);
+  border:1px solid var(--ink);
+  box-shadow:2px 2px 0 var(--ink);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::after{
+  content:"LOCAL VAULT";
+  position:absolute;
+  left:39px;
+  bottom:11px;
+  color:var(--muted);
+  font-size:8px;
+  font-weight:800;
+  letter-spacing:.16em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav{padding:20px 12px 12px}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav::before{
+  content:"WORKSPACE";
+  display:block;
+  padding:0 10px 9px;
+  color:var(--muted);
+  font-size:9px;
+  font-weight:850;
+  letter-spacing:.16em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button{
+  position:relative;
+  justify-content:flex-start;
+  gap:11px;
+  overflow:hidden;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button svg{opacity:.78}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button:hover svg{opacity:1}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button[aria-current="page"]{
+  box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 24%,transparent)!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button[aria-current="page"] svg{color:var(--lime);opacity:1}
+
+/* Sticky command header. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+  min-height:78px;
+  padding:14px clamp(20px,3vw,40px);
+  border-bottom:1px solid var(--ink);
+  background:color-mix(in srgb,var(--paper) 91%,transparent);
+  transition:box-shadow var(--polish-mid) ease,background-color var(--polish-mid) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body.polish-scrolled main>header{
+  background:color-mix(in srgb,var(--paper) 96%,transparent);
+  box-shadow:0 10px 28px color-mix(in srgb,var(--ink) 9%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title{
+  min-width:0;
+  display:grid;
+  gap:2px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  color:var(--muted);
+  font-size:9px;
+  letter-spacing:.16em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker::before{
+  content:"";
+  width:15px;
+  height:2px;
+  background:var(--lime);
+  box-shadow:8px 0 0 color-mix(in srgb,var(--ink) 20%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{
+  max-width:20ch;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{
+  position:relative;
+  width:clamp(210px,24vw,340px);
+  min-height:42px;
+  padding-right:42px;
+  background:var(--polish-surface);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 24%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search:hover{box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 42%,transparent)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search:focus-within{box-shadow:3px 3px 0 var(--ink)!important}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-search-key{
+  position:absolute;
+  right:8px;
+  top:50%;
+  transform:translateY(-50%);
+  min-width:22px;
+  height:22px;
+  display:grid;
+  place-items:center;
+  border:1px solid var(--line);
+  background:var(--paper);
+  color:var(--muted);
+  font:750 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 16%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .avatar-button{
+  position:relative;
+  overflow:visible;
+}
+
+/* Workspace / context controls. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{
+  padding:24px clamp(20px,3vw,40px) 52px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs{
+  position:relative;
+  margin-bottom:18px;
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 20%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button[aria-selected="true"]{
+  position:relative;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button[aria-selected="true"]::after{
+  content:"";
+  position:absolute;
+  left:10px;
+  right:10px;
+  bottom:-1px;
+  height:3px;
+  background:var(--lime);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar{align-items:center;min-height:44px}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs{
+  min-height:34px;
+  padding:2px 0;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs::before{
+  content:"/";
+  color:var(--muted);
+  font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  opacity:.55;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs button{
+  position:relative;
+  min-height:32px;
+  padding:5px 7px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs button:hover{background:var(--polish-lime-soft)!important;color:var(--ink)!important;text-decoration:none}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views{
+  gap:0!important;
+  border:1px solid var(--ink);
+  background:var(--panel);
+  box-shadow:var(--polish-shadow-1);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button{
+  width:38px;
+  height:38px;
+  min-height:38px;
+  border:0!important;
+  border-right:1px solid var(--line)!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button:last-child{border-right:0!important}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button:hover{background:var(--polish-lime-soft);color:var(--ink)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar>div:last-child>.icon-button:not(.lime):not(#toolsMenu),
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar>div:last-child>.upload:not(.lime){box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 22%,transparent)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #newFolder,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #newVaultFolder{background:var(--polish-surface)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel{
+  overflow:hidden;
+  background:var(--polish-surface);
+  border:1px solid var(--polish-line-strong);
+  box-shadow:var(--polish-shadow-1);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel[open]{border-color:var(--ink)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel .filter-bar{background:color-mix(in srgb,var(--paper) 82%,transparent)}
+
+/* Main file surface. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive{
+  position:relative;
+  margin-top:20px;
+  padding:0 17px 10px;
+  background:var(--polish-surface);
+  box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 24%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:-1px;
+  width:88px;
+  height:4px;
+  background:var(--lime);
+  pointer-events:none;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{
+  min-height:62px;
+  align-items:center;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head>div:first-child{
+  display:flex;
+  align-items:baseline;
+  min-width:0;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head #count{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head #count::before{
+  content:"";
+  width:4px;
+  height:4px;
+  background:var(--lime);
+  border:1px solid color-mix(in srgb,var(--ink) 70%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header{
+  top:var(--ui-header-h);
+  margin-inline:-1px;
+  padding-inline:7px;
+  background:color-mix(in srgb,var(--panel) 95%,transparent);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort{color:var(--muted)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort[aria-pressed="true"]{color:var(--ink)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort svg{opacity:.55}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row{
+  position:relative;
+  min-height:62px;
+  padding:8px 7px;
+  border-bottom-color:var(--polish-line);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row::after{
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:-1px;
+  height:1px;
+  background:linear-gradient(90deg,var(--polish-line),transparent 80%);
+  opacity:0;
+  transition:opacity var(--polish-fast) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover::after{opacity:1}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:focus-within{
+  background:linear-gradient(90deg,var(--polish-lime-soft),color-mix(in srgb,var(--panel) 96%,transparent) 52%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){
+  background:linear-gradient(90deg,var(--polish-lime-mid),var(--polish-lime-soft));
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row>input[type="checkbox"]{
+  cursor:pointer;
+  border-radius:0;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name{
+  min-width:0;
+  border-radius:0;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name:hover{text-decoration:none}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name b{
+  transition:transform var(--polish-fast) var(--polish-ease),text-decoration-color var(--polish-fast) ease;
+  text-decoration:underline;
+  text-decoration-color:transparent;
+  text-underline-offset:4px;
+  text-decoration-thickness:1px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover .file-name b{
+  text-decoration-color:color-mix(in srgb,var(--ink) 38%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .type:not(.thumb){
+  box-shadow:1px 1px 0 color-mix(in srgb,currentColor 28%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .type.thumb{
+  overflow:hidden;
+  border-color:var(--polish-line-strong);
+  background-color:var(--paper);
+  background-size:cover;
+  background-position:center;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover .type{
+  transform:translateY(-1px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .kind{
+  color:color-mix(in srgb,var(--muted) 88%,transparent);
+  font-size:12px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .more{
+  width:34px;
+  height:34px;
+  min-height:34px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #selectionActions:not([hidden]){
+  border:1px solid var(--ink);
+  border-left:4px solid var(--lime);
+  background:var(--panel);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 20%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .empty{
+  position:relative;
+  min-height:240px;
+  display:grid;
+  place-content:center;
+  gap:4px;
+  overflow:hidden;
+  background:
+    linear-gradient(135deg,transparent 0 63%,var(--polish-lime-soft) 63% 100%),
+    var(--polish-surface-soft);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .empty::before{
+  content:"";
+  width:34px;
+  height:24px;
+  margin:0 auto 10px;
+  border:1px solid var(--ink);
+  border-top-width:5px;
+  background:var(--panel);
+  box-shadow:4px 4px 0 var(--lime);
+}
+
+/* Grid is a true visual browsing mode rather than a stretched table row. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{
+  grid-template-columns:repeat(auto-fill,minmax(206px,1fr));
+  gap:14px;
+  padding:16px 0 8px;
+  border-top:0;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto auto;
+  gap:0 8px;
+  min-height:226px;
+  padding:0 0 12px;
+  border:1px solid var(--ink);
+  background:var(--panel);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 24%,transparent);
+  overflow:hidden;
+  transition:transform var(--polish-fast) var(--polish-ease),box-shadow var(--polish-fast) ease,background-color var(--polish-fast) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row::after{display:none}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row:hover{
+  transform:translate(-2px,-2px);
+  box-shadow:5px 5px 0 color-mix(in srgb,var(--ink) 80%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>input[type="checkbox"]{
+  position:absolute;
+  left:10px;
+  top:10px;
+  z-index:3;
+  width:18px;
+  height:18px;
+  background:var(--panel);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name{
+  grid-column:1/-1;
+  display:grid;
+  grid-template-rows:142px minmax(48px,auto);
+  gap:0;
+  padding:0;
+  overflow:visible;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type{
+  width:100%;
+  height:142px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  display:grid;
+  place-items:center;
+  background-color:color-mix(in srgb,var(--paper) 84%,var(--panel));
+  box-shadow:none;
+  font-size:26px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type:not(.thumb) svg{
+  width:34px;
+  height:34px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .file-copy{
+  min-width:0;
+  padding:12px 12px 6px;
+  align-self:center;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name b{font-size:13.5px}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.kind{
+  display:block!important;
+  grid-column:1;
+  grid-row:2;
+  padding-left:12px;
+  align-self:end;
+  font-size:11px;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.size{
+  display:block!important;
+  grid-column:2;
+  grid-row:2;
+  padding-right:44px;
+  align-self:end;
+  justify-self:end;
+  color:var(--muted);
+  font-size:11px;
+  white-space:nowrap;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.modified{display:none!important}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .more{
+  position:absolute;
+  right:7px;
+  bottom:6px;
+  z-index:3;
+  opacity:.7;
+  background:var(--panel);
+}
+
+/* Media gallery. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{
+  grid-template-columns:repeat(auto-fill,minmax(186px,1fr));
+  gap:14px;
+  padding:16px 0 6px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card{
+  position:relative;
+  border:1px solid var(--ink);
+  background:var(--panel);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 24%,transparent);
+  transition:transform var(--polish-fast) var(--polish-ease),box-shadow var(--polish-fast) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card:hover{
+  transform:translate(-2px,-2px);
+  box-shadow:5px 5px 0 color-mix(in srgb,var(--ink) 80%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card img,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card video{
+  aspect-ratio:4/3;
+  border-bottom:1px solid var(--line);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card b{
+  padding:1px 11px 3px;
+  font-size:12.5px;
+}
+
+/* Transfer center. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel{
+  width:min(94vw,480px);
+  border:1px solid var(--ink);
+  background:var(--panel);
+  box-shadow:var(--polish-shadow-float);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-head{
+  min-height:54px;
+  padding:9px 8px 9px 14px;
+  background:var(--ink);
+  color:var(--paper);
+  border-bottom-color:var(--ink);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-summary>small{color:color-mix(in srgb,var(--paper) 68%,transparent)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-controls button{
+  color:var(--paper)!important;
+  border-color:color-mix(in srgb,var(--paper) 30%,transparent)!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-controls button:hover:not(:disabled){
+  background:var(--paper)!important;
+  color:var(--ink)!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-queue{background:var(--polish-surface)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row{
+  padding:11px 14px;
+  border-bottom-color:var(--polish-line);
+  transition:background-color var(--polish-fast) ease;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row:hover{background:var(--polish-lime-soft)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="failed"],
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="mismatch"],
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="needsFile"]{background:var(--polish-danger-soft)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress{
+  height:4px;
+  border:0;
+  background:var(--line);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-webkit-progress-bar{background:var(--line)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-webkit-progress-value{background:var(--lime)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-moz-progress-bar{background:var(--lime)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-failed-shortcut{
+  border-width:1px;
+  box-shadow:4px 4px 0 var(--danger),0 14px 32px color-mix(in srgb,var(--ink) 14%,transparent);
+}
+
+/* Viewer and document stage. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer{background:#11130f}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-shell{background:#11130f}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-head{
+  min-height:48px;
+  padding:7px 10px;
+  background:color-mix(in srgb,var(--panel) 94%,transparent);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-title{font-size:13px;font-weight:800;letter-spacing:-.01em}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tabs{
+  border:1px solid var(--line);
+  background:var(--paper);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tab{
+  min-height:32px!important;
+  padding:5px 10px!important;
+  border:0!important;
+  box-shadow:none!important;
+  transform:none!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tab[aria-selected="true"]{background:var(--ink)!important;color:var(--paper)!important}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-controls .icon-button{
+  width:34px;height:34px;min-height:34px;
+  border-color:transparent;
+  box-shadow:none!important;
+  transform:none!important;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-controls .icon-button:hover{border-color:var(--ink);background:var(--paper);color:var(--ink)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-nav{
+  width:44px;
+  height:56px;
+  border:1px solid color-mix(in srgb,#fff 26%,transparent)!important;
+  background:color-mix(in srgb,#11130f 74%,transparent)!important;
+  color:#fff!important;
+  box-shadow:none!important;
+}
+
+/* Inspector, settings and admin share an operational visual language. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector{
+  border:1px solid var(--ink);
+  background:var(--polish-surface);
+  box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 24%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector .kicker{color:var(--muted)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector strong{font-size:28px;font-weight:880}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .meter{
+  height:7px;
+  overflow:hidden;
+  border:1px solid var(--polish-line-strong);
+  background:var(--paper);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .meter i{background:linear-gradient(90deg,color-mix(in srgb,var(--lime) 72%,#fff),var(--lime))}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .settings-grid,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard{gap:14px}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article{
+  position:relative;
+  overflow:hidden;
+  background:var(--polish-surface);
+  box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 22%,transparent);
+  transition:box-shadow var(--polish-fast) ease,transform var(--polish-fast) var(--polish-ease);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card::before,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:-1px;
+  width:64px;
+  height:3px;
+  background:var(--lime);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card:hover,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article:hover{
+  box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 42%,transparent);
+  transform:translate(-1px,-1px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #settingsPage .admin-section,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #adminPage .admin-section{
+  margin-top:38px;
+  padding-top:30px;
+  border-top:1px solid var(--ink);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .admin-top h2{
+  font-size:26px;
+  font-weight:880;
+  letter-spacing:-.035em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list>div{
+  min-height:40px;
+  border-bottom-color:var(--polish-line);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list dt{color:var(--muted)}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list dd{
+  color:var(--ink);
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-list,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .users{
+  border-top:1px solid var(--ink);
+  background:transparent;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-row,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .user{
+  padding-inline:10px;
+  background:var(--polish-surface);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-row:hover,
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .user:hover{background:var(--polish-lime-soft)}
+
+/* Menus, dialogs and status feedback. */
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog{
+  border:1px solid var(--ink);
+  background:var(--polish-surface);
+  box-shadow:var(--polish-shadow-float);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:-1px;
+  width:90px;
+  height:4px;
+  background:var(--lime);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog::backdrop{
+  background:color-mix(in srgb,#11130f 72%,transparent);
+  backdrop-filter:blur(2px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu{
+  border:1px solid var(--ink);
+  background:var(--polish-surface);
+  box-shadow:5px 5px 0 var(--ink),0 14px 32px color-mix(in srgb,var(--ink) 14%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu-title{
+  color:var(--muted);
+  text-transform:none;
+  letter-spacing:.01em;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu-items button:hover{
+  padding-left:13px;
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .notice{
+  border-left-width:4px;
+  box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 13%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast{
+  min-width:220px;
+  max-width:min(440px,calc(100vw - 28px));
+  padding:11px 14px;
+  box-shadow:4px 4px 0 var(--lime),0 14px 36px color-mix(in srgb,var(--ink) 18%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast.bad{
+  box-shadow:4px 4px 0 var(--danger),0 14px 36px color-mix(in srgb,var(--ink) 18%,transparent);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay{
+  background:color-mix(in srgb,#11130f 78%,transparent);
+  backdrop-filter:blur(3px);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay-panel{
+  min-width:min(88vw,420px);
+  padding:42px 48px;
+  background:var(--panel);
+  border:1px solid var(--ink);
+  outline:2px dashed var(--lime);
+  outline-offset:-10px;
+  box-shadow:8px 8px 0 var(--lime);
+}
+html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay-panel svg{width:40px;height:40px}
+
+/* Entry animations are only attached by the tiny polish runtime. */
+@keyframes polish-page-in{
+  from{opacity:0;transform:translateY(6px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes polish-row-in{
+  from{opacity:0;transform:translateY(5px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-enter{animation:polish-page-in var(--polish-mid) var(--polish-ease) both}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-row-in{animation:polish-row-in 240ms var(--polish-ease) both;animation-delay:calc(var(--polish-index,0) * 18ms)}
+}
+
+/* Mobile: denser shell, thumb-friendly actions, calm bottom navigation. */
+@media (max-width:768px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]){--ui-header-h:72px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{background-size:auto,24px 24px,24px 24px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{width:min(82vw,270px);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 24%,transparent)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav::before{padding-top:3px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+    min-height:72px;
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    align-items:center;
+    gap:8px;
+    padding:10px 12px;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title{min-width:0}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:24px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions{min-width:0;gap:4px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{
+    width:min(34vw,170px);
+    min-width:92px;
+    padding-right:8px;
+    box-shadow:none;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-search-key{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{padding:16px 12px 28px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs{margin-bottom:14px;box-shadow:none;width:100%}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button{flex:1}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar{gap:8px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive{
+    margin-top:14px;
+    padding:0 9px 6px;
+    box-shadow:none;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive::before{width:52px;height:3px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{min-height:56px;padding-block:11px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row{
+    min-height:60px;
+    padding:7px 3px;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover{background:transparent}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){background:var(--polish-lime-soft)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .more{opacity:1}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-mobile-meta{display:block}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:9px;
+    padding-top:10px;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row{min-height:190px;padding-bottom:9px;box-shadow:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row:hover{transform:none;box-shadow:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name{grid-template-rows:112px minmax(44px,auto)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type{height:112px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .file-copy{padding:9px 9px 4px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.kind{padding-left:9px;font-size:10px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.size{display:none!important}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card{box-shadow:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card:hover{transform:none;box-shadow:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel{
+    right:10px;
+    left:10px;
+    width:auto;
+    box-shadow:5px 5px 0 var(--ink),0 16px 40px color-mix(in srgb,var(--ink) 24%,transparent);
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector{
+    margin:0;
+    border-left:0;
+    border-right:0;
+    border-bottom:0;
+    box-shadow:0 -7px 24px color-mix(in srgb,var(--ink) 14%,transparent);
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom{
+    left:8px;
+    right:8px;
+    bottom:8px;
+    width:auto;
+    height:calc(62px + env(safe-area-inset-bottom));
+    border:1px solid var(--ink);
+    background:color-mix(in srgb,var(--panel) 94%,transparent);
+    box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 22%,transparent);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button{
+    min-height:52px;
+    min-width:0;
+    flex:1;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"]{
+    background:var(--ink);
+    color:var(--paper);
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"] svg{color:var(--lime)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"]::before{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #mobileUpload{
+    background:var(--lime);
+    color:#182000;
+    font-weight:850;
+  }
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card:hover,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article:hover{transform:none;box-shadow:none}
+}
+
+@media (max-width:480px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate{padding:78px 13px 24px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate::before{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel{padding:28px 21px 24px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:22px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{width:34vw;min-width:88px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions #galleryToggle,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions #viewToggle{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{flex-wrap:wrap}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #selectionActions:not([hidden]){width:100%;justify-content:flex-end}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast{min-width:0}
+}
+
+@media (max-width:360px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{display:none}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{grid-template-columns:1fr}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{grid-template-columns:1fr 1fr}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom span{font-size:8.5px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .file-row,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article,
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+    transition:none!important;
+    animation:none!important;
+    transform:none!important;
+  }
+}
+
+/* Let content use the full canvas until the contextual inspector is actually open. */
+@media (min-width:769px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main{grid-template-columns:minmax(0,1fr) 268px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main:not(:has(>.inspector:not(.hidden))){grid-template-columns:minmax(0,1fr)}
+}
+
+/* Tablet / small laptop bridge: keep the desktop information model without header crowding. */
+@media (min-width:769px) and (max-width:1120px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .app{grid-template-columns:184px minmax(0,1fr)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{width:184px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand{padding-inline:14px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::after{left:35px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav{padding-inline:9px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{padding-inline:18px;gap:14px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:clamp(28px,3.1vw,36px)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{width:clamp(160px,20vw,220px)}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{padding-inline:20px}
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{grid-template-columns:repeat(auto-fill,minmax(184px,1fr))}
+}
+
+@media (max-width:768px){
+  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{background-attachment:scroll}
+}

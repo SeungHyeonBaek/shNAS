@@ -1,0 +1,6 @@
+ARG BASE_IMAGE=shnas-rust:all-features-20260814-r112-login-session
+FROM ${BASE_IMAGE}
+USER root
+COPY web /app/web
+RUN find /app/web -type d -exec chmod 0755 {} + && find /app/web -type f -exec chmod 0644 {} +
+USER nas

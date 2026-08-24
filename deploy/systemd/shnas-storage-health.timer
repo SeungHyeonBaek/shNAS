@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect shNAS storage health every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+AccuracySec=30s
+Persistent=true
+Unit=shnas-storage-health.service
+
+[Install]
+WantedBy=timers.target

@@ -89,7 +89,10 @@ pub fn require_scope_write(config:&Config,user:&SessionUser,scope:&str)->Result<
 }
 
 pub fn quota_owner_id(user:&SessionUser,scope:&str)->Option<String>{
-    if scope=="shared"||scope.starts_with("team:"){None}
+    // Shared/team uploads still need an actor-owned reservation when the
+    // appliance quota is enabled. The scope itself decides whether a
+    // personal quota is applied inside `check_quota`.
+    if scope=="shared"||scope.starts_with("team:"){Some(user.id.clone())}
     else if scope=="home"{Some(user.id.clone())}
     else{scope.strip_prefix("home:").map(ToOwned::to_owned)}
 }
@@ -104,32 +107,52 @@ pub fn mutation_boundary(config:&Config,user:&SessionUser,scope:&str,raw_path:&s
 
 fn reservation_token()->String{hex::encode(rand::random::<[u8;16]>())}
 
+const QUOTA_RESERVATION_TTL:i64=7*24*60*60;
+
 pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
-    if config.total_quota_bytes>0 && files::total_usage(config)?.saturating_add(increase)>config.total_quota_bytes{bail!("appliance-quota-exceeded")}
-    if scope=="shared"{return Ok(None)}
-    if scope.starts_with("team:"){
+    let shared=scope=="shared";
+    if shared&&increase==0{return Ok(None)};
+    let team=scope.strip_prefix("team:");
+    let team_limit=if let Some(folder)=team{
         let conn=db::open(&config.db)?;
-        let folder=scope.trim_start_matches("team:");
-        let limit:i64=conn.query_row("SELECT quota_bytes FROM team_folders WHERE id=?",params![folder],|r|r.get(0)).optional()?.unwrap_or(0);
-        if limit>0 && files::usage(root).saturating_add(increase)>limit as u64{bail!("folder-quota-exceeded")}
-        return Ok(None)
-    }
+        conn.query_row("SELECT quota_bytes FROM team_folders WHERE id=?",params![folder],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0).max(0) as u64
+    }else{0};
+    let personal=!shared&&team.is_none();
+    let needs_reservation=config.total_quota_bytes>0||team_limit>0||personal||shared;
+    if !needs_reservation{return Ok(None)}
     let Some(owner_id)=owner_id else{return Ok(None)};
+
     let mut conn=db::open(&config.db)?;
-    // Quota reservation is a read/modify/write critical section. A deferred
-    // transaction can fail while upgrading to a writer under concurrent uploads.
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
-    if state.1!="active"{bail!("account-not-active")}
     let timestamp=auth::now();
     tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",params![timestamp])?;
-    let mut used=files::usage(root);
-    if scope=="home"{used=used.saturating_add(files::vault_usage(config,owner_id));}
-    let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
-    if used.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
+
+    if config.total_quota_bytes>0 && files::total_usage_with_connection(config,&tx)?.saturating_add(increase)>config.total_quota_bytes{
+        bail!("appliance-quota-exceeded")
+    }
+
+    let personal_used=if shared{
+        let limit=files::shared_quota_limit_with_connection(&tx)?;
+        let used=files::logical_scope_usage(root);
+        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope='shared'",[],|r|r.get(0))?;
+        if limit>0&&used.saturating_add(reserved.max(0) as u64).saturating_add(increase)>limit{bail!("shared-quota-exceeded")}
+        None
+    }else if personal{
+        let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
+        if state.1!="active"{bail!("account-not-active")}
+        let mut value=files::quota_usage(root);
+        if scope=="home"{value=value.saturating_add(files::vault_usage(config,owner_id));}
+        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
+        if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
+        Some(value)
+    }else if team_limit>0{
+        if files::usage(root).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
+        None
+    }else{None};
+
     let rid=reservation_token();
-    tx.execute("INSERT OR REPLACE INTO user_usage VALUES(?,?,?)",params![owner_id,used as i64,timestamp])?;
-    tx.execute("INSERT INTO quota_reservations(id,user_id,bytes,created,expires) VALUES(?,?,?,?,?)",params![rid,owner_id,increase as i64,timestamp,i64::MAX])?;
+    if let Some(used)=personal_used{tx.execute("INSERT OR REPLACE INTO user_usage VALUES(?,?,?)",params![owner_id,used as i64,timestamp])?;}
+    tx.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES(?,?,?,?,?,?)",params![rid,owner_id,scope,increase as i64,timestamp,timestamp+QUOTA_RESERVATION_TTL])?;
     tx.commit()?;
     Ok(Some(rid))
 }

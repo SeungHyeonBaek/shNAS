@@ -13,6 +13,8 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.FileChannel;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 public final class FileSource {
     public static final class Meta {
@@ -36,7 +38,28 @@ public final class FileSource {
             }catch(Exception ignored2){}
         }
         if(size<0){try(ParcelFileDescriptor pfd=r.openFileDescriptor(uri,"r")){if(pfd!=null)size=pfd.getStatSize();}catch(Exception ignored){}}
-        return new Meta(uri,name,mime==null?"application/octet-stream":mime,Math.max(0,size),Math.max(0,modified));
+        // A provider may not know the length. Keep -1 so callers can reject the
+        // source instead of silently creating a zero-byte upload that can never
+        // be read correctly by the resumable protocol.
+        return new Meta(uri,name,mime==null?"application/octet-stream":mime,size,Math.max(0,modified));
+    }
+
+    public static String sha256Hex(Context context, Uri uri) throws IOException {
+        final MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("파일을 열 수 없습니다.");
+            byte[] buffer = new byte[1024 * 1024];
+            for (;;) {
+                int n = in.read(buffer);
+                if (n < 0) break;
+                if (n > 0) digest.update(buffer, 0, n);
+            }
+        }
+        StringBuilder out = new StringBuilder(64);
+        for (byte b : digest.digest()) out.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+        return out.toString();
     }
 
     public static void persistReadPermission(Context context, Uri uri) {

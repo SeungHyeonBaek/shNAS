@@ -1,0 +1,14 @@
+[Unit]
+Description=shNAS host storage health collector
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/storage_health_collector.py
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectHome=false
+TimeoutStartSec=60

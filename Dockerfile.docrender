@@ -1,7 +1,7 @@
-ARG SHNAS_RUST_IMAGE=shnas-rust:latest
+ARG SHNAS_RUST_IMAGE=sha256:076f74ecd71c8ed212a861c331899113f7917260af5e076b0b5c75fff3bef0be
 FROM ${SHNAS_RUST_IMAGE} AS rustbin
 
-FROM alpine:3.22
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas
 RUN apk add --no-cache \
       ca-certificates curl libgcc \
