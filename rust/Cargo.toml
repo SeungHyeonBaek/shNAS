@@ -60,3 +60,12 @@ lto = false
 codegen-units = 16
 panic = "abort"
 strip = true
+
+# Controlled A/B profile for software-only runtime optimization. Keep the
+# default release profile as the rollback baseline until the performance gate
+# proves this profile on representative shNAS workloads.
+[profile.release-optimized]
+inherits = "release"
+opt-level = 3
+lto = "thin"
+codegen-units = 1

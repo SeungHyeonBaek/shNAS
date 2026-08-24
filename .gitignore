@@ -6,3 +6,14 @@ artifacts/
 .gjc/
 
 rust/target/
+
+# Local/runtime state and evidence must never enter Git.
+.shnas.db
+.shnas.db-*
+secrets/
+.design-backups/
+.hotfix-evidence/
+.ops-backups/
+*.core
+__pycache__/
+*.pyc

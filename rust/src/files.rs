@@ -1,18 +1,14 @@
-use crate::{auth::{self, SessionUser}, config::Config, db, paths, security};
+use crate::{auth::{self, SessionUser}, catalog, config::Config, db, paths, perf};
 use anyhow::{bail, Context, Result};
-use axum::{http::{HeaderMap, HeaderValue, StatusCode}, response::{IntoResponse, Response}, Json};
+use axum::{http::{HeaderValue, StatusCode}, response::{IntoResponse, Response}};
 use once_cell::sync::Lazy;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}, sync::Mutex, time::{Duration, Instant, UNIX_EPOCH}};
+use std::{collections::HashMap, fs, os::unix::fs::PermissionsExt, path::{Path, PathBuf}, sync::Mutex, time::{Duration, Instant, UNIX_EPOCH}};
 
-const LIST_PAGE_LIMIT:usize=300;
 const URL_QUOTE_SET:&AsciiSet=&NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
-const LIST_PAGE_MAX:usize=16;
 const DISPLAY_USAGE_CACHE_TTL:Duration=Duration::from_secs(2);
-struct CursorState { user:String, scope:String, path:String, sort:String, ascending:bool, names:Vec<String>, folders:usize, expires:Instant }
-static CURSORS:Lazy<Mutex<HashMap<String,CursorState>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_QUOTA_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_RAW_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_LOGICAL_SCOPE_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
@@ -91,54 +87,11 @@ fn list_names(directory:&Path)->Result<(Vec<String>,usize)>{
     entries.sort();Ok((entries.into_iter().map(|(_,_,n)|n).collect(),folders))
 }
 
-fn list_kind(name:&str)->u8{
-    let suffix=Path::new(name).extension().and_then(|value|value.to_str()).unwrap_or("").to_ascii_lowercase();
-    match suffix.as_str(){
-        "jpg"|"jpeg"|"png"|"gif"|"webp"|"avif"|"bmp"|"svg"|"heic"|"heif"|"tif"|"tiff"|"jp2"|"j2k"|"tga"|"pcx"|"ico"|"dds"|"exr"|"hdr"|"psd"|"psb"|"xcf"|"dng"|"cr2"|"cr3"|"nef"|"arw"|"orf"|"rw2"|"raf"|"pef"|"srw"|"dcr"|"x3f"=>1,
-        "mp4"|"mov"|"webm"|"mkv"|"m4v"|"avi"|"flv"|"wmv"=>2,
-        "mp3"|"wav"|"flac"|"m4a"|"aac"|"ogg"|"opus"|"wma"=>3,
-        "pdf"|"doc"|"docx"|"dot"|"dotx"|"ppt"|"pptx"|"pps"|"ppsx"|"xls"|"xlsx"|"xlsm"|"odt"|"ods"|"odp"|"rtf"|"hwpx"|"hwp"|"wps"|"pages"|"numbers"|"key"|"ai"|"eps"|"ps"|"xps"|"ttf"|"otf"=>4,
-        "txt"|"md"|"log"|"csv"|"tsv"|"json"|"yml"|"yaml"|"xml"|"ini"|"conf"=>5,
-        "js"|"ts"|"py"|"java"|"c"|"cc"|"cpp"|"h"|"go"|"rs"|"rb"|"php"|"sh"|"css"|"html"|"htm"|"sql"|"toml"=>6,
-        "zip"|"7z"|"rar"|"tar"|"gz"|"tgz"|"bz2"|"xz"|"iso"|"cab"|"lzh"|"cbz"|"cbr"=>7,
-        _=>8,
-    }
-}
-
-fn list_names_ordered(directory:&Path,sort:&str,ascending:bool)->Result<(Vec<String>,usize)>{
-    let mut entries:Vec<(bool,String,String,u64,u64,u8)>=Vec::new();let mut folders=0;
-    for entry in fs::read_dir(directory)?{
-        let entry=entry?;let name=entry.file_name().to_string_lossy().into_owned();if name.starts_with('.')||entry.file_type()?.is_symlink(){continue};let ft=entry.file_type()?;let dir=ft.is_dir();if dir{folders+=1};
-        let meta=entry.metadata()?;let modified=meta.modified().ok().and_then(|v|v.duration_since(UNIX_EPOCH).ok()).map(|v|v.as_secs()).unwrap_or(0);
-        entries.push((dir,name.clone(),name.to_lowercase(),meta.len(),modified,list_kind(&name)));
-    }
-    entries.sort_by(|a,b|{
-        if a.0!=b.0{return b.0.cmp(&a.0)}
-        let primary=match sort{"modified"=>a.4.cmp(&b.4),"size"=>a.3.cmp(&b.3),"kind"=>a.5.cmp(&b.5),_=>a.2.cmp(&b.2)};
-        let primary=if ascending{primary}else{primary.reverse()};if primary!=std::cmp::Ordering::Equal{return primary}
-        let tie=a.2.cmp(&b.2);if ascending{tie}else{tie.reverse()}
-    });
-    Ok((entries.into_iter().map(|(_,name,_,_,_,_)|name).collect(),folders))
-}
 
 pub fn list_directory(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,cursor:&str,limit:usize,sort:&str,ascending:bool,paged:bool)->Result<Value>{
     let root=auth::scope_root(config,user,scope)?;fs::create_dir_all(&root).ok();let directory=paths::safe_path(&root,raw_path)?;let meta=fs::symlink_metadata(&directory)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("not-directory")};
-    if !paged{let(names,_)=list_names(&directory)?;let rows=names.into_iter().filter_map(|n|item(&directory.join(n),&root).ok()).collect::<Vec<_>>();return Ok(json!({"path":rel(&directory,&root)?,"items":rows}))}
-    let limit=limit.clamp(50,500);let sort=match sort{"modified"|"size"|"kind"=>sort,"name"|""=>"name",_=>bail!("invalid-list-sort")};let key_path=rel(&directory,&root)?;
-    let (token,offset,page_names,total,folders)=if cursor.is_empty(){
-        let(names,folders)=if sort=="name"&&ascending{list_names(&directory)?}else{list_names_ordered(&directory,sort,ascending)?};
-        let total=names.len();let end=limit.min(total);let page_names=names[..end].to_vec();let token=security::random_token(24);
-        if end<total{let mut c=CURSORS.lock().unwrap();c.retain(|_,v|v.expires>Instant::now());if c.len()>=LIST_PAGE_MAX{if let Some(old)=c.iter().min_by_key(|(_,v)|v.expires).map(|(k,_)|k.clone()){c.remove(&old);}}c.insert(token.clone(),CursorState{user:user.id.clone(),scope:scope.into(),path:key_path.clone(),sort:sort.into(),ascending,names,folders,expires:Instant::now()+Duration::from_secs(90)});}
-        (token,0,page_names,total,folders)
-    }else{
-        let Some((token,raw_offset))=cursor.rsplit_once('.') else{bail!("invalid-list-cursor")};let offset:usize=raw_offset.parse().context("invalid-list-cursor")?;
-        let mut c=CURSORS.lock().unwrap();c.retain(|_,v|v.expires>Instant::now());
-        let(page_names,total,folders,end)={let state=c.get_mut(token).context("invalid-list-cursor")?;if state.user!=user.id||state.scope!=scope||state.path!=key_path||state.sort!=sort||state.ascending!=ascending{bail!("invalid-list-cursor")};let total=state.names.len();if offset>total{bail!("invalid-list-cursor")};let end=(offset+limit).min(total);state.expires=Instant::now()+Duration::from_secs(90);(state.names[offset..end].to_vec(),total,state.folders,end)};
-        if end>=total{c.remove(token);}
-        (token.to_owned(),offset,page_names,total,folders)
-    };
-    let end=offset+page_names.len();let rows=page_names.iter().filter_map(|n|listing_item(&directory.join(n),&root).ok()).collect::<Vec<_>>();let next=if end<total{format!("{token}.{end}")}else{String::new()};
-    Ok(json!({"path":key_path,"items":rows,"next_cursor":next,"total":total,"folders":folders}))
+    if paged{return catalog::list_page(config,&catalog::namespace(user,scope),&root,&directory,cursor,limit.clamp(50,500),sort,ascending)}
+    let(names,_)=list_names(&directory)?;let rows=names.into_iter().filter_map(|n|item(&directory.join(n),&root).ok()).collect::<Vec<_>>();Ok(json!({"path":rel(&directory,&root)?,"items":rows}))
 }
 
 pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){if let Ok(conn)=db::open(&config.db){let _=conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,'[]',0,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET accessed=excluded.accessed",params![user.id,scope,path,auth::now()]);}}
@@ -160,7 +113,7 @@ pub fn accel_resolved_response(config:&Config,resolved:&Path,name:&str,download:
     if resolved!=canonical_root&&!resolved.starts_with(&canonical_root){bail!("path-outside-root")};
     let relative=resolved.strip_prefix(&canonical_root)?;
     let rel=relative.components().map(|c|utf8_percent_encode(&c.as_os_str().to_string_lossy(),URL_QUOTE_SET).to_string()).collect::<Vec<_>>().join("/");
-    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
+    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();perf::x_accel();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
 }
 
 pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,download:bool)->Result<Response>{
@@ -259,6 +212,9 @@ pub fn ensure_cooperative_mode(path:&Path,is_dir:bool)->Result<()> {let mode=if 
 mod tests{
     use super::*;
 
+    fn list_kind(name:&str)->u8{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){"jpg"|"jpeg"|"png"|"gif"|"webp"=>1,"txt"|"md"|"log"|"csv"|"json"=>5,_=>8}}
+    fn list_names_ordered(directory:&Path)->Result<(Vec<String>,usize)>{let mut entries=Vec::new();let mut folders=0;for entry in fs::read_dir(directory)?{let entry=entry?;let name=entry.file_name().to_string_lossy().into_owned();if name.starts_with('.')||entry.file_type()?.is_symlink(){continue};let dir=entry.file_type()?.is_dir();if dir{folders+=1};entries.push((!dir,if dir{0}else{list_kind(&name)},name.to_lowercase(),name));}entries.sort();Ok((entries.into_iter().map(|(_,_,_,name)|name).collect(),folders))}
+
     #[test]
     fn paged_listing_skips_child_directory_scan(){
         let temp=tempfile::tempdir().unwrap();
@@ -280,7 +236,7 @@ mod tests{
         fs::write(temp.path().join("photo.jpg"),b"image").unwrap();
         fs::write(temp.path().join("unknown.bin"),b"other").unwrap();
 
-        let(names,folders)=list_names_ordered(temp.path(),"kind",true).unwrap();
+        let(names,folders)=list_names_ordered(temp.path()).unwrap();
         assert_eq!(folders,1);
         assert_eq!(names,["folder","photo.jpg","notes.txt","unknown.bin"]);
     }

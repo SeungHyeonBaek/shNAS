@@ -1,4 +1,4 @@
-use crate::{auth::{self,SessionUser},backup,config::Config,db,files,mutations,paths};
+use crate::{auth::{self,SessionUser},backup,config::Config,db,mutations,paths,storage_backend};
 use anyhow::{bail,Context,Result};
 use regex::Regex;
 use rusqlite::{params,Connection,OptionalExtension};
@@ -129,10 +129,7 @@ fn restore_shared_owners(config:&Config,actor:&str,scope:&str,manifest:&Snapshot
 
 fn copy_snapshot_file(source:&Path,target:&Path,signature:&SnapshotFile)->Result<()> {
     let source_meta=fs::symlink_metadata(source)?;if source_meta.file_type().is_symlink()||!source_meta.is_file(){bail!("snapshot-unsafe-entry")}
-    let mut input=fs::File::open(source)?;
-    let mut output=fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-    io::copy(&mut input,&mut output)?;
-    output.sync_all()?;drop(output);
+    let _method=storage_backend::clone_file(source,target)?;
     inherit_owner(target,&source_meta)?;fs::set_permissions(target,fs::Permissions::from_mode(signature.mode))?;
     if let Some(expected)=signature.sha256.as_deref(){if file_hash(target)?!=expected{bail!("snapshot-copy-hash-mismatch")}}
     Ok(())
