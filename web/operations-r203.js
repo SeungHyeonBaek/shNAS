@@ -16,27 +16,38 @@ function warningText(value){
  return messages.length?'운영 점검 필요: '+messages.join(' '):'';
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={warningText};return;}
-let pending=false,element=null,lastCheck=0;
-function hide(){if(element){element.remove();element=null;}}
+let element=null,lastCheck=0,activeRequest=null,epoch=0,wasEligible=false;
+function eligible(){const app=document.getElementById('app'),admin=document.getElementById('adminNav');return !!app&&!app.classList.contains('hidden')&&!!admin&&!admin.classList.contains('hidden');}
+function hide(){if(element){element.remove();element=null;}document.getElementById('adminNav')?.removeAttribute('data-ops-warning');}
+function invalidate(){epoch++;activeRequest?.abort();activeRequest=null;lastCheck=0;hide();}
 async function refresh(force){
- if(pending||document.hidden||(!force&&Date.now()-lastCheck<60000))return;
- pending=true;lastCheck=Date.now();
- const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
+ if(!eligible()){invalidate();return;}
+ if(activeRequest||document.hidden||(!force&&Date.now()-lastCheck<60000))return;
+ const controller=new AbortController(),requestEpoch=epoch;activeRequest=controller;lastCheck=Date.now();
+ const timer=setTimeout(()=>controller.abort(),8000);
  try{
   const response=await fetch('/api/v2/admin/readiness',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+  if(!eligible()||requestEpoch!==epoch)return;
   if([401,403,404].includes(response.status)){hide();return;}
   if(!response.ok)return;
   const text=warningText(await response.json());
+  if(!eligible()||requestEpoch!==epoch)return;
   if(!text){hide();return;}
-  if(!element){element=document.createElement('aside');element.id='shnas-operations-warning';element.setAttribute('role','status');element.setAttribute('aria-live','polite');document.body.prepend(element);}
-  element.textContent=text;
- }catch(_){/* A network error must not erase a previously known warning. */}
- finally{clearTimeout(timer);pending=false;}
+  const host=document.getElementById('adminPage');if(!host)return;
+  if(!element){element=document.createElement('aside');element.id='shnas-operations-warning';element.setAttribute('role','status');element.setAttribute('aria-live','polite');host.prepend(element);}
+  element.textContent=text;document.getElementById('adminNav')?.setAttribute('data-ops-warning','1');
+ }catch(_){/* A network error must not erase an authenticated known warning. */}
+ finally{clearTimeout(timer);if(activeRequest===controller)activeRequest=null;}
+}
+function syncSession(){const next=eligible();if(next!==wasEligible){wasEligible=next;invalidate();if(next)refresh(true);}}
+function start(){
+ const observer=new MutationObserver(syncSession);
+ for(const id of ['app','adminNav']){const target=document.getElementById(id);if(target)observer.observe(target,{attributes:true,attributeFilter:['class']});}
+ syncSession();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(false);});
 window.addEventListener('focus',()=>refresh(false));
-document.addEventListener('submit',()=>{hide();setTimeout(()=>refresh(true),1500);});
-document.addEventListener('click',event=>{if(event.target.closest&&event.target.closest('#logout,[data-action="logout"]'))hide();});
+document.addEventListener('click',event=>{if(event.target.closest&&event.target.closest('#accountSignOut,#logout,[data-action="logout"]'))invalidate();});
 setInterval(()=>refresh(false),60000);
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>refresh(true),{once:true});else refresh(true);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })(globalThis);

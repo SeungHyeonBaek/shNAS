@@ -52,7 +52,7 @@ pub fn quota_check(config:&Config)->Result<Value>{
 }
 
 pub fn version()->Value {
-    json!({"version":env!("CARGO_PKG_VERSION"),"release":"r204-performance","schema":db::SCHEMA_VERSION,
+    json!({"version":env!("CARGO_PKG_VERSION"),"release":"r205-quality","schema":db::SCHEMA_VERSION,
         "sqlite":rusqlite::version(),"source_revision":option_env!("SHNAS_SOURCE_REVISION").unwrap_or("uncommitted-candidate")})
 }
 

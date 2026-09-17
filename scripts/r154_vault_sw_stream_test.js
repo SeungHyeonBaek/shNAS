@@ -157,7 +157,7 @@ async function endpoint(port){
  const origin='http://127.0.0.1:'+server.address().port;
  const port=await availablePort();
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'r154-vault-sw-'));
- const chrome=spawn('/snap/bin/chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+ const chrome=spawn('/snap/bin/chromium',['--headless=new','--disable-gpu','--disable-dev-shm-usage',
   '--remote-debugging-port='+port,'--user-data-dir='+profile,'--window-size=1024,768','about:blank'],{stdio:'ignore'});
  let socket;
  let cleaned=false;

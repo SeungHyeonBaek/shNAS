@@ -1,0 +1,106 @@
+/* r205: focused, accessible application surfaces; the optional Persona theme
+   retains its own identity. No external fonts, images, blur, or runtime library. */
+html:not([data-custom-theme="persona4"]){--paper:#f4f5f1;--panel:#ffffff;--ink:#202821;--muted:#626a61;--line:#dce1d7;--lime:#d2ec91;--danger:#ad3831;--q-accent:#36552b;--q-hover:#edf2e8;--q-shadow:0 8px 26px #253b2110;--q-radius:14px;color-scheme:light}
+html[data-theme="dark"]:not([data-custom-theme="persona4"]){--paper:#171d1a;--panel:#212923;--ink:#edf3e9;--muted:#b1bcae;--line:#3d4b3f;--lime:#c8e88a;--danger:#ffaba1;--q-accent:#ceeaa1;--q-hover:#2d392c;--q-shadow:0 8px 26px #0002;color-scheme:dark}
+html:not([data-custom-theme="persona4"]) body{background:var(--paper);color:var(--ink);line-height:1.5}
+html:not([data-custom-theme="persona4"]) body :is(button,input,select,textarea){border-radius:8px}
+html:not([data-custom-theme="persona4"]) body :is(button,.upload){transition:background-color .12s,border-color .12s;color:var(--ink);box-shadow:none}
+html:not([data-custom-theme="persona4"]) body :is(button,.upload):hover{background:var(--q-hover);color:var(--ink);border-color:color-mix(in srgb,var(--q-accent) 40%,var(--line))}
+html:not([data-custom-theme="persona4"]) body :is(button,input,select,textarea,a,[tabindex]):focus-visible{outline:3px solid var(--q-accent)!important;outline-offset:3px}
+html:not([data-custom-theme="persona4"]) body :is(button,.upload).lime{background:var(--lime);color:#263518;border-color:transparent;font-weight:750}
+html:not([data-custom-theme="persona4"]) body :is(button,.upload).lime:hover{background:#c1df7e;color:#263518}
+html:not([data-custom-theme="persona4"]) body button:disabled{opacity:.5;cursor:not-allowed}
+html:not([data-custom-theme="persona4"]) .kicker{color:var(--muted);font-size:10px;letter-spacing:.13em}
+html:not([data-custom-theme="persona4"]) #app>.rail{background:var(--panel);border-right:1px solid var(--line);box-shadow:none}
+html:not([data-custom-theme="persona4"]) .rail .brand{border:0;padding:26px 23px 21px;font-size:21px;letter-spacing:-.055em}
+html:not([data-custom-theme="persona4"]) .rail nav{gap:5px;padding:8px 12px}
+html:not([data-custom-theme="persona4"]) .rail nav button{min-height:44px;border-radius:10px;font-weight:550}
+html:not([data-custom-theme="persona4"]) .rail nav button[aria-current="page"]{background:var(--q-hover);color:var(--q-accent);font-weight:750;border:1px solid color-mix(in srgb,var(--q-accent) 15%,transparent)}
+html:not([data-custom-theme="persona4"]) main>header{background:var(--panel);min-height:88px;padding:19px clamp(22px,3vw,40px);border-bottom:1px solid var(--line);gap:18px;box-shadow:none}
+html:not([data-custom-theme="persona4"]) header h1{font-size:32px;line-height:1.12;font-weight:750;letter-spacing:-.04em}
+html:not([data-custom-theme="persona4"]) .head-title .kicker{margin-bottom:7px}
+html:not([data-custom-theme="persona4"]) .search{background:var(--paper);border:1px solid var(--line);border-radius:10px;min-height:42px;box-shadow:none}
+html:not([data-custom-theme="persona4"]) .search:focus-within{outline:2px solid var(--q-accent);outline-offset:2px}
+html:not([data-custom-theme="persona4"]) .search input{color:var(--ink);font-size:14px}
+html:not([data-custom-theme="persona4"]) .workspace{padding:26px clamp(22px,3vw,40px);min-width:0}
+html:not([data-custom-theme="persona4"]) .scope-tabs{display:flex;width:max-content;max-width:100%;overflow:auto;gap:4px;padding:4px;background:var(--line);border:0;border-radius:11px;margin-bottom:22px}
+html:not([data-custom-theme="persona4"]) .scope-tabs button{border:0;min-height:36px;min-width:88px;border-radius:8px;font-size:13px;font-weight:650;white-space:nowrap}
+html:not([data-custom-theme="persona4"]) .scope-tabs button[aria-selected="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 4px #0001}
+html:not([data-custom-theme="persona4"]) .toolbar{gap:12px;min-height:44px}
+html:not([data-custom-theme="persona4"]) #crumbs{font-size:13px;gap:8px;color:var(--muted);min-width:0}
+html:not([data-custom-theme="persona4"]) #crumbs button{color:var(--ink);padding:5px 7px;border-radius:6px;min-height:32px}
+html:not([data-custom-theme="persona4"]) .archive{background:var(--panel);border:1px solid var(--line);border-radius:var(--q-radius);margin-top:18px;box-shadow:var(--q-shadow);overflow:visible}
+html:not([data-custom-theme="persona4"]) .archive-head{padding:17px 18px;border-bottom:1px solid var(--line);gap:12px}
+html:not([data-custom-theme="persona4"]) .archive-head h2{font-size:18px;letter-spacing:-.02em}
+html:not([data-custom-theme="persona4"]) .archive-actions{gap:6px}
+html:not([data-custom-theme="persona4"]) #fileList:not(.grid) .file-row{padding:11px 14px;min-height:63px;border-bottom:1px solid color-mix(in srgb,var(--line) 72%,transparent);background:transparent}
+html:not([data-custom-theme="persona4"]) #fileList .file-row:hover{background:var(--q-hover)}
+html:not([data-custom-theme="persona4"]) #fileList .file-row:is(.selected,[aria-selected="true"]){background:color-mix(in srgb,var(--lime) 20%,var(--panel));box-shadow:inset 3px 0 var(--q-accent)}
+html:not([data-custom-theme="persona4"]) #fileList .file-row:last-of-type{border-bottom:0;border-radius:0 0 13px 13px}
+html:not([data-custom-theme="persona4"]) .file-name{gap:12px;min-width:0}
+html:not([data-custom-theme="persona4"]) .file-name b{font-size:14px;font-weight:650;line-height:1.5;letter-spacing:-.015em}
+html:not([data-custom-theme="persona4"]) .file-row :is(.modified,.size,small){font-size:12px;color:var(--muted)}
+html:not([data-custom-theme="persona4"]) .file-row .type{border:0;border-radius:9px;background:var(--q-hover);width:34px;height:36px;color:var(--q-accent)}
+html:not([data-custom-theme="persona4"]) .file-list.grid{padding:14px;gap:12px}
+html:not([data-custom-theme="persona4"]) .file-list.grid .file-row{border:1px solid var(--line);border-radius:11px!important;background:var(--panel);min-height:120px;box-shadow:none}
+html:not([data-custom-theme="persona4"]) .inspector{background:var(--panel);border-left:1px solid var(--line);padding:30px 22px}
+html:not([data-custom-theme="persona4"]) .inspector strong{font-size:23px;letter-spacing:-.03em}
+html:not([data-custom-theme="persona4"]) .meter{height:7px;border-radius:999px;overflow:hidden}
+html:not([data-custom-theme="persona4"]) .empty{padding:60px 24px;color:var(--muted)}
+html:not([data-custom-theme="persona4"]) :is(.setting-card,.admin-section,.settings-section){border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:none}
+html:not([data-custom-theme="persona4"]) dialog{border:1px solid var(--line);border-radius:16px;box-shadow:0 22px 80px #0003;padding:30px;max-height:calc(100dvh - 32px);overflow:auto;scroll-padding-block:50px}
+html:not([data-custom-theme="persona4"]) dialog::backdrop{background:#18221988}
+html:not([data-custom-theme="persona4"]) #closeModal{width:40px;min-height:40px;right:10px;top:10px;border-radius:50%}
+html:not([data-custom-theme="persona4"]) .modal-actions{justify-content:flex-end;gap:10px}
+html:not([data-custom-theme="persona4"]) .form :is(input,select,textarea){border:1px solid var(--line);min-height:44px;background:var(--paper);padding:10px 12px}
+html:not([data-custom-theme="persona4"]) .gate{background:var(--paper);padding:80px 22px 40px}
+html:not([data-custom-theme="persona4"]) .gate .mark{border:0;font-size:20px;font-weight:850;padding:0;color:var(--q-accent);letter-spacing:-.04em}
+html:not([data-custom-theme="persona4"]) .gate .panel{width:min(100%,430px);padding:36px;border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 56px #293b1712;background:var(--panel)}
+html:not([data-custom-theme="persona4"]) .panel h1{font-size:34px;line-height:1.15;letter-spacing:-.045em}
+html:not([data-custom-theme="persona4"]) .panel input:not([type="checkbox"]){min-height:48px;border:1px solid var(--line);padding:11px 13px;background:var(--paper)}
+html:not([data-custom-theme="persona4"]) .panel>form>button{min-height:48px;border-radius:10px}
+html:not([data-custom-theme="persona4"]) .toast{border-radius:10px;box-shadow:var(--q-shadow);border-left:4px solid var(--lime)}
+#mainContent{scroll-margin-top:20px}#mainContent:focus{outline:none}
+#shnas-operations-warning{margin:0 0 20px!important;padding:14px 16px!important;background:var(--panel)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-left:4px solid #b48022!important;border-radius:10px!important;font-size:13px!important;line-height:1.65!important}
+#adminNav[data-ops-warning="1"]::after{content:"";display:inline-block;flex:0 0 auto;width:7px;height:7px;border-radius:50%;margin-left:auto;background:#b48022}
+@media(max-width:768px){
+ html:not([data-custom-theme="persona4"]) main>header{padding:16px!important;gap:12px!important;min-height:80px}
+ html:not([data-custom-theme="persona4"]) header h1{font-size:27px!important;line-height:1.15!important}
+ html:not([data-custom-theme="persona4"]) .workspace{padding:20px 14px!important}
+ html:not([data-custom-theme="persona4"]) .scope-tabs{margin-bottom:16px;width:100%}
+ html:not([data-custom-theme="persona4"]) .scope-tabs button{flex:1;min-height:40px}
+ html:not([data-custom-theme="persona4"]) .toolbar{gap:8px}
+ html:not([data-custom-theme="persona4"]) .toolbar>div:last-child{gap:6px}
+ html:not([data-custom-theme="persona4"]) .archive-head{padding:13px 12px}
+ html:not([data-custom-theme="persona4"]) #fileList:not(.grid) .file-row{padding:10px;min-height:70px}
+ html:not([data-custom-theme="persona4"]) .more.icon-button{min-width:40px;min-height:44px}
+ html:not([data-custom-theme="persona4"]) .head-actions .icon-button,html:not([data-custom-theme="persona4"]) #menu{width:44px!important;height:44px!important;min-height:44px!important}
+ html:not([data-custom-theme="persona4"]) .toolbar .icon-button{width:44px!important;min-height:44px!important;height:44px!important}
+ html:not([data-custom-theme="persona4"]) #accountMenu{max-width:44px!important}
+ html:not([data-custom-theme="persona4"]) .bottom{background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -4px 20px #253b2109}
+ html:not([data-custom-theme="persona4"]) .bottom button{min-height:48px;border-radius:10px;min-width:48px}
+ html:not([data-custom-theme="persona4"]) .bottom button[aria-current="page"]{color:var(--q-accent);background:var(--q-hover)}
+ html:not([data-custom-theme="persona4"]) .rail.open{box-shadow:10px 0 50px #0002}
+ html:not([data-custom-theme="persona4"]) dialog{padding:26px 20px;width:calc(100vw - 28px);max-height:calc(100dvh - 40px)}
+ html:not([data-custom-theme="persona4"]) .panel{padding:28px!important}
+ html:not([data-custom-theme="persona4"]) .inspector{padding:20px 16px}
+ .workspace{scroll-margin-bottom:90px}#toast{max-width:calc(100vw - 32px)}
+}
+@media(prefers-reduced-motion:reduce){html:not([data-custom-theme="persona4"]) *,html:not([data-custom-theme="persona4"]) *::before,html:not([data-custom-theme="persona4"]) *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){#adminNav[data-ops-warning="1"]::after{background:Highlight}#fileList .file-row.selected{outline:2px solid Highlight!important}}
+
+@media(max-width:768px){html:not([data-custom-theme="persona4"]) #accountMenu{width:44px!important;height:44px!important;min-height:44px!important}}
+/* Final cascade normalization: older theme layers use !important rules. */
+html:not([data-custom-theme="persona4"]) :is(.head-actions,.toolbar,.archive-head,.scope-tabs,.rail nav) :is(button,label.upload){box-shadow:none!important;border-color:var(--line)!important;border-width:1px!important;transform:none!important}
+html:not([data-custom-theme="persona4"]) :is(.head-actions,.toolbar,.archive-head) .icon-button{background:var(--panel)!important;color:var(--ink)!important;border-radius:9px!important}
+html:not([data-custom-theme="persona4"]) .toolbar .lime.upload{background:var(--lime)!important;color:#263518!important;border-color:transparent!important}
+html:not([data-custom-theme="persona4"]) .scope-tabs{border:0!important;background:var(--line)!important;border-radius:11px!important;padding:4px!important}
+html:not([data-custom-theme="persona4"]) .scope-tabs button{background:transparent!important;color:var(--muted)!important;border:0!important}
+html:not([data-custom-theme="persona4"]) .scope-tabs button[aria-selected="true"]{background:var(--panel)!important;color:var(--ink)!important;box-shadow:0 1px 4px #0001!important}
+html:not([data-custom-theme="persona4"]) .segmented.density{border:1px solid var(--line)!important;border-radius:8px!important;overflow:hidden}
+html:not([data-custom-theme="persona4"]) .segmented.density button{border:0!important;border-radius:6px!important;background:transparent!important;color:var(--muted)!important}
+html:not([data-custom-theme="persona4"]) .segmented.density button[aria-checked="true"]{background:var(--q-hover)!important;color:var(--q-accent)!important}
+html:not([data-custom-theme="persona4"]) .archive{border-color:var(--line)!important;box-shadow:var(--q-shadow)!important}
+html:not([data-custom-theme="persona4"]) .list-header{border-color:var(--line)!important;color:var(--muted)!important}
+html:not([data-custom-theme="persona4"]) .search{border-color:var(--line)!important;box-shadow:none!important;background:var(--paper)!important}
+html:not([data-custom-theme="persona4"]) .gate .panel{border-color:var(--line)!important;box-shadow:0 18px 56px #293b1712!important}

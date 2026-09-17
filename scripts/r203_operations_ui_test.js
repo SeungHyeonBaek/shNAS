@@ -18,9 +18,9 @@ const root=path.resolve(__dirname,'..');
 const index=fs.readFileSync(path.join(root,'web/index.html'),'utf8');
 const sw=fs.readFileSync(path.join(root,'web/sw.js'),'utf8');
 for(const name of ['operations-r203.js','operations-r203.css']){
- const url='/assets/'+name+'?v=20260917-r203-hardening';
+ const url='/assets/'+name+'?v=20260917-r205-quality';
  check(index.includes(url),'HTML must load '+name);
  check(sw.includes(url),'service worker must cache the identical URL for '+name);
 }
-check(sw.includes("const VERSION='shnas-shell-v203-hardening'"),'a changed shell must invalidate the old cache');
+check(sw.includes("const VERSION='shnas-shell-v205-quality'"),'a changed shell must invalidate the old cache');
 console.log(`r203 operations UI: ${checks} checks passed`);
