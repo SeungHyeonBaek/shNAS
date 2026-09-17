@@ -170,14 +170,14 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     }else if personal{
         let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
         if state.1!="active"{bail!("account-not-active")}
-        let mut value=files::enforcement_quota_usage(root);
-        value=value.saturating_add(files::enforcement_vault_usage(config,owner_id));
+        let mut value=files::checked_enforcement_usage(root)?;
+        value=value.saturating_add(files::checked_enforcement_vault_usage(config,owner_id)?);
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
         if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
         Some(value)
     }else if team_limit>0{
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
-        if files::enforcement_quota_usage(root).saturating_add(reserved.max(0) as u64).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
+        if files::checked_enforcement_usage(root)?.saturating_add(reserved.max(0) as u64).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
         None
     }else{None};
 
