@@ -164,7 +164,19 @@ pub fn list_directory(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,
     let(names,_)=list_names(&directory)?;let rows=names.into_iter().filter_map(|n|item(&directory.join(n),&root).ok()).collect::<Vec<_>>();Ok(json!({"path":rel(&directory,&root)?,"items":rows}))
 }
 
-pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){if let Ok(conn)=db::open(&config.db){let _=conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,'[]',0,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET accessed=excluded.accessed",params![user.id,scope,path,auth::now()]);}}
+pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){
+    let now=auth::now();
+    let unchanged=(||->Result<bool>{
+        let conn=db::open_readonly(&config.db)?;
+        Ok(conn.prepare_cached("SELECT accessed FROM file_metadata WHERE owner_id=? AND scope=? AND path=?")?
+            .query_row(params![user.id,scope,path],|r|r.get::<_,i64>(0)).optional()?.is_some_and(|at|at>=now))
+    })().unwrap_or(false);
+    if unchanged{return}
+    if let Ok(conn)=db::open(&config.db){let _=conn.execute(
+        "INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,'[]',0,?)
+         ON CONFLICT(owner_id,scope,path) DO UPDATE SET accessed=excluded.accessed WHERE file_metadata.accessed<excluded.accessed",
+        params![user.id,scope,path,now]);}
+}
 
 pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str)->Result<(PathBuf,String)>{
     let root=auth::scope_root(config,user,scope)?;

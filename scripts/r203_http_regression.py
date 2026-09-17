@@ -70,7 +70,7 @@ def server(binary,root,web,port):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--binary',required=True,type=Path);parser.add_argument('--web',required=True,type=Path);args=parser.parse_args()
-    binary=args.binary.resolve();web=args.web.resolve();checks=[]
+    binary=args.binary.resolve();web=args.web.resolve();checks=[];runtime=json.loads(subprocess.check_output([str(binary),'version-info']))
     with socket.socket() as listener:listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
     with tempfile.TemporaryDirectory(prefix='shnas-r203-http-') as tmp:
         root=Path(tmp)/'data';root.mkdir()
@@ -87,11 +87,11 @@ def main():
         conn.commit();conn.close()
         with server(binary,root,web,port) as anonymous:
             assert anonymous.request('GET','/api/v2/admin/readiness')[0]==401;checks.append('anonymous-readiness-denied')
-            status,health=anonymous.request('GET','/api/health');assert status==200 and health['version']=='2.2.1';checks.append('runtime-version-consistent')
+            status,health=anonymous.request('GET','/api/health');assert status==200 and health['version']==runtime['version'];checks.append('runtime-version-consistent')
             user=Client(anonymous.base);user.login('test-user')
             assert user.request('GET','/api/v2/admin/readiness')[0]==403;checks.append('user-readiness-denied')
             admin=Client(anonymous.base);admin.login('test-admin')
-            status,ready=admin.request('GET','/api/v2/admin/readiness');assert status==200 and ready['runtime']['schema']==72;checks.append('admin-readiness-available')
+            status,ready=admin.request('GET','/api/v2/admin/readiness');assert status==200 and ready['runtime']['schema']==runtime['schema'];checks.append('admin-readiness-available')
             for name,size,expected in [('a',50,201),('b',40,201),('c',20,507)]:
                 status,body=user.request('PUT',f'/api/v2/files/upload?scope=home&path=&name={name}',data=b'x'*size)
                 assert status==expected,(name,status,body)

@@ -17,3 +17,13 @@ secrets/
 *.core
 __pycache__/
 *.pyc
+
+# Generated public transfer encodings; rebuilt from verified source assets.
+web/**/*.gz
+web/**/*.br
+
+/.cargo-cache/
+/.release-target/
+
+/.cargo-cache/
+/.release-target/

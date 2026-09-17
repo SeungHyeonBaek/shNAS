@@ -17,3 +17,6 @@ android/*.core
 .cargo-target
 .release-target
 host-sqlite
+
+web/**/*.gz
+web/**/*.br
