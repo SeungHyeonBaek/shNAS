@@ -25,5 +25,4 @@ web/**/*.br
 /.cargo-cache/
 /.release-target/
 
-/.cargo-cache/
-/.release-target/
+
