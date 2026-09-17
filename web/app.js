@@ -1546,13 +1546,18 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
 async function vaultFileFingerprint(file){
  const edge=64*1024,head=new Uint8Array(await file.slice(0,Math.min(edge,file.size)).arrayBuffer()),tailStart=Math.max(0,file.size-edge),tail=new Uint8Array(await file.slice(tailStart,file.size).arrayBuffer()),meta=vaultEncoder.encode(`${file.size}:${file.lastModified||0}:`),bytes=new Uint8Array(meta.length+head.length+tail.length);bytes.set(meta);bytes.set(head,meta.length);bytes.set(tail,meta.length+head.length);return bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)));
 }
-async function prepareVaultUpload(files,targetFolder,targetKey){
+async function prepareVaultUpload(files,targetFolder,targetKey,context=null){
+ const target=context||vaultUploadContext(targetFolder,targetKey);
+ const current=()=>vaultUploadContextCurrent(target)&&target.folder.id===targetFolder?.id&&target.key===targetKey;
+ if(!current())return null;
  const existing=new Map(),entries=[];
  try{
   toast(t('upload.duplicateChecking'));
   await ensureVaultAllItems(targetFolder);
-  for(const item of targetFolder?.items||[]){
-   let meta=vaultNames.get(item.id);if(!meta){meta=await vaultItemMetadata(item,targetKey);vaultNames.set(item.id,meta)}
+  if(!current())return null;
+  for(const item of targetFolder.items||[]){
+   let meta=vaultNames.get(item.id);
+   if(!meta){meta=await vaultItemMetadata(item,targetKey);if(!current())return null;vaultNames.set(item.id,meta)}
    const logical=vaultLogicalPath(meta?.name||'');if(!logical)continue;
    const parts=logical.split('/');existing.set(logical,{path:parts.slice(0,-1).join('/'),name:parts[parts.length-1],kind:'file',itemId:item.id});
   }
@@ -1560,10 +1565,11 @@ async function prepareVaultUpload(files,targetFolder,targetKey){
    const logical=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file',parts=logical.split('/');
    entries.push({file,logical,path:parts.slice(0,-1).join('/'),name:parts[parts.length-1]});
   }
- }catch(error){toast(error.message||t('upload.duplicateFailed'),true);return null}
+ }catch(error){if(current())toast(error.message||t('upload.duplicateFailed'),true);return null}
  const conflicts=entries.map(entry=>{const item=existing.get(entry.logical);return item?{...item,file:entry.file,logical:entry.logical}:null}).filter(Boolean);
  if(!conflicts.length)return {files:entries.map(entry=>entry.file)};
- const policy=await chooseUploadConflictPolicy(conflicts,!me?.guest);if(!policy)return null;
+ const policy=await chooseUploadConflictPolicy(conflicts,!me.guest);
+ if(!current()||!['skip','overwrite'].includes(policy))return null;
  const conflictNames=new Set(conflicts.map(item=>item.logical));
  if(policy==='skip'){
   const remaining=entries.filter(entry=>!conflictNames.has(entry.logical)).map(entry=>entry.file);
@@ -1571,11 +1577,13 @@ async function prepareVaultUpload(files,targetFolder,targetKey){
  }
  try{
   for(const item of new Map(conflicts.map(value=>[value.itemId,value])).values()){
-   await request(`/api/v2/vault/items/${encodeURIComponent(item.itemId)}`,{method:'DELETE'});
-   if(targetFolder?.items)targetFolder.items=targetFolder.items.filter(value=>value.id!==item.itemId);
+   if(!current())return null;
+   await request(`/api/v2/vault/items/${encodeURIComponent(item.itemId)}`,{method:'DELETE',sessionGeneration:target.generation});
+   if(!current())return null;
+   if(targetFolder.items)targetFolder.items=targetFolder.items.filter(value=>value.id!==item.itemId);
    vaultNames.delete(item.itemId);
   }
- }catch(error){toast(error.message||t('upload.overwriteFailed'),true);return null}
+ }catch(error){if(current())toast(error.message||t('upload.overwriteFailed'),true);return null}
  return {files:entries.map(entry=>entry.file)};
 }
 async function bindVaultQueuedUploads(folder,key){
@@ -1583,19 +1591,35 @@ async function bindVaultQueuedUploads(folder,key){
  for(const job of jobs){job.targetFolder=folder;job.targetKey=key;job.vaultId=folder.id;if(job.file&&job.status==='paused'){job.status='queued';job.error=''}}
  renderUploads();pumpUploads();
 }
-async function queueVaultUploads(files,targetFolder=vaultMeta,targetKey=vaultKey){
- if(!targetKey||!targetFolder||!files.length)return [];
- const prepared=await prepareVaultUpload([...files],targetFolder,targetKey);if(!prepared?.files?.length)return [];
- files=prepared.files;
- cancelVaultThumbnailBackfills(targetFolder.id);
- setUploadPanelDismissed(false);
- const wasEmpty=!uploads.length,added=[];
- for(const file of files){
-   const name=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file',fingerprint=await vaultFileFingerprint(file),existing=uploads.find(job=>job.kind==='vault'&&!UPLOAD_SETTLED.has(job.status)&&(job.vaultId||job.targetFolder?.id)===targetFolder.id&&job.size===file.size&&job.fingerprint===fingerprint);
-  if(existing){existing.file=file;existing.name=name;existing.type=file.type;existing.lastModified=file.lastModified||0;existing.targetFolder=targetFolder;existing.targetKey=targetKey;existing.vaultId=targetFolder.id;existing.needsFile=false;existing.status='queued';existing.error='';added.push(existing);continue}
-  added.push({kind:'vault',file,name,size:file.size,type:file.type,scope:'vault',path:vaultFolderPath(targetFolder.id),generation:sessionGeneration,targetFolder,targetKey,vaultId:targetFolder.id,itemId:'',key:crypto.randomUUID(),fingerprint,lastModified:file.lastModified||0,offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',controller:null,terminal:false,needsFile:false});
+async function queueVaultUploads(files,targetFolder=vaultMeta,targetKey=vaultKey,context=null){
+ const target=context||vaultUploadContext(targetFolder,targetKey);
+ const current=()=>vaultUploadContextCurrent(target)&&target.folder.id===targetFolder?.id&&target.key===targetKey;
+ if(!files.length||!current())return [];
+ const prepared=await prepareVaultUpload([...files],targetFolder,targetKey,target);
+ if(!current()||!prepared?.files?.length)return [];
+ // Complete asynchronous fingerprints before publishing any queue changes.
+ const staged=[];
+ for(const file of prepared.files){
+  const name=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file';
+  const fingerprint=await vaultFileFingerprint(file);
+  if(!current())return [];
+  staged.push({file,name,fingerprint});
  }
- for(const job of added)if(!uploads.includes(job))uploads.push(job);
+ cancelVaultThumbnailBackfills(targetFolder.id);setUploadPanelDismissed(false);
+ const wasEmpty=!uploads.length,added=[],newJobs=[],included=new Set(),queueIndex=new Map();
+ const queueKey=(name,size,fingerprint)=>`${name}\u0000${size}\u0000${fingerprint}`;
+ for(const job of uploads){if(job.kind==='vault'&&job.generation===target.generation&&!UPLOAD_SETTLED.has(job.status)&&(job.vaultId||job.targetFolder?.id)===targetFolder.id)queueIndex.set(queueKey(job.name,job.size,job.fingerprint),job);}
+ for(const {file,name,fingerprint} of staged){
+  // Equal contents under distinct logical names are distinct user files.
+  const key=queueKey(name,file.size,fingerprint),existing=queueIndex.get(key);
+  if(existing){
+   if(!['uploading','retrying','verifying'].includes(existing.status))Object.assign(existing,{file,name,type:file.type,lastModified:file.lastModified||0,targetFolder,targetKey,vaultId:targetFolder.id,needsFile:false,status:'queued',error:''});
+   if(!included.has(existing)){included.add(existing);added.push(existing)}continue;
+  }
+  const job={kind:'vault',file,name,size:file.size,type:file.type,scope:'vault',path:vaultFolderPath(targetFolder.id),generation:target.generation,ownerId:target.ownerId,targetFolder,targetKey,vaultId:targetFolder.id,itemId:'',key:crypto.randomUUID(),fingerprint,lastModified:file.lastModified||0,offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',controller:null,terminal:false,needsFile:false};
+  queueIndex.set(key,job);included.add(job);added.push(job);newJobs.push(job);
+ }
+ for(const job of newJobs)uploads.push(job);
  if(wasEmpty)setUploadPanelExpanded(true);renderUploads();pumpUploads();return added;
 }
 async function startVaultUploadJob(job){
@@ -5894,8 +5918,18 @@ const uploadInputIntents=new WeakMap();
 function finishUploadPicker(){uploadPickerActive=false;if(uploadPickerTimer){clearTimeout(uploadPickerTimer);uploadPickerTimer=0}}
 function markUploadPicker(){uploadPickerActive=true;if(uploadPickerTimer)clearTimeout(uploadPickerTimer);uploadPickerTimer=setTimeout(finishUploadPicker,30000)}
 function captureUploadIntent(forceVault=false){
- if(forceVault||vaultBrowsePath()){const folder=vaultMeta,key=vaultKey;return {kind:'vault',folder,key}}
- return {kind:'file'};
+ const generation=sessionGeneration,ownerId=me?.id||'';
+ if(forceVault||vaultBrowsePath()){const folder=vaultMeta,key=vaultKey;return {kind:'vault',folder,key,generation,ownerId}}
+ return {kind:'file',scope,path,generation,ownerId,retain:retainSeconds};
+}
+// Context is captured before a native picker or any asynchronous preflight.
+// Navigation may change the current folder, but never the chosen destination.
+function uploadContextCurrent(context){
+ return !!me&&!!context&&context.generation===sessionGeneration&&context.ownerId===me.id;
+}
+function vaultUploadContext(folder,key){return {kind:'vault',folder,key,generation:sessionGeneration,ownerId:me?.id||''}}
+function vaultUploadContextCurrent(context){
+ return uploadContextCurrent(context)&&!!context.key&&context.key===vaultKey&&!!context.folder?.id&&context.folder.id===vaultMeta?.id;
 }
 function armUploadInput(input,forceVault=false,intent=null){if(!input)return input;uploadInputIntents.set(input,intent||captureUploadIntent(forceVault));markUploadPicker();return input}
 function takeUploadIntent(input,forceVault=false){const intent=uploadInputIntents.get(input)||captureUploadIntent(forceVault);uploadInputIntents.delete(input);finishUploadPicker();return intent}
@@ -5928,7 +5962,7 @@ function uploadConflictDto(value){return exactDto(value,['conflicts'])&&Array.is
 function uploadConflictResolutionDto(value){return exactDto(value,['resolved','missing'])&&Number.isSafeInteger(value.resolved)&&value.resolved>=0&&Number.isSafeInteger(value.missing)&&value.missing>=0}
 async function findUploadConflicts(files,destination){
  const entries=files.map(file=>({path:uploadDestinationPath(file,destination),name:file.name}));
- const value=await post('/api/v2/uploads/conflicts',{v:1,scope:destination.scope,entries});
+ const value=await post('/api/v2/uploads/conflicts',{v:1,scope:destination.scope,entries},{sessionGeneration:destination.generation});
  if(!uploadConflictDto(value))throw Error(t('upload.duplicateFailed'));
  const unique=new Map();for(const item of value.conflicts)unique.set(uploadConflictKey(item.path,item.name),item);
  return {entries,conflicts:[...unique.values()]};
@@ -5945,21 +5979,42 @@ function chooseUploadConflictPolicy(conflicts,canOverwrite){
  });
 }
 async function prepareNormalUpload(files,destination){
- let checked;try{checked=await findUploadConflicts(files,destination)}catch(error){toast(error.message||t('upload.duplicateFailed'),true);return null}
+ const current=()=>uploadContextCurrent(destination);
+ if(!current())return null;
+ let checked;
+ try{checked=await findUploadConflicts(files,destination)}
+ catch(error){if(current())toast(error.message||t('upload.duplicateFailed'),true);return null}
+ if(!current())return null;
  if(!checked.conflicts.length)return {files,destination};
- const policy=await chooseUploadConflictPolicy(checked.conflicts,!me?.guest);if(!policy)return null;
+ const policy=await chooseUploadConflictPolicy(checked.conflicts,!me.guest);
+ if(!current()||!['skip','overwrite'].includes(policy))return null;
  const conflicts=new Set(checked.conflicts.map(item=>uploadConflictKey(item.path,item.name)));
  if(policy==='skip'){
   const remaining=files.filter(file=>!conflicts.has(uploadConflictKey(uploadDestinationPath(file,destination),file.name)));
   toast(t('upload.skipped',files.length-remaining.length));return remaining.length?{files:remaining,destination}:null;
  }
  try{
-  const value=await post('/api/v2/uploads/conflicts/resolve',{v:1,scope:destination.scope,policy:'overwrite',entries:checked.conflicts.map(item=>({path:item.path,name:item.name}))});
+  const value=await post('/api/v2/uploads/conflicts/resolve',{v:1,scope:destination.scope,policy:'overwrite',entries:checked.conflicts.map(item=>({path:item.path,name:item.name}))},{sessionGeneration:destination.generation});
+  if(!current())return null;
   if(!uploadConflictResolutionDto(value))throw Error(t('upload.overwriteFailed'));
- }catch(error){toast(error.message||t('upload.overwriteFailed'),true);return null}
+ }catch(error){if(current())toast(error.message||t('upload.overwriteFailed'),true);return null}
  return {files,destination};
 }
-async function uploadSelectedFiles(files,forceVault=false,intent=null){const list=[...files].filter(file=>file&&typeof file.slice==='function');if(!list.length)return;const target=intent||captureUploadIntent(forceVault);if(target?.kind==='vault'){if(!target.folder?.id||!target.key){toast(t('vault.wrongPassphrase'),true);return}queueVaultUploads(list,target.folder,target.key).then(()=>{if(vaultKey&&vaultBrowsePath()&&target.folder.id===vaultFolderId())loadFiles()});return}if(forceVault){toast(t('vault.wrongPassphrase'),true);return}await upload(list)}
+async function uploadSelectedFiles(files,forceVault=false,intent=null){
+ const list=[...files].filter(file=>file&&typeof file.slice==='function');if(!list.length)return;
+ const target=intent||captureUploadIntent(forceVault);
+ if(!uploadContextCurrent(target))return;
+ if(target.kind==='vault'){
+  if(!vaultUploadContextCurrent(target)){toast(t('vault.wrongPassphrase'),true);return}
+  try{
+   await queueVaultUploads(list,target.folder,target.key,target);
+   if(vaultUploadContextCurrent(target)&&vaultBrowsePath()&&target.folder.id===vaultFolderId())loadFiles();
+  }catch(error){if(vaultUploadContextCurrent(target))toast(error.message||t('upload.duplicateFailed'),true)}
+  return;
+ }
+ if(forceVault){toast(t('vault.wrongPassphrase'),true);return}
+ await upload(list,target);
+}
 async function readDirectoryFiles(directory,prefix='',files=[]){for await(const entry of directory.values()){const relative=prefix+entry.name;if(entry.kind==='directory'){await readDirectoryFiles(entry,relative+'/',files);continue}if(entry.kind!=='file')continue;let file=await entry.getFile();try{Object.defineProperty(file,'webkitRelativePath',{value:relative,configurable:true})}catch{try{const copy=new File([file],file.name,{type:file.type,lastModified:file.lastModified});Object.defineProperty(copy,'webkitRelativePath',{value:relative,configurable:true});file=copy}catch{}}files.push(file)}return files}
 async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput',intent=captureUploadIntent(forceVault);closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);armUploadInput($(fallback),forceVault,intent)?.click();return}markUploadPicker();try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault,intent)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}finally{finishUploadPicker()}}
 function secureFileUpload(e){const intent=takeUploadIntent(e.target,true),files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,true,intent)}
@@ -6148,10 +6203,10 @@ async function readSlice(u,file,start,end){
  }
 }
 function queueUploads(files,passwords=new Map(),destination=null){
- const snapshot=destination||{scope,path,generation:sessionGeneration},wasEmpty=!uploads.length;uploadPanelDismissed=false;
+ const snapshot=destination||{scope,path,generation:sessionGeneration,ownerId:me?.id||'',retain:retainSeconds};if(!uploadContextCurrent(snapshot))return;const wasEmpty=!uploads.length;uploadPanelDismissed=false;
  setUploadPanelDismissed(false);
  const folderPath=file=>uploadDestinationPath(file,snapshot);
- const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),partSize:0,partParallel:1,receivedParts:[],offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?retainSeconds:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));
+ const added=files.map(file=>({file,name:file.name,size:file.size,type:file.type,...snapshot,path:folderPath(file),id:'',key:crypto.randomUUID(),partSize:0,partParallel:1,receivedParts:[],offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',retain:(snapshot.scope==='shared'?snapshot.retain:0),guestFilePassword:passwords.get(file)||'',completionPending:false,needsFile:false}));
  uploads.push(...added);added.forEach(persistUpload);
  if(wasEmpty)setUploadPanelExpanded(true);
  renderUploads();pumpUploads();
@@ -6170,11 +6225,15 @@ async function collectGuestUploadPasswords(files){
  for(const group of guestUploadPasswordGroups(files)){const password=await guestFilePasswordForm(group.name,true,group.folder);if(password===null)return null;for(const file of group.files)passwords.set(file,password)}
  return passwords;
 }
-async function upload(files){
- const list=[...files],destination={scope,path,generation:sessionGeneration};if(!list.length)return;
- const prepared=await prepareNormalUpload(list,destination);if(!prepared?.files?.length)return;
- const selected=prepared.files;if(!me?.guest){queueUploads(selected,new Map(),prepared.destination);return}
- const passwords=await collectGuestUploadPasswords(selected);if(!passwords)return;
+async function upload(files,destination=null){
+ const list=[...files];destination=destination||{kind:'file',scope,path,generation:sessionGeneration,ownerId:me?.id||'',retain:retainSeconds};
+ if(!list.length||!uploadContextCurrent(destination))return;
+ const prepared=await prepareNormalUpload(list,destination);
+ if(!uploadContextCurrent(destination)||!prepared?.files?.length)return;
+ const selected=prepared.files;
+ if(!me.guest){queueUploads(selected,new Map(),prepared.destination);return}
+ const passwords=await collectGuestUploadPasswords(selected);
+ if(!uploadContextCurrent(destination)||!passwords)return;
  queueUploads(selected,passwords,prepared.destination);
 }
 // Small, one-part files use one slot. Parallel/large files use two, preserving

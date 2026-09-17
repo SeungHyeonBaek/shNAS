@@ -33,8 +33,12 @@ jobs:
       - name: Build and verify public compression artifacts
         run: |
           python3 scripts/precompress_assets.py web --manifest public-assets.json
+          python3 scripts/verify_public_assets.py web
+          python3 scripts/test_verify_public_assets.py
       - name: Run HTTP behavior against a disposable server
         run: python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web web
+      - name: Check storage-unavailable versus actual quota exhaustion
+        run: python3 scripts/r205_quota_error_http.py --binary rust/target/debug/shnas --web web --output quota-http.json
       - name: Parse web assets and run UI contract checks
         run: |
           node --check web/app.js

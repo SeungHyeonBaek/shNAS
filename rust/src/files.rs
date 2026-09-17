@@ -18,8 +18,13 @@ pub fn enforcement_quota_usage(root:&Path)->u64 {
     // A process-local TTL is not an admission authority: another process may
     // publish a file and retire its reservation before this process sees it.
     // Fail closed instead of treating failed traversal as zero usage.
+    checked_enforcement_usage(root).unwrap_or(u64::MAX)
+}
+
+/// Keep scan errors distinct from a genuinely exhausted quota at admission.
+pub fn checked_enforcement_usage(root:&Path)->Result<u64>{
     perf::quota_usage_scanned();
-    checked_quota_usage(root).unwrap_or(u64::MAX)
+    checked_quota_usage(root)
 }
 
 // ponytail: O(files) admission scan; use a shared journaled ledger only once all
@@ -27,7 +32,32 @@ pub fn enforcement_quota_usage(root:&Path)->u64 {
 pub fn checked_quota_usage(root:&Path)->Result<u64> {checked_usage_tree(root,QuotaTree::Scope)}
 pub fn checked_shared_usage(root:&Path)->Result<u64> {checked_usage_tree(root,QuotaTree::Shared)}
 #[derive(Clone,Copy)]enum QuotaTree{Scope,Shared,VaultOwner,Appliance}
+// A concurrent atomic publish can rename a child after directory enumeration.
+// Never ignore that child or accept the partial sum: restart the entire scan.
+// Only transient child NotFound is retryable, with a fixed three-scan budget.
+fn quota_scan_disappeared(error:&anyhow::Error)->bool{
+    if !matches!(error.to_string().as_str(),"quota-scan-failed"|"quota-stat-failed"){return false}
+    error.chain().any(|cause|{
+        cause.downcast_ref::<std::io::Error>().is_some_and(|e|e.kind()==std::io::ErrorKind::NotFound)
+        ||cause.downcast_ref::<walkdir::Error>().and_then(|e|e.io_error()).is_some_and(|e|e.kind()==std::io::ErrorKind::NotFound)
+    })
+}
+fn retry_quota_scan(mut scan:impl FnMut()->Result<u64>)->Result<u64>{
+    for attempt in 0..3{
+        match scan(){
+            Err(error) if attempt<2&&quota_scan_disappeared(&error)=>continue,
+            result=>return result,
+        }
+    }
+    unreachable!("bounded quota scan always returns its final result")
+}
 fn checked_usage_tree(root:&Path,tree:QuotaTree)->Result<u64> {
+    checked_usage_tree_observed(root,tree,|_|{})
+}
+fn checked_usage_tree_observed(root:&Path,tree:QuotaTree,mut before_stat:impl FnMut(&Path))->Result<u64>{
+    retry_quota_scan(||checked_usage_tree_once(root,tree,&mut before_stat))
+}
+fn checked_usage_tree_once(root:&Path,tree:QuotaTree,before_stat:&mut impl FnMut(&Path))->Result<u64> {
     let metadata=fs::symlink_metadata(root).context("quota-source-unavailable")?;
     if !metadata.is_dir()||metadata.file_type().is_symlink(){bail!("quota-source-unavailable")}
     let mut total=0u64;
@@ -45,7 +75,7 @@ fn checked_usage_tree(root:&Path,tree:QuotaTree)->Result<u64> {
     });
     for entry in walker{
         let entry=entry.context("quota-scan-failed")?;
-        if entry.file_type().is_file(){total=total.checked_add(entry.metadata().context("quota-stat-failed")?.len()).context("quota-size-overflow")?;}
+        if entry.file_type().is_file(){before_stat(entry.path());total=total.checked_add(entry.metadata().context("quota-stat-failed")?.len()).context("quota-size-overflow")?;}
     }
     Ok(total)
 }
@@ -96,11 +126,15 @@ pub fn vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join("
 
 /// Fresh vault bytes for quota enforcement; an absent vault is valid.
 pub fn enforcement_vault_usage(config:&Config,user_id:&str)->u64{
+    checked_enforcement_vault_usage(config,user_id).unwrap_or(u64::MAX)
+}
+pub fn checked_enforcement_vault_usage(config:&Config,user_id:&str)->Result<u64>{
     let root=config.root.join(".vaults").join(user_id);
     match fs::symlink_metadata(&root){
-        Err(error) if error.kind()==std::io::ErrorKind::NotFound=>0,
-        Ok(meta) if meta.is_dir()&&!meta.file_type().is_symlink()=>checked_usage_tree(&root,QuotaTree::VaultOwner).unwrap_or(u64::MAX),
-        _=>u64::MAX,
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound=>Ok(0),
+        Ok(meta) if meta.is_dir()&&!meta.file_type().is_symlink()=>checked_usage_tree(&root,QuotaTree::VaultOwner),
+        Err(error)=>Err(error).context("quota-source-unavailable"),
+        _=>bail!("quota-source-unavailable"),
     }
 }
 
@@ -554,4 +588,54 @@ mod tests{
     /// Serialises the few tests that must read or write the real process
     /// environment, since std::env is global to the whole test binary.
     static ENV_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
+}
+
+#[cfg(test)]
+mod quota_publish_race_tests {
+    use super::*;
+    fn io_failure(kind:std::io::ErrorKind)->anyhow::Error{
+        anyhow::Error::new(std::io::Error::from(kind)).context("quota-stat-failed")
+    }
+    #[test]
+    fn old_single_pass_reproduces_atomic_publish_failure(){
+        let tmp=tempfile::tempdir().unwrap();let root=tmp.path();let part=root.join(".upload.part");let final_path=root.join("payload.bin");
+        fs::write(&part,b"1234567").unwrap();
+        let error=checked_usage_tree_once(root,QuotaTree::Scope,&mut |path|{if path==part{fs::rename(&part,&final_path).unwrap();}}).unwrap_err();
+        assert_eq!(error.to_string(),"quota-stat-failed");assert!(quota_scan_disappeared(&error));
+    }
+    #[test]
+    fn atomic_publish_restarts_without_losing_or_double_counting_bytes(){
+        let tmp=tempfile::tempdir().unwrap();let root=tmp.path();let part=root.join(".upload.part");let final_path=root.join("payload.bin");
+        fs::write(&part,b"1234567").unwrap();fs::write(root.join("existing.bin"),b"123").unwrap();
+        let mut renamed=false;
+        let used=checked_usage_tree_observed(root,QuotaTree::Scope,|path|{if !renamed&&path==part{fs::rename(&part,&final_path).unwrap();renamed=true;}}).unwrap();
+        assert!(renamed);assert_eq!(used,10);assert_eq!(checked_quota_usage(root).unwrap(),10);
+    }
+    #[test]
+    fn persistent_disappearance_fails_closed_after_three_attempts(){
+        let mut calls=0;let result=retry_quota_scan(||{calls+=1;Err(io_failure(std::io::ErrorKind::NotFound))});
+        assert!(result.is_err());assert_eq!(calls,3);
+    }
+    #[test]
+    fn permission_denied_is_not_retried_or_treated_as_zero(){
+        let mut calls=0;let result=retry_quota_scan(||{calls+=1;Err(io_failure(std::io::ErrorKind::PermissionDenied))});
+        assert!(result.is_err());assert_eq!(calls,1);
+    }
+    #[test]
+    fn missing_root_is_not_a_transient_child(){
+        let mut calls=0;let result=retry_quota_scan(||{calls+=1;Err(anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::NotFound)).context("quota-source-unavailable"))});
+        assert!(result.is_err());assert_eq!(calls,1);
+    }
+    #[test]
+    fn last_complete_scan_replaces_failed_attempt_not_accumulates(){
+        let mut calls=0;let used=retry_quota_scan(||{calls+=1;if calls==1{Err(io_failure(std::io::ErrorKind::NotFound))}else{Ok(41)}}).unwrap();
+        assert_eq!(used,41);assert_eq!(calls,2);
+    }
+    #[test]
+    fn absent_vault_is_zero_but_a_file_or_symlink_is_not(){
+        let tmp=tempfile::tempdir().unwrap();let config=Config::test(tmp.path());
+        assert_eq!(checked_enforcement_vault_usage(&config,"owner").unwrap(),0);
+        fs::create_dir(tmp.path().join(".vaults")).unwrap();fs::write(tmp.path().join(".vaults/owner"),b"not a folder").unwrap();
+        assert!(checked_enforcement_vault_usage(&config,"owner").is_err());
+    }
 }
