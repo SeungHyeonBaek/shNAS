@@ -1,0 +1,72 @@
+/* shNAS r201: stable secure browsing and a photo-first gallery. */
+
+/* A gallery is a visual surface, not a second file table. Keep filenames in
+   accessible labels while giving every available pixel to the image. */
+#filesPage .media-gallery{
+ display:grid;
+ grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));
+ gap:6px;
+ padding-top:8px;
+}
+#filesPage .media-card{
+ position:relative;
+ display:block;
+ width:100%;
+ aspect-ratio:1;
+ min-height:0;
+ padding:0;
+ border:0;
+ background:var(--line);
+ overflow:hidden;
+ text-align:initial;
+ box-shadow:none;
+ contain:layout paint style;
+ content-visibility:auto;
+ contain-intrinsic-size:240px 240px;
+}
+#filesPage .media-card:hover{background:var(--line);color:inherit;box-shadow:none}
+#filesPage .media-card:focus-visible{outline:3px solid var(--lime);outline-offset:-3px;z-index:2}
+#filesPage .media-card>img,
+#filesPage .media-card>video,
+#filesPage .media-card>.media-loading,
+#filesPage .media-card>.media-error{
+ display:block;
+ width:100%;
+ height:100%;
+ aspect-ratio:1;
+ object-fit:cover;
+ padding:0;
+}
+#filesPage .media-card>.media-loading{
+ background:linear-gradient(105deg,var(--line) 35%,color-mix(in srgb,var(--panel) 72%,var(--line)) 48%,var(--line) 61%);
+ background-size:220% 100%;
+ animation:shnas-gallery-shimmer 1.35s ease-in-out infinite;
+}
+#filesPage .media-card>.media-error{display:grid;place-items:center;padding:12px;text-align:center}
+#filesPage .media-card>b{display:none!important}
+#filesPage .media-gallery-virtual{display:block!important;padding-top:8px}
+#filesPage .media-gallery-track{position:relative;width:100%}
+
+/* Before metadata is available browsers give <video> a 300x150 default box.
+   Pin the media element to the stage so its poster uses the full player from
+   the first frame while object-fit preserves the video's real ratio. */
+.sp-player[data-kind="video"] .sp-stage{isolation:isolate}
+.sp-player[data-kind="video"] .sp-media{
+ position:absolute;
+ inset:0;
+ width:100%;
+ height:100%;
+ max-width:none;
+ max-height:none;
+ object-fit:contain;
+}
+
+@keyframes shnas-gallery-shimmer{to{background-position:-220% 0}}
+@media (max-width:600px){
+ #filesPage .media-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding-top:4px}
+ #filesPage .media-gallery-virtual{padding-top:4px}
+ #filesPage .media-card{contain-intrinsic-size:180px 180px}
+}
+@media (prefers-reduced-motion:reduce){
+ #filesPage .media-card>.media-loading{animation:none}
+}

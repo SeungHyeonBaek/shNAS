@@ -1,0 +1,359 @@
+/* shNAS media player.
+
+   Design notes. The app's language is flat and structural: hard 1px ink borders,
+   offset shadows, a lime accent, tabular numerals. A video overlay cannot use
+   paper surfaces, so the same language is restated on dark: square geometry, a
+   single lime accent for progress and focus, hairline dividers instead of
+   shadows, and numerals that do not reflow as the clock advances.
+
+   Layout rule that matters most: the picture is sized by its own limits, never
+   stretched to the box. An earlier version set height:100% on the video inside a
+   grid whose row was auto-sized, so the percentage could not resolve, the element
+   fell back to its intrinsic aspect, overflowed the stage, and was clipped by
+   overflow:hidden. That is what made playback look zoomed in. Limits plus auto
+   dimensions cannot do that, whatever the container turns out to be. */
+.sp-player{
+ position:relative;display:flex;flex-direction:column;
+ width:100%;height:100%;min-width:0;min-height:0;
+ background:#0b0c09;color:#f4f4ec;overflow:hidden;
+ --sp-accent:var(--lime,#c8f24a);
+ --sp-scrim:#0b0c09;
+ --sp-hair:#ffffff26;
+}
+.sp-player[data-kind="audio"]{
+ height:auto;width:min(100%,640px);background:#11130f;
+ border:1px solid var(--sp-hair);
+}
+
+/* The stage centres the picture and clips nothing, because the picture is never
+   bigger than the stage. */
+.sp-stage{
+ position:relative;flex:1 1 auto;display:flex;align-items:center;justify-content:center;
+ min-width:0;min-height:0;overflow:hidden;background:#0b0c09;
+}
+.sp-player[data-kind="audio"] .sp-stage{flex:none;min-height:0}
+.sp-media{
+ display:block;
+ width:auto;height:auto;
+ max-width:100%;max-height:100%;
+ object-fit:contain;background:#0b0c09;outline:none;
+}
+.sp-player[data-kind="audio"] .sp-media{width:100%;height:0;min-height:0;opacity:0;pointer-events:none}
+
+/* Undisturbed playback: no chrome, no cursor, nothing over the picture. */
+.sp-player.sp-idle{cursor:none}
+.sp-player.sp-idle .sp-chrome{opacity:0;transform:translateY(100%);pointer-events:none}
+.sp-player.sp-idle .sp-bigplay{opacity:0;transform:translate(-50%,-50%) scale(.94);pointer-events:none}
+
+/* The bar floats over the picture rather than taking a layout row, so the frame
+   does not resize when the chrome comes and goes. */
+.sp-chrome{
+ position:absolute;inset:auto 0 0;z-index:4;
+ display:grid;gap:1px;padding:34px 12px 10px;
+ background:linear-gradient(to top,var(--sp-scrim) 0%,#0b0c09e0 42%,#0b0c0900 100%);
+ transition:opacity .22s cubic-bezier(.2,.7,.3,1),transform .22s cubic-bezier(.2,.7,.3,1);
+}
+.sp-player[data-kind="audio"] .sp-chrome{position:relative;inset:auto;background:none;padding:10px 12px 12px}
+
+/* Seek bar. A 3px hairline that thickens under the pointer, with a square knob:
+   round pills read as someone else's product. */
+.sp-scrub{position:relative;display:flex;align-items:center;height:20px;cursor:pointer;touch-action:none}
+.sp-scrub:focus-visible{outline:2px solid var(--sp-accent);outline-offset:3px}
+.sp-player.sp-unseekable .sp-scrub{opacity:.4;cursor:default;pointer-events:none}
+.sp-track{position:relative;flex:1 1 auto;height:3px;background:#ffffff2e;transition:height .14s ease}
+.sp-scrub:hover .sp-track,.sp-player.sp-scrubbing .sp-track,.sp-scrub:focus-visible .sp-track{height:6px}
+.sp-buffered{position:absolute;inset:0}
+.sp-buffered span{position:absolute;top:0;bottom:0;background:#ffffff4a}
+.sp-played{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--sp-accent)}
+.sp-knob{
+ position:absolute;top:50%;left:0;width:10px;height:14px;margin-left:-5px;
+ background:var(--sp-accent);transform:translateY(-50%) scaleX(0);transform-origin:center;
+ transition:transform .14s ease;
+}
+.sp-scrub:hover .sp-knob,.sp-player.sp-scrubbing .sp-knob,.sp-scrub:focus-visible .sp-knob{transform:translateY(-50%) scaleX(1)}
+/* Scrub preview. The frame sits above the bar with the clock docked beneath it,
+   so the picture is the subject and the time reads as its caption. Square,
+   hairline bordered and lime edged like every other surface here; a rounded
+   translucent card would read as a different product. The canvas stays hidden
+   until a real frame has been painted, otherwise the first hover flashes an
+   empty grey block. */
+.sp-tip{
+ position:absolute;bottom:24px;transform:translateX(-50%);
+ display:flex;flex-direction:column;align-items:stretch;
+ background:#0b0c09;border:1px solid var(--sp-accent);color:#f4f4ec;
+ opacity:0;pointer-events:none;white-space:nowrap;
+ transition:opacity .12s ease;box-shadow:4px 4px 0 #0b0c09a8;
+}
+.sp-tip-shot{
+ display:none;width:160px;height:auto;
+ background:#14170f;border-bottom:1px solid var(--sp-accent);
+}
+.sp-player.sp-tip-ready .sp-tip-shot{display:block}
+.sp-tip-clock{
+ display:block;padding:3px 8px;text-align:center;
+ font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.sp-scrub:hover .sp-tip,.sp-player.sp-scrubbing .sp-tip,.sp-player.sp-tip-on .sp-tip{opacity:1}
+.sp-player[data-kind="audio"] .sp-tip-shot{display:none!important}
+@media (prefers-reduced-motion:reduce){.sp-tip{transition:none}}
+
+.sp-row{display:flex;align-items:center;gap:2px;min-width:0}
+.sp-spacer{flex:1 1 auto}
+.sp-btn{
+ display:grid;place-items:center;width:38px;height:36px;min-height:36px;padding:0;flex:none;
+ border:1px solid transparent;background:none;color:#f4f4ec;
+ box-shadow:none!important;transform:none!important;cursor:pointer;
+ transition:background .12s ease,border-color .12s ease,color .12s ease;
+}
+.sp-btn svg{width:20px;height:20px;display:block;pointer-events:none}
+.sp-btn:hover{background:#ffffff14;border-color:var(--sp-hair)}
+.sp-btn:active{background:#ffffff1f}
+.sp-btn:focus-visible{outline:2px solid var(--sp-accent);outline-offset:-2px}
+/* Play is the one control that gets the accent, so the eye finds it first. */
+.sp-play:hover{background:var(--sp-accent);border-color:var(--sp-accent);color:#14170b}
+.sp-rate{
+ width:auto;min-width:44px;padding:0 9px;font-size:12px;font-weight:800;
+ font-variant-numeric:tabular-nums;letter-spacing:.01em;
+}
+.sp-rate:hover{color:var(--sp-accent);border-color:var(--sp-accent);background:none}
+.sp-time{
+ display:flex;align-items:baseline;gap:5px;padding:0 10px 0 6px;white-space:nowrap;
+ font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;
+}
+.sp-time-now{color:#f4f4ec}
+.sp-time-sep{color:#ffffff4d}
+.sp-time-total{color:#b9b9a8}
+
+.sp-volume{display:flex;align-items:center;flex:none}
+.sp-volume-slider{
+ width:0;opacity:0;height:3px;margin:0;padding:0;appearance:none;-webkit-appearance:none;
+ background:transparent;cursor:pointer;
+ transition:width .16s ease,opacity .16s ease,margin .16s ease;
+}
+.sp-volume:hover .sp-volume-slider,.sp-volume:focus-within .sp-volume-slider{width:70px;opacity:1;margin:0 9px 0 3px}
+.sp-volume-slider::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,var(--sp-accent) var(--sp-volume,100%),#ffffff33 var(--sp-volume,100%))}
+.sp-volume-slider::-moz-range-track{height:3px;background:linear-gradient(to right,var(--sp-accent) var(--sp-volume,100%),#ffffff33 var(--sp-volume,100%))}
+.sp-volume-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:8px;height:12px;margin-top:-4.5px;background:#f4f4ec;border:0;border-radius:0}
+.sp-volume-slider::-moz-range-thumb{width:8px;height:12px;background:#f4f4ec;border:0;border-radius:0}
+.sp-volume-slider:focus-visible{outline:2px solid var(--sp-accent);outline-offset:4px}
+
+/* Centre affordance: a square plate, not a circle, to stay in the app's language. */
+.sp-bigplay{
+ position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;
+ width:74px;height:74px;padding:0;
+ border:1px solid #ffffff3d;background:#0b0c09b8;color:#f4f4ec;
+ transition:opacity .2s ease,transform .2s ease,background .14s ease,border-color .14s ease;
+}
+.sp-bigplay svg{width:30px;height:30px}
+.sp-bigplay:hover{background:var(--sp-accent);border-color:var(--sp-accent);color:#14170b;transform:translate(-50%,-50%) scale(1.04)}
+.sp-player:not(.sp-paused) .sp-bigplay{opacity:0;transform:translate(-50%,-50%) scale(.94);pointer-events:none}
+.sp-player.sp-loading .sp-bigplay{opacity:0;pointer-events:none}
+
+/* A square sweep rather than a spinning ring, for the same reason. */
+.sp-spinner{
+ position:absolute;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;z-index:3;
+ border:2px solid #ffffff24;border-top-color:var(--sp-accent);
+ opacity:0;pointer-events:none;animation:sp-spin .9s linear infinite;
+}
+.sp-player.sp-loading .sp-spinner{opacity:1}
+@keyframes sp-spin{to{transform:rotate(360deg)}}
+
+.sp-hint{
+ position:absolute;top:50%;transform:translateY(-50%);z-index:3;
+ display:grid;place-items:center;align-content:center;gap:7px;width:108px;height:108px;
+ background:#0b0c09c7;border:1px solid #ffffff36;color:#f4f4ec;
+ font-size:12px;font-weight:850;font-variant-numeric:tabular-nums;
+ opacity:0;pointer-events:none;transform-origin:center;
+}
+.sp-hint svg{width:34px;height:34px;color:var(--sp-accent)}
+.sp-hint strong{font-size:12px;line-height:1;letter-spacing:.02em}
+.sp-hint-back{left:8%}
+.sp-hint-fwd{right:8%}
+.sp-hint.sp-hint-on{animation:sp-skip-pop .72s cubic-bezier(.2,.75,.25,1) both}
+.sp-hint-back.sp-hint-on svg{animation:sp-skip-left .52s ease-out both}
+.sp-hint-fwd.sp-hint-on svg{animation:sp-skip-right .52s ease-out both}
+@keyframes sp-skip-pop{0%{opacity:0;transform:translateY(-50%) scale(.76)}18%,68%{opacity:1;transform:translateY(-50%) scale(1)}100%{opacity:0;transform:translateY(-50%) scale(1.06)}}
+@keyframes sp-skip-left{0%{transform:translateX(8px)}100%{transform:translateX(-5px)}}
+@keyframes sp-skip-right{0%{transform:translateX(-8px)}100%{transform:translateX(5px)}}
+
+/* Mobile accidental-touch lock. Only the unlock affordance survives, so a
+   pocket or a hand crossing the display cannot seek or pause the film. */
+.sp-unlock{display:none;position:absolute;right:14px;top:50%;z-index:7;transform:translateY(-50%)!important;background:#0b0c09d9!important;border-color:#ffffff3d!important}
+.sp-controls-locked{cursor:default!important}
+.sp-controls-locked .sp-chrome,.sp-controls-locked .sp-bigplay,.sp-controls-locked .sp-hint{opacity:0!important;pointer-events:none!important}
+.sp-controls-locked .sp-unlock{display:grid;opacity:1;pointer-events:auto}
+.sp-rotation[aria-pressed="true"],.sp-lock[aria-pressed="true"],.sp-unlock{color:var(--sp-accent)}
+
+.sp-status{
+ position:absolute;left:50%;bottom:16%;transform:translateX(-50%);z-index:4;
+ display:grid;gap:8px;justify-items:center;text-align:center;
+ padding:12px 16px;max-width:min(88%,400px);
+ background:#0b0c09e0;border:1px solid var(--sp-hair);color:#f4f4ec;
+}
+.sp-status.hidden{display:none}
+.sp-status strong{font-size:13px;font-weight:800;letter-spacing:.01em}
+.sp-status small{font-size:11px;color:#c9c9b8;font-variant-numeric:tabular-nums}
+.sp-status small.hidden,.sp-status progress.hidden{display:none}
+.sp-status progress{width:min(62vw,250px);height:4px;accent-color:var(--sp-accent)}
+.sp-player.sp-failed .sp-status{border-color:#e2725b}
+
+/* Touch: no hover, so the bar is roomier and the volume slider is dropped in
+   favour of the button, which is the only thing a thumb can hit reliably. */
+.sp-player[data-pointer="coarse"] .sp-chrome{padding:30px 8px max(8px,env(safe-area-inset-bottom))}
+.sp-player[data-pointer="coarse"] .sp-btn{width:44px;height:42px;min-height:42px}
+.sp-player[data-pointer="coarse"] .sp-btn svg{width:22px;height:22px}
+.sp-player[data-pointer="coarse"] .sp-volume-slider{display:none}
+.sp-player[data-pointer="coarse"] .sp-knob{transform:translateY(-50%) scaleX(1)}
+.sp-player[data-pointer="coarse"] .sp-track{height:4px}
+.sp-player[data-pointer="coarse"] .sp-scrub{height:26px}
+.sp-player[data-pointer="coarse"] .sp-time{font-size:11px;padding:0 6px 0 4px}
+.sp-player[data-pointer="coarse"] .sp-rate{min-width:40px;padding:0 6px;font-size:11px}
+.sp-player[data-pointer="coarse"] .sp-bigplay{width:66px;height:66px}
+.sp-player[data-pointer="coarse"] .sp-hint{width:94px;height:94px}
+@media (max-width:520px){
+ .sp-player[data-pointer="coarse"] .sp-back,.sp-player[data-pointer="coarse"] .sp-fwd{display:none}
+ .sp-player[data-pointer="coarse"] .sp-pip{display:none}
+ .sp-hint{width:64px;height:64px;font-size:13px}
+}
+@media (max-width:360px){.sp-player[data-pointer="coarse"] .sp-rate{display:none}}
+@media (hover:none) and (orientation:landscape) and (max-height:520px){
+ .sp-player[data-pointer="coarse"] .sp-chrome{padding-top:20px;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+ .sp-player[data-pointer="coarse"] .sp-row{gap:4px}
+ .sp-player[data-pointer="coarse"] .sp-btn{width:42px;height:40px;min-height:40px}
+ .sp-player[data-pointer="coarse"] .sp-bigplay{width:60px;height:60px}
+ .sp-player[data-pointer="coarse"] .sp-hint{width:72px;height:72px}
+}
+@media (prefers-reduced-motion:reduce){
+ .sp-hint.sp-hint-on,.sp-hint-back.sp-hint-on svg,.sp-hint-fwd.sp-hint-on svg{animation:none;opacity:1}
+}
+
+/* ---- Viewer integration -------------------------------------------------- */
+
+/* The stage hands its whole box to the player and stops drawing its own spinner. */
+.viewer-media-stage.viewer-player-stage{background:#0b0c09;padding:0!important}
+.viewer-media-stage.viewer-player-stage::after{display:none!important}
+.viewer-media-stage>.sp-player{position:absolute;inset:0;width:100%;height:100%}
+.viewer-body>.sp-player[data-kind="audio"]{position:relative;inset:auto}
+
+/* The title bar is chrome, so it obeys the same show/hide state as the control bar.
+   Previously these rules lived only inside a (hover:none) query, so on a desktop the
+   header was governed by the ordinary layout rule and stayed on screen for the whole
+   film. Now the state is driven by a class the player sets on the viewer, which does
+   not depend on input type at all. */
+.viewer.viewer-player-active:not(.viewer-details) .viewer-shell{grid-template-rows:minmax(0,1fr)}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-head{
+ position:absolute;inset:0 0 auto;z-index:6;
+ min-height:0;border:0;border-bottom:1px solid #ffffff1f;
+ background:linear-gradient(to bottom,#0b0c09f2 0%,#0b0c09c4 60%,#0b0c0900 100%);
+ opacity:0;transform:translateY(-100%);pointer-events:none;
+ transition:opacity .22s cubic-bezier(.2,.7,.3,1),transform .22s cubic-bezier(.2,.7,.3,1);
+}
+.viewer.viewer-player-active.viewer-chrome-on:not(.viewer-details) .viewer-head,
+.viewer.viewer-player-active:not(.viewer-details) .viewer-head:focus-within{
+ opacity:1;transform:none;pointer-events:auto;
+}
+/* On dark the panel colours would be invisible, so the header restates them. */
+.viewer.viewer-player-active:not(.viewer-details) .viewer-title{color:#f4f4ec}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-head .muted{color:#c9c9b8}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-head .icon-button{
+ color:#f4f4ec;background:none;border-color:transparent;
+}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-head .icon-button:hover{
+ color:#f4f4ec;background:#ffffff1a;border-color:#ffffff2e;
+}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-tabs{border-color:#ffffff2e}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-tab{color:#c9c9b8;background:#0b0c0999;border-color:#ffffff2e}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-tab[aria-selected="true"]{
+ color:#14170b;background:var(--lime,#c8f24a);border-color:var(--lime,#c8f24a);
+}
+
+/* Edge-only navigation. The arrows appear when the pointer reaches the left or right
+   margin, or with the rest of the chrome; never on top of a playing picture. */
+.viewer-edge{position:absolute;top:0;bottom:0;width:clamp(64px,11vw,150px);z-index:3}
+.viewer-edge-left{left:0}
+.viewer-edge-right{right:0}
+.viewer-edge.hidden{display:none}
+.viewer-nav{
+ z-index:5;opacity:0;pointer-events:none;
+ transition:opacity .18s ease,background .12s ease,border-color .12s ease,color .12s ease;
+}
+.viewer.viewer-edge-left-on .viewer-prev,
+.viewer.viewer-edge-right-on .viewer-next,
+.viewer.viewer-chrome-on .viewer-prev,
+.viewer.viewer-chrome-on .viewer-next,
+.viewer-nav:focus-visible{opacity:1;pointer-events:auto}
+/* app.css keeps a disabled arrow at .35 with higher specificity, so restate it. */
+.viewer-nav:disabled{opacity:0;pointer-events:none}
+.viewer.viewer-edge-left-on .viewer-prev:disabled,.viewer.viewer-edge-right-on .viewer-next:disabled,
+.viewer.viewer-chrome-on .viewer-prev:disabled,.viewer.viewer-chrome-on .viewer-next:disabled{opacity:.28}
+/* Details and comments are documents, not a picture: the arrows stay put there. */
+.viewer.viewer-details .viewer-nav{opacity:1;pointer-events:auto}
+.viewer.viewer-details .viewer-nav:disabled{opacity:.28}
+.viewer.viewer-details .viewer-edge{display:none}
+/* Over a video the arrow is dark with a lime hover, matching the player chrome. */
+.viewer.viewer-player-active:not(.viewer-details) .viewer-nav{
+ background:#0b0c09b8;border:1px solid #ffffff3d;color:#f4f4ec;box-shadow:none;
+}
+.viewer.viewer-player-active:not(.viewer-details) .viewer-nav:hover:not(:disabled){
+ background:var(--lime,#c8f24a);border-color:var(--lime,#c8f24a);color:#14170b;
+}
+
+/* Touch: a tap in the middle is the only way in, so hover zones are meaningless. */
+@media (hover:none){
+ .viewer-edge{display:none!important}
+}
+
+/* ---- Real fullscreen ------------------------------------------------------ */
+
+/* Fullscreen has to use the whole display. The viewer is normally a grid item in the
+   page layout, and taking it fullscreen did not by itself change that, so it kept the
+   page's sizing and did not look like fullscreen. Pinning the element and its shell to
+   the viewport is what actually fills the screen. 100dvh rather than 100vh, so a phone
+   browser's collapsing toolbar does not leave a strip of page showing. */
+.viewer:fullscreen,.viewer:-webkit-full-screen{
+ position:fixed;inset:0;
+ width:100vw;height:100vh;max-width:none;max-height:none;
+ margin:0;padding:0;background:#0b0c09;display:block;
+}
+.viewer:fullscreen .viewer-shell,.viewer:-webkit-full-screen .viewer-shell{
+ width:100%;height:100%;max-width:none;max-height:none;
+}
+/* Fallback for engines that refuse the Fullscreen API, notably iPhone Safari. */
+body.viewer-maximised .viewer{
+ position:fixed;inset:0;z-index:60;
+ width:100vw;height:100dvh;max-width:none;max-height:none;
+ margin:0;padding:0;background:#0b0c09;display:block;
+}
+body.viewer-maximised .viewer .viewer-shell{width:100%;height:100dvh;max-width:none;max-height:none}
+body.viewer-maximised .rail,body.viewer-maximised .bottom{display:none!important}
+/* Whatever the mode, a media stage in fullscreen is the whole surface. */
+.viewer:fullscreen .viewer-body,body.viewer-maximised .viewer-body{width:100%;height:100%;padding:0!important}
+.viewer:fullscreen .sp-player,body.viewer-maximised .sp-player{width:100%;height:100%}
+
+/* The header keeps behaving like chrome in fullscreen, including when the item is not
+   a video: deleting it outright used to leave no way out but a keyboard shortcut. */
+.viewer:fullscreen:not(.viewer-details) .viewer-shell,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-shell{grid-template-rows:minmax(0,1fr)}
+.viewer:fullscreen:not(.viewer-details) .viewer-head,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-head{
+ position:absolute;inset:0 0 auto;z-index:6;border:0;border-bottom:1px solid #ffffff1f;
+ background:linear-gradient(to bottom,#0b0c09f2 0%,#0b0c09c4 60%,#0b0c0900 100%);
+ opacity:0;transform:translateY(-100%);pointer-events:none;
+ transition:opacity .22s cubic-bezier(.2,.7,.3,1),transform .22s cubic-bezier(.2,.7,.3,1);
+}
+.viewer:fullscreen.viewer-chrome-on:not(.viewer-details) .viewer-head,
+.viewer:fullscreen:not(.viewer-details) .viewer-head:focus-within,
+body.viewer-maximised .viewer.viewer-chrome-on:not(.viewer-details) .viewer-head,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-head:focus-within{
+ opacity:1;transform:none;pointer-events:auto;
+}
+.viewer:fullscreen:not(.viewer-details) .viewer-title,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-title{color:#f4f4ec}
+.viewer:fullscreen:not(.viewer-details) .viewer-head .icon-button,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-head .icon-button{color:#f4f4ec;border-color:transparent;background:none}
+.viewer:fullscreen:not(.viewer-details) .viewer-head .muted,
+body.viewer-maximised .viewer:not(.viewer-details) .viewer-head .muted{color:#c9c9b8}
+
+/* The player carries its own fullscreen control, so the header one would be a second
+   button for one state. */
+.viewer.viewer-player-active:not(.viewer-details) #viewerFullscreen{display:none}

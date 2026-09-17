@@ -1514,3 +1514,128 @@ shNAS가 다음 상태가 되면 소프트웨어 구조만 놓고 DSM/TrueNAS와
 8. 이 모든 최적화가 기존 crash-safety와 security invariant를 유지한다.
 
 **최종 방향: shNAS를 새 OS로 다시 만들지 않는다. 현재 Rust 코드베이스를 `shNAS Core + Data Plane + StorageBackend` 구조로 진화시킨다.**
+
+---
+
+## 2026-08-27 r143 이후 실행 원칙
+
+r143 공정 비교와 디바이스 계측으로 현재 raw-file 구조의 durable unique-write ceiling이 약 94 MiB/s임을 확인했다. 반복 바이트처럼 압축/중복제거 가능한 데이터의 **논리 처리량**과 실제 새 물리 바이트 기록량을 분리해서 보고한다.
+
+다음 구조 변경은 WebDAV 함수 단독 최적화가 아니라 다음 계약을 함께 만족해야 한다.
+
+- Samba에서 일반 POSIX 파일처럼 동일 namespace/내용/mtime/locking을 관찰할 것
+- Nginx X-Accel 또는 동등한 zero/low-copy read path를 유지할 것
+- worker/search/snapshot/restore가 raw path를 직접 읽는 기존 계약을 깨지 않을 것
+- crash 후 manifest/object/refcount와 visible file state를 재조정할 수 있을 것
+- dedup/compression으로 얻는 논리 처리량과 high-entropy unique-write 처리량을 따로 계측할 것
+- encrypted/private data의 dedup leakage, cross-user hash oracle, symlink/path escape, quota/refcount race를 보안 gate에 포함할 것
+
+r144에서는 이 구조 변경 전에 WebDAV strong ETag 일관성을 먼저 닫는다. PUT/PROPFIND가 사용하는 ns-mtime/size/ctime validator를 유지하면서 X-Accel GET이 같은 ETag를 노출하고, 조건부 GET/PUT 및 Range/If-Range 의미가 동일해야 한다.
+
+## 2026-08-27 r144 완료 및 다음 구조 후보
+
+r144 strong ETag consistency는 production으로 승격됐다. PUT/GET/PROPFIND가 동일한 ns-mtime/size/ctime validator를 사용하고, 조건부 GET/PUT 및 Range/If-Range 의미를 Rust가 일관되게 판정한다. ordinary GET/HEAD는 X-Accel/Nginx sendfile을 유지한다. 직접 조건부 read는 `O_NOFOLLOW` fd와 identity recheck를 사용한다.
+
+검증 결과: Rust 244/244, architecture lint, crash/durability 9/9, schema54 migration preflight, staged release, protocol matrix 모두 PASS. 배경 CPU 부하를 상쇄한 paired 성능 중앙값은 r139 대비 small GET RPS 95.25%, p95 ratio 97.75%, warm 256 MiB c2 98.89%로 release parity gate를 만족했다. production은 image `sha256:cd2e42cf492f376f5c6f11cf4ba3ebcd306b4528d363b1f7265bfe813ae76853`이며 7개 Rust 서비스 restart0, Samba unchanged/healthy 상태로 확인됐다.
+
+다음 후보는 transparent storage architecture spike다. 구현 전부터 다음을 필수 계약으로 둔다.
+
+- high-entropy unique / compressible unique / duplicate 세 workload를 분리하고 logical bytes와 physical new bytes를 동시에 계측한다.
+- Samba, X-Accel, worker, search, snapshot, restore가 보는 namespace/content/mtime/locking 계약을 유지하거나 전체 소비자를 같은 release에서 명시적으로 전환한다.
+- compression/dedup/CAS metadata와 visible file state의 crash reconciliation 및 idempotent rollback을 증명한다.
+- cross-user dedup leakage/hash oracle, encrypted/private object sharing, refcount/quota race, GC/use-after-free, symlink/path escape를 보안 gate로 둔다.
+- high-entropy unique write가 물리 디바이스 한계를 넘지 못하는 것은 실패가 아니라 정상이다. 그 경우에는 더 빠른/striped Block Volume을 hardware path로 선택한다.
+
+## 2026-08-27 r145 비파괴 storage discovery
+
+r145 discovery에서는 production을 변경하지 않고 storage 구조 후보를 좁혔다. 197개 raw-path match를 production 106 / test-only 91로 분류했고, Samba bind mount, Nginx X-Accel, Rust direct file I/O, lifecycle, snapshot/restore, SQLite/WAL, catalog/watcher, worker가 동일 POSIX tree를 전제로 한다는 것을 확인했다. 따라서 WebDAV-only CAS는 첫 후보에서 제외한다.
+
+1차 후보는 **Btrfs normal CoW/checksum + normal zstd compression + 기존 FICLONE 경로**다. 첫 실험에서는 `compress-force`, `autodefrag`, NOCOW/nodatasum, global continuous dedupe, native snapshot/qgroup을 섞지 않는다. 같은-owner/scope FIDEDUPERANGE는 Btrfs 기본 의미론이 통과한 뒤 독립 후보로 둔다.
+
+현재 ext4는 synchronous `discard`와 weekly `fstrim.timer`가 동시에 활성화돼 있으므로, discard 정책은 별도 disposable ext4 A/B로 분리한다. RAM-only zstd CPU 상한은 level 1에서 약 1.5 GiB/s 이상으로 현재 ~94 MiB/s device ceiling보다 충분히 높았지만, 이는 Btrfs 실제 처리량 주장이 아니다.
+
+SQLite는 data root 내부에서 WAL + `secure_delete=ON`을 사용하므로 Btrfs 후보는 transaction/checkpoint p50/p95/p99, mixed file I/O, kill/restart, quick_check를 독립 gate로 통과해야 한다. `self_healing`은 filesystem type만으로 true라고 주장하지 않고 checksum detection과 실제 redundant repair capability를 topology/profile 기반으로 분리한다.
+
+Discovery 시점에는 disposable filesystem 생성/포맷이 승인 경계였고 production `/dev/sda`, `/dev/sda1`, live data root 대상 format/remount는 금지했다. 이후 명시적 승인을 받아 새 `/tmp` loop image에만 destructive 테스트를 수행했으며 production storage는 그대로 유지했다.
+
+Evidence: `.ops-backups/20260827-143545-r145-storage-architecture-discovery`.
+
+## 2026-08-27 r145 disposable Btrfs validation
+
+새 8 GiB sparse image를 `/dev/loop15`에 연결하고 backing-file/loop target guard를 매 단계 확인한 뒤, Btrfs no-compression과 normal `compress=zstd:3`를 순서대로 검증했다. 두 변형 모두 POSIX mode/hardlink/rename/xattr/fsync, FICLONE reflink/CoW isolation, SQLite WAL/NORMAL/`secure_delete=ON`, 동시 writer, kill/restart `quick_check`, scrub 및 read-only `btrfs check`를 통과했다. zstd 변형에서는 Samba 실제 SMB I/O, POSIX ACL, symlink escape 차단, Samba↔WebDAV 상호운용과 r144 Nginx X-Accel/WebDAV 전체 protocol matrix도 통과했다.
+
+투명 압축의 allocation 효과는 확인됐다. comparable mix의 Data Used는 no-compression 약 536.9 MiB에서 zstd 약 282.9 MiB로 줄었고, 별도 512 MiB zero 파일은 Data Used를 정확히 16 MiB 늘린 반면 512 MiB high-entropy 파일은 정확히 512 MiB 늘렸다. loopback이므로 이 결과는 semantics/allocation 증거이며 absolute throughput 또는 production performance 우위 주장이 아니다.
+
+StorageBackend capability는 filesystem type만 보고 `self_healing=true`를 반환하지 않도록 보수화했다. `native_checksum`/scrub은 손상 감지 capability이고 실제 repair는 redundant data topology가 증명될 때만 별도로 주장한다. single-device Btrfs `Data,single`은 자동 데이터 복구 구성으로 표시하지 않는다.
+
+archive FIDEDUPERANGE 경로도 r145에서 보강했다. queue/payload submitter 일치, **home-only scope**, shared fail-closed, lifecycle/control path 제외, pinned root + `openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS)`, source/destination identity 및 range validation, ioctl destination status와 exact `bytes_deduped` 검증을 요구한다. `.vaults/{user}`는 home scope 밖이라 encrypted vault 데이터가 이 dedupe 경로에 들어오지 않는다. 실제 Btrfs에서는 8 MiB home dedupe 성공 + CoW 분리와 shared/principal/symlink/different-data/internal-path 5개 fail-closed를 확인했다.
+
+검증은 architecture lint **22/22 PASS**, Rust release-optimized **248/248 PASS**다. evidence-only candidate는 `shnas-rust:all-features-20260827-r145-storage-correctness`, image `sha256:0f36a558cbbc85bc04a25cf6eeb161b5d14d36ba34ffebaf05d544e03a3a5adc`이며 production에는 배포하지 않았다. 테스트 종료 후 loop/image/mount, synthetic container/port/credential을 모두 제거했고 production은 exact r144/ext4 상태를 유지했다.
+
+다음 단계는 **dedicated/new test BlockVolume**에서 ext4 baseline과 Btrfs normal zstd의 fair throughput/p50/p95/p99/physical-byte matrix를 수행하는 것이다. ext4 synchronous discard vs periodic trim은 별도 A/B로 유지하고, shared dedupe는 Samba/POSIX writer까지 포함하는 atomic owner fencing이 생기기 전까지 활성화하지 않는다.
+
+Evidence: `.ops-backups/20260827-184416-r145-disposable-btrfs-validation`.
+
+
+
+## 2026-08-27 r146 storage-performance preflight
+
+r146에서는 production을 변경하지 않고 다음 storage-performance 단계의 실행 가능성을 먼저 확인했다. 호스트에는 production `/dev/sda` 외 별도 BlockVolume이 없고 OCI CLI도 없으므로, 직접 디바이스에서 ext4 baseline과 Btrfs zstd를 공정하게 비교하는 실험은 외부에서 dedicated/new test volume을 attach하기 전에는 수행하지 않는다.
+
+별도 ext4 discard policy 실험은 6 GiB sparse `/tmp` image와 guarded loop까지만 준비했다. `mkfs.ext4`는 destructive-action guard에서 포맷 전 차단됐고 loop/image/mount를 즉시 정리했다. 따라서 live ext4의 synchronous `discard`를 바꿀 근거는 아직 없으며, 이 A/B는 명시적 destructive 승인 후 disposable target에만 실행한다.
+
+동시에 r145 correctness 후보가 현재 ext4 data plane을 회귀시키는지 비파괴 parity를 확인했다. 초기 dual-port small GET은 86.19% RPS로 실패했지만, 같은 r144 image끼리도 pair ratio가 0.693~1.489로 흔들릴 정도로 unrelated CPU load가 컸다. image port swap에서는 candidate/stable **100.53% RPS / 98.07% p95**, 최종 same backend port + same Nginx + alternating image 실험에서는 **95.42% RPS / 108.24% p95**로 >=95% / <=110% gate를 통과했다. PROPFIND도 97.23% RPS / 107.28% p95, warm 256 MiB c2도 98.37% throughput / 98.06% p95로 통과했다. warm large-file 수치는 page-cache diagnostic이지 physical storage throughput이 아니다.
+
+따라서 r146 결론은 **software parity PASS after noise control, production promotion 없음**이다. 다음 구조 성능 증거는 dedicated/new test BlockVolume에서 logical bytes / physical new bytes / durability / p50-p95-p99를 함께 측정해야 한다. 이 호스트에서 small-request benchmark를 해석할 때는 same-image control과 same-port image swap을 필수로 둔다.
+
+Evidence: `.ops-backups/20260827-211736-r146-storage-performance-preflight`.
+
+
+## 2026-08-27 r147 destructive storage-test guard hardening
+
+사용자가 disposable ext4 A/B 진행을 명시적으로 허용했지만, 현재 ChatGPT host에서는 MCP가 발급한 one-time destructive challenge의 승인 write 자체가 상위 safety layer에서 차단됐다. 우회하지 않았고 `mkfs.ext4`는 실행되지 않았다. 새 `/tmp` sparse image 두 개와 loop도 mount 전에 즉시 detach/delete했으므로 production `/dev/sda*`에는 변화가 없다.
+
+대신 재실행 안전성을 코드로 고정했다. `scripts/storage_test_target_guard.py`는 read-only이며 live root/data source와 parent disk, mounted target, loop backing mismatch, blank-media 조건 위반을 fail-closed 처리한다. 실제 검증에서 `/dev/sda1`과 `/dev/sda`를 거부했고, 정확한 backing을 가진 새 blank loop만 허용했으며 backing mismatch를 거부했다.
+
+`scripts/storage_discard_benchmark.py`는 format/mount를 하지 않고 이미 준비된 두 ext4 test filesystem만 사용한다. production path를 쓰기 전에 거부하고 `discard`/no-`discard` mount 의미를 확인하며 sample 순서를 교차한다. create throughput, unlink p50/p95/p99, delete+`syncfs` wall time, explicit `fstrim` 시간, loop backing allocation 회수를 분리해서 기록한다. self-test와 production-path reject가 통과했고 architecture lint도 **22/22 PASS**다.
+
+r147은 **tooling/safety hardening**이며 실제 discard A/B 결과가 아니다. live ext4 mount option은 그대로 유지한다. 다음 단계는 destructive confirmation이 정상 완료되는 runtime에서 이 두 script로 disposable A/B를 실행하거나, 더 우선적으로 dedicated/new test BlockVolume에서 ext4 vs Btrfs zstd direct-device matrix를 수행하는 것이다.
+
+Evidence: `.ops-backups/20260827-220214-r147-ext4-discard-policy`.
+
+
+## 2026-08-27 r148 OCI BlockVolume IAM preflight
+
+r148에서는 dedicated BlockVolume을 host에서 자동으로 준비할 수 있는지 read-only로 확인했다. IMDS v2와 임시 `/tmp` OCI SDK 환경을 통해 instance-principal signer 생성은 성공했지만, BlockStorage `list_volumes`와 Compute volume-attachment 조회는 모두 IAM `NotAuthorizedOrNotFound`로 거부됐다. `/home/ubuntu/.oci/config`, `/root/.oci/config`, OCI credential environment도 없었고 cloud resource는 생성하지 않았다. 임시 SDK venv는 검사 후 제거했다.
+
+다음 자동화에 필요한 최소 권한은 target compartment의 instance dynamic group에 `manage volumes`, `manage volume-attachments`, `use instances`를 부여하는 것이다. 권한이 열리면 먼저 read-only inventory가 성공하는지 확인하고, 그 다음 명시적 temporary volume 생성 → attach → `scripts/storage_test_target_guard.py` 검증 → ext4/Btrfs direct-device matrix → cloud resource 삭제 순서로 진행한다.
+
+r148은 IAM preflight이며 성능 결과가 아니다. production은 exact r144로 유지한다. Evidence: `.ops-backups/20260827-221709-r148-oci-blockvolume-preflight`.
+
+## 2026-08-28 schema59 LDAP/Active Directory source candidate
+
+schema55~58 제품 후보 위에 LDAP/AD 인증과 안정적인 로컬 계정 매핑을 schema59로 추가했다. 전송은 인증서를 검증하는 LDAPS 또는 StartTLS만 허용하고, 사용자 입력은 RFC4515 방식으로 escape한 뒤 exact-one-result 검색을 요구한다. 실제 자격 증명은 검색 결과의 정확한 DN으로 다시 bind해 검증한다. 로컬 매핑 키는 provider ID와 `entryUUID`/binary `objectGUID` 같은 stable subject이며 username/DN 변경에 종속되지 않는다. 자동 생성 role은 항상 `user`이고 LDAP password는 저장하지 않는다. required group은 direct membership만 지원하며 nested AD group 기능으로 과장하지 않는다.
+
+후보 image는 `sha256:6755d5a40e73bd06e9c792022ba38a48c30ba3940bb01934b7b57d03a5ac83c8`, binary SHA-256은 `698266781481344c8cab13f54ea46b8e7a62928061d9a54894642104fee01970`이다. release-optimized Rust **280/280**, architecture lint **25/25**, 실제 private-CA OpenLDAP StartTLS E2E **13/13**, schema55~59 combined HTTP 회귀 **19/19**, production read-only clone schema54→59 두 번 migration과 staged health가 통과했다.
+
+ordinary GET/PROPFIND/durable PUT parity는 아직 닫지 않았다. 두 실행 모두 same-image control까지 크게 흔들린 `inconclusive-noisy-host`였고, 측정 중 범위 밖 `oci_keepalive.py` 프로세스 4개가 합계 약 100% CPU를 사용했다. 실패 결과를 숨기거나 유리한 sample을 선택하지 않고 둘 다 evidence에 보존했다. clean-host exact-r144 parity 재실행이 promotion 전 필수다.
+
+이 후보는 source-only다. production은 exact r144/schema54/ext4이며 restart나 migration을 수행하지 않았다. schema59 DB는 r144 image-only rollback과 호환되지 않으므로, 승격이 별도로 승인되더라도 사전에 검증·복원 연습한 schema54 DB bundle이 필요하다. 상세 경계는 `docs/SHNAS_LDAP.md`, evidence는 `.ops-backups/20260828-schema59-ldap-candidate`다.
+
+## 2026-08-28 schema60 secure desktop-sync pairing source candidate
+
+schema60은 기존 sync engine의 가장 큰 UX/보안 마찰인 수동 bearer token 복사를 browser approval + OS credential vault 흐름으로 대체한다. user code는 keyed hash만 저장하고, client secret은 challenge만 저장한다. 승인 후 token은 처음에는 revoked 상태이며 client-secret 기반 AES-GCM 암호문으로만 재전달된다. 클라이언트가 OS vault 저장을 마친 뒤 ACK해야 활성화되고 암호문은 삭제된다. ACK는 response loss에 대비해 멱등이며, 미ACK 만료 token은 revoke되고 ACK 완료 receipt 만료는 활성 token을 건드리지 않는다. `unpair`는 exact token을 self-revoke한 뒤 로컬 credential을 제거한다.
+
+Exact candidate는 `shnas-rust:schema60-sync-pairing-candidate`, image `sha256:57ab3f1f0a21281be37c3ab5967d3ba306fdaae7fd33d10f323c73a7d4f588ee`, binary SHA-256 `1f85154ead19a5f448c011b25c2ba6dc1fe0cd49a2af59661ae0691eea032d03`이다. release-optimized Rust **284/284**, standalone client **15/15**, architecture lint **26/26**, secure pairing E2E **12/12**, combined HTTP regression **19/19**, production read-only clone schema54→60 2회 migration과 staged health가 통과했다.
+
+ordinary data-plane parity는 `inconclusive-noisy-host`다. same-r144 control 자체가 크게 흔들렸고 candidate는 small GET/PROPFIND/durable PUT gate를 통과했지만 warm large GET median이 throughput 0.910× / p95 1.105×로 threshold를 벗어났다. 이 결과는 숨기지 않고 보존하며 clean-host 재실행 전 promotion 근거로 사용하지 않는다.
+
+production은 exact r144/schema54/ext4 그대로다. schema60 승격에는 clean-host parity, schema54 rollback restore rehearsal, writer quiescence와 명시적 operator 승인이 필요하다. 상세 경계는 `docs/SHNAS_SYNC_PAIRING.md`, evidence는 `.ops-backups/20260828-schema60-sync-pairing-candidate`다.
+
+## 2026-08-28 native desktop sync manager/package source candidate
+
+기존 CLI와 schema60 secure pairing을 사용자 제품으로 묶는 `clients/sync-desktop`을 추가했다. GUI/tray, 명시적 login startup, 최대 64개 folder profile, per-folder schedule/direction/delete/bandwidth, sync-now/pause/resume/status, 로컬 폴더·서버 열기, exact-token unpair를 제공한다. 데이터 작업은 직렬화하고 pause/unpair/shutdown 때 active child를 종료하며 normal exit에서 worker를 join한다. GUI 설정에는 token/password/secret이 없고 자격 증명은 CLI의 OS vault 경계에 남는다.
+
+desktop **7/7**, shared CLI **15/15**, Windows x86_64 cross-check, Linux ARM64 release package 구조와 embedded-binary equality, 추출한 package의 Xvfb 5초 launch가 통과했다. 최초 launch에서 발견된 `libxkbcommon-x11.so` 누락은 Debian dependency `libxkbcommon-x11-0`을 추가해 반복 검증했다. 최종 local `.deb` SHA-256은 `5b547effcdee660c20e8741979bfb40f659baad3a1fcbe1df6c3bf973871be46`이다.
+
+GitHub workflow는 Debian/WiX/Intel-DMG와 checksum release를 정의하지만 아직 remote execution·Windows/macOS installer smoke·signing/notarization·Apple Silicon·auto-update를 증명하지 않았다. 이 항목은 source/package candidate이며 production r144는 변경하지 않았다. schema60 server promotion gate도 그대로 유지한다. 상세는 `docs/SHNAS_SYNC_DESKTOP_APP.md`, evidence는 `.ops-backups/20260828-sync-desktop-candidate`다.

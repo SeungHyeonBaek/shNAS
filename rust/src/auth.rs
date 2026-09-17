@@ -71,7 +71,7 @@ pub(crate) struct LoginUser {
 
 pub fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 
-fn login_cookie(name:&str,value:&str,remember:bool,ttl:i64,http_only:bool,secure:bool)->String {
+pub(crate) fn login_cookie(name:&str,value:&str,remember:bool,ttl:i64,http_only:bool,secure:bool)->String {
     let mut cookie=format!("{name}={value}");
     if remember { cookie.push_str(&format!("; Max-Age={}",ttl.max(0))); }
     if http_only { cookie.push_str("; HttpOnly"); }
@@ -220,22 +220,45 @@ pub(crate) fn make_session(config:&Config,user:&LoginUser,restricted:bool,device
     tx.commit()?; Ok((sid,csrf))
 }
 
+pub(crate) fn federated_session(config:&Config,headers:&HeaderMap,user:&LoginUser,remember:bool)->Result<Response>{
+    if user.guest||user.state!="active"||user.must_change_password{bail!("oidc-account-unavailable")}
+    let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let device=ensure_device(config,&user.id,&supplied,user_agent,&client_instance(headers))?;let(sid,csrf)=make_session(config,user,false,&device)?;let timestamp=now();let conn=db::open(&config.db)?;conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;
+    // OIDC is configured with an HTTPS-only redirect URI, so its authenticated
+    // cookies must never be weakened merely because a proxy omitted a header.
+    let mut response=StatusCode::SEE_OTHER.into_response();response.headers_mut().insert("location",HeaderValue::from_static("/"));apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,remember,config.session_ttl,true,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/; Secure",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
+}
+
+/// True when the immediate peer is a configured reverse proxy.
+///
+/// Entries may be a bare address or a CIDR block. Accepting only exact string
+/// matches silently ignored every CIDR entry, which left the forwarded client
+/// address unused and collapsed per-IP rate limiting onto the proxy's own address.
+pub(crate) fn trusted_proxy(config:&Config,peer:IpAddr)->bool{
+    config.trusted_proxies.iter().any(|raw|{
+        let raw=raw.trim();
+        if raw.is_empty(){return false}
+        if let Ok(network)=raw.parse::<ipnet::IpNet>(){return network.contains(&peer)}
+        raw.parse::<IpAddr>().ok()==Some(peer)
+    })
+}
+
 pub fn remote_ip(peer: SocketAddr,headers:&HeaderMap,config:&Config)->IpAddr {
-    if config.trusted_proxies.iter().any(|p|p==&peer.ip().to_string()) {
+    if trusted_proxy(config,peer.ip()) {
         if let Some(ip)=headers.get("cf-connecting-ip").and_then(|v|v.to_str().ok()).and_then(|v|v.parse().ok()){return ip}
         if let Some(ip)=headers.get("x-forwarded-for").and_then(|v|v.to_str().ok()).and_then(|v|v.split(',').next()).and_then(|v|v.trim().parse().ok()){return ip}
     }
     peer.ip()
 }
 
-fn throttled(key:&str,timestamp:i64)->bool {
+pub(crate) fn login_rate_key(config:&Config,peer:SocketAddr,headers:&HeaderMap,username:&str)->String{format!("{}\0{}",remote_ip(peer,headers,config),username.trim().to_ascii_lowercase())}
+pub(crate) fn throttled(key:&str,timestamp:i64)->bool {
     let mut map=FAILED.lock().unwrap(); map.retain(|_,v|{v.retain(|t|timestamp-*t<RATE_WINDOW);!v.is_empty()});
     map.get(key).map_or(false,|v|v.len()>=RATE_LIMIT)
 }
-fn failed(key:&str,timestamp:i64)->bool {
+pub(crate) fn failed(key:&str,timestamp:i64)->bool {
     let mut map=FAILED.lock().unwrap(); let list=map.entry(key.to_owned()).or_default(); list.retain(|t|timestamp-*t<RATE_WINDOW); list.push(timestamp); list.len()<RATE_LIMIT
 }
-fn clear_failed(key:&str){FAILED.lock().unwrap().remove(key);}
+pub(crate) fn clear_failed(key:&str){FAILED.lock().unwrap().remove(key);}
 
 fn totp_keyring(config:&Config)->Result<HashMap<i64,[u8;32]>> {
     let raw:HashMap<String,String>=serde_json::from_str(&config.totp_keyring).context("totp-keyring-invalid")?;
@@ -265,7 +288,7 @@ pub async fn login(config:Arc<Config>,ConnectInfo(peer):ConnectInfo<SocketAddr>,
 }
 
 fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginRequest)->Result<Response> {
-    let username=req.username.trim();let timestamp=now();let key=format!("{}\0{}",remote_ip(peer,headers,config),username.to_ascii_lowercase());
+    let username=req.username.trim();let timestamp=now();let key=login_rate_key(config,peer,headers,username);
     if throttled(&key,timestamp){return Ok(v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS))}
     let conn=db::open(&config.db)?;
     let user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username=? COLLATE NOCASE",params![username],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
@@ -298,6 +321,24 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     Ok(response)
 }
 
+pub(crate) fn external_password_session(config:&Config,peer:SocketAddr,headers:&HeaderMap,user:&LoginUser,remember:bool,totp_code:&str,recovery_code:&str,key:&str)->Result<Response>{
+    if user.guest||user.state!="active"||user.must_change_password{return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED))}
+    let timestamp=now();let conn=db::open(&config.db)?;let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let trusted=registered_device(config,&user.id,&supplied)?.is_some();
+    let credential=conn.query_row("SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?",params![user.id],|r|Ok((r.get::<_,Option<Vec<u8>>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,i64>(2)?))).optional()?;
+    if let Some((Some(blob),version,last))=credential{if !trusted{
+        let secret=match unprotect_totp(config,&blob,version){Ok(value)=>value,Err(_)=>return Ok(v2_error("two-factor-unavailable",StatusCode::SERVICE_UNAVAILABLE))};
+        if let Some(counter)=verify_totp_code(&secret,totp_code,last){conn.execute("UPDATE security_credentials SET totp_last_counter=? WHERE user_id=?",params![counter,user.id])?;}
+        else{
+            let recovery=recovery_code.trim().to_ascii_lowercase();let mut matched=None;let mut stmt=conn.prepare("SELECT code_hash FROM recovery_codes WHERE user_id=? AND used=0")?;let rows=stmt.query_map(params![user.id],|r|r.get::<_,String>(0))?;
+            for row in rows{let hash=row?;if !recovery.is_empty()&&security::verify_password(&recovery,&hash){matched=Some(hash);break}}
+            if let Some(hash)=matched{conn.execute("UPDATE recovery_codes SET used=1 WHERE user_id=? AND code_hash=?",params![user.id,hash])?;audit(&conn,Some(&user.id),"security.recovery.used","")?;}
+            else{let supplied_factor=!totp_code.trim().is_empty()||!recovery.is_empty();if supplied_factor{audit(&conn,Some(&user.id),"security.totp.failed",&remote_ip(peer,headers,config).to_string())?;failed(key,timestamp);}return Ok(v2_error_details("two-factor-required",StatusCode::UNAUTHORIZED,json!({"challenge":"totp-or-recovery"})));}
+        }
+    }}
+    clear_failed(key);conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;let ua=headers.get("user-agent").and_then(|value|value.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua,&client_instance(headers))?;let(sid,csrf)=make_session(config,user,false,&device)?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;audit(&conn,Some(&user.id),"login.ldap",&remote_ip(peer,headers,config).to_string())?;
+    let secure=headers.get("x-forwarded-proto").and_then(|value|value.to_str().ok()).is_some_and(|value|value.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"csrf":csrf,"user":user.username,"restricted":false,"identity_provider":"ldap"}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,remember,config.session_ttl,true,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
+}
+
 
 pub fn guest_login(config:&Config,peer:SocketAddr,headers:&HeaderMap)->Result<Response>{
     let timestamp=now();let ip=remote_ip(peer,headers,config);let key=format!("{}\\0guest",ip);if throttled(&key,timestamp){return Ok(v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS))}
@@ -322,7 +363,6 @@ pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:b
 
 pub fn issue_upload_token(config:&Config,user:&SessionUser,requested_ttl:i64)->Result<Value>{
     if config.upload_public_base.is_empty(){return Ok(json!({"v":1,"enabled":false}))}
-    if user.guest{bail!("forbidden")}
     let now=now();let conn=db::open(&config.db)?;let session_expires:i64=conn.query_row("SELECT expires FROM sessions WHERE id=? AND user_id=? AND revoked=0",params![user.sid,user.id],|r|r.get(0))?;
     let ttl=requested_ttl.clamp(300,3600);let exp=(now+ttl).min(session_expires);if exp<=now{bail!("authentication-required")}
     let mut tag_data=b"shnas/upload-session-tag/v1\0".to_vec();tag_data.extend_from_slice(user.sid.as_bytes());let stag=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&tag_data));
@@ -352,7 +392,7 @@ pub fn authenticate_upload(config:&Config,headers:&HeaderMap,csrf_required:bool,
 }
 
 fn guest_may_call(path:&str)->bool{
-    const EXACT:&[&str]=&["/api/v2/me","/api/v2/logout","/api/v2/capabilities","/api/v2/security/policy","/api/v2/shared/policy","/api/v2/files/list","/api/v2/files/download","/api/v2/files/preview","/api/v2/files/thumbnail","/api/v2/files/document","/api/v2/files/archive-list","/api/v2/files/archive-member","/api/v2/files/guest-edit","/api/v2/files/office-session","/api/v2/files/office-save-as","/api/v2/files/office-convert-save","/api/v2/files/hwp-session","/api/v2/files/text-session","/api/v2/files/hwp-content","/api/v2/files/text-content","/api/v2/files/hwp-save","/api/v2/files/text-save","/api/v2/files/hwp-save-as","/api/v2/files/text-save-as","/api/v2/files/delete","/api/v2/files/mkdir","/api/v2/files/rename","/api/v2/files/move","/api/v2/storage","/api/v2/info","/api/v2/version","/api/v2/trash","/api/v2/uploads/resumable","/api/v2/uploads/resumable/complete","/api/v2/uploads/conflicts"];
+    const EXACT:&[&str]=&["/api/v2/me","/api/v2/logout","/api/v2/capabilities","/api/v2/security/policy","/api/v2/shared/policy","/api/v2/files/list","/api/v2/files/download","/api/v2/files/download-ticket","/api/v2/files/preview","/api/v2/files/thumbnail","/api/v2/files/document","/api/v2/files/archive","/api/v2/files/archive-list","/api/v2/files/archive-member","/api/v2/files/guest-edit","/api/v2/files/office-session","/api/v2/files/office-save-as","/api/v2/files/office-convert-save","/api/v2/files/hwp-session","/api/v2/files/text-session","/api/v2/files/hwp-content","/api/v2/files/text-content","/api/v2/files/hwp-save","/api/v2/files/text-save","/api/v2/files/hwp-save-as","/api/v2/files/text-save-as","/api/v2/files/delete","/api/v2/files/mkdir","/api/v2/files/rename","/api/v2/files/move","/api/v2/storage","/api/v2/info","/api/v2/version","/api/v2/trash","/api/v2/upload-token","/api/v2/uploads/resumable","/api/v2/uploads/resumable/complete","/api/v2/uploads/conflicts"];
     EXACT.contains(&path)||path.starts_with("/api/v2/uploads/resumable/")||path.starts_with("/api/v2/uploads/conflicts/")
 }
 
@@ -390,7 +430,7 @@ pub fn recovery_codes()->Vec<String>{
 pub fn capabilities(config:&Config)->Result<Value>{
     let conn=db::open(&config.db)?;let mut features=HashMap::new();let mut stmt=conn.prepare("SELECT name,enabled FROM feature_flags")?;for row in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?!=0)))?{let(k,v)=row?;features.insert(k,v);};
     let totp=totp_keyring(config).is_ok();let preview=std::env::var("NAS_DOCRENDER_URL").is_ok();let editing=std::env::var("NAS_OFFICE_PUBLIC_URL").is_ok()&&std::env::var("NAS_OFFICE_JWT_SECRET").is_ok()&&std::env::var("NAS_OFFICE_CALLBACK_BASE").is_ok();
-    Ok(json!({"v":1,"capabilities":{"media":*features.get("media").unwrap_or(&false),"resumable_upload":*features.get("resumable_upload").unwrap_or(&false),"notifications":true,"totp":totp,"document_preview":preview,"document_editing":editing}}))
+    Ok(json!({"v":1,"capabilities":{"media":*features.get("media").unwrap_or(&false),"resumable_upload":*features.get("resumable_upload").unwrap_or(&false),"notifications":true,"comments":true,"mentions":true,"totp":totp,"oidc":config.oidc.is_some(),"ldap":config.ldap.is_some(),"sync_tokens":true,"fulltext_search":true,"calendar":*features.get("pim").unwrap_or(&false),"contacts":*features.get("pim").unwrap_or(&false),"federation":*features.get("federation").unwrap_or(&false),"document_preview":preview,"document_editing":editing}}))
 }
 
 
@@ -399,6 +439,31 @@ mod device_identity_tests {
     use super::*;
     use crate::config::Config;
     use std::{fs,net::IpAddr,path::Path,sync::Arc};
+
+    #[test]
+    fn trusted_proxy_matches_cidr_entries_and_forwards_client_address(){
+        let temporary=tempfile::tempdir().unwrap();
+        let mut config=cfg(temporary.path());
+        config.trusted_proxies=Arc::new(vec!["172.19.0.0/16".into(),"127.0.0.1".into()]);
+        // A CIDR entry has to match, or every deployment behind a Docker bridge
+        // silently attributes all traffic to the bridge gateway address.
+        assert!(trusted_proxy(&config,"172.19.0.1".parse::<IpAddr>().unwrap()));
+        assert!(trusted_proxy(&config,"172.19.7.9".parse::<IpAddr>().unwrap()));
+        assert!(trusted_proxy(&config,"127.0.0.1".parse::<IpAddr>().unwrap()));
+        assert!(!trusted_proxy(&config,"172.20.0.1".parse::<IpAddr>().unwrap()));
+        assert!(!trusted_proxy(&config,"8.8.8.8".parse::<IpAddr>().unwrap()));
+
+        let peer="172.19.0.1:41000".parse::<std::net::SocketAddr>().unwrap();
+        let mut headers=HeaderMap::new();
+        headers.insert("x-forwarded-for",HeaderValue::from_static("203.0.113.7, 172.19.0.1"));
+        assert_eq!(remote_ip(peer,&headers,&config),"203.0.113.7".parse::<IpAddr>().unwrap());
+        headers.insert("cf-connecting-ip",HeaderValue::from_static("198.51.100.4"));
+        assert_eq!(remote_ip(peer,&headers,&config),"198.51.100.4".parse::<IpAddr>().unwrap());
+
+        // An untrusted peer must never be able to choose its own client address.
+        let outside="203.0.113.9:41000".parse::<std::net::SocketAddr>().unwrap();
+        assert_eq!(remote_ip(outside,&headers,&config),"203.0.113.9".parse::<IpAddr>().unwrap());
+    }
 
     #[test]
     fn remember_login_controls_cookie_persistence(){
@@ -413,8 +478,36 @@ mod device_identity_tests {
         assert!(!csrf.contains("Max-Age="));
     }
 
-    fn cfg(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"device-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100}}
+    fn cfg(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"device-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None}}
     fn setup()->(tempfile::TempDir,Config,LoginUser){let temporary=tempfile::tempdir().unwrap();let root=temporary.path().join("data");fs::create_dir(&root).unwrap();let config=cfg(&root);db::initialize(&config).unwrap();let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,password_changed) VALUES('user-1','tester','user','x',0,'active',0,0,1,1)",[]).unwrap();drop(conn);let user=LoginUser{id:"user-1".into(),username:"tester".into(),role:"user".into(),state:"active".into(),password_verifier:"x".into(),quota_bytes:0,must_change_password:false,session_epoch:0,guest:false,created:1,password_changed:1};(temporary,config,user)}
+
+    #[test]
+    fn guest_session_can_issue_a_token_that_remains_upload_scoped(){
+        assert!(guest_may_call("/api/v2/upload-token"));
+        assert!(guest_may_call("/api/v2/files/archive"));
+        assert!(guest_may_call("/api/v2/files/download-ticket"));
+        assert!(!guest_may_call("/api/v2/files/archive/private"));
+        let(_tmp,mut config,user)=setup();
+        config.upload_public_base=Arc::new("https://upload.example.test".into());
+        let device=ensure_device(&config,&user.id,"","test-agent","guest-direct-upload-client").unwrap();
+        let(sid,csrf)=make_session(&config,&user,false,&device).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        conn.execute("UPDATE users SET guest=1 WHERE id=?",params![user.id]).unwrap();
+        drop(conn);
+        let guest=SessionUser{id:user.id,username:user.username,role:user.role,state:user.state,quota_bytes:user.quota_bytes,must_change_password:user.must_change_password,session_epoch:user.session_epoch,guest:true,created:user.created,password_changed:user.password_changed,privacy_mode:false,csrf,sid,restricted:false,device_id:device,display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new()};
+        let issued=issue_upload_token(&config,&guest,900).unwrap();
+        assert_eq!(issued.get("enabled").and_then(Value::as_bool),Some(true));
+        assert_eq!(issued.get("upload_base").and_then(Value::as_str),Some("https://upload.example.test"));
+        let token=issued.get("token").and_then(Value::as_str).unwrap();
+        let mut headers=HeaderMap::new();
+        headers.insert("authorization",HeaderValue::from_str(&format!("Bearer {token}")).unwrap());
+        let accepted=authenticate_upload(&config,&headers,false,"/api/v2/uploads/resumable").unwrap();
+        assert!(accepted.guest);
+        assert_eq!(accepted.id,guest.id);
+        let denied=authenticate_upload(&config,&headers,false,"/api/v2/users").unwrap_err();
+        assert_eq!(denied.status(),StatusCode::FORBIDDEN);
+        assert!(!guest_may_call("/api/v2/upload-token/extra"));
+    }
 
     #[test]
     fn stable_client_instance_reuses_device_and_session(){let(_tmp,config,user)=setup();let ua="Mozilla/5.0 Chrome/140 Linux";let first=ensure_device(&config,&user.id,"",ua,"client-installation-aaaaaaaa").unwrap();let second=ensure_device(&config,&user.id,"",ua,"client-installation-aaaaaaaa").unwrap();assert_eq!(first,second);let(sid1,_)=make_session(&config,&user,false,&first).unwrap();let(sid2,_)=make_session(&config,&user,false,&second).unwrap();assert_eq!(sid1,sid2);let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM devices WHERE user_id=? AND revoked=0",params![user.id],|r|r.get::<_,i64>(0)).unwrap(),1);assert_eq!(conn.query_row("SELECT count(*) FROM sessions WHERE user_id=? AND revoked=0",params![user.id],|r|r.get::<_,i64>(0)).unwrap(),1);drop(conn);let third=ensure_device(&config,&user.id,"",ua,"client-installation-bbbbbbbb").unwrap();assert_ne!(first,third)}

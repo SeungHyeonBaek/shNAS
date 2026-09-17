@@ -145,3 +145,45 @@ Persist non-secret evidence under the phase evidence directory. Include:
 - production pre/post guard if a real promotion occurs.
 
 Never persist `.env`, session cookies, CSRF tokens, bearer tokens, backup keys, TOTP keys, or cloudflared tunnel tokens in release evidence.
+
+## 13. Schema 54 optimization release rules
+
+The software-optimization release uses the `release-optimized` Rust profile (`opt-level=3`, Thin LTO, one codegen unit) only after the baseline `release` build and full regression suite pass. The portable Rust target remains the default; no host-specific `target-cpu=native` setting is part of the production contract.
+
+Schema 53 -> 54 is a schema-changing promotion. Before production promotion, require all of the following against the exact candidate image:
+
+- `scripts/architecture_lint.py --root .` passes;
+- the full Rust suite passes, including crash/SIGKILL recovery tests;
+- `scripts/migration_preflight.py --allow-schema-change` reports `quick_check=ok`, unchanged user count, all schema54 tables, and complete legacy-media -> `core_jobs` import;
+- `scripts/staged_release_gate.py --allow-schema-change` reports `candidate_healthy` on a private clone;
+- a fresh root-only SQLite Backup API rollback bundle exists and its SHA-256, schema, user count, and `quick_check` are recorded;
+- production writers are quiesced before the production DB migration begins.
+
+For schema 54, image-only rollback is **not** valid. If promotion fails after the production DB reaches schema54, stop the new writers, restore the pre-migration schema53 DB bundle under maintenance, verify `quick_check`/schema/users, then restore the previous Rust image. Never start the schema53 Rust image against a schema54 production DB as a rollback shortcut.
+
+After promotion, run the same read-only HTTP benchmark workloads captured before maintenance and evaluate them with `scripts/performance_gate.py`. Because loopback tail latency can be noisy, a failed performance gate must be repeated under the same concurrency/load before deciding whether the candidate regressed; do not waive a stable regression without measurements.
+
+## 14. Combined schema59 candidate rules
+
+The current source candidate migrates production schema54 through schema55 comments/mentions, schema56 OIDC, schema57 desktop-sync tokens, schema58 document full-text search, and schema59 LDAP/Active Directory identities. These rules are cumulative with the release controls above:
+
+- run `scripts/migration_preflight.py --allow-schema-change` against a read-only SQLite Backup API clone of the exact production DB and require two successful candidate runs, unchanged user count, `quick_check=ok`, zero foreign-key issues, and all schema55-59 tables/indexes/triggers;
+- require the full optimized Rust suite, standalone sync-client suite, architecture lint, JavaScript/Python/compose validation, real PDF and Office extraction, authenticated HTTP full-text namespace-isolation E2E, and real certificate-verified LDAPS or StartTLS LDAP E2E;
+- run `scripts/schema58_candidate_e2e.py` on isolated storage and require all checks. It covers comments/mentions, scoped one-time sync-token enrollment/revocation, DOCX body search/isolation, and unconfigured OIDC fail-closed behavior without persisting credentials; a configured external OIDC-provider HTTP flow needs separate provider-backed evidence;
+- stage the complete image set, including docrender, on private data and verify comments, OIDC, sync tokens/client enrollment, search, ordinary files, WebDAV, backup, and restore before maintenance approval;
+- run `scripts/schema58_parity_gate.py` and compare ordinary GET, PROPFIND, and durable PUT against exact r144 through the production-equivalent loopback Nginx/X-Accel/sendfile topology. Require alternating candidate/stable pairs and same-image controls, apply the declared RPS/throughput and p95 limits, and fail the promotion on a stable regression; noisy controls prohibit improvement claims but do not erase a passing no-regression result;
+- create and verify a complete schema54 rollback bundle before quiescing production writers.
+
+Image-only rollback is invalid after schema59 migration. Stop all schema59 writers, restore the complete schema54 DB bundle under maintenance, verify schema54/users/`quick_check`/foreign keys, and only then start exact r144. Never start r144/schema54 against schema55, schema56, schema57, schema58, or schema59.
+
+## 15. Schema60 secure sync-pairing rules
+
+Schema60 adds short-lived desktop enrollment state. In addition to every schema59 rule:
+
+- require server unit tests for hashed codes, client-challenge binding, encrypted retryable delivery, inactive-before-ACK tokens, idempotent ACK, epoch invalidation, expiry cleanup, and migration rollback;
+- require the standalone client matrix to verify HTTPS/same-origin enforcement, home-only scope, private stable pair identity, OS-vault integration, and self-revoking unpair behavior;
+- run `scripts/schema60_sync_pairing_e2e.py` against the exact candidate image and require wrong-secret denial, authenticated browser review/approval/denial, inactive-before-ACK bearer rejection, encrypted database delivery, repeat delivery, idempotent ACK, sync access after ACK, self-revocation, database integrity, and plaintext-secret absence;
+- migrate a read-only SQLite Backup API clone from exact production schema54 through schema60 twice, preserving all seven users and passing `quick_check` plus `foreign_key_check`;
+- retain ordinary GET/PROPFIND/durable-PUT parity as a promotion gate because the feature itself is off the ordinary file data path.
+
+After a schema60 migration, image-only rollback is invalid. Restore the verified schema54 database bundle before restarting exact r144. Production promotion still requires an explicit operator decision.

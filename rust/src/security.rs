@@ -38,7 +38,23 @@ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8;32] {
     mac.update(data); mac.finalize().into_bytes().into()
 }
 
+/// Return the durable verifier used for guest-owned files.
+///
+/// Guest file passwords are deliberately restricted to four decimal digits by
+/// the product contract. Only this keyed verifier is persisted; the plaintext
+/// password never reaches SQLite.
+pub fn guest_file_password_verifier(key:&[u8],password:&str)->Option<String>{
+    if password.len()!=4||!password.bytes().all(|byte|byte.is_ascii_digit()){return None}
+    Some(hex::encode(hmac_sha256(key,format!("shNAS/guest-file-password/v1\0{password}").as_bytes())))
+}
+
 pub fn sha256(data: &[u8]) -> [u8;32] { Sha256::digest(data).into() }
+
+/// Decode standard base64, for HTTP Basic credentials.
+pub fn base64_standard_decode(value: &str) -> Option<Vec<u8>> {
+    if value.len() > 4096 { return None }
+    B64.decode(value).ok()
+}
 
 pub fn random_token(bytes: usize) -> String {
     let mut raw = vec![0u8; bytes]; rand::rng().fill_bytes(&mut raw);
@@ -69,5 +85,10 @@ mod tests{
     #[test]
     fn password_verifier_rejects_untrusted_cost_and_shape_before_kdf(){
         let salt=B64.encode([0u8;PASSWORD_SALT_BYTES]);let hash=B64.encode([0u8;PASSWORD_HASH_BYTES]);assert!(!verify_password("pw",&format!("pbkdf2_sha256$1${salt}${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$1000001${salt}${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$310000$AA==${hash}")));assert!(!verify_password("pw",&format!("pbkdf2_sha256$310000${salt}$AA==")));assert!(!verify_password("pw",&"x".repeat(MAX_PASSWORD_VERIFIER_BYTES+1)));
+    }
+
+    #[test]
+    fn guest_file_password_verifier_accepts_only_four_digits(){
+        let key=b"guest-file-test-key";let verifier=guest_file_password_verifier(key,"0427").expect("valid guest password");assert_eq!(verifier.len(),64);assert_eq!(verifier,guest_file_password_verifier(key,"0427").unwrap());assert_ne!(verifier,guest_file_password_verifier(key,"0428").unwrap());for invalid in ["","427","04270","abcd","１２３４"]{assert!(guest_file_password_verifier(key,invalid).is_none(),"accepted {invalid:?}");}
     }
 }

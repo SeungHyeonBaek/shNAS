@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.util.Log;
@@ -32,6 +33,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.view.WindowInsets;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
@@ -48,6 +50,10 @@ import androidx.credentials.GetPublicKeyCredentialOption;
 import androidx.credentials.PublicKeyCredential;
 import androidx.credentials.exceptions.CreateCredentialException;
 import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.fragment.app.FragmentActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -71,7 +77,7 @@ import java.util.concurrent.Executors;
  * the web UI. File selection can still hand normal/Vault uploads to the native
  * persistent queue, preserving UIDT/foreground-service background transfers.
  */
-public final class ShellActivity extends Activity {
+public final class ShellActivity extends FragmentActivity {
     private static final String TAG = "ShnasShell";
     private static final String HOME = "https://shnas.cloud/";
     private static final int PICK_FILES = 0x5341;
@@ -98,6 +104,11 @@ public final class ShellActivity extends Activity {
     private CancellationSignal passkeySignal;
     private final ExecutorService passkeyIo = Executors.newSingleThreadExecutor();
     private final Executor passkeyMain = command -> runOnUiThread(command);
+    private BiometricPrompt appLockPrompt;
+    private boolean appUnlocked;
+    private boolean appLockFallbackInFlight;
+    private long appBackgroundAt;
+    private static final long APP_LOCK_BACKGROUND_TIMEOUT_MS = 30_000L;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override public void onCreate(Bundle state) {
@@ -217,7 +228,104 @@ public final class ShellActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
-        if (state == null || refreshedWebCache) web.loadUrl(HOME + "?android_build=" + appVersionCode()); else web.restoreState(state);
+        // The web shell is versioned independently from the APK. Restoring a saved
+        // WebView state revives the old DOM and its old immutable asset URLs without
+        // requesting the no-store HTML again, so a server-side UI fix can remain
+        // invisible after a process restart. Always navigate to the live shell here;
+        // cookies/session storage survive separately and versioned assets stay cached.
+        if (state != null && !refreshedWebCache) Log.i(TAG, "Discarding saved WebView page state to refresh the live shell");
+        if (ShnasApp.from(this).session().hasSession() && canUseAppLock()) {
+            web.setVisibility(View.INVISIBLE);
+            requestAppUnlock();
+        } else {
+            loadShell();
+        }
+    }
+
+    private void loadShell() {
+        if (web == null || isFinishing()) return;
+        appUnlocked = true;
+        web.setVisibility(View.VISIBLE);
+        web.loadUrl(HOME + "?android_build=" + appVersionCode());
+    }
+
+    /**
+     * Keep the encrypted native session for one-tap reopen while requiring the
+     * device's biometric or screen lock before rendering private WebView content.
+     * The keyguard fallback is intentionally available when a device has no
+     * biometric sensor or the biometric subsystem is temporarily unavailable.
+     */
+    private boolean canUseAppLock() {
+        try {
+            android.app.KeyguardManager keyguard = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            if (keyguard == null || !keyguard.isKeyguardSecure()) return false;
+            BiometricManager manager = BiometricManager.from(this);
+            int authenticators = Build.VERSION.SDK_INT >= 30
+                    ? BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    : BiometricManager.Authenticators.BIOMETRIC_WEAK;
+            int result = manager.canAuthenticate(authenticators);
+            return result == BiometricManager.BIOMETRIC_SUCCESS || Build.VERSION.SDK_INT < 30;
+        } catch (Exception e) {
+            Log.w(TAG, "App lock availability check failed", e);
+            return false;
+        }
+    }
+
+    private void requestAppUnlock() {
+        if (appUnlocked || appLockFallbackInFlight || web == null) return;
+        try {
+            BiometricPrompt.AuthenticationCallback callback = new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                    appUnlocked = true;
+                    appLockFallbackInFlight = false;
+                    loadShell();
+                }
+
+                @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
+                    appLockFallbackInFlight = false;
+                    if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_USER_CANCELED) {
+                        finishToLogin();
+                        return;
+                    }
+                    // Lockout or a transient biometric failure should still leave
+                    // the user a secure PIN/pattern/password route into the app.
+                    launchDeviceCredentialFallback();
+                }
+            };
+            appLockPrompt = new BiometricPrompt(this, command -> runOnUiThread(command), callback);
+            BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("shNAS 잠금 해제")
+                    .setSubtitle("저장된 세션을 열려면 기기 인증이 필요합니다")
+                    .setDescription("지문 또는 기기 PIN·패턴·비밀번호를 사용하세요.");
+            if (Build.VERSION.SDK_INT >= 30) {
+                builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            } else {
+                builder.setDeviceCredentialAllowed(true);
+            }
+            appLockPrompt.authenticate(builder.build());
+        } catch (Exception e) {
+            Log.w(TAG, "Biometric app lock prompt failed", e);
+            launchDeviceCredentialFallback();
+        }
+    }
+
+    private void launchDeviceCredentialFallback() {
+        if (appLockFallbackInFlight || isFinishing()) return;
+        try {
+            android.app.KeyguardManager keyguard = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            Intent intent = keyguard == null ? null : keyguard.createConfirmDeviceCredentialIntent("shNAS 잠금 해제", "기기 인증으로 shNAS를 엽니다.");
+            if (intent == null) { finishToLogin(); return; }
+            appLockFallbackInFlight = true;
+            startActivityForResult(intent, 0x534c);
+        } catch (Exception e) {
+            Log.w(TAG, "Device credential fallback failed", e);
+            finishToLogin();
+        }
+    }
+
+    private void finishToLogin() {
+        try { startActivity(new Intent(this, LoginActivity.class)); } catch (Exception ignored) { }
+        finish();
     }
 
     private long appVersionCode() {
@@ -235,6 +343,30 @@ public final class ShellActivity extends Activity {
         getSharedPreferences("shnas-shell", MODE_PRIVATE).edit().putLong("web-cache-build", build).apply();
         Log.i(TAG, "Cleared WebView cache for app build " + build);
         return true;
+    }
+
+    /**
+     * The shell renders web code served by shNAS, so the web side ships on its own
+     * cadence while the APK does not. Keying the cache purge to versionCode alone
+     * meant a server-side release stayed invisible inside the app until the next
+     * store update, which is how a stale bundle survives here. The build stamp
+     * reported by the page is therefore recorded too, and a change in it purges the
+     * cache and reloads exactly once.
+     */
+    private void refreshWebCacheForAssetVersion(String assetVersion) {
+        if (assetVersion == null) return;
+        String value = assetVersion.trim();
+        // A short sanity bound: this string comes from the page, so it is treated as
+        // untrusted input and never interpolated anywhere but a preference value.
+        if (value.isEmpty() || value.length() > 120) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("shnas-shell", MODE_PRIVATE);
+        if (value.equals(prefs.getString("web-asset-version", ""))) return;
+        boolean firstObservation = prefs.getString("web-asset-version", null) == null;
+        prefs.edit().putString("web-asset-version", value).apply();
+        Log.i(TAG, "Web asset version is now " + value);
+        if (firstObservation) return;
+        web.clearCache(true);
+        web.loadUrl(HOME + "?android_build=" + appVersionCode() + "&asset=" + Uri.encode(value));
     }
 
     private void applyWebNavigationInset() {
@@ -281,6 +413,16 @@ public final class ShellActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 0x534c) {
+            appLockFallbackInFlight = false;
+            if (resultCode == RESULT_OK) {
+                appUnlocked = true;
+                loadShell();
+            } else {
+                finishToLogin();
+            }
+            return;
+        }
         if (requestCode == PICK_FOLDER) {
             String rawContext = pendingFolderContext;
             boolean vault = pendingFolderVault;
@@ -783,7 +925,7 @@ public final class ShellActivity extends Activity {
     }
 
     private boolean beginNativePasskeyLogin(String rawUsername) {
-        if (!trustedPage || credentialManager == null) return false;
+        if (!trustedPage || credentialManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false;
         String username = rawUsername == null ? "" : rawUsername.trim();
         if (username.isEmpty()) return false;
         if (passkeySignal != null) passkeySignal.cancel();
@@ -802,6 +944,10 @@ public final class ShellActivity extends Activity {
     }
 
     private void requestNativePasskeyLogin(String username, String challengeId, String options) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            dispatchPasskeyState("login", "error", "passkey-platform-unsupported", "Android 9 이상에서 Passkey를 사용할 수 있습니다.");
+            return;
+        }
         try {
             passkeySignal = new CancellationSignal();
             GetPublicKeyCredentialOption option = new GetPublicKeyCredentialOption(options, null, Collections.emptySet());
@@ -818,6 +964,10 @@ public final class ShellActivity extends Activity {
                             passkeyIo.execute(() -> finishNativePasskeyLogin(username, challengeId, credentialJson));
                         }
                         @Override public void onError(GetCredentialException e) {
+                            if (e instanceof NoCredentialException) {
+                                dispatchPasskeyState("login", "error", "passkey-unavailable", "이 계정에 등록된 Passkey가 없습니다. 비밀번호로 로그인해 주세요.");
+                                return;
+                            }
                             dispatchPasskeyState("login", "error", "passkey-cancelled", passkeyFriendly(e));
                         }
                     });
@@ -846,7 +996,7 @@ public final class ShellActivity extends Activity {
     }
 
     private boolean beginNativePasskeyRegistration(String rawContext) {
-        if (!trustedPage || credentialManager == null) return false;
+        if (!trustedPage || credentialManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false;
         try {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
             browserCookies = safeCookies();
@@ -874,6 +1024,10 @@ public final class ShellActivity extends Activity {
     }
 
     private void requestNativePasskeyRegistration(String challengeId, String options) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            dispatchPasskeyState("register", "error", "passkey-platform-unsupported", "Android 9 이상에서 Passkey를 사용할 수 있습니다.");
+            return;
+        }
         try {
             passkeySignal = new CancellationSignal();
             CreatePublicKeyCredentialRequest request = new CreatePublicKeyCredentialRequest(options, null, false, null, false, false);
@@ -909,6 +1063,16 @@ public final class ShellActivity extends Activity {
     private final class NativeBridge {
         @JavascriptInterface public boolean supportsPasskeys() {
             return trustedPage && credentialManager != null;
+        }
+
+        /**
+         * The page reports which web bundle it is running so the shell can drop a
+         * stale WebView cache without waiting for an APK update.
+         */
+        @JavascriptInterface public void reportAssetVersion(String assetVersion) {
+            if (!trustedPage) return;
+            final String value = assetVersion;
+            runOnUiThread(() -> refreshWebCacheForAssetVersion(value));
         }
 
         @JavascriptInterface public String passkeyDeviceLabel() {
@@ -1724,6 +1888,32 @@ public final class ShellActivity extends Activity {
 
     @SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { handleBack(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (appUnlocked && appBackgroundAt > 0) {
+            long away = SystemClock.elapsedRealtime() - appBackgroundAt;
+            appBackgroundAt = 0L;
+            if (away >= APP_LOCK_BACKGROUND_TIMEOUT_MS && ShnasApp.from(this).session().hasSession()) {
+                appUnlocked = false;
+                if (web != null) web.setVisibility(View.INVISIBLE);
+                requestAppUnlock();
+            } else if (web != null) {
+                web.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    @Override protected void onStop() {
+        if (appUnlocked && !isFinishing()) {
+            // Hide the DOM before Android captures the task-switcher preview. A
+            // short trip to a document picker is restored onResume; a longer
+            // absence is gated by the biometric/device-credential prompt.
+            appBackgroundAt = SystemClock.elapsedRealtime();
+            if (web != null) web.setVisibility(View.INVISIBLE);
+        }
+        super.onStop();
+    }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         if (web != null) web.saveState(out);

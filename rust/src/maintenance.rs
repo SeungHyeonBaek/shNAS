@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const WRITERS: [&str; 6] = ["web", "webdav", "samba", "worker", "media-worker", "archive-dedup-worker"];
+const WRITERS: [&str; 7] = ["web", "webdav", "samba", "worker", "media-worker", "archive-dedup-worker", "catalog-worker"];
 const TTL: i64 = 300;
 
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
@@ -22,15 +22,15 @@ fn valid_project(v: &str) -> bool {
     it.all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c as u32==95||c as u32==45)
 }
 
-struct ComposeAdapter { compose: PathBuf, project: String, ids: Option<BTreeMap<String,String>> }
+struct ComposeAdapter { project: String, ids: Option<BTreeMap<String,String>> }
 impl ComposeAdapter {
     fn new() -> Result<Self> {
-        let compose=PathBuf::from(std::env::var("NAS_COMPOSE_FILE").unwrap_or_else(|_|"compose.yaml".into()));
         let project=std::env::var("COMPOSE_PROJECT_NAME").context("compose-project-required")?;
         if !valid_project(&project){bail!("compose-project-required")}
-        Ok(Self{compose,project,ids:None})
+        Ok(Self{project,ids:None})
     }
-    fn compose(&self,args:&[&str])->Result<Output>{run(Command::new("docker").arg("compose").arg("-f").arg(&self.compose).arg("-p").arg(&self.project).args(args))}
+    fn control(&self,action:&str,ids:&[String])->Result<Output>{let mut c=Command::new("docker");c.arg(action).args(ids);run(&mut c)}
+    fn ordered_ids(ids:&BTreeMap<String,String>)->Result<Vec<String>>{WRITERS.iter().map(|service|ids.get(*service).cloned().context("maintenance-writer-inventory:changed")).collect()}
     fn containers(&self,filters:&[String])->Result<Vec<String>>{
         let mut c=Command::new("docker"); c.args(["ps","--all","--quiet"]);
         for f in filters { c.arg("--filter").arg(format!("label={f}")); }
@@ -57,16 +57,16 @@ impl ComposeAdapter {
     fn start(&mut self)->Result<()> {
         let Some(saved)=self.ids.clone() else{return Ok(())};
         if self.inventory()?!=saved { bail!("maintenance-writer-inventory:changed") }
-        let mut args=vec!["start"]; args.extend(WRITERS);
-        if !self.compose(&args)?.status.success(){bail!("maintenance-start-failed")}
+        let ordered=Self::ordered_ids(&saved)?;
+        if !self.control("start",&ordered)?.status.success(){bail!("maintenance-start-failed")}
         let current=self.inventory()?; if current!=saved { bail!("maintenance-writer-inventory:changed") }
         for(service,id) in current { if !self.running(&id)? { bail!("maintenance-writer-not-running:{service}") } }
         self.ids=None; Ok(())
     }
     fn stop(&mut self)->Result<()> {
-        let ids=self.inventory()?; self.ids=Some(ids.clone()); let mut args=vec!["stop"]; args.extend(WRITERS);
+        let ids=self.inventory()?; self.ids=Some(ids.clone()); let ordered=Self::ordered_ids(&ids)?;
         let result=(||->Result<()>{
-            if !self.compose(&args)?.status.success(){bail!("maintenance-stop-failed")}
+            if !self.control("stop",&ordered)?.status.success(){bail!("maintenance-stop-failed")}
             let current=self.inventory()?; if current!=ids { bail!("maintenance-writer-inventory:changed") }
             for(service,id) in &current { if self.running(id)? { bail!("maintenance-writer-live:{service}") } }
             Ok(())
@@ -84,8 +84,8 @@ impl ComposeAdapter {
 pub fn set_ungated_read_only(enabled:bool)->Result<Value>{
     let adapter=ComposeAdapter::new()?;let ids=adapter.inventory()?;let samba=ids.get("samba").context("maintenance-writer-inventory:samba")?;
     let before=adapter.running(samba)?;
-    if enabled&&before{if !adapter.compose(&["stop","samba"])?.status.success(){bail!("maintenance-samba-stop-failed")}}
-    if !enabled&&!before{if !adapter.compose(&["start","samba"])?.status.success(){bail!("maintenance-samba-start-failed")}}
+    if enabled&&before{if !adapter.control("stop",&[samba.clone()])?.status.success(){bail!("maintenance-samba-stop-failed")}}
+    if !enabled&&!before{if !adapter.control("start",&[samba.clone()])?.status.success(){bail!("maintenance-samba-start-failed")}}
     let current=adapter.inventory()?;if current!=ids{bail!("maintenance-writer-inventory:changed")}
     let after=adapter.running(samba)?;if enabled&&after{bail!("maintenance-samba-live")}if !enabled&&!after{bail!("maintenance-samba-not-running")}
     Ok(json!({"v":1,"service":"samba","read_only":enabled,"was_running":before,"running":after}))

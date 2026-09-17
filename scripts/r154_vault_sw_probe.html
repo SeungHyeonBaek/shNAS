@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>vault-sw-probe</title></head>
+<body>
+<script>
+const PREFIX='/__shnas_vault_stream__/';
+let token='';
+function b64(value){const raw=atob(value);const out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
+async function digest(buffer){
+ const hash=await crypto.subtle.digest('SHA-256',buffer);
+ return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+window.registerWorker=async function(){
+ const reg=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
+ const worker=reg.installing||reg.waiting||reg.active;
+ if(worker&&worker.state!=='activated'){
+  worker.postMessage({type:'SKIP_WAITING'});
+  await new Promise(resolve=>{
+   const check=()=>{if(worker.state==='activated')resolve()};
+   worker.addEventListener('statechange',check);check();
+   setTimeout(resolve,8000);
+  });
+ }
+ await navigator.serviceWorker.ready;
+ // A page loaded before the first worker is not controlled, so claim explicitly.
+ if(!navigator.serviceWorker.controller){
+  await new Promise(resolve=>{
+   navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});
+   setTimeout(resolve,8000);
+  });
+ }
+ return !!navigator.serviceWorker.controller;
+};
+window.openStream=async function(spec){
+ window.__spec=spec;
+ // Imported as non-extractable, exactly as app.js does before handing it over.
+ const key=await crypto.subtle.importKey('raw',b64(spec.rawKey),{name:'AES-GCM',length:256},false,['decrypt']);
+ token='probe-token';
+ const controller=navigator.serviceWorker.controller;
+ const acknowledged=await new Promise(resolve=>{
+  const onMessage=event=>{
+   if(event.data?.type==='vault-stream-ready'&&event.data.token===token){
+    navigator.serviceWorker.removeEventListener('message',onMessage);resolve(true);
+   }
+  };
+  navigator.serviceWorker.addEventListener('message',onMessage);
+  controller.postMessage({
+   type:'vault-stream-open',token,id:spec.id,key,
+   chunkSize:spec.chunkSize,chunkCount:spec.chunkCount,plaintextSize:spec.plaintextSize,mime:spec.mime
+  });
+  setTimeout(()=>resolve(false),6000);
+ });
+ return acknowledged;
+};
+const streamUrl=()=>PREFIX+encodeURIComponent(token);
+window.readAll=async function(){
+ const response=await fetch(streamUrl(),{cache:'no-store'});
+ const buffer=await response.arrayBuffer();
+ return {
+  status:response.status,length:buffer.byteLength,digest:await digest(buffer),
+  type:response.headers.get('content-type'),acceptRanges:response.headers.get('accept-ranges')
+ };
+};
+window.readRange=async function(from,to){
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:'bytes='+from+'-'+to}});
+ const buffer=await response.arrayBuffer();
+ return {status:response.status,length:buffer.byteLength,digest:await digest(buffer),contentRange:response.headers.get('content-range')};
+};
+window.readOpen=async function(from){
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:'bytes='+from+'-'}});
+ const buffer=await response.arrayBuffer();
+ return {status:response.status,length:buffer.byteLength,digest:await digest(buffer),contentRange:response.headers.get('content-range')};
+};
+window.readRawRange=async function(raw){
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:raw}});
+ await response.arrayBuffer().catch(()=>{});
+ return {status:response.status};
+};
+window.countedRead=async function(from,to){
+ // The worker caches decrypted chunks, so an over-fetch measurement needs a fresh
+ // session. Purging drops the session too, so it is reopened with the same spec.
+ navigator.serviceWorker.controller.postMessage({type:'vault-stream-purge'});
+ await new Promise(resolve=>setTimeout(resolve,150));
+ if(!window.__spec)throw new Error('probe-spec-missing');
+ await window.openStream(window.__spec);
+ const before=await fetch('/__probe_counter__').then(r=>r.json()).catch(()=>({count:0}));
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:'bytes='+from+'-'+to}});
+ const buffer=await response.arrayBuffer();
+ const after=await fetch('/__probe_counter__').then(r=>r.json()).catch(()=>({count:0}));
+ // The request count matters as much as the byte count: it distinguishes one whole
+ // chunk from the same chunk fetched as concurrent sub-ranges.
+ return {status:response.status,length:buffer.byteLength,upstream:after.bytes-before.bytes,requests:after.count-before.count};
+};
+window.timedRead=async function(from,to){
+ // Decrypted chunks are cached, so a latency measurement needs a cold session.
+ navigator.serviceWorker.controller.postMessage({type:'vault-stream-purge'});
+ await new Promise(resolve=>setTimeout(resolve,150));
+ if(!window.__spec)throw new Error('probe-spec-missing');
+ await window.openStream(window.__spec);
+ const started=performance.now();
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:'bytes='+from+'-'+to}});
+ const buffer=await response.arrayBuffer();
+ const ms=Math.round(performance.now()-started);
+ return {status:response.status,length:buffer.byteLength,digest:await digest(buffer),ms};
+};
+// What a media element actually waits for is the FIRST bytes, not the whole span.
+// Reading the body incrementally exposes time-to-first-byte, which is the number
+// that decides whether playback starts promptly or stalls on a chunk boundary.
+window.timedFirstByte=async function(from,to){
+ navigator.serviceWorker.controller.postMessage({type:'vault-stream-purge'});
+ await new Promise(resolve=>setTimeout(resolve,150));
+ if(!window.__spec)throw new Error('probe-spec-missing');
+ await window.openStream(window.__spec);
+ const started=performance.now();
+ const response=await fetch(streamUrl(),{cache:'no-store',headers:{Range:'bytes='+from+'-'+to}});
+ const reader=response.body.getReader();
+ let firstMs=-1,total=0;
+ for(;;){
+  const step=await reader.read();
+  if(step.done)break;
+  if(firstMs<0)firstMs=Math.round(performance.now()-started);
+  total+=step.value.byteLength;
+ }
+ return {status:response.status,firstByteMs:firstMs,totalMs:Math.round(performance.now()-started),length:total};
+};
+window.closeStream=async function(){
+ navigator.serviceWorker.controller.postMessage({type:'vault-stream-close',token});
+ await new Promise(resolve=>setTimeout(resolve,300));
+ const response=await fetch(streamUrl(),{cache:'no-store'});
+ await response.arrayBuffer().catch(()=>{});
+ return {status:response.status};
+};
+</script>
+</body></html>

@@ -222,6 +222,28 @@ async function jsonResponse(response) {
   return body;
 }
 
+const RHWP_STUDIO_URL = '/assets/rhwp-studio-r186.html?asset=20260902-r186-hwp-isolated-studio';
+
+async function clearLegacyRhwpRuntime() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.filter((registration) => {
+        try { return new URL(registration.scope).pathname.startsWith('/assets/vendor/rhwp/'); }
+        catch { return false; }
+      }).map((registration) => registration.unregister()));
+    }
+    if (typeof caches !== 'undefined') {
+      const names = await caches.keys();
+      await Promise.all(names.filter((name) =>
+        name === 'wasm-cache' || name.includes('/assets/vendor/rhwp/') || name.toLowerCase().includes('rhwp')
+      ).map((name) => caches.delete(name)));
+    }
+  } catch {
+    // The isolated studio is outside the legacy SW scope, so cleanup is best-effort.
+  }
+}
+
 async function start() {
   if (!path) return status('열 파일을 찾을 수 없습니다.', true);
   const initialTheme = applyShellTheme(shellTheme());
@@ -237,8 +259,9 @@ async function start() {
     if (!response.ok) throw new Error('한글 파일을 불러오지 못했습니다.');
     const bytes = new Uint8Array(await response.arrayBuffer());
     status('편집기를 시작하는 중입니다.');
+    await clearLegacyRhwpRuntime();
     const editor = await createEditor('#editorHost', {
-      studioUrl: new URL(session.studio_url, location.href).href,
+      studioUrl: new URL(RHWP_STUDIO_URL, location.href).href,
       renderer: 'canvas2d',
       requestTimeoutMs: 120000,
     });

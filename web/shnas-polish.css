@@ -4,7 +4,7 @@
    data density, motion, transient surfaces, dark mode and mobile ergonomics.
 */
 
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]){
+html:not([data-custom-theme="persona4"]){
   --polish-paper-grid:color-mix(in srgb,var(--ink) 4.5%,transparent);
   --polish-paper-glow:color-mix(in srgb,var(--lime) 8%,transparent);
   --polish-surface:color-mix(in srgb,var(--panel) 97%,var(--paper));
@@ -26,7 +26,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]){
   --ui-header-h:78px;
 }
 
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{
+html:not([data-custom-theme="persona4"]) body{
   min-width:0;
   background-color:var(--paper);
   background-image:
@@ -36,38 +36,38 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) b
   background-size:auto,32px 32px,32px 32px;
   background-attachment:fixed;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"])[data-theme="dark"] body{
+html:not([data-custom-theme="persona4"])[data-theme="dark"] body{
   background-image:
     radial-gradient(circle at 11% -8%,color-mix(in srgb,var(--lime) 6%,transparent),transparent 28rem),
     linear-gradient(90deg,color-mix(in srgb,var(--ink) 2.8%,transparent) 1px,transparent 1px),
     linear-gradient(color-mix(in srgb,var(--ink) 2.8%,transparent) 1px,transparent 1px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) ::selection{
+html:not([data-custom-theme="persona4"]) ::selection{
   background:var(--lime);
   color:#182000;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) :focus-visible{
+html:not([data-custom-theme="persona4"]) :focus-visible{
   outline:none!important;
   box-shadow:var(--polish-focus)!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *{
+html:not([data-custom-theme="persona4"]) *{
   scrollbar-width:thin;
   scrollbar-color:var(--polish-line-strong) transparent;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar{width:10px;height:10px}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar-track{background:transparent}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) *::-webkit-scrollbar-thumb{
+html:not([data-custom-theme="persona4"]) *::-webkit-scrollbar{width:10px;height:10px}
+html:not([data-custom-theme="persona4"]) *::-webkit-scrollbar-track{background:transparent}
+html:not([data-custom-theme="persona4"]) *::-webkit-scrollbar-thumb{
   background:var(--polish-line-strong);
   border:3px solid transparent;
   background-clip:padding-box;
 }
 
 /* Editorial authentication surface. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate{
+html:not([data-custom-theme="persona4"]) .gate{
   isolation:isolate;
   overflow:hidden;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate::before{
+html:not([data-custom-theme="persona4"]) .gate::before{
   content:"";
   position:fixed;
   inset:auto 6vw 7vh auto;
@@ -81,14 +81,14 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   pointer-events:none;
   z-index:-1;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .mark{
+html:not([data-custom-theme="persona4"]) .mark{
   display:inline-flex;
   align-items:center;
   gap:8px;
   min-height:36px;
   background:var(--panel);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .mark::before{
+html:not([data-custom-theme="persona4"]) .mark::before{
   content:"";
   width:8px;
   height:8px;
@@ -96,11 +96,11 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   border:1px solid var(--ink);
   box-shadow:1px 1px 0 var(--ink);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel{
+html:not([data-custom-theme="persona4"]) .panel{
   overflow:visible;
   background:var(--polish-surface);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel::after{
+html:not([data-custom-theme="persona4"]) .panel::after{
   content:"";
   position:absolute;
   right:-11px;
@@ -111,12 +111,12 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   border-bottom:1px solid var(--ink);
   pointer-events:none;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input{
+html:not([data-custom-theme="persona4"]) .panel input{
   transition:background-color var(--polish-fast) ease,border-color var(--polish-fast) ease,box-shadow var(--polish-fast) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input:hover{border-color:var(--polish-line-strong)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel input:focus{background:var(--panel)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel .error:not(:empty){
+html:not([data-custom-theme="persona4"]) .panel input:hover{border-color:var(--polish-line-strong)}
+html:not([data-custom-theme="persona4"]) .panel input:focus{background:var(--panel)}
+html:not([data-custom-theme="persona4"]) .panel .error:not(:empty){
   margin:14px 0 0;
   padding:10px 11px;
   border-left:3px solid var(--danger);
@@ -124,13 +124,13 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
 }
 
 /* Rail: behaves more like a native workspace navigator. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{
+html:not([data-custom-theme="persona4"]) .rail{
   width:216px;
   background:color-mix(in srgb,var(--panel) 97%,var(--paper));
   box-shadow:8px 0 28px color-mix(in srgb,var(--ink) 5%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .app{grid-template-columns:216px minmax(0,1fr)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand{
+html:not([data-custom-theme="persona4"]) .app{grid-template-columns:216px minmax(0,1fr)}
+html:not([data-custom-theme="persona4"]) .rail .brand{
   position:relative;
   display:flex;
   align-items:center;
@@ -139,7 +139,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   padding-inline:18px;
   text-align:left;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::before{
+html:not([data-custom-theme="persona4"]) .rail .brand::before{
   content:"";
   width:10px;
   height:10px;
@@ -147,7 +147,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   border:1px solid var(--ink);
   box-shadow:2px 2px 0 var(--ink);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::after{
+html:not([data-custom-theme="persona4"]) .rail .brand::after{
   content:"LOCAL VAULT";
   position:absolute;
   left:39px;
@@ -157,8 +157,8 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   font-weight:800;
   letter-spacing:.16em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav{padding:20px 12px 12px}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav::before{
+html:not([data-custom-theme="persona4"]) .rail nav{padding:20px 12px 12px}
+html:not([data-custom-theme="persona4"]) .rail nav::before{
   content:"WORKSPACE";
   display:block;
   padding:0 10px 9px;
@@ -167,37 +167,37 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   font-weight:850;
   letter-spacing:.16em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button{
+html:not([data-custom-theme="persona4"]) .rail nav button{
   position:relative;
   justify-content:flex-start;
   gap:11px;
   overflow:hidden;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button svg{opacity:.78}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button:hover svg{opacity:1}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button[aria-current="page"]{
+html:not([data-custom-theme="persona4"]) .rail nav button svg{opacity:.78}
+html:not([data-custom-theme="persona4"]) .rail nav button:hover svg{opacity:1}
+html:not([data-custom-theme="persona4"]) .rail nav button[aria-current="page"]{
   box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 24%,transparent)!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav button[aria-current="page"] svg{color:var(--lime);opacity:1}
+html:not([data-custom-theme="persona4"]) .rail nav button[aria-current="page"] svg{color:var(--lime);opacity:1}
 
 /* Sticky command header. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+html:not([data-custom-theme="persona4"]) main>header{
   min-height:78px;
   padding:14px clamp(20px,3vw,40px);
   border-bottom:1px solid var(--ink);
   background:color-mix(in srgb,var(--paper) 91%,transparent);
   transition:box-shadow var(--polish-mid) ease,background-color var(--polish-mid) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body.polish-scrolled main>header{
+html:not([data-custom-theme="persona4"]) body.polish-scrolled main>header{
   background:color-mix(in srgb,var(--paper) 96%,transparent);
   box-shadow:0 10px 28px color-mix(in srgb,var(--ink) 9%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title{
+html:not([data-custom-theme="persona4"]) .head-title{
   min-width:0;
   display:grid;
   gap:2px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker{
+html:not([data-custom-theme="persona4"]) .head-title .kicker{
   display:flex;
   align-items:center;
   gap:7px;
@@ -205,20 +205,20 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   font-size:9px;
   letter-spacing:.16em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker::before{
+html:not([data-custom-theme="persona4"]) .head-title .kicker::before{
   content:"";
   width:15px;
   height:2px;
   background:var(--lime);
   box-shadow:8px 0 0 color-mix(in srgb,var(--ink) 20%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{
+html:not([data-custom-theme="persona4"]) header h1{
   max-width:20ch;
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{
+html:not([data-custom-theme="persona4"]) .head-actions .search{
   position:relative;
   width:clamp(210px,24vw,340px);
   min-height:42px;
@@ -226,9 +226,9 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   background:var(--polish-surface);
   box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 24%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search:hover{box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 42%,transparent)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search:focus-within{box-shadow:3px 3px 0 var(--ink)!important}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-search-key{
+html:not([data-custom-theme="persona4"]) .head-actions .search:hover{box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 42%,transparent)}
+html:not([data-custom-theme="persona4"]) .head-actions .search:focus-within{box-shadow:3px 3px 0 var(--ink)!important}
+html:not([data-custom-theme="persona4"]) .polish-search-key{
   position:absolute;
   right:8px;
   top:50%;
@@ -243,24 +243,24 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   font:750 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
   box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 16%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .avatar-button{
+html:not([data-custom-theme="persona4"]) .avatar-button{
   position:relative;
   overflow:visible;
 }
 
 /* Workspace / context controls. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{
+html:not([data-custom-theme="persona4"]) .workspace{
   padding:24px clamp(20px,3vw,40px) 52px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs{
+html:not([data-custom-theme="persona4"]) .scope-tabs{
   position:relative;
   margin-bottom:18px;
   box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 20%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button[aria-selected="true"]{
+html:not([data-custom-theme="persona4"]) .scope-tabs button[aria-selected="true"]{
   position:relative;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button[aria-selected="true"]::after{
+html:not([data-custom-theme="persona4"]) .scope-tabs button[aria-selected="true"]::after{
   content:"";
   position:absolute;
   left:10px;
@@ -269,30 +269,30 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   height:3px;
   background:var(--lime);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar{align-items:center;min-height:44px}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs{
+html:not([data-custom-theme="persona4"]) .toolbar{align-items:center;min-height:44px}
+html:not([data-custom-theme="persona4"]) #crumbs{
   min-height:34px;
   padding:2px 0;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs::before{
+html:not([data-custom-theme="persona4"]) #crumbs::before{
   content:"/";
   color:var(--muted);
   font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
   opacity:.55;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs button{
+html:not([data-custom-theme="persona4"]) #crumbs button{
   position:relative;
   min-height:32px;
   padding:5px 7px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #crumbs button:hover{background:var(--polish-lime-soft)!important;color:var(--ink)!important;text-decoration:none}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views{
+html:not([data-custom-theme="persona4"]) #crumbs button:hover{background:var(--polish-lime-soft)!important;color:var(--ink)!important;text-decoration:none}
+html:not([data-custom-theme="persona4"]) .toolbar-views{
   gap:0!important;
   border:1px solid var(--ink);
   background:var(--panel);
   box-shadow:var(--polish-shadow-1);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button{
+html:not([data-custom-theme="persona4"]) .toolbar-views .icon-button{
   width:38px;
   height:38px;
   min-height:38px;
@@ -301,30 +301,30 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   box-shadow:none!important;
   transform:none!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button:last-child{border-right:0!important}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views .icon-button:hover{background:var(--polish-lime-soft);color:var(--ink)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar>div:last-child>.icon-button:not(.lime):not(#toolsMenu),
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar>div:last-child>.upload:not(.lime){box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 22%,transparent)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #newFolder,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #newVaultFolder{background:var(--polish-surface)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel{
+html:not([data-custom-theme="persona4"]) .toolbar-views .icon-button:last-child{border-right:0!important}
+html:not([data-custom-theme="persona4"]) .toolbar-views .icon-button:hover{background:var(--polish-lime-soft);color:var(--ink)}
+html:not([data-custom-theme="persona4"]) .toolbar>div:last-child>.icon-button:not(.lime):not(#toolsMenu),
+html:not([data-custom-theme="persona4"]) .toolbar>div:last-child>.upload:not(.lime){box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 22%,transparent)}
+html:not([data-custom-theme="persona4"]) #newFolder,
+html:not([data-custom-theme="persona4"]) #newVaultFolder{background:var(--polish-surface)}
+html:not([data-custom-theme="persona4"]) .search-panel{
   overflow:hidden;
   background:var(--polish-surface);
   border:1px solid var(--polish-line-strong);
   box-shadow:var(--polish-shadow-1);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel[open]{border-color:var(--ink)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .search-panel .filter-bar{background:color-mix(in srgb,var(--paper) 82%,transparent)}
+html:not([data-custom-theme="persona4"]) .search-panel[open]{border-color:var(--ink)}
+html:not([data-custom-theme="persona4"]) .search-panel .filter-bar{background:color-mix(in srgb,var(--paper) 82%,transparent)}
 
 /* Main file surface. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive{
+html:not([data-custom-theme="persona4"]) #filesPage .archive{
   position:relative;
   margin-top:20px;
   padding:0 17px 10px;
   background:var(--polish-surface);
   box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 24%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive::before{
+html:not([data-custom-theme="persona4"]) #filesPage .archive::before{
   content:"";
   position:absolute;
   left:-1px;
@@ -334,28 +334,28 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   background:var(--lime);
   pointer-events:none;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head{
   min-height:62px;
   align-items:center;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head>div:first-child{
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head>div:first-child{
   display:flex;
   align-items:baseline;
   min-width:0;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head #count{
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head #count{
   display:inline-flex;
   align-items:center;
   gap:6px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head #count::before{
+html:not([data-custom-theme="persona4"]) #filesPage .archive-head #count::before{
   content:"";
   width:4px;
   height:4px;
   background:var(--lime);
   border:1px solid color-mix(in srgb,var(--ink) 70%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header{
+html:not([data-custom-theme="persona4"]) #filesPage .list-header{
   top:var(--ui-header-h);
   margin-inline:-1px;
   padding-inline:7px;
@@ -363,16 +363,16 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   backdrop-filter:blur(10px);
   -webkit-backdrop-filter:blur(10px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort{color:var(--muted)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort[aria-pressed="true"]{color:var(--ink)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .list-header .col-sort svg{opacity:.55}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row{
+html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort{color:var(--muted)}
+html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort[aria-pressed="true"]{color:var(--ink)}
+html:not([data-custom-theme="persona4"]) #filesPage .list-header .col-sort svg{opacity:.55}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row{
   position:relative;
   min-height:62px;
   padding:8px 7px;
   border-bottom-color:var(--polish-line);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row::after{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row::after{
   content:"";
   position:absolute;
   left:0;
@@ -383,62 +383,62 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   opacity:0;
   transition:opacity var(--polish-fast) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover::after{opacity:1}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:focus-within{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover::after{opacity:1}
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover,
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:focus-within{
   background:linear-gradient(90deg,var(--polish-lime-soft),color-mix(in srgb,var(--panel) 96%,transparent) 52%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){
   background:linear-gradient(90deg,var(--polish-lime-mid),var(--polish-lime-soft));
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row>input[type="checkbox"]{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row>input[type="checkbox"]{
   cursor:pointer;
   border-radius:0;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name{
+html:not([data-custom-theme="persona4"]) #filesPage .file-name{
   min-width:0;
   border-radius:0;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name:hover{text-decoration:none}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-name b{
+html:not([data-custom-theme="persona4"]) #filesPage .file-name:hover{text-decoration:none}
+html:not([data-custom-theme="persona4"]) #filesPage .file-name b{
   transition:transform var(--polish-fast) var(--polish-ease),text-decoration-color var(--polish-fast) ease;
   text-decoration:underline;
   text-decoration-color:transparent;
   text-underline-offset:4px;
   text-decoration-thickness:1px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover .file-name b{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover .file-name b{
   text-decoration-color:color-mix(in srgb,var(--ink) 38%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .type:not(.thumb){
+html:not([data-custom-theme="persona4"]) #filesPage .type:not(.thumb){
   box-shadow:1px 1px 0 color-mix(in srgb,currentColor 28%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .type.thumb{
+html:not([data-custom-theme="persona4"]) #filesPage .type.thumb{
   overflow:hidden;
   border-color:var(--polish-line-strong);
   background-color:var(--paper);
   background-size:cover;
   background-position:center;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover .type{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover .type{
   transform:translateY(-1px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .kind{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .kind{
   color:color-mix(in srgb,var(--muted) 88%,transparent);
   font-size:12px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .more{
+html:not([data-custom-theme="persona4"]) #filesPage .file-row .more{
   width:34px;
   height:34px;
   min-height:34px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #selectionActions:not([hidden]){
+html:not([data-custom-theme="persona4"]) #selectionActions:not([hidden]){
   border:1px solid var(--ink);
   border-left:4px solid var(--lime);
   background:var(--panel);
   box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 20%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .empty{
+html:not([data-custom-theme="persona4"]) #filesPage .empty{
   position:relative;
   min-height:240px;
   display:grid;
@@ -449,7 +449,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
     linear-gradient(135deg,transparent 0 63%,var(--polish-lime-soft) 63% 100%),
     var(--polish-surface-soft);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .empty::before{
+html:not([data-custom-theme="persona4"]) #filesPage .empty::before{
   content:"";
   width:34px;
   height:24px;
@@ -461,13 +461,13 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
 }
 
 /* Grid is a true visual browsing mode rather than a stretched table row. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid{
   grid-template-columns:repeat(auto-fill,minmax(206px,1fr));
   gap:14px;
   padding:16px 0 8px;
   border-top:0;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row{
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
   grid-template-rows:auto auto;
@@ -480,12 +480,12 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   overflow:hidden;
   transition:transform var(--polish-fast) var(--polish-ease),box-shadow var(--polish-fast) ease,background-color var(--polish-fast) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row::after{display:none}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row:hover{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row::after{display:none}
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row:hover{
   transform:translate(-2px,-2px);
   box-shadow:5px 5px 0 color-mix(in srgb,var(--ink) 80%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>input[type="checkbox"]{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>input[type="checkbox"]{
   position:absolute;
   left:10px;
   top:10px;
@@ -494,7 +494,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   height:18px;
   background:var(--panel);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name{
   grid-column:1/-1;
   display:grid;
   grid-template-rows:142px minmax(48px,auto);
@@ -502,7 +502,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   padding:0;
   overflow:visible;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name .type{
   width:100%;
   height:142px;
   border:0;
@@ -513,17 +513,17 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   box-shadow:none;
   font-size:26px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type:not(.thumb) svg{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name .type:not(.thumb) svg{
   width:34px;
   height:34px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .file-copy{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name .file-copy{
   min-width:0;
   padding:12px 12px 6px;
   align-self:center;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name b{font-size:13.5px}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.kind{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name b{font-size:13.5px}
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>.kind{
   display:block!important;
   grid-column:1;
   grid-row:2;
@@ -533,7 +533,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   text-transform:uppercase;
   letter-spacing:.06em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.size{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>.size{
   display:block!important;
   grid-column:2;
   grid-row:2;
@@ -544,8 +544,8 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
   font-size:11px;
   white-space:nowrap;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.modified{display:none!important}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .more{
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>.modified{display:none!important}
+html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .more{
   position:absolute;
   right:7px;
   bottom:6px;
@@ -555,112 +555,112 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #
 }
 
 /* Media gallery. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{
+html:not([data-custom-theme="persona4"]) .media-gallery{
   grid-template-columns:repeat(auto-fill,minmax(186px,1fr));
   gap:14px;
   padding:16px 0 6px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card{
+html:not([data-custom-theme="persona4"]) .media-card{
   position:relative;
   border:1px solid var(--ink);
   background:var(--panel);
   box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 24%,transparent);
   transition:transform var(--polish-fast) var(--polish-ease),box-shadow var(--polish-fast) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card:hover{
+html:not([data-custom-theme="persona4"]) .media-card:hover{
   transform:translate(-2px,-2px);
   box-shadow:5px 5px 0 color-mix(in srgb,var(--ink) 80%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card img,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card video{
+html:not([data-custom-theme="persona4"]) .media-card img,
+html:not([data-custom-theme="persona4"]) .media-card video{
   aspect-ratio:4/3;
   border-bottom:1px solid var(--line);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card b{
+html:not([data-custom-theme="persona4"]) .media-card b{
   padding:1px 11px 3px;
   font-size:12.5px;
 }
 
 /* Transfer center. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel{
+html:not([data-custom-theme="persona4"]) .upload-panel{
   width:min(94vw,480px);
   border:1px solid var(--ink);
   background:var(--panel);
   box-shadow:var(--polish-shadow-float);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-head{
+html:not([data-custom-theme="persona4"]) .upload-panel-head{
   min-height:54px;
   padding:9px 8px 9px 14px;
   background:var(--ink);
   color:var(--paper);
   border-bottom-color:var(--ink);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-summary>small{color:color-mix(in srgb,var(--paper) 68%,transparent)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-controls button{
+html:not([data-custom-theme="persona4"]) .upload-panel-summary>small{color:color-mix(in srgb,var(--paper) 68%,transparent)}
+html:not([data-custom-theme="persona4"]) .upload-panel-controls button{
   color:var(--paper)!important;
   border-color:color-mix(in srgb,var(--paper) 30%,transparent)!important;
   background:transparent!important;
   box-shadow:none!important;
   transform:none!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel-controls button:hover:not(:disabled){
+html:not([data-custom-theme="persona4"]) .upload-panel-controls button:hover:not(:disabled){
   background:var(--paper)!important;
   color:var(--ink)!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-queue{background:var(--polish-surface)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row{
+html:not([data-custom-theme="persona4"]) .upload-queue{background:var(--polish-surface)}
+html:not([data-custom-theme="persona4"]) .upload-row{
   padding:11px 14px;
   border-bottom-color:var(--polish-line);
   transition:background-color var(--polish-fast) ease;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row:hover{background:var(--polish-lime-soft)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="failed"],
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="mismatch"],
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row[data-state="needsFile"]{background:var(--polish-danger-soft)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress{
+html:not([data-custom-theme="persona4"]) .upload-row:hover{background:var(--polish-lime-soft)}
+html:not([data-custom-theme="persona4"]) .upload-row[data-state="failed"],
+html:not([data-custom-theme="persona4"]) .upload-row[data-state="mismatch"],
+html:not([data-custom-theme="persona4"]) .upload-row[data-state="needsFile"]{background:var(--polish-danger-soft)}
+html:not([data-custom-theme="persona4"]) .upload-row progress{
   height:4px;
   border:0;
   background:var(--line);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-webkit-progress-bar{background:var(--line)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-webkit-progress-value{background:var(--lime)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-row progress::-moz-progress-bar{background:var(--lime)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-failed-shortcut{
+html:not([data-custom-theme="persona4"]) .upload-row progress::-webkit-progress-bar{background:var(--line)}
+html:not([data-custom-theme="persona4"]) .upload-row progress::-webkit-progress-value{background:var(--lime)}
+html:not([data-custom-theme="persona4"]) .upload-row progress::-moz-progress-bar{background:var(--lime)}
+html:not([data-custom-theme="persona4"]) .upload-failed-shortcut{
   border-width:1px;
   box-shadow:4px 4px 0 var(--danger),0 14px 32px color-mix(in srgb,var(--ink) 14%,transparent);
 }
 
 /* Viewer and document stage. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer{background:#11130f}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-shell{background:#11130f}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-head{
+html:not([data-custom-theme="persona4"]) .viewer{background:#11130f}
+html:not([data-custom-theme="persona4"]) .viewer-shell{background:#11130f}
+html:not([data-custom-theme="persona4"]) .viewer-head{
   min-height:48px;
   padding:7px 10px;
   background:color-mix(in srgb,var(--panel) 94%,transparent);
   backdrop-filter:blur(12px);
   -webkit-backdrop-filter:blur(12px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-title{font-size:13px;font-weight:800;letter-spacing:-.01em}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tabs{
+html:not([data-custom-theme="persona4"]) .viewer-title{font-size:13px;font-weight:800;letter-spacing:-.01em}
+html:not([data-custom-theme="persona4"]) .viewer-tabs{
   border:1px solid var(--line);
   background:var(--paper);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tab{
+html:not([data-custom-theme="persona4"]) .viewer-tab{
   min-height:32px!important;
   padding:5px 10px!important;
   border:0!important;
   box-shadow:none!important;
   transform:none!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-tab[aria-selected="true"]{background:var(--ink)!important;color:var(--paper)!important}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-controls .icon-button{
+html:not([data-custom-theme="persona4"]) .viewer-tab[aria-selected="true"]{background:var(--ink)!important;color:var(--paper)!important}
+html:not([data-custom-theme="persona4"]) .viewer-controls .icon-button{
   width:34px;height:34px;min-height:34px;
   border-color:transparent;
   box-shadow:none!important;
   transform:none!important;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-controls .icon-button:hover{border-color:var(--ink);background:var(--paper);color:var(--ink)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .viewer-nav{
+html:not([data-custom-theme="persona4"]) .viewer-controls .icon-button:hover{border-color:var(--ink);background:var(--paper);color:var(--ink)}
+html:not([data-custom-theme="persona4"]) .viewer-nav{
   width:44px;
   height:56px;
   border:1px solid color-mix(in srgb,#fff 26%,transparent)!important;
@@ -670,32 +670,32 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
 }
 
 /* Inspector, settings and admin share an operational visual language. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector{
+html:not([data-custom-theme="persona4"]) .inspector{
   border:1px solid var(--ink);
   background:var(--polish-surface);
   box-shadow:3px 3px 0 color-mix(in srgb,var(--ink) 24%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector .kicker{color:var(--muted)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector strong{font-size:28px;font-weight:880}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .meter{
+html:not([data-custom-theme="persona4"]) .inspector .kicker{color:var(--muted)}
+html:not([data-custom-theme="persona4"]) .inspector strong{font-size:28px;font-weight:880}
+html:not([data-custom-theme="persona4"]) .meter{
   height:7px;
   overflow:hidden;
   border:1px solid var(--polish-line-strong);
   background:var(--paper);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .meter i{background:linear-gradient(90deg,color-mix(in srgb,var(--lime) 72%,#fff),var(--lime))}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .settings-grid,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard{gap:14px}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article{
+html:not([data-custom-theme="persona4"]) .meter i{background:linear-gradient(90deg,color-mix(in srgb,var(--lime) 72%,#fff),var(--lime))}
+html:not([data-custom-theme="persona4"]) .settings-grid,
+html:not([data-custom-theme="persona4"]) .dashboard{gap:14px}
+html:not([data-custom-theme="persona4"]) .setting-card,
+html:not([data-custom-theme="persona4"]) .dashboard article{
   position:relative;
   overflow:hidden;
   background:var(--polish-surface);
   box-shadow:2px 2px 0 color-mix(in srgb,var(--ink) 22%,transparent);
   transition:box-shadow var(--polish-fast) ease,transform var(--polish-fast) var(--polish-ease);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card::before,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article::before{
+html:not([data-custom-theme="persona4"]) .setting-card::before,
+html:not([data-custom-theme="persona4"]) .dashboard article::before{
   content:"";
   position:absolute;
   left:-1px;
@@ -704,52 +704,52 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   height:3px;
   background:var(--lime);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card:hover,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article:hover{
+html:not([data-custom-theme="persona4"]) .setting-card:hover,
+html:not([data-custom-theme="persona4"]) .dashboard article:hover{
   box-shadow:4px 4px 0 color-mix(in srgb,var(--ink) 42%,transparent);
   transform:translate(-1px,-1px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #settingsPage .admin-section,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #adminPage .admin-section{
+html:not([data-custom-theme="persona4"]) #settingsPage .admin-section,
+html:not([data-custom-theme="persona4"]) #adminPage .admin-section{
   margin-top:38px;
   padding-top:30px;
   border-top:1px solid var(--ink);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .admin-top h2{
+html:not([data-custom-theme="persona4"]) .admin-top h2{
   font-size:26px;
   font-weight:880;
   letter-spacing:-.035em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list>div{
+html:not([data-custom-theme="persona4"]) .stat-list>div{
   min-height:40px;
   border-bottom-color:var(--polish-line);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list dt{color:var(--muted)}
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .stat-list dd{
+html:not([data-custom-theme="persona4"]) .stat-list dt{color:var(--muted)}
+html:not([data-custom-theme="persona4"]) .stat-list dd{
   color:var(--ink);
   font-weight:800;
   font-variant-numeric:tabular-nums;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-list,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .users{
+html:not([data-custom-theme="persona4"]) .lifecycle-list,
+html:not([data-custom-theme="persona4"]) .users{
   border-top:1px solid var(--ink);
   background:transparent;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-row,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .user{
+html:not([data-custom-theme="persona4"]) .lifecycle-row,
+html:not([data-custom-theme="persona4"]) .user{
   padding-inline:10px;
   background:var(--polish-surface);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .lifecycle-row:hover,
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .user:hover{background:var(--polish-lime-soft)}
+html:not([data-custom-theme="persona4"]) .lifecycle-row:hover,
+html:not([data-custom-theme="persona4"]) .user:hover{background:var(--polish-lime-soft)}
 
 /* Menus, dialogs and status feedback. */
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog{
+html:not([data-custom-theme="persona4"]) dialog{
   border:1px solid var(--ink);
   background:var(--polish-surface);
   box-shadow:var(--polish-shadow-float);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog::before{
+html:not([data-custom-theme="persona4"]) dialog::before{
   content:"";
   position:absolute;
   left:-1px;
@@ -758,41 +758,41 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) d
   height:4px;
   background:var(--lime);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) dialog::backdrop{
+html:not([data-custom-theme="persona4"]) dialog::backdrop{
   background:color-mix(in srgb,#11130f 72%,transparent);
   backdrop-filter:blur(2px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu{
+html:not([data-custom-theme="persona4"]) .row-menu{
   border:1px solid var(--ink);
   background:var(--polish-surface);
   box-shadow:5px 5px 0 var(--ink),0 14px 32px color-mix(in srgb,var(--ink) 14%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu-title{
+html:not([data-custom-theme="persona4"]) .row-menu-title{
   color:var(--muted);
   text-transform:none;
   letter-spacing:.01em;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .row-menu-items button:hover{
+html:not([data-custom-theme="persona4"]) .row-menu-items button:hover{
   padding-left:13px;
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .notice{
+html:not([data-custom-theme="persona4"]) .notice{
   border-left-width:4px;
   box-shadow:1px 1px 0 color-mix(in srgb,var(--ink) 13%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast{
+html:not([data-custom-theme="persona4"]) .toast{
   min-width:220px;
   max-width:min(440px,calc(100vw - 28px));
   padding:11px 14px;
   box-shadow:4px 4px 0 var(--lime),0 14px 36px color-mix(in srgb,var(--ink) 18%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast.bad{
+html:not([data-custom-theme="persona4"]) .toast.bad{
   box-shadow:4px 4px 0 var(--danger),0 14px 36px color-mix(in srgb,var(--ink) 18%,transparent);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay{
+html:not([data-custom-theme="persona4"]) .drop-overlay{
   background:color-mix(in srgb,#11130f 78%,transparent);
   backdrop-filter:blur(3px);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay-panel{
+html:not([data-custom-theme="persona4"]) .drop-overlay-panel{
   min-width:min(88vw,420px);
   padding:42px 48px;
   background:var(--panel);
@@ -801,7 +801,7 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   outline-offset:-10px;
   box-shadow:8px 8px 0 var(--lime);
 }
-html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .drop-overlay-panel svg{width:40px;height:40px}
+html:not([data-custom-theme="persona4"]) .drop-overlay-panel svg{width:40px;height:40px}
 
 /* Entry animations are only attached by the tiny polish runtime. */
 @keyframes polish-page-in{
@@ -813,17 +813,17 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
   to{opacity:1;transform:translateY(0)}
 }
 @media (prefers-reduced-motion:no-preference){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-enter{animation:polish-page-in var(--polish-mid) var(--polish-ease) both}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-row-in{animation:polish-row-in 240ms var(--polish-ease) both;animation-delay:calc(var(--polish-index,0) * 18ms)}
+  html:not([data-custom-theme="persona4"]) .polish-enter{animation:polish-page-in var(--polish-mid) var(--polish-ease) both}
+  html:not([data-custom-theme="persona4"]) .polish-row-in{animation:polish-row-in 240ms var(--polish-ease) both;animation-delay:calc(var(--polish-index,0) * 18ms)}
 }
 
 /* Mobile: denser shell, thumb-friendly actions, calm bottom navigation. */
 @media (max-width:768px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]){--ui-header-h:72px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{background-size:auto,24px 24px,24px 24px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{width:min(82vw,270px);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 24%,transparent)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav::before{padding-top:3px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+  html:not([data-custom-theme="persona4"]){--ui-header-h:72px}
+  html:not([data-custom-theme="persona4"]) body{background-size:auto,24px 24px,24px 24px}
+  html:not([data-custom-theme="persona4"]) .rail{width:min(82vw,270px);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 24%,transparent)}
+  html:not([data-custom-theme="persona4"]) .rail nav::before{padding-top:3px}
+  html:not([data-custom-theme="persona4"]) main>header{
     min-height:72px;
     display:grid;
     grid-template-columns:auto minmax(0,1fr) auto;
@@ -831,65 +831,65 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
     gap:8px;
     padding:10px 12px;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title{min-width:0}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:24px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions{min-width:0;gap:4px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{
+  html:not([data-custom-theme="persona4"]) .head-title{min-width:0}
+  html:not([data-custom-theme="persona4"]) header h1{font-size:24px}
+  html:not([data-custom-theme="persona4"]) .head-actions{min-width:0;gap:4px}
+  html:not([data-custom-theme="persona4"]) .head-actions .search{
     width:min(34vw,170px);
     min-width:92px;
     padding-right:8px;
     box-shadow:none;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .polish-search-key{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{padding:16px 12px 28px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs{margin-bottom:14px;box-shadow:none;width:100%}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .scope-tabs button{flex:1}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar{gap:8px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toolbar-views{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive{
+  html:not([data-custom-theme="persona4"]) .polish-search-key{display:none}
+  html:not([data-custom-theme="persona4"]) .workspace{padding:16px 12px 28px}
+  html:not([data-custom-theme="persona4"]) .scope-tabs{margin-bottom:14px;box-shadow:none;width:100%}
+  html:not([data-custom-theme="persona4"]) .scope-tabs button{flex:1}
+  html:not([data-custom-theme="persona4"]) .toolbar{gap:8px}
+  html:not([data-custom-theme="persona4"]) .toolbar-views{display:none}
+  html:not([data-custom-theme="persona4"]) #filesPage .archive{
     margin-top:14px;
     padding:0 9px 6px;
     box-shadow:none;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive::before{width:52px;height:3px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{min-height:56px;padding-block:11px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row{
+  html:not([data-custom-theme="persona4"]) #filesPage .archive::before{width:52px;height:3px}
+  html:not([data-custom-theme="persona4"]) #filesPage .archive-head{min-height:56px;padding-block:11px}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-row{
     min-height:60px;
     padding:7px 3px;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:hover{background:transparent}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){background:var(--polish-lime-soft)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-row .more{opacity:1}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-mobile-meta{display:block}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{
+  html:not([data-custom-theme="persona4"]) #filesPage .file-row:hover{background:transparent}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-row:has(>input[type="checkbox"]:checked){background:var(--polish-lime-soft)}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-row .more{opacity:1}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-mobile-meta{display:block}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid{
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:9px;
     padding-top:10px;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row{min-height:190px;padding-bottom:9px;box-shadow:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row:hover{transform:none;box-shadow:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name{grid-template-rows:112px minmax(44px,auto)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .type{height:112px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-name .file-copy{padding:9px 9px 4px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.kind{padding-left:9px;font-size:10px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid .file-row>.size{display:none!important}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card{box-shadow:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card:hover{transform:none;box-shadow:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .upload-panel{
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row{min-height:190px;padding-bottom:9px;box-shadow:none}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row:hover{transform:none;box-shadow:none}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name{grid-template-rows:112px minmax(44px,auto)}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name .type{height:112px}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-name .file-copy{padding:9px 9px 4px}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>.kind{padding-left:9px;font-size:10px}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid .file-row>.size{display:none!important}
+  html:not([data-custom-theme="persona4"]) .media-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  html:not([data-custom-theme="persona4"]) .media-card{box-shadow:none}
+  html:not([data-custom-theme="persona4"]) .media-card:hover{transform:none;box-shadow:none}
+  html:not([data-custom-theme="persona4"]) .upload-panel{
     right:10px;
     left:10px;
     width:auto;
     box-shadow:5px 5px 0 var(--ink),0 16px 40px color-mix(in srgb,var(--ink) 24%,transparent);
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .inspector{
+  html:not([data-custom-theme="persona4"]) .inspector{
     margin:0;
     border-left:0;
     border-right:0;
     border-bottom:0;
     box-shadow:0 -7px 24px color-mix(in srgb,var(--ink) 14%,transparent);
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom{
+  html:not([data-custom-theme="persona4"]) .bottom{
     left:8px;
     right:8px;
     bottom:8px;
@@ -901,54 +901,54 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
     backdrop-filter:blur(14px);
     -webkit-backdrop-filter:blur(14px);
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button{
+  html:not([data-custom-theme="persona4"]) .bottom button{
     min-height:52px;
     min-width:0;
     flex:1;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"]{
+  html:not([data-custom-theme="persona4"]) .bottom button[aria-current="page"]{
     background:var(--ink);
     color:var(--paper);
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"] svg{color:var(--lime)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom button[aria-current="page"]::before{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #mobileUpload{
+  html:not([data-custom-theme="persona4"]) .bottom button[aria-current="page"] svg{color:var(--lime)}
+  html:not([data-custom-theme="persona4"]) .bottom button[aria-current="page"]::before{display:none}
+  html:not([data-custom-theme="persona4"]) #mobileUpload{
     background:var(--lime);
     color:#182000;
     font-weight:850;
   }
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card:hover,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article:hover{transform:none;box-shadow:none}
+  html:not([data-custom-theme="persona4"]) main{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+  html:not([data-custom-theme="persona4"]) .setting-card:hover,
+  html:not([data-custom-theme="persona4"]) .dashboard article:hover{transform:none;box-shadow:none}
 }
 
 @media (max-width:480px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate{padding:78px 13px 24px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .gate::before{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .panel{padding:28px 21px 24px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-title .kicker{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:22px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{width:34vw;min-width:88px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions #galleryToggle,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions #viewToggle{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .archive-head{flex-wrap:wrap}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #selectionActions:not([hidden]){width:100%;justify-content:flex-end}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .toast{min-width:0}
+  html:not([data-custom-theme="persona4"]) .gate{padding:78px 13px 24px}
+  html:not([data-custom-theme="persona4"]) .gate::before{display:none}
+  html:not([data-custom-theme="persona4"]) .panel{padding:28px 21px 24px}
+  html:not([data-custom-theme="persona4"]) .head-title .kicker{display:none}
+  html:not([data-custom-theme="persona4"]) header h1{font-size:22px}
+  html:not([data-custom-theme="persona4"]) .head-actions .search{width:34vw;min-width:88px}
+  html:not([data-custom-theme="persona4"]) .head-actions #galleryToggle,
+  html:not([data-custom-theme="persona4"]) .head-actions #viewToggle{display:none}
+  html:not([data-custom-theme="persona4"]) #filesPage .archive-head{flex-wrap:wrap}
+  html:not([data-custom-theme="persona4"]) #selectionActions:not([hidden]){width:100%;justify-content:flex-end}
+  html:not([data-custom-theme="persona4"]) .toast{min-width:0}
 }
 
 @media (max-width:360px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{display:none}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{grid-template-columns:1fr}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-gallery{grid-template-columns:1fr 1fr}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .bottom span{font-size:8.5px}
+  html:not([data-custom-theme="persona4"]) .head-actions .search{display:none}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid{grid-template-columns:1fr}
+  html:not([data-custom-theme="persona4"]) .media-gallery{grid-template-columns:1fr 1fr}
+  html:not([data-custom-theme="persona4"]) .bottom span{font-size:8.5px}
 }
 
 @media (prefers-reduced-motion:reduce){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .file-row,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .media-card,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .setting-card,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .dashboard article,
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{
+  html:not([data-custom-theme="persona4"]) .file-row,
+  html:not([data-custom-theme="persona4"]) .media-card,
+  html:not([data-custom-theme="persona4"]) .setting-card,
+  html:not([data-custom-theme="persona4"]) .dashboard article,
+  html:not([data-custom-theme="persona4"]) main>header{
     transition:none!important;
     animation:none!important;
     transform:none!important;
@@ -957,24 +957,169 @@ html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .
 
 /* Let content use the full canvas until the contextual inspector is actually open. */
 @media (min-width:769px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main{grid-template-columns:minmax(0,1fr) 268px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main:not(:has(>.inspector:not(.hidden))){grid-template-columns:minmax(0,1fr)}
+  html:not([data-custom-theme="persona4"]) main{grid-template-columns:minmax(0,1fr) 268px}
+  html:not([data-custom-theme="persona4"]) main:not(:has(>.inspector:not(.hidden))){grid-template-columns:minmax(0,1fr)}
 }
 
 /* Tablet / small laptop bridge: keep the desktop information model without header crowding. */
 @media (min-width:769px) and (max-width:1120px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .app{grid-template-columns:184px minmax(0,1fr)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail{width:184px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand{padding-inline:14px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail .brand::after{left:35px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .rail nav{padding-inline:9px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) main>header{padding-inline:18px;gap:14px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) header h1{font-size:clamp(28px,3.1vw,36px)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .head-actions .search{width:clamp(160px,20vw,220px)}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) .workspace{padding-inline:20px}
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) #filesPage .file-list.grid{grid-template-columns:repeat(auto-fill,minmax(184px,1fr))}
+  html:not([data-custom-theme="persona4"]) .app{grid-template-columns:184px minmax(0,1fr)}
+  html:not([data-custom-theme="persona4"]) .rail{width:184px}
+  html:not([data-custom-theme="persona4"]) .rail .brand{padding-inline:14px}
+  html:not([data-custom-theme="persona4"]) .rail .brand::after{left:35px}
+  html:not([data-custom-theme="persona4"]) .rail nav{padding-inline:9px}
+  html:not([data-custom-theme="persona4"]) main>header{padding-inline:18px;gap:14px}
+  html:not([data-custom-theme="persona4"]) header h1{font-size:clamp(28px,3.1vw,36px)}
+  html:not([data-custom-theme="persona4"]) .head-actions .search{width:clamp(160px,20vw,220px)}
+  html:not([data-custom-theme="persona4"]) .workspace{padding-inline:20px}
+  html:not([data-custom-theme="persona4"]) #filesPage .file-list.grid{grid-template-columns:repeat(auto-fill,minmax(184px,1fr))}
 }
 
 @media (max-width:768px){
-  html:not([data-custom-theme="persona4"]):not([data-custom-theme="dragonball"]) body{background-attachment:scroll}
+  html:not([data-custom-theme="persona4"]) body{background-attachment:scroll}
+}
+
+/* File discussions live inside the existing viewer so comments retain file context. */
+.viewer-body-comments{overflow:auto!important;align-items:stretch!important;justify-content:flex-start!important;background:var(--surface,#f7f7f3)!important}
+.viewer-comments{width:min(760px,100%);margin:0 auto;padding:clamp(18px,3vw,34px);box-sizing:border-box;color:var(--ink,#252621)}
+.viewer-comments-list{display:grid;gap:12px;margin-bottom:18px}
+.viewer-comment{padding:14px 16px;border:1px solid color-mix(in srgb,currentColor 13%,transparent);border-radius:14px;background:var(--panel,#fff);box-shadow:0 4px 18px rgb(0 0 0/.04)}
+.viewer-comment header{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}.viewer-comment header time,.viewer-comment header small{font-size:.78rem;opacity:.62}
+.viewer-comment p{margin:9px 0 11px;line-height:1.55;overflow-wrap:anywhere}.viewer-comment footer{display:flex;gap:7px;justify-content:flex-end}.viewer-comment footer button{min-height:30px;padding:4px 9px;font-size:.82rem}
+.viewer-comment.is-deleted{box-shadow:none;opacity:.68}.viewer-comment.is-deleted p{font-style:italic}
+.viewer-comment-form{position:sticky;bottom:0;display:grid;gap:8px;padding:12px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:15px;background:color-mix(in srgb,var(--panel,#fff) 94%,transparent);backdrop-filter:blur(12px)}
+.oidc-login-choice{display:grid;gap:10px;margin-top:14px}
+.oidc-login-separator{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;text-align:center}
+.oidc-login-separator::before,.oidc-login-separator::after{content:"";height:1px;flex:1;background:var(--line)}
+.oidc-login-button{width:100%;background:transparent;border-color:color-mix(in srgb,var(--ink) 28%,var(--line));font-weight:800}
+#oidcAdminSummary{overflow-wrap:anywhere}
+.viewer-comment-form textarea{display:block;width:100%;min-height:88px;max-height:220px;resize:vertical;box-sizing:border-box}.viewer-comment-form>div{display:flex;align-items:center;justify-content:space-between;gap:10px}.viewer-comment-reply{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.viewer-comments-status,.viewer-comments-empty{text-align:center;padding:36px 12px}
+.account-avatar,.avatar-button{position:relative}.account-mention-badge{position:absolute;right:-4px;top:-5px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:10px;background:#d94635;color:#fff;font-size:10px;font-weight:800;line-height:1;box-sizing:border-box}
+.mention-inbox{display:grid;gap:10px;max-height:min(62vh,620px);overflow:auto}.mention-inbox article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px;border:1px solid color-mix(in srgb,currentColor 13%,transparent);border-radius:12px}.mention-inbox header{display:flex;gap:8px;align-items:baseline}.mention-inbox time,.mention-inbox small{font-size:.78rem;opacity:.65}.mention-inbox p{grid-column:1/-1;margin:2px 0;overflow-wrap:anywhere}.mention-inbox article>button{grid-column:2;grid-row:3;align-self:end}
+@media (max-width:600px){.viewer-comments{padding:12px}.viewer-comment{padding:12px}.viewer-comment-form{bottom:6px}}
+#desktopSyncCard .code-block{max-width:100%;overflow:auto;padding:12px;border:1px solid var(--line);background:var(--paper);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+#desktopSyncCard .button-row{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ==========================================================================
+   r146 UI refinement. Keeps the existing neo-brutalist language (paper base,
+   hard offset shadows, lime accent) and improves legibility, focus visibility,
+   touch targets and state feedback. Scoped away from the persona4 theme so it
+   cannot fight that theme's own layout.
+   ========================================================================== */
+html:not([data-custom-theme="persona4"]){
+  --shnas-hairline:color-mix(in srgb,var(--ink) 12%,transparent);
+}
+
+/* Focus is the load-bearing accessibility affordance here, and a lime ring on a
+   lime button was effectively invisible. Pair the ring with an ink halo so it
+   survives on every background. */
+html:not([data-custom-theme="persona4"]) button:focus-visible,
+html:not([data-custom-theme="persona4"]) input:focus-visible,
+html:not([data-custom-theme="persona4"]) select:focus-visible,
+html:not([data-custom-theme="persona4"]) textarea:focus-visible,
+html:not([data-custom-theme="persona4"]) a:focus-visible{
+  outline:3px solid var(--lime);
+  outline-offset:2px;
+  box-shadow:0 0 0 5px color-mix(in srgb,var(--ink) 55%,transparent);
+}
+html[data-theme="dark"]:not([data-custom-theme="persona4"]) button:focus-visible,
+html[data-theme="dark"]:not([data-custom-theme="persona4"]) input:focus-visible{
+  box-shadow:0 0 0 5px color-mix(in srgb,var(--paper) 70%,transparent);
+}
+
+/* Rows are the primary scan surface. A left accent on hover/focus reads faster
+   than a fill-only change and keeps text contrast intact. */
+html:not([data-custom-theme="persona4"]) .file-row{
+  position:relative;
+  transition:background .12s ease;
+}
+html:not([data-custom-theme="persona4"]) .file-row::before{
+  content:"";
+  position:absolute;
+  left:0;top:0;bottom:0;width:3px;
+  background:transparent;
+  transition:background .12s ease;
+}
+html:not([data-custom-theme="persona4"]) .file-row:hover::before,
+html:not([data-custom-theme="persona4"]) .file-row:focus-within::before{background:var(--lime)}
+html:not([data-custom-theme="persona4"]) .file-row:focus-within{background:color-mix(in srgb,var(--lime) 9%,transparent)}
+
+/* Selection previously relied on the checkbox glyph alone. */
+html:not([data-custom-theme="persona4"]) .file-row:has(input[type="checkbox"]:checked){
+  background:color-mix(in srgb,var(--lime) 14%,transparent);
+}
+html:not([data-custom-theme="persona4"]) .file-row:has(input[type="checkbox"]:checked)::before{background:var(--ink)}
+
+/* Sticky list header keeps column context during long scrolls. */
+html:not([data-custom-theme="persona4"]) .archive-head{
+  position:sticky;top:0;z-index:3;
+  background:color-mix(in srgb,var(--paper) 92%,transparent);
+  backdrop-filter:blur(10px);
+}
+
+/* Touch targets: 44px floor on coarse pointers. */
+@media (pointer:coarse){
+  html:not([data-custom-theme="persona4"]) button,
+  html:not([data-custom-theme="persona4"]) .icon-button{min-height:44px}
+  html:not([data-custom-theme="persona4"]) .icon-button{width:44px;height:44px}
+  html:not([data-custom-theme="persona4"]) .more.icon-button{width:40px;height:40px;min-height:40px}
+}
+
+/* Disabled controls should look unavailable, not merely unresponsive. */
+html:not([data-custom-theme="persona4"]) button:disabled,
+html:not([data-custom-theme="persona4"]) input:disabled,
+html:not([data-custom-theme="persona4"]) select:disabled{opacity:.5;cursor:not-allowed}
+html:not([data-custom-theme="persona4"]) button:disabled:hover{background:transparent;color:inherit}
+
+/* Async feedback. app.js already sets aria-busy on in-flight actions. */
+html:not([data-custom-theme="persona4"]) [aria-busy="true"]{cursor:progress}
+html:not([data-custom-theme="persona4"]) button[aria-busy="true"]::after{
+  content:"";width:12px;height:12px;margin-left:8px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
+  animation:shnas-spin .7s linear infinite;
+}
+@keyframes shnas-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){
+  html:not([data-custom-theme="persona4"]) button[aria-busy="true"]::after{animation:none}
+}
+
+/* Quota pressure should be visible without reading the number. */
+html:not([data-custom-theme="persona4"]) .meter{border:1px solid var(--shnas-hairline)}
+html:not([data-custom-theme="persona4"]) .meter i[data-level="warn"]{background:#e0a325}
+html:not([data-custom-theme="persona4"]) .meter i[data-level="critical"]{background:var(--danger)}
+
+/* Toasts stack and must clear the mobile tab bar. */
+html:not([data-custom-theme="persona4"]) #toast{display:grid;gap:8px;max-width:min(92vw,420px)}
+html:not([data-custom-theme="persona4"]) .toast{margin-top:0;overflow-wrap:anywhere}
+@media (max-width:768px){
+  html:not([data-custom-theme="persona4"]) #toast{right:12px;left:12px;bottom:calc(72px + env(safe-area-inset-bottom))}
+}
+
+/* Empty states carry the explanation; bound the measure for readability. */
+html:not([data-custom-theme="persona4"]) .empty{max-width:46ch;margin-inline:auto;color:var(--muted)}
+
+/* Long ids in admin/peer rows must break instead of overflowing. */
+html:not([data-custom-theme="persona4"]) .user,
+html:not([data-custom-theme="persona4"]) .user *{min-width:0;overflow-wrap:anywhere}
+
+/* Long forms scroll inside the dialog rather than the page behind it. */
+html:not([data-custom-theme="persona4"]) dialog{max-height:min(88dvh,900px);overflow:auto}
+html:not([data-custom-theme="persona4"]) dialog::backdrop{backdrop-filter:blur(2px)}
+
+/* The rail has many stops before content, so keyboard users need a skip link. */
+.skip-link{position:absolute;left:-9999px;top:0;z-index:60;background:var(--ink);color:var(--paper);padding:12px 18px;font-weight:800;text-decoration:none}
+.skip-link:focus{left:8px;top:8px}
+
+/* Print a listing as a document. */
+@media print{
+  .rail,.bottom,.head-actions,.toolbar,#toast,.inspector{display:none!important}
+  .app,main{display:block!important}
+  body{background:#fff;color:#000}
+  .file-row{break-inside:avoid}
+}
+
+/* Forced-colors mode defers to system colours. */
+@media (forced-colors:active){
+  html:not([data-custom-theme="persona4"]) button{border:1px solid ButtonBorder}
 }

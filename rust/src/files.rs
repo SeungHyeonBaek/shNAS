@@ -1,17 +1,59 @@
-use crate::{auth::{self, SessionUser}, catalog, config::Config, db, paths, perf};
+use crate::{auth::{self, SessionUser}, catalog, config::Config, db, paths, perf, sync_catalog};
 use anyhow::{bail, Context, Result};
 use axum::{http::{HeaderValue, StatusCode}, response::{IntoResponse, Response}};
 use once_cell::sync::Lazy;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, os::unix::fs::PermissionsExt, path::{Path, PathBuf}, sync::Mutex, time::{Duration, Instant, UNIX_EPOCH}};
+use std::{collections::HashMap, fs, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}, sync::Mutex, time::{Duration, Instant, UNIX_EPOCH}};
 
 const URL_QUOTE_SET:&AsciiSet=&NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 const DISPLAY_USAGE_CACHE_TTL:Duration=Duration::from_secs(2);
 static DISPLAY_QUOTA_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_RAW_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_LOGICAL_SCOPE_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
+
+/// How long an enforcement-path usage total may be reused before it is
+/// recomputed from the filesystem.
+///
+/// `quota_usage` walks the whole scope tree. Calling it on every write made the
+/// cost of a single small upload grow with the number of files the user already
+/// owns: a 64 KiB PUT into a home holding 10,000 files spent about 70 ms doing
+/// roughly 21,000 `newfstatat` calls before it could admit the write, even
+/// though the write itself needed one 2.8 ms fsync. Enforcement now reuses a
+/// recent total and applies the exact byte delta of each admitted write, and
+/// falls back to a full walk once the entry ages out so any drift (external
+/// SMB writes, worker activity, crashed reservations) is corrected.
+const ENFORCE_USAGE_TTL:Duration=Duration::from_secs(15);
+static ENFORCE_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
+
+/// Scope usage for quota enforcement, reusing a recent total when available.
+pub fn enforcement_quota_usage(root:&Path)->u64 {
+    let now=Instant::now();
+    if let Some((at,value))=ENFORCE_USAGE.lock().unwrap().get(root).copied(){
+        if now.duration_since(at)<ENFORCE_USAGE_TTL{perf::quota_usage_reused();return value}
+    }
+    let value=quota_usage(root);
+    perf::quota_usage_scanned();
+    let mut cache=ENFORCE_USAGE.lock().unwrap();
+    if cache.len()>512{cache.retain(|_,(at,_)|now.duration_since(*at)<ENFORCE_USAGE_TTL);}
+    cache.insert(root.to_path_buf(),(now,value));
+    value
+}
+
+/// Apply the byte delta of a completed write to the cached enforcement total.
+///
+/// Keeps the cached value aligned with the tree between full rescans. The entry
+/// timestamp is left untouched so the TTL still forces a periodic true scan.
+pub fn note_enforcement_usage_delta(root:&Path,delta:i64){
+    let mut cache=ENFORCE_USAGE.lock().unwrap();
+    if let Some(entry)=cache.get_mut(root){
+        entry.1=if delta>=0{entry.1.saturating_add(delta as u64)}else{entry.1.saturating_sub(delta.unsigned_abs())};
+    }
+}
+
+/// Drop any cached enforcement total for `root`, forcing the next check to walk.
+pub fn invalidate_enforcement_usage(root:&Path){ENFORCE_USAGE.lock().unwrap().remove(root);}
 
 pub fn usage(root:&Path)->u64 {
     let mut total=0u64;let walker=walkdir::WalkDir::new(root).follow_links(false).into_iter();
@@ -49,6 +91,10 @@ pub fn logical_scope_usage(root:&Path)->u64 {
 
 pub fn vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){quota_usage(&root)}else{0}}
 
+/// Vault bytes for quota enforcement, sharing the enforcement cache so a home
+/// write does not walk the vault tree on every request.
+pub fn enforcement_vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){enforcement_quota_usage(&root)}else{0}}
+
 fn cached_display_usage(cache:&Mutex<HashMap<PathBuf,(Instant,u64)>>,root:&Path,scan:fn(&Path)->u64)->u64{
     let now=Instant::now();
     if let Some((at,value))=cache.lock().unwrap().get(root).copied(){
@@ -64,6 +110,20 @@ fn cached_quota_usage(root:&Path)->u64{cached_display_usage(&DISPLAY_QUOTA_USAGE
 fn cached_usage(root:&Path)->u64{cached_display_usage(&DISPLAY_RAW_USAGE,root,usage)}
 fn cached_logical_scope_usage(root:&Path)->u64{cached_display_usage(&DISPLAY_LOGICAL_SCOPE_USAGE,root,logical_scope_usage)}
 fn cached_vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){cached_quota_usage(&root)}else{0}}
+
+/// Read size for application-streamed file responses.
+///
+/// `ReaderStream::new` defaults to an 8 KiB buffer, which turns a 256 MiB
+/// download into ~32k read syscalls plus the same number of stream chunks and
+/// body frames. Measured on this host, that capped a single large GET at about
+/// 118 MiB/s while the nginx `sendfile` offload reached about 3.2 GiB/s. A
+/// larger read keeps the streamed path within range of the offload path for
+/// deployments where the front end cannot open the data tree itself.
+///
+/// 512 KiB is deliberate: it is large enough to amortize syscall and framing
+/// overhead, and small enough that a few hundred concurrent transfers do not
+/// dominate resident memory.
+pub const STREAM_CHUNK_BYTES:usize=512*1024;
 
 pub fn mime_for(name:&str)->String {
     let suffix=Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -91,6 +151,7 @@ fn list_names(directory:&Path)->Result<(Vec<String>,usize)>{
 pub fn list_directory(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,cursor:&str,limit:usize,sort:&str,ascending:bool,paged:bool)->Result<Value>{
     let root=auth::scope_root(config,user,scope)?;fs::create_dir_all(&root).ok();let directory=paths::safe_path(&root,raw_path)?;let meta=fs::symlink_metadata(&directory)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("not-directory")};
     if paged{return catalog::list_page(config,&catalog::namespace(user,scope),&root,&directory,cursor,limit.clamp(50,500),sort,ascending)}
+    let legacy_limit=std::env::var("NAS_LIST_LEGACY_MAX_ENTRIES").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(2000).clamp(100,20_000);let mut visible=0usize;for child in fs::read_dir(&directory)?{let child=child?;if child.file_name().to_string_lossy().starts_with('.')||child.file_type()?.is_symlink(){continue}visible+=1;if visible>legacy_limit{bail!("pagination-required")}}
     let(names,_)=list_names(&directory)?;let rows=names.into_iter().filter_map(|n|item(&directory.join(n),&root).ok()).collect::<Vec<_>>();Ok(json!({"path":rel(&directory,&root)?,"items":rows}))
 }
 
@@ -108,12 +169,63 @@ pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str
     Ok((resolved,name))
 }
 
+/// X-Accel offload hands the path to the front end, which opens the file as its
+/// own worker user. When that user cannot read the file the front end answers
+/// 403 and the application never learns about it, so an unreadable target must
+/// fall back to streaming through the application instead of being offloaded.
+/// The check is a cheap in-process permission probe against the configured
+/// offload identity; no file is opened here.
+pub fn offload_viable(path:&Path,meta:&fs::Metadata)->bool{
+    offload_viable_for(path,meta,offload_identity().as_ref().map(|(uid,gids)|(*uid,gids.as_slice())))
+}
+
+/// Pure form of the offload probe: the caller supplies the front-end identity
+/// instead of the process environment. Tests drive this directly so they never
+/// mutate global state, which is what made the env-based variants race against
+/// each other under the parallel test runner.
+pub fn offload_viable_for(path:&Path,meta:&fs::Metadata,identity:Option<(u32,&[u32])>)->bool{
+    let Some((uid,gids))=identity else{return true};
+    if uid==0{return true}
+    if !readable_by(meta,uid,gids){return false}
+    let mut cursor=path.parent();
+    while let Some(dir)=cursor{
+        let Ok(dir_meta)=fs::symlink_metadata(dir)else{return false};
+        if !searchable_by(&dir_meta,uid,gids){return false}
+        if dir.parent()==Some(dir){break}
+        cursor=dir.parent();
+    }
+    true
+}
+
+/// Configured front-end identity as (uid, gids). None disables the probe so
+/// deployments that do not offload keep the previous behaviour exactly.
+fn offload_identity()->Option<(u32,Vec<u32>)>{
+    let raw=std::env::var("NAS_HTTP_OFFLOAD_UID").ok()?;
+    let raw=raw.trim();if raw.is_empty(){return None}
+    let uid=raw.parse::<u32>().ok()?;
+    let gids=std::env::var("NAS_HTTP_OFFLOAD_GIDS").unwrap_or_default()
+        .split(',').filter_map(|part|part.trim().parse::<u32>().ok()).collect();
+    Some((uid,gids))
+}
+
+fn readable_by(meta:&fs::Metadata,uid:u32,gids:&[u32])->bool{permitted(meta,uid,gids,0o400,0o040,0o004)}
+fn searchable_by(meta:&fs::Metadata,uid:u32,gids:&[u32])->bool{permitted(meta,uid,gids,0o100,0o010,0o001)}
+
+fn permitted(meta:&fs::Metadata,uid:u32,gids:&[u32],owner:u32,group:u32,other:u32)->bool{
+    let mode=meta.permissions().mode();
+    if meta.uid()==uid{return mode&owner!=0}
+    if gids.contains(&meta.gid()){return mode&group!=0}
+    mode&other!=0
+}
+
 pub fn accel_resolved_response(config:&Config,resolved:&Path,name:&str,download:bool)->Result<Response>{
     let canonical_root=fs::canonicalize(&config.root)?;let resolved=fs::canonicalize(resolved)?;
     if resolved!=canonical_root&&!resolved.starts_with(&canonical_root){bail!("path-outside-root")};
+    let meta=fs::symlink_metadata(&resolved)?;if meta.file_type().is_symlink()||!meta.is_file(){bail!("not-found")};
+    if !offload_viable(&resolved,&meta){bail!("offload-unreadable")};
     let relative=resolved.strip_prefix(&canonical_root)?;
     let rel=relative.components().map(|c|utf8_percent_encode(&c.as_os_str().to_string_lossy(),URL_QUOTE_SET).to_string()).collect::<Vec<_>>().join("/");
-    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();perf::x_accel();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
+    let disposition=if download{"attachment"}else{"inline"};let encoded=utf8_percent_encode(name,URL_QUOTE_SET).to_string();let etag=sync_catalog::metadata_etag(&meta);perf::x_accel();let mut response=StatusCode::OK.into_response();auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime_for(name))?);response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("etag",HeaderValue::from_str(&etag)?);response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);response.headers_mut().insert("x-accel-redirect",HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);Ok(response)
 }
 
 pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,download:bool)->Result<Response>{
@@ -121,12 +233,31 @@ pub fn accel_response(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,
 }
 
 pub fn capabilities_me(config:&Config,user:&SessionUser)->Result<Value>{
-    Ok(json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":cached_quota_usage(&config.root.join("homes").join(&user.id))+cached_vault_usage(config,&user.id),"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":["home","shared"],"capabilities":auth::capabilities(config)?}))
+    // A guest session is deliberately a shared-only principal. Returning
+    // `home` here made the client briefly render a private scope before the
+    // subsequent scope guard corrected it, and exposed an unnecessary
+    // capability to API consumers.
+    let resources=if user.guest{json!(["shared"])}else{json!(["home","shared"])};
+    Ok(json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":cached_quota_usage(&config.root.join("homes").join(&user.id))+cached_vault_usage(config,&user.id),"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":resources,"capabilities":auth::capabilities(config)?}))
 }
 
 pub fn total_usage_with_connection(config:&Config,conn:&Connection)->Result<u64>{
     let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations",[],|r|r.get(0))?;
     Ok(quota_usage(&config.root).saturating_add(reserved.max(0) as u64))
+}
+
+/// Appliance-wide usage for admission checks, reusing a recent total.
+///
+/// `total_usage_with_connection` walks every home under the appliance root. The
+/// default appliance cap is non-zero, so the reserving quota path ran that walk
+/// on every write: a 64 KiB PUT cost about 41 ms on a 12.7k-file tree and grew
+/// with the number of stored files. Enforcement only needs a total that is
+/// fresh within the TTL window the per-scope cache already accepts, and
+/// completed writes fold their own delta in, so the cached total stays aligned
+/// between rescans.
+pub fn enforcement_total_usage_with_connection(config:&Config,conn:&Connection)->Result<u64>{
+    let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations",[],|r|r.get(0))?;
+    Ok(enforcement_quota_usage(&config.root).saturating_add(reserved.max(0) as u64))
 }
 
 pub fn total_usage(config:&Config)->Result<u64>{
@@ -212,6 +343,66 @@ pub fn ensure_cooperative_mode(path:&Path,is_dir:bool)->Result<()> {let mode=if 
 mod tests{
     use super::*;
 
+    #[test]
+    fn enforcement_usage_reuses_total_then_rescans_after_ttl(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path();
+        fs::write(root.join("a.bin"),vec![0u8;1000]).unwrap();
+        assert_eq!(enforcement_quota_usage(root),1000);
+        // A write that bypasses the commit hook is invisible until the entry ages
+        // out, which is the tradeoff the TTL bounds.
+        fs::write(root.join("b.bin"),vec![0u8;500]).unwrap();
+        assert_eq!(enforcement_quota_usage(root),1000,"cached total is reused inside the TTL");
+        // Committed writes report their delta, so enforcement stays aligned.
+        note_enforcement_usage_delta(root,500);
+        assert_eq!(enforcement_quota_usage(root),1500);
+        // Explicit invalidation forces a true walk.
+        invalidate_enforcement_usage(root);
+        assert_eq!(enforcement_quota_usage(root),1500);
+        assert_eq!(quota_usage(root),1500,"cache must agree with a full scan");
+    }
+
+    #[test]
+    fn appliance_enforcement_total_reuses_cache_and_counts_reservations(){
+        let temp=tempfile::tempdir().unwrap();
+        let config=Config::test(temp.path());
+        db::initialize(&config).unwrap();
+        let home=config.root.join("homes").join("u1");
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("a.bin"),vec![0u8;4000]).unwrap();
+        invalidate_enforcement_usage(&config.root);
+        let conn=db::open(&config.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('u1','u1','user','x',0,'active',1)",[]).unwrap();
+        let first=enforcement_total_usage_with_connection(&config,&conn).unwrap();
+        assert!(first>=4000,"the first call walks the appliance tree");
+        // A write that skips the commit hook stays invisible until the TTL
+        // expires. That is the same bound the per-scope cache accepts, and it is
+        // why admission no longer pays a full appliance walk per write.
+        fs::write(home.join("b.bin"),vec![0u8;7000]).unwrap();
+        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first,"cached appliance total is reused inside the TTL");
+        // Committed writes fold their delta in, so enforcement tracks the tree.
+        note_enforcement_usage_delta(&config.root,7000);
+        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first+7000);
+        // Outstanding reservations still count on top of the cached total, so an
+        // in-flight upload cannot be admitted twice against the appliance cap.
+        conn.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES('r1','u1','home',9000,1,0)",[]).unwrap();
+        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first+7000+9000,"reservations are added to the cached total");
+        invalidate_enforcement_usage(&config.root);
+        let rescanned=enforcement_total_usage_with_connection(&config,&conn).unwrap();
+        assert_eq!(rescanned,quota_usage(&config.root)+9000,"a rescan agrees with a full walk plus reservations");
+    }
+
+    #[test]
+    fn enforcement_usage_delta_cannot_underflow(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path();
+        fs::write(root.join("a.bin"),vec![0u8;10]).unwrap();
+        assert_eq!(enforcement_quota_usage(root),10);
+        note_enforcement_usage_delta(root,-1_000_000);
+        assert_eq!(enforcement_quota_usage(root),0,"an oversized negative delta saturates at zero");
+        invalidate_enforcement_usage(root);
+    }
+
     fn list_kind(name:&str)->u8{match Path::new(name).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){"jpg"|"jpeg"|"png"|"gif"|"webp"=>1,"txt"|"md"|"log"|"csv"|"json"=>5,_=>8}}
     fn list_names_ordered(directory:&Path)->Result<(Vec<String>,usize)>{let mut entries=Vec::new();let mut folders=0;for entry in fs::read_dir(directory)?{let entry=entry?;let name=entry.file_name().to_string_lossy().into_owned();if name.starts_with('.')||entry.file_type()?.is_symlink(){continue};let dir=entry.file_type()?.is_dir();if dir{folders+=1};entries.push((!dir,if dir{0}else{list_kind(&name)},name.to_lowercase(),name));}entries.sort();Ok((entries.into_iter().map(|(_,_,_,name)|name).collect(),folders))}
 
@@ -252,4 +443,103 @@ mod tests{
         let nested=temp.path().join("folder/.uploads");fs::create_dir_all(&nested).unwrap();fs::write(nested.join("user.bin"),b"12345").unwrap();
         assert_eq!(logical_scope_usage(temp.path()),12,"3 visible + 4 dotfile + 5 nested user payload bytes");
     }
+
+    /// Front-end identity used by the pure probe tests. 65534 is nobody on the
+    /// deployment image, and the test process never runs as that user, so an
+    /// owner-only file is genuinely unreadable for it.
+    const FRONT_END:(u32,&[u32])=(65534,&[65534]);
+
+    #[test]
+    fn offload_is_viable_when_no_front_end_identity_is_configured(){
+        let temp=tempfile::tempdir().unwrap();
+        let file=temp.path().join("payload.bin");
+        fs::write(&file,b"bytes").unwrap();
+        fs::set_permissions(&file,fs::Permissions::from_mode(0o600)).unwrap();
+        let meta=fs::symlink_metadata(&file).unwrap();
+        assert!(offload_viable_for(&file,&meta,None),"unconfigured probe must not change behaviour");
+    }
+
+    #[test]
+    fn offload_is_refused_when_front_end_user_cannot_read_the_file(){
+        let temp=tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(),fs::Permissions::from_mode(0o755)).unwrap();
+        let file=temp.path().join("private.bin");
+        fs::write(&file,b"bytes").unwrap();
+        fs::set_permissions(&file,fs::Permissions::from_mode(0o600)).unwrap();
+        let meta=fs::symlink_metadata(&file).unwrap();
+        assert!(!offload_viable_for(&file,&meta,Some(FRONT_END)),"owner-only file is unreadable by the front end");
+    }
+
+    #[test]
+    fn offload_is_allowed_for_world_readable_files(){
+        let temp=tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(),fs::Permissions::from_mode(0o755)).unwrap();
+        let file=temp.path().join("public.bin");
+        fs::write(&file,b"bytes").unwrap();
+        fs::set_permissions(&file,fs::Permissions::from_mode(0o644)).unwrap();
+        let meta=fs::symlink_metadata(&file).unwrap();
+        assert!(offload_viable_for(&file,&meta,Some(FRONT_END)),"world-readable file is offloadable");
+    }
+
+    #[test]
+    fn offload_is_refused_when_a_parent_directory_blocks_traversal(){
+        let temp=tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(),fs::Permissions::from_mode(0o755)).unwrap();
+        let closed=temp.path().join("closed");
+        fs::create_dir(&closed).unwrap();
+        let file=closed.join("public.bin");
+        fs::write(&file,b"bytes").unwrap();
+        fs::set_permissions(&file,fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&closed,fs::Permissions::from_mode(0o700)).unwrap();
+        let meta=fs::symlink_metadata(&file).unwrap();
+        let refused=!offload_viable_for(&file,&meta,Some(FRONT_END));
+        fs::set_permissions(&closed,fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(refused,"a 0700 ancestor blocks the front end even for a readable file");
+    }
+
+    #[test]
+    fn offload_probe_trusts_a_root_front_end(){
+        let temp=tempfile::tempdir().unwrap();
+        let file=temp.path().join("private.bin");
+        fs::write(&file,b"bytes").unwrap();
+        fs::set_permissions(&file,fs::Permissions::from_mode(0o600)).unwrap();
+        let meta=fs::symlink_metadata(&file).unwrap();
+        assert!(offload_viable_for(&file,&meta,Some((0,&[0]))),"root front end can read any path");
+    }
+
+    /// The env-reading wrapper must agree with the pure probe. This is the one
+    /// place that touches the process environment, and it is serialised behind
+    /// a mutex shared with any other env-sensitive test in this module.
+    #[test]
+    fn the_environment_wrapper_matches_the_pure_probe(){
+        let _serial=ENV_LOCK.lock().unwrap_or_else(|poisoned|poisoned.into_inner());
+        let previous_uid=std::env::var("NAS_HTTP_OFFLOAD_UID").ok();
+        let previous_gids=std::env::var("NAS_HTTP_OFFLOAD_GIDS").ok();
+        unsafe{
+            std::env::set_var("NAS_HTTP_OFFLOAD_UID","65534");
+            std::env::set_var("NAS_HTTP_OFFLOAD_GIDS","65534");
+        }
+        let temp=tempfile::tempdir().unwrap();
+        fs::set_permissions(temp.path(),fs::Permissions::from_mode(0o755)).unwrap();
+        let private=temp.path().join("private.bin");
+        fs::write(&private,b"bytes").unwrap();
+        fs::set_permissions(&private,fs::Permissions::from_mode(0o600)).unwrap();
+        let public=temp.path().join("public.bin");
+        fs::write(&public,b"bytes").unwrap();
+        fs::set_permissions(&public,fs::Permissions::from_mode(0o644)).unwrap();
+        let private_meta=fs::symlink_metadata(&private).unwrap();
+        let public_meta=fs::symlink_metadata(&public).unwrap();
+        let refused=offload_viable(&private,&private_meta);
+        let allowed=offload_viable(&public,&public_meta);
+        unsafe{
+            match previous_uid{Some(value)=>std::env::set_var("NAS_HTTP_OFFLOAD_UID",value),None=>std::env::remove_var("NAS_HTTP_OFFLOAD_UID")}
+            match previous_gids{Some(value)=>std::env::set_var("NAS_HTTP_OFFLOAD_GIDS",value),None=>std::env::remove_var("NAS_HTTP_OFFLOAD_GIDS")}
+        }
+        assert!(!refused,"wrapper must refuse the owner-only file");
+        assert!(allowed,"wrapper must allow the world-readable file");
+    }
+
+    /// Serialises the few tests that must read or write the real process
+    /// environment, since std::env is global to the whole test binary.
+    static ENV_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 }

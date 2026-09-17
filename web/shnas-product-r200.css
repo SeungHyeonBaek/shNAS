@@ -1,0 +1,78 @@
+/* shNAS r200 product pass: compact controls, predictable viewer sizing and a
+   calm mobile/guest surface.  The existing theme variables remain the source
+   of truth so dark mode and custom themes inherit the same contrast. */
+
+/* Guest mode is a single-purpose Shared archive.  Keep uploads and refresh,
+   remove personal navigation and exploratory views. */
+body.guest-session [data-page]:not([data-page="files"]),
+body.guest-session #scope-home,
+body.guest-session #showDashboard,
+body.guest-session #showRecent,
+body.guest-session #showFavorites,
+body.guest-session #showDuplicates,
+body.guest-session #capacityToggle,
+body.guest-session #galleryToggle,
+body.guest-session #viewToggle,
+body.guest-session #toolsMenu,
+body.guest-session #newFolder,
+body.guest-session #emptyNewFolderAction,
+body.guest-session #searchPanel,
+html body.guest-session .head-actions .search.files-only,
+body.guest-session .p4-search-shell,
+body.guest-session #p4ConsoleView,
+body.guest-session .density{display:none!important}
+body.guest-session .scope-tabs{margin-bottom:18px}
+body.guest-session .scope-tabs #scope-shared{display:inline-flex;min-width:148px;justify-content:center}
+body.guest-session .rail nav{gap:4px}
+body.guest-session .rail nav [data-page="files"]{background:var(--ink);color:var(--paper)}
+body.guest-session .bottom [data-page="files"]{color:var(--ink);font-weight:850}
+
+/* File toolbar: no oversized empty upload tile; all controls share one
+   44px rhythm and remain horizontally scrollable on narrow screens. */
+#filesPage .toolbar>div:last-child{display:flex;align-items:center;gap:7px;min-width:0}
+#filesPage .toolbar>div:last-child>.icon-button,
+#filesPage .toolbar>div:last-child>.upload{width:42px;height:42px;min-height:42px;padding:0;display:grid;place-items:center}
+#filesPage .toolbar>div:last-child>.icon-button svg,
+#filesPage .toolbar>div:last-child>.upload svg{width:18px;height:18px;flex:none}
+#filesPage .toolbar>div:last-child>.upload{border:1px solid var(--line);background:var(--panel)}
+#filesPage .toolbar>div:last-child>.upload.lime{background:var(--lime);border-color:var(--lime)}
+#filesPage .toolbar>div:last-child>.upload:hover{background:var(--ink);color:var(--paper)}
+#filesPage .toolbar>div:last-child>.upload.lime:hover{background:#b8e41e;color:#1d2408}
+#filesPage .toolbar>div:last-child>.upload input{display:none}
+
+/* Secure/media viewer: the stage owns the available height and media keeps its
+   intrinsic ratio. This prevents portrait documents and landscape videos from
+   being stretched or clipped. */
+.viewer-shell{min-height:min(86dvh,860px);max-height:calc(100dvh - 32px)}
+.viewer-body{min-height:0;overflow:hidden}
+.viewer-media-stage{min-width:0;min-height:0;width:100%;height:100%;display:grid;place-items:center;background:#11130f;overflow:hidden}
+.viewer-media-stage .viewer-image{width:auto!important;height:auto!important;max-width:100%;max-height:100%;object-fit:contain}
+.viewer-media-stage.viewer-player-stage{aspect-ratio:auto}
+.viewer-media-stage.viewer-player-stage>.sp-player{min-height:0}
+.hwp-preview-frame{display:block;width:100%;height:100%;min-height:0;border:0;background:#fff}
+.hwp-preview-page{width:100%;height:100dvh;min-height:0;overflow:hidden}
+
+/* Calendar and contacts use the same card language without forcing the user
+   to scan a dense table. */
+#calendarPage .calendar-day-panel,#calendarPage .calendar-shell,
+#contactsPage .contact-card{border-radius:10px;box-shadow:0 8px 20px color-mix(in srgb,var(--ink) 10%,transparent)}
+#calendarPage .calendar-commandbar{border-radius:10px;box-shadow:none}
+#calendarPage .calendar-day{min-height:122px}
+#calendarPage .calendar-event{border-radius:5px}
+#contactsPage .contact-card{border-color:color-mix(in srgb,var(--ink) 22%,var(--line));}
+#calendarPage[aria-busy="true"],#contactsPage[aria-busy="true"]{cursor:progress}
+#calendarPage[aria-busy="true"] .calendar-shell,#contactsPage[aria-busy="true"] .contact-grid{opacity:.72}
+
+@media (max-width:768px){
+ #filesPage .toolbar>div:last-child{overflow-x:auto;overflow-y:hidden;justify-content:flex-end;padding:2px 1px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+ #filesPage .toolbar>div:last-child::-webkit-scrollbar{display:none}
+ #filesPage .toolbar>div:last-child>.icon-button,
+ #filesPage .toolbar>div:last-child>.upload{width:44px;height:44px;min-height:44px}
+ .viewer-shell{min-height:calc(100dvh - 24px);max-height:none}
+ .viewer-media-stage{min-height:42dvh}
+ #calendarPage .calendar-day{min-height:58px}
+ #calendarPage .calendar-day-panel,#calendarPage .calendar-shell,#contactsPage .contact-card{border-radius:8px;box-shadow:0 5px 14px color-mix(in srgb,var(--ink) 9%,transparent)}
+}
+@media (prefers-reduced-motion:reduce){
+ .viewer-media-stage,.calendar-day,.contact-card{transition:none!important}
+}

@@ -1,18 +1,30 @@
 mod config;
 mod db;
 mod http_clients;
+mod smtp;
+mod webpush;
 mod content_identity;
 mod catalog;
+mod fulltext;
+mod catalog_watcher;
 mod storage_backend;
 mod perf;
+mod buffer_pool;
 mod scheduler;
+mod jobs;
 mod security;
 mod auth;
+mod oidc;
+mod ldap;
 mod passkeys;
 mod files;
 mod mutations;
 mod uploads;
 mod shares;
+mod comments;
+mod pimdav;
+mod google_calendar;
+mod federation;
 mod control;
 mod vault;
 mod snapshots;
@@ -21,17 +33,23 @@ mod maintenance;
 mod lifecycle;
 mod resource_limits;
 mod storage_health;
+mod storage_pools;
 mod media;
 mod documents;
 mod editors;
 mod pdf_tools;
 mod paths;
 mod server;
+mod webdav_propfind_cache;
 mod webdav;
 mod workers;
 mod sync_client;
 mod sync_catalog;
+mod sync_enrollment;
+mod sync_tokens;
 mod docrender;
+mod apps;
+mod antivirus;
 
 use anyhow::{bail, Result};
 
@@ -41,6 +59,10 @@ async fn main() -> Result<()> {
     match args.next().as_deref().unwrap_or("server") {
         "server" => server::run().await,
         "webdav" => webdav::run().await,
+        // Generate a VAPID key pair for web push. Without this an operator has
+        // no way to produce NAS_VAPID_PRIVATE_KEY, and the private half must never
+        // leave the machine, so it is printed here rather than fetched.
+        "push-keygen" => webpush::keygen(),
         "notification-worker" => workers::run_notification().await,
         "notification-worker-once" => workers::run_notification_once().await,
         "archive-dedup-worker" => workers::run_archive_dedup().await,
@@ -77,10 +99,34 @@ async fn main() -> Result<()> {
             Ok(())
         },
         "storage-health" => {
-            let config=config::Config::load()?;
-            db::ensure_current_schema(&config)?;
-            println!("{}",serde_json::to_string_pretty(&control::disk_snapshot(&config)?)?);
+            let config=config::Config::load()?;db::ensure_current_schema(&config)?;println!("{}",serde_json::to_string_pretty(&control::disk_snapshot(&config)?)?);Ok(())
+        },
+        // A purged owner leaves rows that no owner-scoped endpoint can reach, and the web
+        // surface needs an admin session that may not be available during recovery. A
+        // commercial appliance offers an offline consistency check for exactly this, so
+        // the same repair is reachable from the console. Default is `check`: reporting is
+        // safe, changing data is opt-in.
+        "integrity" => {
+            let config=config::Config::load()?;db::ensure_current_schema(&config)?;
+            let report=match args.next().as_deref().unwrap_or("check"){
+                "check" => control::repair_referential_orphans_report(&config,true)?,
+                "repair" => control::repair_referential_orphans_report(&config,false)?,
+                _ => bail!("invalid-integrity-command"),
+            };
+            println!("{}",serde_json::to_string_pretty(&report)?);
             Ok(())
+        },
+        "storage-backend" => {
+            let config=config::Config::load()?;db::ensure_current_schema(&config)?;let action=args.next().unwrap_or_else(||"inspect".into());let raw=args.next().unwrap_or_else(||config.root.to_string_lossy().into_owned());let path=std::path::PathBuf::from(raw);
+            match action.as_str(){
+                "inspect"=>println!("{}",serde_json::to_string_pretty(&storage_backend::info(&path)?)?),
+                "plan-snapshot"=>{let name=args.next().ok_or_else(||anyhow::anyhow!("snapshot-name-required"))?;println!("{}",serde_json::to_string_pretty(&storage_backend::plan(&path,"snapshot",Some(&name),None)?)?)},
+                "plan-scrub"=>println!("{}",serde_json::to_string_pretty(&storage_backend::plan(&path,"scrub",None,None)?)?),
+                "plan-quota"=>{let bytes=args.next().ok_or_else(||anyhow::anyhow!("quota-bytes-required"))?.parse::<u64>()?;println!("{}",serde_json::to_string_pretty(&storage_backend::plan(&path,"quota",None,Some(bytes))?)?)},
+                "execute-snapshot"=>{let name=args.next().ok_or_else(||anyhow::anyhow!("snapshot-name-required"))?;let plan=storage_backend::plan(&path,"snapshot",Some(&name),None)?;println!("{}",serde_json::to_string_pretty(&storage_backend::execute_privileged(&plan)?)?)},
+                "execute-scrub"=>{let plan=storage_backend::plan(&path,"scrub",None,None)?;println!("{}",serde_json::to_string_pretty(&storage_backend::execute_privileged(&plan)?)?)},
+                _=>bail!("invalid-storage-backend-command"),
+            };Ok(())
         },
         "snapshot-reconcile" => {
             let config=config::Config::load()?;

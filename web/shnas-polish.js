@@ -8,6 +8,18 @@
   root.dataset.polish = 'r113-design6';
   root.dataset.platform = window.ShNASAndroid ? 'android-app' : (standalone.matches ? 'pwa' : 'web');
 
+  // Inside the Android shell the WebView keeps its own HTTP cache, so a web-only
+  // release can otherwise keep serving the previous bundle until the APK changes.
+  // Telling the shell which bundle is live lets it purge and reload once.
+  if (window.ShNASAndroid && typeof window.ShNASAndroid.reportAssetVersion === 'function') {
+    const sheet = document.querySelector('link[rel="stylesheet"][href*="/assets/app.css?v="]');
+    const href = sheet ? sheet.getAttribute('href') || '' : '';
+    const stamp = href.includes('?v=') ? href.split('?v=')[1].split('&')[0] : '';
+    if (stamp) {
+      try { window.ShNASAndroid.reportAssetVersion(stamp); } catch (error) { /* older shells lack the bridge */ }
+    }
+  }
+
   const syncActivePage = () => {
     const filesPage = document.querySelector('#filesPage');
     body.classList.toggle('polish-files-active', !!filesPage && !filesPage.classList.contains('hidden'));
@@ -32,7 +44,7 @@
   });
   syncVisualViewport();
 
-  const isDefaultTheme = () => !['persona4', 'dragonball'].includes(root.dataset.customTheme || '');
+  const isDefaultTheme = () => (root.dataset.customTheme || '') !== 'persona4';
   const isTypingTarget = target => !!target?.closest?.('input, textarea, select, [contenteditable="true"], [role="textbox"]');
 
   function syncSearchShortcutHint() {
@@ -122,6 +134,33 @@
     new MutationObserver(syncInspector).observe(inspector, {attributes: true, attributeFilter: ['class']});
     syncInspector();
   }
+
+  // A WebView can restore a page after it was backgrounded while a drawer or
+  // viewer was open.  In that case the DOM may already be hidden while the
+  // body lock class survives, leaving the file list apparently untouchable.
+  // Keep the intentional modal locks, but remove only locks whose surface is
+  // no longer visible.  This also covers browser back/forward cache restores.
+  const repairScrollLock = () => {
+    const viewer = document.querySelector('#viewer');
+    const viewerVisible = !!viewer && !viewer.classList.contains('hidden');
+    if (!viewerVisible) body.classList.remove('viewer-open', 'viewer-maximised');
+
+    const rail = document.querySelector('#rail');
+    const scrim = document.querySelector('#scrim');
+    const drawerVisible = !!rail?.classList.contains('open') || !!scrim?.classList.contains('open');
+    if (!drawerVisible) body.classList.remove('drawer-open');
+  };
+  const lockSurfaces = [
+    document.querySelector('#viewer'),
+    document.querySelector('#rail'),
+    document.querySelector('#scrim')
+  ].filter(Boolean);
+  const lockObserver = lockSurfaces.length ? new MutationObserver(repairScrollLock) : null;
+  lockSurfaces.forEach(node => lockObserver?.observe(node, {attributes: true, attributeFilter: ['class', 'hidden']}));
+  window.addEventListener('pageshow', repairScrollLock, {passive: true});
+  window.addEventListener('focus', repairScrollLock, {passive: true});
+  document.addEventListener('visibilitychange', repairScrollLock, {passive: true});
+  repairScrollLock();
 
   const settingsGrid = document.querySelector('#settingsPage > .settings-grid');
   if (settingsGrid) {

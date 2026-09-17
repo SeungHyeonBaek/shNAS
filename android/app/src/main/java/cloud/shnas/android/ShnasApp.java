@@ -5,7 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.os.Build;
 
-public final class ShnasApp extends Application {
+import androidx.annotation.NonNull;
+import androidx.work.Configuration;
+
+public final class ShnasApp extends Application implements Configuration.Provider {
     public static final String UPLOAD_CHANNEL_ID = "shnas_uploads";
     private SecureStore secureStore;
     private SessionStore sessionStore;
@@ -33,6 +36,12 @@ public final class ShnasApp extends Application {
     public SessionStore session() { return sessionStore; }
     public ApiClient api() { return apiClient; }
     public UploadDb uploads() { return uploadDb; }
+
+    @NonNull
+    @Override public Configuration getWorkManagerConfiguration() {
+        // Keep WorkManager away from the dedicated user-initiated upload job ID.
+        return new Configuration.Builder().setJobSchedulerJobIdRange(10_000,19_999).build();
+    }
 
     public static ShnasApp from(android.content.Context context) {
         return (ShnasApp) context.getApplicationContext();

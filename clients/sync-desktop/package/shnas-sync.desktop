@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=shNAS Sync
+Comment=Secure native desktop synchronization for shNAS
+Exec={{exec}} {{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=Utility;Network;FileTransfer;
+StartupNotify=true

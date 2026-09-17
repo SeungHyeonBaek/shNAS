@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/crabnebula-dev/cargo-packager/master/schema.json",
+  "name": "shnas-sync-desktop",
+  "productName": "shNAS Sync",
+  "version": "1.0.0",
+  "identifier": "io.shnas.sync",
+  "publisher": "shNAS",
+  "authors": [
+    "shNAS Project <maintainers@shnas.invalid>"
+  ],
+  "description": "Secure native desktop synchronization for shNAS",
+  "category": "Utility",
+  "binariesDir": "../../dist/sync-client/bin",
+  "outDir": "../../dist/sync-client/packages",
+  "binaries": [
+    {
+      "path": "shnas-sync-desktop",
+      "main": true
+    },
+    {
+      "path": "shnas-sync",
+      "main": false
+    }
+  ],
+  "icons": [
+    "../../web/icon-32.png",
+    "../../web/icon-192.png",
+    "../../web/icon-512.png"
+  ],
+  "deb": {
+    "packageName": "shnas-sync",
+    "desktopTemplate": "package/shnas-sync.desktop",
+    "depends": [
+      "libgtk-3-0",
+      "libxdo3",
+      "libxkbcommon0",
+      "libxkbcommon-x11-0",
+      "libayatana-appindicator3-1 | libappindicator3-1"
+    ]
+  }
+}
