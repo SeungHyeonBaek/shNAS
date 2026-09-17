@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='ui-fixture-',dir=a.output) as tmp:
    for name in ['작업 문서','사진','공유 준비']:(home/name).mkdir()
    for name in ['프로젝트 계획.txt','회의 메모.md','읽어주세요.txt','긴 이름의 파일을 읽을 수 있는지 확인하는 화면 검증 2026.txt']:(home/name).write_text('shNAS 화면 확인을 위한 임시 예제입니다.\n',encoding='utf8')
    for i in range(8):(home/'작업 문서'/f'문서-{i+1:02}.txt').write_text('synthetic content '+str(i))
-   result=subprocess.run(['node',str(a.web.resolve().parent/'scripts/r205_browser.js'),f'http://127.0.0.1:{port}',str(a.output.resolve()),a.label],timeout=160)
+   result=subprocess.run(['node',str(Path(__file__).with_name('r205_browser.js')),f'http://127.0.0.1:{port}',str(a.output.resolve()),a.label],timeout=160)
    if result.returncode:raise RuntimeError('browser checks failed')
   finally:
    server.terminate()

@@ -34,9 +34,16 @@ jobs:
         run: |
           python3 scripts/precompress_assets.py web --manifest public-assets.json
       - name: Run HTTP behavior against a disposable server
-        run: python3 scripts/r203_http_regression.py --binary rust/target/debug/shnas --web web
+        run: python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web web
       - name: Parse web assets and run UI contract checks
         run: |
           node --check web/app.js
           node --check web/sw.js
           node scripts/r201_vault_gallery_shared_test.js
+      - name: Verify vault and administrator UI race boundaries
+        run: |
+          node scripts/r203_operations_ui_test.js
+          node scripts/r205_operations_regression.js
+          node scripts/r205_vault_regression.js
+      - name: Gate uploads on preserved destinations and session isolation
+        run: node scripts/r205_upload_intent_test.js
