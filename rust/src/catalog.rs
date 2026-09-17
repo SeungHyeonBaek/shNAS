@@ -230,13 +230,33 @@ pub fn ensure_scope_fresh(config: &Config, namespace: &str, _root: &Path) -> Res
     Ok(())
 }
 
-pub fn search_paths(config: &Config, namespace: &str, root: &Path, query: &str, limit: usize) -> Result<Vec<String>> {
-    ensure_scope_fresh(config, namespace, root)?;
-    let q=query.to_lowercase();let query_terms=q.split(|c:char|!c.is_alphanumeric()).filter(|v|v.chars().count()>=2).collect::<Vec<_>>();let conn=db::open_readonly(&config.db)?;
-    if !query_terms.is_empty(){let mut intersection:Option<std::collections::BTreeSet<String>>=None;for term in query_terms{let mut statement=conn.prepare("SELECT t.path FROM catalog_terms t JOIN file_catalog f ON f.namespace=t.namespace AND f.path=t.path WHERE t.namespace=? AND t.token=? AND f.deleted=0 AND f.directory=0 ORDER BY t.path LIMIT ?")?;let found=statement.query_map(params![namespace,term,i64::try_from(limit.max(1024))?],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;intersection=Some(match intersection{None=>found,Some(current)=>current.intersection(&found).cloned().collect()});if intersection.as_ref().is_some_and(|v|v.is_empty()){break}}
-        let indexed=intersection.unwrap_or_default().into_iter().take(limit).collect::<Vec<_>>();if !indexed.is_empty(){return Ok(indexed)}
+/// Intersect terms in SQLite before applying the result limit. Truncating each
+/// posting list first can silently lose a valid match beyond a common prefix.
+pub fn search_paths(config:&Config,namespace:&str,root:&Path,query:&str,limit:usize)->Result<Vec<String>> {
+    if limit==0{return Ok(Vec::new())}
+    if query.len()>4096{bail!("invalid-search-query")}
+    ensure_scope_fresh(config,namespace,root)?;
+    let q=query.to_lowercase();
+    let terms=q.split(|c:char|!c.is_alphanumeric())
+        .filter(|v|v.chars().count()>=2).collect::<std::collections::BTreeSet<_>>()
+        .into_iter().collect::<Vec<_>>();
+    if terms.len()>32{bail!("invalid-search-query")}
+    let conn=db::open_readonly(&config.db)?;
+    if !terms.is_empty(){
+        let mut sql=String::from("SELECT t.path FROM catalog_terms t JOIN file_catalog f ON f.namespace=t.namespace AND f.path=t.path WHERE t.namespace=? AND t.token=? AND f.deleted=0 AND f.directory=0");
+        let mut values:Vec<rusqlite::types::Value>=vec![namespace.to_owned().into(),terms[0].to_owned().into()];
+        for term in terms.iter().skip(1){
+            sql.push_str(" AND EXISTS(SELECT 1 FROM catalog_terms x WHERE x.namespace=t.namespace AND x.path=t.path AND x.token=?)");
+            values.push((*term).to_owned().into());
+        }
+        sql.push_str(" ORDER BY t.path LIMIT ?");values.push(i64::try_from(limit)?.into());
+        let result=conn.prepare_cached(&sql)?.query_map(rusqlite::params_from_iter(values.iter()),|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        if !result.is_empty(){return Ok(result)}
     }
-    let pattern=format!("%{}%",q.replace('%',"\\%").replace('_',"\\_"));let mut statement=conn.prepare("SELECT path FROM file_catalog WHERE namespace=? AND deleted=0 AND directory=0 AND (?='' OR name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\') ORDER BY name_fold,path LIMIT ?")?;
+    // Escape the escape character first, otherwise literal backslashes can turn
+    // percent/underscore escaping into a different search expression.
+    let pattern=format!("%{}%",q.replace('\\',"\\\\").replace('%',"\\%").replace('_',"\\_"));
+    let mut statement=conn.prepare_cached("SELECT path FROM file_catalog WHERE namespace=? AND deleted=0 AND directory=0 AND (?='' OR name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\') ORDER BY name_fold,path LIMIT ?")?;
     Ok(statement.query_map(params![namespace,q,pattern,pattern,pattern,i64::try_from(limit)?],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -540,5 +560,34 @@ mod performance_regression_tests {
             let mut statement=conn.prepare(&sql).unwrap();let plan=statement.query_map([],|r|r.get::<_,String>(3)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap().join(" ");
             assert!(!plan.contains("TEMP B-TREE"),"{col}: {plan}");assert!(plan.contains("file_catalog_seek_"),"{plan}");
         }
+    }
+}
+
+#[cfg(test)]
+mod search_quality_tests {
+    use super::*;
+    fn row(name:&str,body:&str)->Entry{Entry{path:name.into(),parent:".".into(),name:name.into(),name_fold:name.to_lowercase(),directory:false,size:1,modified_ns:1,ctime_ns:1,device:1,inode:1,mime:"text/plain".into(),search_text:body.into()}}
+    #[test]
+    fn common_term_prefix_does_not_truncate_intersection(){
+        let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
+        let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
+        for n in 0..1200{upsert(&tx,"qa-search",&row(&format!("a{n:04}.txt"),"alpha common"),1).unwrap();}
+        upsert(&tx,"qa-search",&row("zz-target.txt","alpha separated beta"),1).unwrap();
+        upsert(&tx,"other-scope",&row("private.txt","alpha separated beta"),1).unwrap();
+        tx.commit().unwrap();drop(conn);
+        assert_eq!(search_paths(&config,"qa-search",dir.path(),"alpha beta",10).unwrap(),vec!["zz-target.txt"]);
+        assert_eq!(search_paths(&config,"qa-search",dir.path(),"BETA alpha beta",10).unwrap(),vec!["zz-target.txt"]);
+        let conn=db::open(&config.db).unwrap();conn.execute("UPDATE file_catalog SET deleted=1 WHERE namespace='qa-search' AND path='zz-target.txt'",[]).unwrap();
+        assert!(search_paths(&config,"qa-search",dir.path(),"alpha beta",10).unwrap().is_empty());
+    }
+    #[test]
+    fn literal_search_metacharacters_and_zero_limit(){
+        let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
+        let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
+        for (name,body) in [("slash.txt","a\\b"),("percent.txt","10%"),("underscore.txt","a_b"),("ordinary.txt","abcdef")]{upsert(&tx,"qa-literals",&row(name,body),1).unwrap();}
+        tx.commit().unwrap();drop(conn);
+        for (query,expected) in [("\\","slash.txt"),("%","percent.txt"),("_","underscore.txt")]{assert_eq!(search_paths(&config,"qa-literals",dir.path(),query,10).unwrap(),vec![expected]);}
+        assert!(search_paths(&config,"qa-literals",dir.path(),"",0).unwrap().is_empty());
+        assert!(search_paths(&config,"qa-literals",dir.path(),&"x".repeat(4097),10).is_err());
     }
 }

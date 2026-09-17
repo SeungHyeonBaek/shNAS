@@ -1,11 +1,12 @@
-const VERSION='shnas-shell-v203-hardening';
+const VERSION='shnas-shell-v205-quality';
 const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20260905-r201-vault-gallery-shared-1';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/persona4-theme.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/app.js?v='+APP_VERSION,'/assets/shnas-player.js?v='+ASSET_VERSION,'/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
-SHELL.push('/assets/operations-r203.js?v=20260917-r203-hardening','/assets/operations-r203.css?v=20260917-r203-hardening');
+SHELL.push('/assets/operations-r203.js?v=20260917-r205-quality','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260917-r205-quality');
+SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-compact','/assets/shnas-mobile-r195.js?v=20260903-r195-mobile-upload-fab-compact');
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==VERSION).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('shnas-shell-')&&key!==VERSION).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 
 // Secure-folder media used to be downloaded and decrypted in full before the first
 // frame, because a plain (non-fragmented) MP4 cannot be fed to MediaSource. That is
@@ -29,15 +30,20 @@ const VAULT_CHUNK_SPLIT_MIN_BYTES=2*1024*1024;
 const VAULT_CHUNK_SPLIT_WAYS=4;
 const vaultStreams=new Map();
 const vaultChunks=new Map();
+// Outstanding requests are shared only within the same live vault session.
+const vaultPending=new Map();
+function vaultRequireLive(token,session){if(vaultStreams.get(token)!==session)throw new Error('vault-stream-closed')}
+
 function vaultCachePut(key,bytes){
  vaultChunks.set(key,bytes);
  while(vaultChunks.size>VAULT_CHUNK_CACHE){const oldest=vaultChunks.keys().next();if(oldest.done)break;vaultChunks.delete(oldest.value)}
 }
 function vaultForget(token){
  vaultStreams.delete(token);
+ for(const key of [...vaultPending.keys()])if(key.startsWith(token+':'))vaultPending.delete(key);
  for(const key of [...vaultChunks.keys()])if(key.startsWith(token+':'))vaultChunks.delete(key);
 }
-function vaultForgetAll(){vaultStreams.clear();vaultChunks.clear()}
+function vaultForgetAll(){vaultStreams.clear();vaultChunks.clear();vaultPending.clear()}
 function vaultAad(session,index){
  return new TextEncoder().encode('shNAS-vault-v1:part:'+session.id+':'+index+':'+session.plaintextSize);
 }
@@ -66,6 +72,18 @@ async function vaultCipherSplit(session,start,total,ways){
  return payload;
 }
 async function vaultChunk(token,session,index,options){
+ vaultRequireLive(token,session);
+ const key=token+':'+index;
+ const shared=vaultPending.get(key);
+ if(shared&&shared.session===session)return shared.promise;
+ const entry={session,promise:null};
+ entry.promise=vaultChunkUnshared(token,session,index,options).finally(()=>{if(vaultPending.get(key)===entry)vaultPending.delete(key)});
+ // Do not retain an unbounded promise index; excess reads use the normal path.
+ if(vaultPending.size<64)vaultPending.set(key,entry);
+ return entry.promise;
+}
+async function vaultChunkUnshared(token,session,index,options){
+ vaultRequireLive(token,session);
  const key=token+':'+index;
  const hit=vaultChunks.get(key);
  if(hit){vaultChunks.delete(key);vaultChunks.set(key,hit);return hit}
@@ -77,10 +95,12 @@ async function vaultChunk(token,session,index,options){
   ?await vaultCipherSplit(session,start,total,VAULT_CHUNK_SPLIT_WAYS)
   :await vaultCipherRange(session,start,start+total-1);
  if(payload.length!==total)throw new Error('vault-range-mismatch');
+ vaultRequireLive(token,session);
  const plain=new Uint8Array(await crypto.subtle.decrypt(
   {name:'AES-GCM',iv:payload.subarray(0,12),additionalData:vaultAad(session,index)},
   session.key,payload.subarray(12)
  ));
+ vaultRequireLive(token,session);
  vaultCachePut(key,plain);
  return plain;
 }
@@ -149,6 +169,7 @@ function vaultSpanStream(token,session,start,end){
    nextIndex=index+1;
    if(cancelled)return;
    if(plain&&plain.__error){controller.error(plain.__error);return}
+   if(vaultStreams.get(token)!==session){cancelled=true;inflight.clear();controller.error(new Error('vault-stream-closed'));return}
    const base=index*session.chunkSize;
    const from=Math.max(0,cursor-base);
    const to=Math.min(plain.length,end-base+1);
@@ -168,6 +189,7 @@ async function vaultStreamResponse(token,request){
  const headers={'content-type':session.mime||'application/octet-stream','accept-ranges':'bytes','cache-control':'no-store'};
  if(request.method==='HEAD')return new Response(null,{status:200,headers:{...headers,'content-length':String(size)}});
  const raw=request.headers.get('range');
+ if(size===0)return raw?new Response(null,{status:416,headers:{...headers,'content-range':'bytes */0'}}):new Response(null,{status:200,headers:{...headers,'content-length':'0'}});
  const span=vaultParseRange(raw,size);
  if(!span)return new Response(null,{status:416,headers:{...headers,'content-range':'bytes */'+size}});
  const body=vaultSpanStream(token,session,span.start,span.end);
@@ -185,6 +207,7 @@ self.addEventListener('message',event=>{
   const {token,id,key,chunkSize,chunkCount,plaintextSize,mime}=data;
   if(typeof token!=='string'||!token||typeof id!=='string'||!id||!key)return;
   if(!Number.isSafeInteger(chunkSize)||chunkSize<=0||!Number.isSafeInteger(chunkCount)||chunkCount<=0||!Number.isSafeInteger(plaintextSize)||plaintextSize<0)return;
+  vaultForget(token);
   vaultStreams.set(token,{id,key,chunkSize,chunkCount,plaintextSize,mime:String(mime||'application/octet-stream')});
   event.source?.postMessage?.({type:'vault-stream-ready',token});
   return;
