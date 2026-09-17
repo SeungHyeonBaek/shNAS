@@ -6,7 +6,7 @@
   "rust/src/auth.rs": "62b78ad4f29e71925bcff1f80514e9eca8da9634efbd319f64bfebb4de80e890",
   "rust/src/backup.rs": "e74a4da931d08c35951513c27c6d64083b853bd9dc19bcedd3539cfb69a08bee",
   "rust/src/buffer_pool.rs": "45bf1f75a3715e6634a1d748ed0ed06af86db2847f30c3a0f7ad7d6abab6bc1f",
-  "rust/src/catalog.rs": "d32c2c44314c37677e802cdde5551f4536d8b858c11993d23b6d9362bca67e3c",
+  "rust/src/catalog.rs": "683c2ed53c1bf24b8e7267c58104034d9f22724f296cc7f47a18f9812c7ca89f",
   "rust/src/catalog_watcher.rs": "f73ed0209871982d51c2d368e50b038d4606f243e2266763898b4f979a23d54c",
   "rust/src/comments.rs": "ccba54e3d98d7f59ca13d0ba02b9c78fa95e181871efeddf68513a7ea44347e7",
   "rust/src/config.rs": "ff7bfc3c0c8e75ed1305025696c55de3321e627d76af68940494fed2b2d63e87",

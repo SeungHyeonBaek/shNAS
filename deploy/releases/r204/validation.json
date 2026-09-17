@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "release": {
+    "release": "r204-performance",
+    "schema": 73,
+    "source_revision": "sha256:f4ba5816ee0821c3596d806ec92fdaa1c5bdb94170c668b418a8c00c169f9623",
+    "sqlite": "3.53.2",
+    "version": "2.2.2"
+  },
+  "tests": {
+    "rust_passed": 496,
+    "rust_failed": 0,
+    "http_passed": 17,
+    "architecture": "see architecture.json",
+    "ui_contract_checks": 49
+  },
+  "benchmark_gate_passed": true,
+  "production_changed": false,
+  "evidence_directory": "/home/ubuntu/shnas-performance-r204",
+  "peer": "File Browser v2.63.23/e8a388f8",
+  "limits": [
+    "File Browser comparison is workload-specific; not all-product superiority",
+    "read benchmarks use same-host loopback and a shared CPU affinity",
+    "large transfer and small-write throughput must be reported even without improvement"
+  ]
+}

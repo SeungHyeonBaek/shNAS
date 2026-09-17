@@ -260,7 +260,7 @@ pub fn duplicate_candidates(config: &Config, namespace: &str, root: &Path, minim
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SeekCursor {
-    generation:i64, namespace:String, parent:String, sort:String, ascending:bool,
+    generation:i64, context:String,
     offset:usize, directory:i64, key:Value, name_fold:String, path:String,
 }
 fn seal_cursor(config:&Config,cursor:&SeekCursor)->Result<String>{
@@ -283,6 +283,11 @@ pub fn list_page(config:&Config,namespace:&str,root:&Path,directory:&Path,cursor
     let sort=if sort.is_empty(){"name"}else{sort};
     let order=match sort{"name"=>"name_fold","modified"=>"modified_ns","size"=>"size","kind"=>"mime",_=>bail!("invalid-list-sort")};
     let key=files::rel(directory,root)?;let limit=limit.clamp(1,500);
+    // Bound the cursor to the complete query context without repeating a deep
+    // parent path in a URL. Only the last leaf name is needed for the seek key.
+    let mut binding=b"shnas/list-context/v2\0".to_vec();
+    binding.extend(serde_json::to_vec(&(namespace,&key,sort,ascending))?);
+    let context=hex::encode(crate::security::hmac_sha256(&config.secret,&binding));
     let seek=if cursor.starts_with("c2."){Some(open_cursor(config,cursor)?)}else{None};
     for _ in 0..3 {
         let generation=refresh_directory(config,namespace,root,directory)?;
@@ -294,7 +299,7 @@ pub fn list_page(config:&Config,namespace:&str,root:&Path,directory:&Path,cursor
         let total=counts.2.max(0);let folders=counts.3.max(0);
         let mut offset=0usize;
         if let Some(c)=seek.as_ref(){
-            if c.generation!=generation||c.namespace!=namespace||c.parent!=key||c.sort!=sort||c.ascending!=ascending||!matches!(c.directory,0|1){bail!("invalid-list-cursor")}
+            if c.generation!=generation||c.context!=context||!matches!(c.directory,0|1){bail!("invalid-list-cursor")}
             offset=c.offset;
         }else if !cursor.is_empty(){
             // Continue old clients' c1 cursors, but emit context-bound c2 next.
@@ -320,7 +325,8 @@ pub fn list_page(config:&Config,namespace:&str,root:&Path,directory:&Path,cursor
                     predicate=format!(" AND ({order},name_fold,path) {comparison} (?,?,?)");
                     values.push(if matches!(sort,"modified"|"size"){rusqlite::types::Value::Integer(c.key.as_i64().context("invalid-list-cursor")?)}else{rusqlite::types::Value::Text(c.key.as_str().context("invalid-list-cursor")?.into())});
                 }
-                values.push(c.name_fold.clone().into());values.push(c.path.clone().into());
+                let anchor_path=if key=="."{c.path.clone()}else{format!("{key}/{}",c.path)};
+                values.push(c.name_fold.clone().into());values.push(anchor_path.into());
             }
             let skip=if seek.is_none(){if is_dir==1{offset.min(folders as usize)}else{offset.saturating_sub(folders as usize)}}else{0};
             if seek.is_none()&&is_dir==1&&offset>=folders as usize{continue}
@@ -333,7 +339,7 @@ pub fn list_page(config:&Config,namespace:&str,root:&Path,directory:&Path,cursor
                 let path:String=row.get(0)?;let name:String=row.get(1)?;let d:i64=row.get(2)?;let size:i64=row.get(3)?;let modified:i64=row.get(4)?;let mime:String=row.get(5)?;let folded:String=row.get(6)?;
                 let value=match sort{"modified"=>json!(modified),"size"=>json!(size),"kind"=>json!(mime),_=>json!(folded)};
                 items.push(json!({"path":path,"name":name,"directory":d!=0,"size":size,"modified":modified/1_000_000_000,"revision":modified.to_string(),"type":mime,"entries":Value::Null}));
-                last=Some(SeekCursor{generation,namespace:namespace.into(),parent:key.clone(),sort:sort.into(),ascending,offset:0,directory:d,key:value,name_fold:folded,path});
+                last=Some(SeekCursor{generation,context:context.clone(),offset:0,directory:d,key:value,name_fold:folded,path:name});
             }
         }
         let end=offset.saturating_add(items.len());
@@ -511,6 +517,17 @@ mod performance_regression_tests {
         std::thread::sleep(std::time::Duration::from_millis(100));transaction.commit().unwrap();
         assert_eq!(worker.join().unwrap(),777,"a waiting refresh cannot publish a stale pre-lock generation");
         assert_eq!(connection.query_row("SELECT generation FROM catalog_directories WHERE namespace='home:fixture' AND path='.'",[],|r|r.get::<_,i64>(0)).unwrap(),777);
+    }
+    #[test]
+    fn deep_directory_cursor_stays_compact_and_continues_correctly(){
+        let (_temp,config,root)=fixture();let mut deep=root.clone();
+        for i in 0..25{deep.push(format!("branch{i:02}-{}","x".repeat(111)));}
+        fs::create_dir_all(&deep).unwrap();
+        for i in 0..3{fs::write(deep.join(format!("leaf-{i}.txt")),b"deep").unwrap();}
+        let first=list_page(&config,"home:fixture",&root,&deep,"",1,"name",true).unwrap();
+        let cursor=first["next_cursor"].as_str().unwrap();assert!(cursor.len()<2048,"deep paths cannot create oversized cursor URLs");
+        let next=list_page(&config,"home:fixture",&root,&deep,cursor,1,"name",true).unwrap();
+        assert_eq!(first["total"],3);assert_eq!(first["items"][0]["name"],"leaf-0.txt");assert_eq!(next["items"][0]["name"],"leaf-1.txt");
     }
     #[test]
     fn planner_uses_path_index_and_seek_index_without_temp_sort(){
