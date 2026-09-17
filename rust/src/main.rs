@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod hardening_tests;
+mod operations;
 mod config;
 mod db;
 mod http_clients;
@@ -57,8 +60,13 @@ use anyhow::{bail, Result};
 async fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref().unwrap_or("server") {
+        "version-info" => {println!("{}",operations::version());Ok(())},
+        "migrate" => {let config=config::Config::load()?;db::ensure_current_schema(&config)?;println!("{}",operations::version());Ok(())},
+        "healthcheck" => operations::healthcheck(&args.next().ok_or_else(||anyhow::anyhow!("healthcheck-role-required"))?),
+        "readiness" => {let config=config::Config::load()?;println!("{}",operations::readiness(&config)?);Ok(())},
+        "quota-check" => {let config=config::Config::load()?;println!("{}",operations::quota_check(&config)?);Ok(())},
         "server" => server::run().await,
-        "webdav" => webdav::run().await,
+        "webdav" => {operations::start_dav_pulse();webdav::run().await},
         // Generate a VAPID key pair for web push. Without this an operator has
         // no way to produce NAS_VAPID_PRIVATE_KEY, and the private half must never
         // leave the machine, so it is printed here rather than fetched.

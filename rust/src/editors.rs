@@ -69,6 +69,14 @@ fn guest_grant_valid(config:&Config,user:&SessionUser,scope:&str,path:&str,token
 pub fn require_guest_file_password(config:&Config,user:&SessionUser,scope:&str,root:&Path,target:&Path,password:Option<&str>,recursive:bool)->Result<()> {
     if !user.guest{return Ok(())}
     if scope!="shared"{bail!("guest-scope-forbidden")}
+    let subject=target.canonicalize()?.to_string_lossy().into_owned();
+    // The file-wide budget survives a new anonymous session. A visitor cannot
+    // reset guessing limits by clearing cookies or using another browser.
+    if !auth::security_budget(config,"guest-file-day",&subject,100,86_400)?
+        || !auth::security_budget(config,"guest-file-window",&subject,10,300)?
+        || !auth::security_budget(config,"guest-file-visitor",&format!("{}\0{subject}",user.sid),5,300)? {
+        bail!("guest-file-throttled")
+    }
     let password=password.context("guest-file-password-required")?;
     let expected=security::guest_file_password_verifier(&config.secret,password).context("guest-file-password-invalid")?;
     let metadata=fs::symlink_metadata(target)?;

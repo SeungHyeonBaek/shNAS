@@ -342,22 +342,22 @@ mod archive_dedup_security_tests{
 
 pub async fn run_notification()->Result<()> {
     let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("notification");
-    loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let result=notification_once(&config,&owner).await?;if result.is_none(){sleep(Duration::from_secs(poll())).await}}
+    loop{crate::operations::progress("notification-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let result=notification_once(&config,&owner).await?;if result.is_none(){sleep(Duration::from_secs(poll())).await}}
 }
 
-pub async fn run_media()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let imported=media::migrate_legacy_jobs(&config)?;if imported>0{eprintln!("media: imported {imported} legacy jobs into core_jobs")};let owner=worker_owner("media");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let mut worked=false;
+pub async fn run_media()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let imported=media::migrate_legacy_jobs(&config)?;if imported>0{eprintln!("media: imported {imported} legacy jobs into core_jobs")};let owner=worker_owner("media");loop{crate::operations::progress("media-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let mut worked=false;
     if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{if media::process_index_outbox(&config,64)?>0{worked=true}}
     for _ in 0..64{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};if media_once(&config,&owner)?.is_none(){break}worked=true}
     if !worked{sleep(Duration::from_secs(poll())).await}
 }}
-pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await else{sleep(Duration::from_secs(1)).await;continue};if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
+pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{crate::operations::progress("archive-dedup-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await else{sleep(Duration::from_secs(1)).await;continue};if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
 
 pub async fn run_catalog()->Result<()> {
     let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("catalog");let interval=std::env::var("NAS_CATALOG_RECONCILE_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(900).clamp(60,86_400);
     let initial=config.clone();let _=tokio::task::spawn_blocking(move||catalog::reconcile_all(&initial)).await;
     let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(watcher){eprintln!("catalog-watcher-error: {error:#}")}});
     let mut next_full=Instant::now()+Duration::from_secs(interval);
-    loop{if lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await;continue}let mut worked=false;if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();let owner=owner.clone();match tokio::task::spawn_blocking(move||catalog::process_jobs(&cfg,&owner,32)).await{Ok(Ok(n))if n>0=>worked=true,Ok(Ok(_))=>{},Ok(Err(error))=>eprintln!("catalog-job-error: {error}"),Err(error)=>eprintln!("catalog-job-join-error: {error}")}}
+    loop{crate::operations::progress("catalog-worker")?;if lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await;continue}let mut worked=false;if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();let owner=owner.clone();match tokio::task::spawn_blocking(move||catalog::process_jobs(&cfg,&owner,32)).await{Ok(Ok(n))if n>0=>worked=true,Ok(Ok(_))=>{},Ok(Err(error))=>eprintln!("catalog-job-error: {error}"),Err(error)=>eprintln!("catalog-job-join-error: {error}")}}
         for _ in 0..4{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};match fulltext::process_one(&config,&owner).await{Ok(Some(_))=>worked=true,Ok(None)=>break,Err(error)=>{eprintln!("fulltext-job-error: {error}");break}}}
         if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{match crate::antivirus::process_queue(&config,16).await{Ok(n)if n>0=>worked=true,Ok(_)=>{},Err(error)=>eprintln!("antivirus-job-error: {error}")}}
         if Instant::now()>=next_full{if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();match tokio::task::spawn_blocking(move||catalog::reconcile_all(&cfg)).await{Ok(Ok(summary))=>eprintln!("catalog-reconcile: {}",serde_json::to_string(&summary).unwrap_or_default()),Ok(Err(error))=>eprintln!("catalog-error: {error}"),Err(error)=>eprintln!("catalog-worker-join-error: {error}")}}next_full=Instant::now()+Duration::from_secs(interval);worked=true}
@@ -393,7 +393,7 @@ fn queue_pool_alerts(config:&Config)->Result<usize>{
     if alerts.is_empty(){return Ok(0)}
     let mut conn=db::open(&config.db)?;
     let recipients:Vec<String>={
-        let mut stmt=conn.prepare("SELECT u.id FROM users u JOIN notification_config c ON c.user_id=u.id WHERE u.role='admin' AND u.state='active' AND c.enabled=1 AND c.destination_env!=''")?;
+        let mut stmt=conn.prepare("SELECT u.id FROM users u JOIN notification_config c ON c.user_id=u.id WHERE u.role='admin' AND u.state='active' AND c.enabled=1")?;
         stmt.query_map([],|r|r.get::<_,String>(0))?.filter_map(std::result::Result::ok).collect()
     };
     if recipients.is_empty(){return Ok(0)}
@@ -581,7 +581,7 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
     if let Err(error)=snapshots::recover_backup_restore_drills(&config,auth::now()){eprintln!("backup restore drill recovery failed: {error:#}")}
     spawn_snapshot_scheduler(config.clone())?;
     let mut maintenance_due=Instant::now();let mut drill_due=Instant::now();
-    loop{
+    loop{crate::operations::progress("maintenance")?;
         if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}
         if let Err(error)=resource_limits::reconcile(&config){eprintln!("resource limit reconciliation failed: {error:#}")}
         // Independent of the maintenance queue: a failed disk has to raise an

@@ -249,7 +249,12 @@ mod tests{
         conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,?,?,'x',?,'active',1)",params![u.id,u.username,u.role,generous as i64]).unwrap();
         drop(conn);
         files::invalidate_enforcement_usage(&home);
-        assert!(mutations::check_quota_fast(&c,Some(&u.id),&home,"home",64*1024).unwrap().is_none(),"a small write with wide headroom needs no reservation");
+        let initial=mutations::check_quota_fast(&c,Some(&u.id),&home,"home",64*1024).unwrap();
+        assert!(initial.is_some(),"all direct writes require a durable reservation regardless of headroom");
+        let conn=db::open_readonly(&c.db).unwrap();
+        let bytes:i64=conn.query_row("SELECT bytes FROM quota_reservations WHERE id=?",params![initial.as_deref()],|row|row.get(0)).unwrap();
+        assert_eq!(bytes,64*1024);drop(conn);
+        mutations::release_quota(&c,initial.as_deref());
         // Same write once the quota leaves less than the headroom band must fall
         // back to the exact reserving path.
         let tight=16*1024*1024u64;

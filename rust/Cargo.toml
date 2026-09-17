@@ -1,6 +1,6 @@
 [package]
 name = "shnas"
-version = "2.2.0"
+version = "2.2.1"
 edition = "2024"
 rust-version = "1.88"
 
@@ -36,7 +36,7 @@ quick-xml = { version = "0.38", features = ["serialize"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream"] }
-rusqlite = { version = "0.36", features = ["bundled", "backup", "functions", "trace"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup", "functions", "trace"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -60,6 +60,11 @@ data-encoding = "2"
 sha1 = "0.10"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 zeroize = "1"
+
+# Exercise cryptography and large-file checks at realistic speed in CI.
+[profile.test]
+opt-level = 1
+debug = 0
 
 [profile.release]
 lto = false

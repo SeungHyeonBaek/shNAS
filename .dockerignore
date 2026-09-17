@@ -12,3 +12,8 @@ secrets
 .shnas.db
 *.core
 android/*.core
+
+.cargo-cache
+.cargo-target
+.release-target
+host-sqlite

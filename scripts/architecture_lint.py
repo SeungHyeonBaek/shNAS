@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from rust_source import direct_open_count
 
 
 def read(path: Path) -> str:
@@ -129,7 +130,7 @@ def main() -> None:
     direct_db_open = 0
     by_file = {}
     for path in sorted(src.glob("*.rs")):
-        count = read(path).count("db::open(")
+        count = direct_open_count(read(path), test_only=path.name == "hardening_tests.rs")
         if count:
             by_file[path.name] = count
             direct_db_open += count

@@ -4,14 +4,15 @@ plugins {
 
 android {
     namespace 'cloud.shnas.android'
+    buildFeatures { buildConfig true }
     compileSdk 36
 
     defaultConfig {
         applicationId 'cloud.shnas.android'
         minSdk 26
         targetSdk 36
-        versionCode 48
-        versionName '0.2.46-product-pass'
+        versionCode 49
+        versionName '0.2.47-hardening'
     }
 
     buildTypes {
