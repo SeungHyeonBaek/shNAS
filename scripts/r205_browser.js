@@ -79,6 +79,18 @@ async function main(){
   await evaluate("setTheme('light')");
   await evaluate("document.querySelector('.skip-link').focus()");await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   check('skip-link-focuses-current-main-content',await evaluate("document.activeElement.id==='mainContent'"));
+  // Keep the original assertion, then check navigation and tab order.
+  for(const page of ['settings','trash','admin']){
+   await click('.rail [data-page="'+page+'"]');await until(visible('#'+page+'Page:not(.hidden)'));
+   await evaluate("document.querySelector('.skip-link').focus()");
+   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+   check('skip-link-preserves-'+page+'-page',await evaluate("document.activeElement.id==='mainContent'&&currentPage==="+JSON.stringify(page)));
+   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+   check('tab-after-skip-stays-in-'+page+'-main',await evaluate("document.querySelector('#mainContent').contains(document.activeElement)"));
+  }
+  await click('.rail [data-page="files"]');await until(visible('#filesPage:not(.hidden)'));
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});check('reduced-motion-disables-transition',await evaluate("getComputedStyle(document.querySelector('#menu')).transitionDuration.split(',').every(v=>parseFloat(v)===0)"));
   await evaluate("window.scrollTo(0,0)");await click('#accountMenu');await until(visible('#accountSignOut'));await click('#accountSignOut');await until(visible('#login:not(.hidden)'));
   check('real-browser-signout',true);check('no-unhandled-javascript-exceptions',errors.length===0,errors);
