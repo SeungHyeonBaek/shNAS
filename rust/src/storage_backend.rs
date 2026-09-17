@@ -1,62 +1,48 @@
-use anyhow::{bail, Result};
-use serde_json::{json, Value};
-use std::{
-    fs::{self, File, OpenOptions},
-    io,
-    os::fd::AsRawFd,
-    path::Path,
-};
+use anyhow::{bail,Context,Result};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::{ffi::CString,fs::{self,File,OpenOptions},io,os::{fd::AsRawFd,unix::ffi::OsStrExt},path::{Path,PathBuf},process::Command};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloneMethod { Reflink, Copy }
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]pub enum CloneMethod{Reflink,Copy}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]#[serde(rename_all="lowercase")]pub enum BackendKind{Ext4,Btrfs,Zfs,Xfs,Bcachefs,Other}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]pub struct Capabilities{pub native_snapshot:bool,pub reflink:bool,pub native_checksum:bool,pub native_scrub:bool,pub send_receive:bool,pub native_quota:bool,pub self_healing:bool}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]pub struct BackendInfo{pub kind:BackendKind,pub filesystem:String,pub capabilities:Capabilities}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]pub struct PrivilegedPlan{pub backend:BackendKind,pub operation:String,pub program:String,pub args:Vec<String>}
 
-pub fn clone_file(source:&Path,target:&Path)->Result<CloneMethod>{
-    let source_meta=fs::symlink_metadata(source)?;
-    if source_meta.file_type().is_symlink()||!source_meta.is_file(){bail!("storage-source-invalid")}
-    let src=File::open(source)?;
-    let dst=OpenOptions::new().read(true).write(true).create_new(true).open(target)?;
-    let rc=unsafe{libc::ioctl(dst.as_raw_fd(),0x4004_9409u32 as _,src.as_raw_fd())};
-    if rc==0{dst.sync_all()?;return Ok(CloneMethod::Reflink)}
-    let error=io::Error::last_os_error();
-    drop(dst);
-    let _=fs::remove_file(target);
-    if !matches!(error.raw_os_error(),Some(libc::EOPNOTSUPP)|Some(libc::ENOTTY)|Some(libc::EXDEV)|Some(libc::EINVAL)){
-        return Err(error.into())
-    }
-    let mut input=File::open(source)?;
-    let mut output=OpenOptions::new().write(true).create_new(true).open(target)?;
-    io::copy(&mut input,&mut output)?;
-    output.sync_all()?;
-    Ok(CloneMethod::Copy)
-}
+pub trait StorageBackend{fn kind(&self)->BackendKind;fn capabilities(&self)->Capabilities;fn snapshot_plan(&self,source:&Path,name:&str)->Result<PrivilegedPlan>;fn scrub_plan(&self,target:&Path)->Result<PrivilegedPlan>;fn quota_plan(&self,target:&Path,bytes:u64)->Result<PrivilegedPlan>;}
+#[derive(Clone,Copy,Debug)]pub struct Ext4Backend;#[derive(Clone,Copy,Debug)]pub struct BtrfsBackend;#[derive(Clone,Copy,Debug)]pub struct ZfsBackend;#[derive(Clone,Copy,Debug)]pub struct XfsBackend;#[derive(Clone,Copy,Debug)]pub struct OtherBackend(pub BackendKind);
 
-pub fn profile_for_filesystem(filesystem:&str)->Value{
-    let fs=filesystem.to_ascii_lowercase();
-    let native_snapshot=matches!(fs.as_str(),"btrfs"|"zfs");
-    let reflink=matches!(fs.as_str(),"btrfs"|"xfs"|"bcachefs");
-    json!({
-        "filesystem":fs,
-        "capabilities":{
-            "native_snapshot":native_snapshot,
-            "reflink":reflink,
-            "native_checksum":matches!(fs.as_str(),"btrfs"|"zfs"|"bcachefs"),
-            "native_scrub":matches!(fs.as_str(),"btrfs"|"zfs"|"bcachefs"),
-            "send_receive":matches!(fs.as_str(),"btrfs"|"zfs")
-        }
-    })
-}
+fn caps(kind:BackendKind)->Capabilities{match kind{BackendKind::Btrfs=>Capabilities{native_snapshot:true,reflink:true,native_checksum:true,native_scrub:true,send_receive:true,native_quota:true,self_healing:false},BackendKind::Zfs=>Capabilities{native_snapshot:true,reflink:false,native_checksum:true,native_scrub:true,send_receive:true,native_quota:true,self_healing:false},BackendKind::Xfs=>Capabilities{native_snapshot:false,reflink:true,native_checksum:false,native_scrub:false,send_receive:false,native_quota:true,self_healing:false},BackendKind::Bcachefs=>Capabilities{native_snapshot:true,reflink:true,native_checksum:true,native_scrub:true,send_receive:false,native_quota:true,self_healing:false},BackendKind::Ext4|BackendKind::Other=>Capabilities{native_snapshot:false,reflink:false,native_checksum:false,native_scrub:false,send_receive:false,native_quota:true,self_healing:false}}}
+fn valid_name(value:&str)->bool{!value.is_empty()&&value.len()<=128&&value!="."&&value!=".."&&value.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'))}
+fn path_string(path:&Path)->Result<String>{if !path.is_absolute(){bail!("storage-path-not-absolute")}Ok(path.to_str().context("storage-path-not-utf8")?.to_owned())}
+fn btrfs_snapshot_destination(source:&Path,name:&str)->Result<PathBuf>{if !valid_name(name){bail!("storage-snapshot-name-invalid")}let parent=source.parent().context("storage-snapshot-parent")?;Ok(parent.join(".shnas-native-snapshots").join(name))}
+fn zfs_dataset()->Result<String>{let value=std::env::var("NAS_ZFS_DATASET").context("storage-zfs-dataset-required")?;if value.is_empty()||value.len()>256||value.split('/').any(|v|!valid_name(v)){bail!("storage-zfs-dataset-invalid")}Ok(value)}
 
-#[cfg(test)]
-mod tests{
-    use super::*;
-    #[test]
-    fn capability_profiles_are_explicit(){
-        assert_eq!(profile_for_filesystem("btrfs")["capabilities"]["native_snapshot"],true);
-        assert_eq!(profile_for_filesystem("ext4")["capabilities"]["native_snapshot"],false);
-        assert_eq!(profile_for_filesystem("xfs")["capabilities"]["reflink"],true);
-    }
-    #[test]
-    fn clone_file_preserves_bytes(){
-        let dir=tempfile::tempdir().unwrap();let source=dir.path().join("source");let target=dir.path().join("target");fs::write(&source,b"shnas-storage-backend").unwrap();let _=clone_file(&source,&target).unwrap();assert_eq!(fs::read(target).unwrap(),b"shnas-storage-backend");
-    }
-}
+impl StorageBackend for Ext4Backend{fn kind(&self)->BackendKind{BackendKind::Ext4}fn capabilities(&self)->Capabilities{caps(self.kind())}fn snapshot_plan(&self,_:&Path,_:&str)->Result<PrivilegedPlan>{bail!("storage-native-snapshot-unsupported")}fn scrub_plan(&self,_:&Path)->Result<PrivilegedPlan>{bail!("storage-native-scrub-unsupported")}fn quota_plan(&self,target:&Path,bytes:u64)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"quota-advisory".into(),program:"internal".into(),args:vec![path_string(target)?,bytes.to_string()]})}}
+impl StorageBackend for BtrfsBackend{fn kind(&self)->BackendKind{BackendKind::Btrfs}fn capabilities(&self)->Capabilities{caps(self.kind())}fn snapshot_plan(&self,source:&Path,name:&str)->Result<PrivilegedPlan>{let dest=btrfs_snapshot_destination(source,name)?;Ok(PrivilegedPlan{backend:self.kind(),operation:"snapshot".into(),program:"btrfs".into(),args:vec!["subvolume".into(),"snapshot".into(),"-r".into(),path_string(source)?,path_string(&dest)?]})}fn scrub_plan(&self,target:&Path)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"scrub".into(),program:"btrfs".into(),args:vec!["scrub".into(),"start".into(),"-B".into(),"-R".into(),path_string(target)?]})}fn quota_plan(&self,target:&Path,bytes:u64)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"quota".into(),program:"btrfs".into(),args:vec!["qgroup".into(),"limit".into(),bytes.to_string(),path_string(target)?]})}}
+impl StorageBackend for ZfsBackend{fn kind(&self)->BackendKind{BackendKind::Zfs}fn capabilities(&self)->Capabilities{caps(self.kind())}fn snapshot_plan(&self,_:&Path,name:&str)->Result<PrivilegedPlan>{if !valid_name(name){bail!("storage-snapshot-name-invalid")}Ok(PrivilegedPlan{backend:self.kind(),operation:"snapshot".into(),program:"zfs".into(),args:vec!["snapshot".into(),format!("{}@{}",zfs_dataset()?,name)]})}fn scrub_plan(&self,_:&Path)->Result<PrivilegedPlan>{let dataset=zfs_dataset()?;let pool=dataset.split('/').next().unwrap_or("").to_owned();Ok(PrivilegedPlan{backend:self.kind(),operation:"scrub".into(),program:"zpool".into(),args:vec!["scrub".into(),pool]})}fn quota_plan(&self,_:&Path,bytes:u64)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"quota".into(),program:"zfs".into(),args:vec!["set".into(),format!("quota={bytes}"),zfs_dataset()?]})}}
+impl StorageBackend for XfsBackend{fn kind(&self)->BackendKind{BackendKind::Xfs}fn capabilities(&self)->Capabilities{caps(self.kind())}fn snapshot_plan(&self,_:&Path,_:&str)->Result<PrivilegedPlan>{bail!("storage-native-snapshot-unsupported")}fn scrub_plan(&self,_:&Path)->Result<PrivilegedPlan>{bail!("storage-native-scrub-unsupported")}fn quota_plan(&self,target:&Path,bytes:u64)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"quota-advisory".into(),program:"internal".into(),args:vec![path_string(target)?,bytes.to_string()]})}}
+impl StorageBackend for OtherBackend{fn kind(&self)->BackendKind{self.0}fn capabilities(&self)->Capabilities{caps(self.kind())}fn snapshot_plan(&self,_:&Path,_:&str)->Result<PrivilegedPlan>{bail!("storage-native-snapshot-unsupported")}fn scrub_plan(&self,_:&Path)->Result<PrivilegedPlan>{bail!("storage-native-scrub-unsupported")}fn quota_plan(&self,target:&Path,bytes:u64)->Result<PrivilegedPlan>{Ok(PrivilegedPlan{backend:self.kind(),operation:"quota-advisory".into(),program:"internal".into(),args:vec![path_string(target)?,bytes.to_string()]})}}
+
+pub fn kind_from_filesystem(filesystem:&str)->BackendKind{match filesystem.trim().to_ascii_lowercase().as_str(){"ext4"|"ext3"|"ext2"=>BackendKind::Ext4,"btrfs"=>BackendKind::Btrfs,"zfs"=>BackendKind::Zfs,"xfs"=>BackendKind::Xfs,"bcachefs"=>BackendKind::Bcachefs,_=>BackendKind::Other}}
+pub fn filesystem_type(path:&Path)->Result<String>{let c=CString::new(path.as_os_str().as_bytes())?;let mut stat=std::mem::MaybeUninit::<libc::statfs>::uninit();if unsafe{libc::statfs(c.as_ptr(),stat.as_mut_ptr())}!=0{return Err(io::Error::last_os_error().into())}let magic=unsafe{stat.assume_init()}.f_type as u64;Ok(match magic{0xEF53=>"ext4",0x9123683E=>"btrfs",0x2FC12FC1=>"zfs",0x58465342=>"xfs",0xCA451A4E=>"bcachefs",_=>"other"}.into())}
+pub fn info(path:&Path)->Result<BackendInfo>{let filesystem=filesystem_type(path)?;let kind=kind_from_filesystem(&filesystem);Ok(BackendInfo{kind,filesystem,capabilities:caps(kind)})}
+pub fn backend(kind:BackendKind)->Box<dyn StorageBackend+Send+Sync>{match kind{BackendKind::Ext4=>Box::new(Ext4Backend),BackendKind::Btrfs=>Box::new(BtrfsBackend),BackendKind::Zfs=>Box::new(ZfsBackend),BackendKind::Xfs=>Box::new(XfsBackend),other=>Box::new(OtherBackend(other))}}
+pub fn profile_for_filesystem(filesystem:&str)->Value{let kind=kind_from_filesystem(filesystem);json!({"filesystem":filesystem.to_ascii_lowercase(),"backend":kind,"capabilities":caps(kind)})}
+
+pub fn clone_file(source:&Path,target:&Path)->Result<CloneMethod>{let source_meta=fs::symlink_metadata(source)?;if source_meta.file_type().is_symlink()||!source_meta.is_file(){bail!("storage-source-invalid")}let src=File::open(source)?;let dst=OpenOptions::new().read(true).write(true).create_new(true).open(target)?;let rc=unsafe{libc::ioctl(dst.as_raw_fd(),0x4004_9409u32 as _,src.as_raw_fd())};if rc==0{dst.sync_all()?;return Ok(CloneMethod::Reflink)}let error=io::Error::last_os_error();drop(dst);let _=fs::remove_file(target);if !matches!(error.raw_os_error(),Some(libc::EOPNOTSUPP)|Some(libc::ENOTTY)|Some(libc::EXDEV)|Some(libc::EINVAL)){return Err(error.into())}let mut input=File::open(source)?;let mut output=OpenOptions::new().write(true).create_new(true).open(target)?;io::copy(&mut input,&mut output)?;output.sync_all()?;Ok(CloneMethod::Copy)}
+
+fn executable(program:&str)->Result<&'static str>{match program{"btrfs"=>Ok("/usr/bin/btrfs"),"zfs"=>Ok("/usr/sbin/zfs"),"zpool"=>Ok("/usr/sbin/zpool"),_=>bail!("storage-command-not-allowed")}}
+fn validate_plan(plan:&PrivilegedPlan)->Result<()>{if plan.args.iter().any(|v|v.contains('\0')||v.contains('\n')||v.len()>4096){bail!("storage-command-invalid")};match(plan.program.as_str(),plan.operation.as_str(),plan.args.as_slice()){
+    ("btrfs","snapshot",[a,b,c,source,dest])if a=="subvolume"&&b=="snapshot"&&c=="-r"&&Path::new(source).is_absolute()&&Path::new(dest).is_absolute()=>Ok(()),
+    ("btrfs","scrub",[a,b,c,target])if a=="scrub"&&b=="start"&&c=="-B"&&target=="-R"=>bail!("storage-command-invalid"),
+    ("btrfs","scrub",[a,b,c,d,target])if a=="scrub"&&b=="start"&&c=="-B"&&d=="-R"&&Path::new(target).is_absolute()=>Ok(()),
+    ("btrfs","quota",[a,b,bytes,target])if a=="qgroup"&&b=="limit"&&bytes.parse::<u64>().is_ok()&&Path::new(target).is_absolute()=>Ok(()),
+    ("zfs","snapshot",[a,target])if a=="snapshot"&&target.contains('@')=>Ok(()),
+    ("zfs","quota",[a,quota,_dataset])if a=="set"&&quota.strip_prefix("quota=").and_then(|v|v.parse::<u64>().ok()).is_some()=>Ok(()),
+    ("zpool","scrub",[a,pool])if a=="scrub"&&valid_name(pool)=>Ok(()),
+    _=>bail!("storage-command-invalid")}}
+pub fn execute_privileged(plan:&PrivilegedPlan)->Result<Value>{if std::env::var("NAS_STORAGE_PRIVILEGED_EXEC").ok().as_deref()!=Some("1"){bail!("storage-privileged-exec-disabled")}if unsafe{libc::geteuid()}!=0{bail!("storage-root-required")}validate_plan(plan)?;let program=executable(&plan.program)?;let output=Command::new(program).args(&plan.args).output()?;let stdout=String::from_utf8_lossy(&output.stdout).chars().take(8192).collect::<String>();let stderr=String::from_utf8_lossy(&output.stderr).chars().take(8192).collect::<String>();if !output.status.success(){bail!("storage-command-failed: {}",stderr)}Ok(json!({"operation":plan.operation,"status":output.status.code(),"stdout":stdout,"stderr":stderr}))}
+pub fn plan(path:&Path,operation:&str,name:Option<&str>,bytes:Option<u64>)->Result<PrivilegedPlan>{let info=info(path)?;let backend=backend(info.kind);match operation{"snapshot"=>backend.snapshot_plan(path,name.context("storage-snapshot-name-required")?),"scrub"=>backend.scrub_plan(path),"quota"=>backend.quota_plan(path,bytes.context("storage-quota-required")?),_=>bail!("storage-operation-invalid")}}
+
+#[cfg(test)]mod tests{use super::*;#[test]fn capability_profiles_are_explicit(){assert_eq!(profile_for_filesystem("btrfs")["capabilities"]["native_snapshot"],true);assert_eq!(profile_for_filesystem("ext4")["capabilities"]["native_snapshot"],false);assert_eq!(profile_for_filesystem("xfs")["capabilities"]["reflink"],true);assert_eq!(profile_for_filesystem("btrfs")["capabilities"]["native_checksum"],true);assert_eq!(profile_for_filesystem("btrfs")["capabilities"]["self_healing"],false);assert_eq!(profile_for_filesystem("zfs")["capabilities"]["self_healing"],false);assert_eq!(profile_for_filesystem("bcachefs")["capabilities"]["self_healing"],false)}#[test]fn clone_file_preserves_bytes(){let dir=tempfile::tempdir().unwrap();let source=dir.path().join("source");let target=dir.path().join("target");fs::write(&source,b"shnas-storage-backend").unwrap();let _=clone_file(&source,&target).unwrap();assert_eq!(fs::read(target).unwrap(),b"shnas-storage-backend")}#[test]fn btrfs_plan_is_strict_and_read_only(){let source=Path::new("/srv/shnas-data/shared");let plan=BtrfsBackend.snapshot_plan(source,"snap-1").unwrap();assert_eq!(plan.args[0..3],["subvolume","snapshot","-r"]);assert!(validate_plan(&plan).is_ok());assert!(execute_privileged(&plan).is_err())}#[test]fn unsafe_snapshot_name_rejected(){assert!(BtrfsBackend.snapshot_plan(Path::new("/srv/data"),"../bad").is_err())}}

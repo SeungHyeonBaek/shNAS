@@ -3,6 +3,8 @@
 .gjc
 data
 rust/target
+clients/sync-cli/target
+clients/sync-desktop/target
 secrets
 .design-backups
 .hotfix-evidence

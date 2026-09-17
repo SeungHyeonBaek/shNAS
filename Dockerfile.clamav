@@ -1,0 +1,46 @@
+# ClamAV sidecar for shNAS.
+#
+# The official clamav/clamav images publish amd64 only, and this appliance is
+# aarch64, so the daemon comes from Alpine packages instead. The container
+# exposes clamd on TCP 3310 for INSTREAM scanning and refreshes signatures with
+# freshclam. It holds no shNAS credentials and never touches the data volume:
+# shNAS streams bytes to it and reads back a verdict.
+FROM alpine:3.22
+
+RUN apk add --no-cache clamav-daemon clamav-libunrar freshclam tini \
+ && mkdir -p /run/clamav /var/lib/clamav \
+ && chown -R clamav:clamav /run/clamav /var/lib/clamav
+
+# Listen on TCP for INSTREAM. LocalSocket stays enabled for freshclam's reload
+# notification. MaxScanSize and StreamMaxLength bound one request so a large
+# upload cannot exhaust the sidecar.
+RUN printf '%s\n' \
+ 'LogSyslog no' \
+ 'LogTime yes' \
+ 'DatabaseDirectory /var/lib/clamav' \
+ 'LocalSocket /run/clamav/clamd.sock' \
+ 'TCPSocket 3310' \
+ 'TCPAddr 0.0.0.0' \
+ 'MaxThreads 4' \
+ 'MaxScanSize 2048M' \
+ 'MaxFileSize 2048M' \
+ 'StreamMaxLength 2048M' \
+ 'MaxScanTime 300000' \
+ 'ExitOnOOM yes' \
+ 'Foreground yes' \
+ 'User clamav' \
+ > /etc/clamav/clamd.conf
+
+RUN printf '%s\n' \
+ 'DatabaseDirectory /var/lib/clamav' \
+ 'LogSyslog no' \
+ 'DatabaseMirror database.clamav.net' \
+ 'NotifyClamd /etc/clamav/clamd.conf' \
+ 'Checks 12' \
+ > /etc/clamav/freshclam.conf
+
+COPY clamav-entrypoint.sh /usr/local/bin/clamav-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/clamav-entrypoint.sh
+
+EXPOSE 3310
+ENTRYPOINT ["/sbin/tini","--","/usr/local/bin/clamav-entrypoint.sh"]

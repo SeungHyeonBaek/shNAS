@@ -1,0 +1,19 @@
+[Unit]
+Description=shNAS host storage pool agent
+After=local-fs.target
+# The agent needs real block devices, so it must not race the udev settle that
+# populates /dev during boot.
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/storage_pool_agent.py
+# mdadm --create on a large array can run long; the agent claims one intent at a
+# time so a slow build must not be killed halfway.
+TimeoutStartSec=2400
+Nice=5
+NoNewPrivileges=true
+ProtectHome=false

@@ -12,6 +12,7 @@ Exit codes:
   3 candidate rejected; automatic stable rollback verified healthy
   4 candidate rejected; stable rollback health failed
   5 migration preflight blocked candidate before staging
+  6 schema-changing candidate rejected; restore the pre-migration DB rollback bundle
   2 other validation/runtime failure
 """
 from __future__ import annotations
@@ -152,6 +153,7 @@ def main() -> int:
     ap.add_argument("--output", required=True)
     ap.add_argument("--port", type=int, default=18096)
     ap.add_argument("--health-seconds", type=int, default=15)
+    ap.add_argument("--allow-schema-change", action="store_true", help="stage a schema-changing candidate on a private clone; rollback then requires the pre-migration DB bundle")
     args = ap.parse_args()
 
     if os.geteuid() != 0:
@@ -179,19 +181,25 @@ def main() -> int:
     candidate_name = f"shnas-stage-candidate-{os.getpid()}"
     stable_name = f"shnas-stage-stable-{os.getpid()}"
     try:
-        # First require the candidate to be safe for image-only rollback.
         migration_out = work / "migration.json"
-        mp = run([
+        migration_argv = [
             "python3", str(migration),
             "--image", args.candidate_image,
             "--prod-db", str(prod),
             "--env-file", str(env_file),
             "--output", str(migration_out),
-        ], check=False)
+        ]
+        if args.allow_schema_change:
+            migration_argv.append("--allow-schema-change")
+        mp = run(migration_argv, check=False)
         result["migration_exit_code"] = mp.returncode
         if migration_out.exists():
             result["migration"] = json.loads(migration_out.read_text())
-        if mp.returncode != 0 or not result.get("migration", {}).get("automatic_image_rollback_safe"):
+        migration_result = result.get("migration", {})
+        schema_changed = bool(migration_result.get("schema_changed"))
+        result["schema_change_allowed"] = bool(args.allow_schema_change)
+        result["rollback_mode"] = "database_restore" if schema_changed else "image"
+        if mp.returncode != 0 or (schema_changed and not args.allow_schema_change):
             result.update({"state": "blocked_by_migration_preflight", "promotion_allowed": False})
             write_result(output, result)
             return 5
@@ -214,12 +222,19 @@ def main() -> int:
                 "state": "candidate_healthy",
                 "promotion_allowed": True,
                 "stage_db_after": db_state(clone),
+                "rollback_requires_db_bundle": schema_changed,
             })
             write_result(output, result)
             return 0
 
-        # Failed candidate: promotion stays blocked. Prove the supplied stable image
-        # can recover the exact same private clone before calling rollback verified.
+        result["stage_db_after"] = db_state(clone)
+        if schema_changed:
+            result.update({"state": "candidate_rejected_db_restore_required", "promotion_allowed": False, "rollback_requires_db_bundle": True})
+            write_result(output, result)
+            return 6
+
+        # Failed unchanged-schema candidate: prove the supplied stable image can
+        # recover the exact same private clone before calling rollback verified.
         start_container(args.stable_image, stable_name, work, env_file, args.port)
         stable_health = wait_health(args.port, args.health_seconds, stable_name)
         result["stable_rollback_health"] = stable_health

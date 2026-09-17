@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Static architecture guardrails for shNAS performance invariants.
+
+This is intentionally narrow: it blocks known regressions that would put tree
+scans, per-request HTTP client construction, upload marker journals, or mixed
+Rust deployment images back into hot request paths. It does not attempt to be a
+Rust parser.
+"""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
+    # schema60 desktop pairing adds eleven reviewed, bounded SQLite operations
+    # outside the ordinary file-data hot path. Keep this explicit so later
+    # growth still fails review instead of silently normalizing direct opens.
+    # schema61 adds the owner-scoped PIM collection/object/change reads and the
+    # DAV credential lookup, so the reviewed ceiling moves with them.
+    # Ratchet gate: raising this is a deliberate review decision, not a default.
+    # 423 -> 431 for schema62 OCM federation, whose eight direct opens are all
+    # write paths (peer upsert/remove, outgoing share insert/revoke, inbound
+    # share insert, accept/decline, invite create/accept). Every federation read
+    # path uses db::open_readonly.
+    parser.add_argument("--max-direct-db-open", type=int, default=431)
+    parser.add_argument("--output")
+    args = parser.parse_args()
+    root = Path(args.root).resolve()
+    src = root / "rust" / "src"
+    checks = []
+
+    def check(name: str, passed: bool, detail: object) -> None:
+        checks.append({"name": name, "passed": bool(passed), "detail": detail})
+
+    offenders = []
+    # Server-side internal service clients must be pooled. backup.rs intentionally
+    # builds credential-scoped remote-target clients, and sync_client.rs builds one
+    # client per long-lived CLI session, so neither is a per-request server hot path.
+    for name in ("server.rs", "webdav.rs", "documents.rs", "pdf_tools.rs", "editors.rs", "workers.rs", "media.rs"):
+        text = read(src / name)
+        if re.search(r"reqwest::Client(?:::builder|::new)|Client::builder\(\)", text):
+            offenders.append(name)
+    check("shared-internal-http-client-only", not offenders, offenders)
+
+    hot_tree_offenders = []
+    for name in ("server.rs", "control.rs"):
+        text = read(src / name)
+        if "WalkDir" in text or "walkdir::WalkDir" in text:
+            hot_tree_offenders.append(name)
+        if "reconcile_namespace(" in text:
+            hot_tree_offenders.append(f"{name}:reconcile_namespace")
+    check("no-request-time-full-tree-scan", not hot_tree_offenders, hot_tree_offenders)
+
+    uploads = read(src / "uploads.rs")
+    marker_write = "fn marker_write" in uploads or re.search(r"write\([^\n]*\.ok", uploads) is not None
+    check("parallel-upload-db-journal", not marker_write and "upload_parts" in uploads, {"marker_write": marker_write, "upload_parts": "upload_parts" in uploads})
+
+    db_text = read(src / "db.rs")
+    schema = re.search(r"^pub const SCHEMA_VERSION:\s*i64\s*=\s*(\d+)", db_text, re.MULTILINE)
+    schema_version = int(schema.group(1)) if schema else -1
+    check("schema54-core", schema_version >= 54 and all(token in db_text for token in ("upload_parts", "core_jobs", "catalog_terms")), schema_version)
+
+    auth_text_full = read(src / "auth.rs")
+    capability_payload = re.search(r'Ok\(json!\(\{"v":1,"capabilities":\{(.*?)\}\}\)\)', auth_text_full, re.DOTALL)
+    server_capabilities = sorted(set(re.findall(r'"([a-z_]+)":', capability_payload.group(1)))) if capability_payload else []
+    app_text = read(root / "web" / "app.js")
+    capability_dto = re.search(r"function capabilityDto\(value\).*?features=\[(.*?)\];return", app_text, re.DOTALL)
+    web_capabilities = sorted(set(re.findall(r"['\"]([a-z_]+)['\"]", capability_dto.group(1)))) if capability_dto else []
+    check("capability-dto-matches-server", bool(server_capabilities) and server_capabilities == web_capabilities, {"server": server_capabilities, "web": web_capabilities})
+    sync_tokens = read(src / "sync_tokens.rs") if (src / "sync_tokens.rs").exists() else ""
+    sync_manifest = read(root / "clients" / "sync-cli" / "Cargo.toml") if (root / "clients" / "sync-cli" / "Cargo.toml").exists() else ""
+    check("desktop-sync-enrollment-boundary", schema_version >= 57 and "shnas/sync-token/v1" in sync_tokens and "scope='home'" in sync_tokens and "../../../rust/src/sync_client.rs" in read(root / "clients" / "sync-cli" / "src" / "main.rs") and "shnas-sync" in sync_manifest and "/assets/shnas-sync.py" not in app_text, schema_version)
+
+    enrollment = read(src / "sync_enrollment.rs") if (src / "sync_enrollment.rs").exists() else ""
+    pairing = read(root / "clients" / "sync-cli" / "src" / "pairing.rs") if (root / "clients" / "sync-cli" / "src" / "pairing.rs").exists() else ""
+    pairing_boundary = {
+        "hashed_user_code": "shnas/sync-enrollment/code/v1" in enrollment and "user_code_hash" in enrollment,
+        "client_secret_bound": "secret_challenge" in enrollment and "ct_eq" in enrollment,
+        "encrypted_delivery": "aes_gcm_encrypt" in enrollment and "aes_gcm_decrypt" in enrollment,
+        "ack_after_vault": "set_password" in pairing and "sync/enroll/ack" in pairing,
+        "os_credential_vault": 'keyring = "=4.1.6"' in sync_manifest,
+        "self_revoke": "/api/v2/sync/token/self" in read(src / "server.rs") and "self_revoke" in sync_tokens,
+    }
+    check("desktop-sync-secure-pairing-boundary", schema_version >= 60 and all(pairing_boundary.values()), pairing_boundary)
+
+    desktop_manifest_path = root / "clients" / "sync-desktop" / "Cargo.toml"
+    desktop_main_path = root / "clients" / "sync-desktop" / "src" / "main.rs"
+    desktop_lib_path = root / "clients" / "sync-desktop" / "src" / "lib.rs"
+    desktop_packager_path = root / "clients" / "sync-desktop" / "packager.json"
+    desktop_workflow_path = root / ".github" / "workflows" / "sync-client.yml"
+    desktop_manifest = read(desktop_manifest_path) if desktop_manifest_path.exists() else ""
+    desktop_main = read(desktop_main_path) if desktop_main_path.exists() else ""
+    desktop_lib = read(desktop_lib_path) if desktop_lib_path.exists() else ""
+    desktop_packager = read(desktop_packager_path) if desktop_packager_path.exists() else ""
+    desktop_workflow = read(desktop_workflow_path) if desktop_workflow_path.exists() else ""
+    config_match = re.search(r"pub struct DesktopConfig\s*\{(.*?)\n\}", desktop_lib, re.DOTALL)
+    config_fields = config_match.group(1).lower() if config_match else ""
+    desktop_boundary = {
+        "native_gui_and_tray": 'version = "=0.31.1"' in desktop_manifest and 'tray-icon = "=0.19.3"' in desktop_manifest,
+        "paired_cli_only": "find_sync_cli" in desktop_lib and "pair_args" in desktop_lib and "unpair_args" in desktop_lib,
+        "secret_free_config": bool(config_fields) and "token" not in config_fields and "password" not in config_fields and "secret" not in config_fields,
+        "single_instance_and_private_state": "acquire_instance_lock" in desktop_lib and "set_private_file" in desktop_lib and "O_NOFOLLOW" in desktop_lib and "symlink_metadata" in desktop_lib,
+        "worker_cancellation": "child.kill()" in desktop_main and "cancelled" in desktop_main and "shutdown" in desktop_main,
+        "native_package_pair": '"shnas-sync-desktop"' in desktop_packager and '"shnas-sync"' in desktop_packager,
+        "three_os_release_matrix": all(name in desktop_workflow for name in ("ubuntu-latest", "windows-latest", "macos-15-intel")),
+    }
+    check("desktop-sync-native-manager-boundary", all(desktop_boundary.values()), desktop_boundary)
+
+    ldap = read(src / "ldap.rs") if (src / "ldap.rs").exists() else ""
+    config_text = read(src / "config.rs")
+    ldap_boundary = {
+        "encrypted_transport": 'matches!((parsed.scheme(),value.starttls),("ldaps",false)|("ldap",true))' in config_text,
+        "escaped_filter": "ldap_escape(username)" in ldap,
+        "stable_subject": "binary_values(&entry,&config.id_attribute)" in ldap,
+        "auto_user_only": "VALUES(?,?,'user'" in ldap,
+        "exact_search": "SEARCH_SIZE_LIMIT:i32=2" in ldap and "entries.len()!=1" in ldap,
+    }
+    check("ldap-identity-security-boundary", schema_version >= 59 and all(ldap_boundary.values()), ldap_boundary)
+
+    direct_db_open = 0
+    by_file = {}
+    for path in sorted(src.glob("*.rs")):
+        count = read(path).count("db::open(")
+        if count:
+            by_file[path.name] = count
+            direct_db_open += count
+    check("direct-db-open-review-ceiling", direct_db_open <= args.max_direct_db_open, {"count": direct_db_open, "ceiling": args.max_direct_db_open, "top": sorted(by_file.items(), key=lambda item: item[1], reverse=True)[:10]})
+
+    compose = read(root / "compose.yaml")
+    images = sorted(set(re.findall(r"image:\s*(shnas-rust:[^\s]+)", compose)))
+    check("single-rust-runtime-image", len(images) == 1, images)
+    check("catalog-worker-deployed", "shnas-catalog-worker" in compose and 'command: ["shnas", "catalog-worker"]' in compose, "shnas-catalog-worker" in compose)
+    check("webdav-loopback-ingress-only", '127.0.0.1:${NAS_WEBDAV_PORT:-56535}:8081' in compose, '127.0.0.1:${NAS_WEBDAV_PORT:-56535}:8081' in compose)
+
+    maintenance = read(src / "maintenance.rs")
+    writer_match = re.search(r"const WRITERS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", maintenance, re.DOTALL)
+    maintenance_writers = sorted(re.findall(r'"([A-Za-z0-9_-]+)"', writer_match.group(1))) if writer_match else []
+    compose_writers = []
+    for service_match in re.finditer(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", compose):
+        if re.search(r'(?m)^\s{6}com\.shnas\.writer:\s*["\']?true["\']?\s*$', service_match.group(2)):
+            compose_writers.append(service_match.group(1))
+    compose_writers.sort()
+    check("maintenance-writer-set-matches-compose", bool(maintenance_writers) and maintenance_writers == compose_writers, {"maintenance": maintenance_writers, "compose": compose_writers})
+    compose_control = 'arg("compose")' in maintenance or 'args(["compose"' in maintenance
+    check("maintenance-writer-control-uses-container-ids", not compose_control and 'fn control(&self,action:&str,ids:&[String])' in maintenance, {"compose_control": compose_control, "id_control": 'fn control(&self,action:&str,ids:&[String])' in maintenance})
+
+    server = read(src / "server.rs")
+    webdav = read(src / "webdav.rs")
+    check("ordinary-file-offload-default", 'NAS_HTTP_OFFLOAD_FILES' in server and ".unwrap_or(true)" in server, "NAS_HTTP_OFFLOAD_FILES" in server)
+    check("artifact-offload-default", 'NAS_HTTP_OFFLOAD_ARTIFACTS' in server, "NAS_HTTP_OFFLOAD_ARTIFACTS" in server)
+    check("webdav-get-offload-default", 'NAS_HTTP_OFFLOAD_WEBDAV' in webdav and "accel_resolved_response" in webdav, "NAS_HTTP_OFFLOAD_WEBDAV" in webdav)
+    check("webdav-keepalive-not-forced-closed", 'HeaderValue::from_static("close")' not in webdav, 'HeaderValue::from_static("close")' in webdav)
+    legacy_auth_cache = "DashMap<[u8;32],(i64,String)>" in webdav
+    snapshot_auth_cache = "DashMap<[u8;32],AuthCacheEntry>" in webdav
+    check("webdav-auth-cache-sharded", legacy_auth_cache or snapshot_auth_cache, {"legacy_uid_cache": legacy_auth_cache, "snapshot_cache": snapshot_auth_cache})
+    auth_match = re.search(r"fn authenticate\(.*?\n\nfn dav_scope_root", webdav, re.DOTALL)
+    auth_text = auth_match.group(0) if auth_match else ""
+    check("webdav-auth-single-readonly-db-checkout", bool(auth_text) and auth_text.count("db::open") == 1 and "db::open_readonly" in auth_text and "load_dav_user(&conn" in auth_text, {"db_open_count": auth_text.count("db::open"), "read_only": "db::open_readonly" in auth_text, "shared_connection": "load_dav_user(&conn" in auth_text})
+    dav_user_match = re.search(r"fn load_dav_user\(.*?\nfn trusted_https", webdav, re.DOTALL)
+    dav_user_text = dav_user_match.group(0) if dav_user_match else ""
+    projection_match = re.search(r'query_row\("SELECT (.*?) FROM users WHERE username=\? COLLATE NOCASE"', dav_user_text, re.DOTALL)
+    projection = re.sub(r"\s+", "", projection_match.group(1)).lower() if projection_match else ""
+    expected_projection = "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0)"
+    neutral_profile = all(token in dav_user_text for token in ("quota_bytes:0", "session_epoch:0", "created:0", "password_changed:0", "privacy_mode:false", "display_name:String::new()", "email:String::new()", "timezone:String::new()", "locale:String::new()"))
+    check("webdav-auth-minimal-profile-projection", bool(dav_user_text) and projection == expected_projection and neutral_profile, {"projection": projection, "neutral_unused_profile": neutral_profile})
+    cache_hit_pos = auth_text.find("AUTH_CACHE.get")
+    primary_verifier_pos = auth_text.find("SELECT password_verifier FROM users WHERE id=?")
+    dav_verifier_pos = auth_text.find("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0")
+    check("webdav-auth-cache-hit-skips-password-verifiers", cache_hit_pos >= 0 and primary_verifier_pos > cache_hit_pos and dav_verifier_pos > cache_hit_pos and "password_verifier" not in projection, {"cache_hit_pos": cache_hit_pos, "primary_verifier_pos": primary_verifier_pos, "dav_verifier_pos": dav_verifier_pos, "verifier_in_hot_projection": "password_verifier" in projection})
+    scope_match = re.search(r"fn dav_scope_root\(.*?\n\nfn resource", webdav, re.DOTALL)
+    scope_text = scope_match.group(0) if scope_match else ""
+    resource_match = re.search(r"fn resource\(.*?\nfn normalized_authority", webdav, re.DOTALL)
+    resource_text = resource_match.group(0) if resource_match else ""
+    scope_db_pos = scope_text.find("db::open_readonly")
+    scope_home_pos = scope_text.find('if scope=="home"{return Ok')
+    scope_shared_pos = scope_text.find('if scope=="shared"{return Ok')
+    check("webdav-scope-resolution-avoids-redundant-rw-db", bool(scope_text) and bool(resource_text) and "auth::scope_root" not in resource_text and "dav_scope_root(config,user,&scope)" in resource_text and scope_text.count("db::open") == 1 and "db::open_readonly" in scope_text and scope_home_pos >= 0 and scope_shared_pos >= 0 and scope_db_pos > scope_home_pos and scope_db_pos > scope_shared_pos, {"resource_uses_dav_scope_root": "dav_scope_root(config,user,&scope)" in resource_text, "legacy_scope_root": "auth::scope_root" in resource_text, "db_open_count": scope_text.count("db::open"), "read_only": "db::open_readonly" in scope_text, "home_before_db": scope_home_pos >= 0 and scope_db_pos > scope_home_pos, "shared_before_db": scope_shared_pos >= 0 and scope_db_pos > scope_shared_pos})
+    check("webdav-propfind-overlap-singleflight", "PROPFIND_FLIGHTS" in webdav and "OnceCell<Bytes>" in webdav and "propfind_singleflight" in webdav and "PROPFIND_FLIGHTS.remove(&key)" in webdav, {"flight_map": "PROPFIND_FLIGHTS" in webdav, "shared_bytes": "OnceCell<Bytes>" in webdav, "remove_after_flight": "PROPFIND_FLIGHTS.remove(&key)" in webdav})
+    gateway = read(root / "deploy" / "nginx" / "shnas-gateway.conf")
+    dav_location = re.search(r"(?ms)^\s*location \^~ /dav/ \{(.*?)^\s*\}", gateway)
+    dav_gateway = dav_location.group(1) if dav_location else ""
+    dav_upstream = re.search(r"(?ms)^\s*upstream shnas_webdav_keepalive \{(.*?)^\s*\}", gateway)
+    dav_upstream_text = dav_upstream.group(1) if dav_upstream else ""
+    direct_loopback = "proxy_pass http://127.0.0.1:56535;" in dav_gateway
+    keepalive_loopback = "proxy_pass http://shnas_webdav_keepalive;" in dav_gateway and "server 127.0.0.1:56535;" in dav_upstream_text and re.search(r"(?m)^\s*keepalive\s+[1-9][0-9]*;", dav_upstream_text) is not None
+    check("webdav-gateway-direct-to-dedicated-service", bool(dav_gateway) and (direct_loopback or keepalive_loopback) and "X-Forwarded-Proto https" in dav_gateway and 'proxy_set_header Connection "";' in dav_gateway, {"direct_loopback": direct_loopback, "keepalive_loopback": keepalive_loopback, "https_forwarded": "X-Forwarded-Proto https" in dav_gateway, "connection_reuse": 'proxy_set_header Connection "";' in dav_gateway})
+
+    dockerfile = read(root / "Dockerfile")
+    check("optimized-production-profile", "ARG SHNAS_CARGO_PROFILE=release-optimized" in dockerfile, "release-optimized" in dockerfile)
+
+    # The service worker precaches by exact URL including the ?v= token, so an
+    # asset referenced from index.html with a different token can never be served
+    # from the shell cache. r146i shipped with app.js referenced as
+    # ?v=20260828-pim-schema61 while sw.js precached it as the current asset
+    # version, which silently disabled offline/repeat-visit caching for the
+    # largest script. Keep every shared reference on one token.
+    index_html = read(root / "web" / "index.html")
+    sw_js = read(root / "web" / "sw.js")
+    sw_tokens = dict(re.findall(r"^const (ASSET_VERSION|POLISH_VERSION)='([^']+)';", sw_js, re.M))
+    index_refs = dict()
+    for asset, token in re.findall(r"/assets/([A-Za-z0-9._-]+)\?v=([A-Za-z0-9.-]+)", index_html):
+        index_refs.setdefault(asset, token)
+    shell_refs = dict()
+    for asset, token in re.findall(r"/assets/([A-Za-z0-9._-]+)\?v=\$\{([A-Z_]+)\}", sw_js):
+        shell_refs[asset] = sw_tokens.get(token, "")
+    for asset, token in re.findall(r"'/assets/([A-Za-z0-9._-]+)\?v=([A-Za-z0-9.-]+)'", sw_js):
+        shell_refs.setdefault(asset, token)
+    mismatched = {
+        asset: {"index": index_refs[asset], "service_worker": shell_refs[asset]}
+        for asset in sorted(set(index_refs) & set(shell_refs))
+        if index_refs[asset] != shell_refs[asset]
+    }
+    check(
+        "web-asset-tokens-match-service-worker-precache",
+        bool(index_refs) and bool(shell_refs) and not mismatched,
+        {"compared": len(set(index_refs) & set(shell_refs)), "mismatched": mismatched},
+    )
+
+    passed = all(item["passed"] for item in checks)
+    payload = {"v": 1, "kind": "shnas-architecture-lint", "passed": passed, "checks": checks}
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    print(text)
+    if args.output:
+        Path(args.output).write_text(text + "\n", encoding="utf-8")
+    raise SystemExit(0 if passed else 1)
+
+
+if __name__ == "__main__":
+    main()

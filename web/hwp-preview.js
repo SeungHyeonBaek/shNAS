@@ -1,7 +1,7 @@
 const params=new URLSearchParams(location.search);
 const scope=params.get('scope')||'home';
 const path=params.get('path')||'';
-const revision=params.get('v')||'';
+const revision=params.get('rev')||params.get('v')||'';
 const host=document.querySelector('#hwpPreviewHost');
 let documentInstance=null;
 const objectUrls=new Set();

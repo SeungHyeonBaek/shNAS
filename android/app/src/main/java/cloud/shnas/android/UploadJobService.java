@@ -1,11 +1,12 @@
 package cloud.shnas.android;
 
-import android.annotation.TargetApi;
 import android.app.NotificationManager;
 import android.app.job.JobParameters;
 import android.app.job.JobService;
 
-@TargetApi(34)
+import androidx.annotation.RequiresApi;
+
+@RequiresApi(34)
 public final class UploadJobService extends JobService {
     private Thread worker;
     @Override public boolean onStartJob(JobParameters params){

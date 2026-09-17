@@ -25,6 +25,7 @@ import androidx.credentials.GetPublicKeyCredentialOption;
 import androidx.credentials.PublicKeyCredential;
 import androidx.credentials.exceptions.CreateCredentialException;
 import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
 
 import org.json.JSONObject;
 
@@ -88,6 +89,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void offerPasskeyRegistration(){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){openMain();return;}
         setBusy(false,"");
         new AlertDialog.Builder(this)
                 .setTitle("Passkey 등록")
@@ -111,6 +113,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void createPasskey(String challengeId,String options){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){registrationFailed(new IllegalStateException("Android 9 이상에서 Passkey를 사용할 수 있습니다."));return;}
         try{
             credentialSignal=new CancellationSignal();
             CreatePublicKeyCredentialRequest request=new CreatePublicKeyCredentialRequest(
@@ -151,6 +154,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void doPasskeyLogin(){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){status.setText("Android 9 이상에서 Passkey를 사용할 수 있습니다.");return;}
         String u=username.getText().toString().trim();
         if(u.isEmpty()){status.setText("Passkey를 사용할 사용자 이름을 입력하세요.");username.requestFocus();return;}
         setBusy(true,"Passkey 확인 준비 중...");
@@ -165,6 +169,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void getPasskey(String user,String challengeId,String options){
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){setBusy(false,"Android 9 이상에서 Passkey를 사용할 수 있습니다.");return;}
         try{
             credentialSignal=new CancellationSignal();
             GetPublicKeyCredentialOption option=new GetPublicKeyCredentialOption(options,null,Collections.emptySet());
@@ -178,7 +183,10 @@ public final class LoginActivity extends Activity {
                             }
                             finishPasskeyLogin(user,challengeId,((PublicKeyCredential)credential).getAuthenticationResponseJson());
                         }
-                        @Override public void onError(GetCredentialException e){setBusy(false,friendly(e));}
+                        @Override public void onError(GetCredentialException e){
+                            if(e instanceof NoCredentialException){setBusy(false,"이 계정에 등록된 Passkey가 없습니다. 비밀번호로 로그인해 주세요.");return;}
+                            setBusy(false,friendly(e));
+                        }
                     });
         }catch(Exception e){setBusy(false,friendly(e));}
     }

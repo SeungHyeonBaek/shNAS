@@ -150,6 +150,57 @@ fn device_matches(device: &str, chain: &BTreeSet<&str>) -> bool {
     chain.contains(name)
 }
 
+/// A pool-health alert the operator should receive, and the key that makes it
+/// send exactly once per distinct situation.
+///
+/// The delivery key carries the health value, so a pool that stays degraded for
+/// a week produces one alert rather than one per polling cycle, while a pool
+/// that recovers and degrades again produces a second one. That relies on the
+/// UNIQUE constraint on notification_events.delivery_key doing the suppression,
+/// rather than on tracking state separately and getting it wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolAlert {
+    pub pool_id: String,
+    pub pool_name: String,
+    pub health: String,
+    pub delivery_key: String,
+    /// Operator-facing text. Says what happened and what to do, because an
+    /// alert that only says "degraded" makes someone go look it up.
+    pub text: String,
+}
+
+/// Decide which pools deserve an alert right now.
+///
+/// Only situations that need a person are reported. A pool rebuilding onto its
+/// own hot spare is deliberately silent: it heals unattended, and paging someone
+/// for it is how alerts get muted.
+pub fn pool_alerts(pools: &[Value]) -> Vec<PoolAlert> {
+    let mut out = Vec::new();
+    for pool in pools {
+        let Some(id) = pool.get("id").and_then(Value::as_str) else { continue };
+        let name = pool.get("name").and_then(Value::as_str).unwrap_or(id);
+        let health = pool.get("health").and_then(Value::as_str).unwrap_or("healthy");
+        if !pool.get("needs_operator").and_then(Value::as_bool).unwrap_or(false) { continue }
+        let failed = pool.get("failed_members").and_then(Value::as_u64).unwrap_or(0);
+        let spares = pool.get("spare_members").and_then(Value::as_u64).unwrap_or(0);
+        let text = match health {
+            "lost" => format!("Storage pool {name} is not responding. Its array is gone, so restore from backup rather than waiting for a rebuild."),
+            _ if failed > 0 && spares == 0 => format!("Storage pool {name} has {failed} failed disk(s) and no spare. Redundancy is reduced until a replacement disk is installed."),
+            _ => format!("Storage pool {name} needs attention: {health}."),
+        };
+        out.push(PoolAlert{
+            pool_id: id.to_owned(),
+            pool_name: name.to_owned(),
+            health: health.to_owned(),
+            // Include the failed count: losing a second disk while already
+            // degraded is a materially worse situation and must not be
+            // suppressed as a duplicate of the first.
+            delivery_key: format!("storage-pool.health:{id}:{health}:{failed}"),
+            text,
+        });
+    }
+    out
+}
 pub fn overall_health(
     data_fs: Option<&Value>,
     raid: &[Value],
@@ -317,5 +368,92 @@ mod tests {
         let reasons = history_trend(&[old,new], "/dev/sda1", &["sda1".into(),"sda".into()]);
         assert!(reasons.iter().any(|v| v["code"] == "storage-growth-rapid"));
         assert!(reasons.iter().any(|v| v["code"] == "io_errors-increased"));
+    }
+    fn pool(id:&str,name:&str,health:&str,needs:bool,failed:u64,spares:u64)->Value{
+        json!({"id":id,"name":name,"health":health,"needs_operator":needs,
+               "failed_members":failed,"spare_members":spares})
+    }
+
+    #[test]
+    fn a_resyncing_new_array_does_not_need_an_operator() {
+        use crate::storage_pools::{needs_operator_now,Health};
+        // Production evidence: creating a 3-disk raid5 left the pool in state
+        // degraded for roughly a minute while mdadm ran the initial resync, and
+        // that queued a needs-disk alert on a pool whose three disks were all
+        // healthy. A rebuild in flight is work in progress, not a disk to swap.
+        assert!(!needs_operator_now(Health::NeedsDisk,Some("resync")),
+            "an initial resync must not ask for a disk");
+        assert!(!needs_operator_now(Health::NeedsDisk,Some("recovery")),
+            "an in-flight rebuild must not ask for a disk");
+        assert!(!needs_operator_now(Health::NeedsDisk,Some("reshape")),
+            "a reshape during a grow must not ask for a disk");
+        // ...but once nothing is running, the request must come through.
+        assert!(needs_operator_now(Health::NeedsDisk,None),
+            "an idle degraded pool must still ask for a disk");
+        assert!(needs_operator_now(Health::Lost,None));
+        // A lost array is not saved by a rebuild that cannot finish, but the
+        // kernel does not report a rebuild for a missing array either, so this
+        // documents the deliberate choice rather than an accident.
+        assert!(!needs_operator_now(Health::Lost,Some("recovery")),
+            "suppression is by design while the kernel reports progress");
+        assert!(!needs_operator_now(Health::Healthy,None));
+        assert!(!needs_operator_now(Health::RebuildableFromSpare,None));
+    }
+    #[test]
+    fn a_pool_rebuilding_onto_its_own_spare_raises_no_alert() {
+        // Paging someone for a self-healing rebuild is how alerting gets muted,
+        // and a muted channel is worse than none.
+        let alerts=pool_alerts(&[pool("p1","tank","rebuildable",false,1,1)]);
+        assert!(alerts.is_empty(),"a spare-backed rebuild must stay silent");
+    }
+
+    #[test]
+    fn a_degraded_pool_with_no_spare_raises_an_alert() {
+        let alerts=pool_alerts(&[pool("p1","tank","needs-disk",true,1,0)]);
+        assert_eq!(alerts.len(),1);
+        assert_eq!(alerts[0].pool_id,"p1");
+        // The text has to name the pool and the action, not just a state word.
+        assert!(alerts[0].text.contains("tank"),"alert must name the pool: {}",alerts[0].text);
+        assert!(alerts[0].text.contains("replacement disk"),"alert must say what to do: {}",alerts[0].text);
+    }
+
+    #[test]
+    fn a_lost_pool_points_at_backup_rather_than_rebuild() {
+        let alerts=pool_alerts(&[pool("p1","tank","lost",true,2,0)]);
+        assert_eq!(alerts.len(),1);
+        assert!(alerts[0].text.contains("restore from backup"),
+            "a lost array cannot be rebuilt, so the alert must not imply it can: {}",alerts[0].text);
+    }
+
+    #[test]
+    fn the_delivery_key_suppresses_repeats_but_not_escalation() {
+        // Same situation twice: one alert. This is what stops a pool that stays
+        // degraded for a week from sending an alert every polling cycle.
+        let first=pool_alerts(&[pool("p1","tank","needs-disk",true,1,0)]);
+        let again=pool_alerts(&[pool("p1","tank","needs-disk",true,1,0)]);
+        assert_eq!(first[0].delivery_key,again[0].delivery_key,"an unchanged situation must not re-alert");
+        // A second disk dying is materially worse and must not be suppressed.
+        let worse=pool_alerts(&[pool("p1","tank","needs-disk",true,2,0)]);
+        assert_ne!(first[0].delivery_key,worse[0].delivery_key,"losing another disk must raise a new alert");
+        // So must going from degraded to lost.
+        let lost=pool_alerts(&[pool("p1","tank","lost",true,2,0)]);
+        assert_ne!(worse[0].delivery_key,lost[0].delivery_key,"escalation to lost must raise a new alert");
+    }
+
+    #[test]
+    fn health_classification_separates_self_healing_from_needing_a_person() {
+        use crate::storage_pools::{classify_health,Health};
+        assert_eq!(classify_health("active",0,0),Health::Healthy);
+        assert_eq!(classify_health("active",0,1),Health::Healthy,"an idle spare is not a problem");
+        // mdadm reports the array active once the spare has taken over, but the
+        // dead disk is still installed and someone has to pull it.
+        assert_eq!(classify_health("active",1,0),Health::NeedsDisk);
+        assert_eq!(classify_health("degraded",1,1),Health::RebuildableFromSpare);
+        assert_eq!(classify_health("degraded",1,0),Health::NeedsDisk);
+        assert_eq!(classify_health("failed",1,1),Health::Lost,"a lost array cannot be saved by a spare");
+        assert!(!Health::Healthy.needs_operator());
+        assert!(!Health::RebuildableFromSpare.needs_operator());
+        assert!(Health::NeedsDisk.needs_operator());
+        assert!(Health::Lost.needs_operator());
     }
 }

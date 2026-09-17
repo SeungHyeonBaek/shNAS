@@ -1,3 +1,4 @@
+use crate::perf;
 use aes_gcm::{aead::{Aead,KeyInit,Payload},Aes256Gcm,Nonce};
 use anyhow::{bail,Context,Result};
 use base64::{engine::general_purpose::STANDARD as B64,Engine as _};
@@ -59,7 +60,7 @@ impl BackupTarget{
     fn rclone_object(remote:&str,root:&str,name:&str)->Result<String>{let path=Path::new(name);if name.is_empty()||path.is_absolute()||path.components().any(|c|!matches!(c,Component::Normal(_))){bail!("invalid-backup-object")}let mut joined=root.trim_matches('/').to_owned();if !joined.is_empty(){joined.push('/')}joined.push_str(name);Ok(format!("{remote}:{joined}"))}
     fn rclone_root(remote:&str,root:&str)->String{let root=root.trim_matches('/');if root.is_empty(){format!("{remote}:")}else{format!("{remote}:{root}")}}
     fn is_rclone(&self)->bool{matches!(self.kind,TargetKind::Rclone{..})}
-    async fn rclone_run(bin:&Path,config:&Path,args:&[String])->Result<std::process::Output>{if !bin.is_file()||!config.is_file(){bail!("backup-rclone-unavailable")}let interval=rclone_min_interval()?;let mut gate=RCLONE_PROCESS_GATE.lock().await;if let Some(last)=*gate{if let Some(wait)=interval.checked_sub(last.elapsed()){tokio::time::sleep(wait).await}}let output=tokio::process::Command::new(bin).arg("--config").arg(config).arg("--retries").arg("2").arg("--low-level-retries").arg("3").arg("--contimeout").arg("15s").arg("--timeout").arg("2m").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?;*gate=Some(Instant::now());drop(gate);Ok(output)}
+    async fn rclone_run(bin:&Path,config:&Path,args:&[String])->Result<std::process::Output>{rclone_preflight(bin,config)?;let interval=rclone_min_interval()?;let mut gate=RCLONE_PROCESS_GATE.lock().await;if let Some(last)=*gate{if let Some(wait)=interval.checked_sub(last.elapsed()){tokio::time::sleep(wait).await}}perf::process_spawn();let output=tokio::process::Command::new(bin).arg("--config").arg(config).arg("--retries").arg("2").arg("--low-level-retries").arg("3").arg("--contimeout").arg("15s").arg("--timeout").arg("2m").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?;*gate=Some(Instant::now());drop(gate);Ok(output)}
     fn local_parent(root:&File,name:&str,create:bool)->Result<Option<(File,CString)>>{
         let path=Path::new(name);if name.is_empty()||path.is_absolute()||path.components().any(|c|!matches!(c,Component::Normal(_))){bail!("invalid-backup-object")}
         let mut parts=path.components().map(|c|match c{Component::Normal(v)=>Ok(v),_=>bail!("invalid-backup-object")}).collect::<Result<Vec<_>>>()?;let leaf=parts.pop().context("invalid-backup-object")?;let mut dir=root.try_clone()?;
@@ -75,6 +76,18 @@ impl BackupTarget{
     pub async fn get(&self,name:&str,limit:usize)->Result<Vec<u8>>{let data=match &self.kind{TargetKind::Local{dir,..}=>{let Some((parent,leaf))=Self::local_parent(dir,name,false)? else{bail!("backup-object-missing")};let fd=unsafe{libc::openat(parent.as_raw_fd(),leaf.as_ptr(),libc::O_RDONLY|libc::O_NOFOLLOW|libc::O_CLOEXEC)};if fd<0{let error=io::Error::last_os_error();if error.kind()==io::ErrorKind::NotFound{bail!("backup-object-missing")}if matches!(error.raw_os_error(),Some(libc::ELOOP)|Some(libc::ENOTDIR)){bail!("unsafe-local-backup-target")}bail!("backup-target-unavailable")}let f=unsafe{File::from_raw_fd(fd)};let meta=f.metadata()?;if !meta.is_file()||meta.nlink()!=1{bail!("unsafe-local-backup-target")}let mut buf=Vec::new();f.take((limit+1) as u64).read_to_end(&mut buf)?;buf},TargetKind::Https(base)=>{let mut r=self.client.get(Self::remote_url(base,name)?).send().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?;if r.status()==reqwest::StatusCode::NOT_FOUND{bail!("backup-object-missing")}if !r.status().is_success(){bail!("backup-target-unavailable")};if r.content_length().is_some_and(|length|length>limit as u64){bail!("backup-object-too-large")}let mut buf=Vec::with_capacity(r.content_length().unwrap_or(0).min(limit as u64) as usize);while let Some(chunk)=r.chunk().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?{if chunk.len()>limit.saturating_sub(buf.len()){bail!("backup-object-too-large")}buf.extend_from_slice(&chunk)}buf},TargetKind::Rclone{remote,root,config,bin}=>{let object=Self::rclone_object(remote,root,name)?;let out=Self::rclone_run(bin,config,&["cat".into(),object,"--count".into(),limit.saturating_add(1).to_string()]).await?;if !out.status.success(){if out.status.code()==Some(3){bail!("backup-object-missing")}bail!("backup-target-unavailable")}out.stdout}};if data.len()>limit{bail!("backup-object-too-large")};Ok(data)}
     pub async fn delete(&self,name:&str)->Result<bool>{match &self.kind{TargetKind::Local{dir,..}=>{let Some((parent,leaf))=Self::local_parent(dir,name,false)? else{return Ok(false)};if !Self::local_regular(&parent,&leaf)?{return Ok(false)}let rc=unsafe{libc::unlinkat(parent.as_raw_fd(),leaf.as_ptr(),0)};if rc==0{parent.sync_all()?;Ok(true)}else{let error=io::Error::last_os_error();if error.kind()==io::ErrorKind::NotFound{Ok(false)}else{Err(error.into())}}},TargetKind::Https(base)=>{let response=self.client.delete(Self::remote_url(base,name)?).send().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?;if response.status()==reqwest::StatusCode::NOT_FOUND{Ok(false)}else if response.status().is_success(){Ok(true)}else{bail!("backup-target-unavailable")}},TargetKind::Rclone{remote,root,config,bin}=>{if !self.exists(name).await?{return Ok(false)}let object=Self::rclone_object(remote,root,name)?;let out=Self::rclone_run(bin,config,&["deletefile".into(),object]).await?;if out.status.success(){Ok(true)}else if out.status.code()==Some(3){Ok(false)}else{bail!("backup-target-unavailable")}}}}
 }
+// A missing binary and a missing configuration are different operator problems: one is a
+// packaging fault that only a new image fixes, the other needs credentials that only the
+// owner can supply. Reporting both as `backup-rclone-unavailable` meant 96 consecutive
+// failures in production said nothing about which half was wrong, so they are named
+// separately now. The distinction lands in `backup_runs.detail`, which is where an
+// operator actually looks.
+fn rclone_preflight(bin:&Path,config:&Path)->Result<()>{
+    if !bin.is_file(){bail!("backup-rclone-binary-missing")}
+    if !config.is_file(){bail!("backup-rclone-config-missing")}
+    Ok(())
+}
+
 fn rclone_runtime()->(PathBuf,PathBuf){(PathBuf::from(std::env::var("NAS_RCLONE_BIN").unwrap_or_else(|_|"/usr/bin/rclone".into())),PathBuf::from(std::env::var("NAS_RCLONE_CONFIG").unwrap_or_else(|_|"/run/shnas-rclone/rclone.conf".into())))}
 fn rclone_name(value:&str)->Result<&str>{if value.is_empty()||value.len()>64||!value.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-')){bail!("invalid-rclone-remote-name")}Ok(value)}
 async fn rclone_simple_at(bin:&Path,config:&Path,args:&[String])->Result<std::process::Output>{BackupTarget::rclone_run(bin,config,args).await}
@@ -902,5 +915,39 @@ mod tests {
         assert_eq!(restore_backup(target.to_str().unwrap(),&id,&destination,&keys,&kek,false,||Ok(())).await.expect("restore"),"committed");
         assert!(destination.join("empty").is_dir(),"empty directory must be restored");let file_meta=fs::metadata(destination.join("mode.txt")).expect("restored file");let empty_meta=fs::metadata(destination.join("empty")).expect("restored directory");let root_meta=fs::metadata(&destination).expect("restored root");let file_mode=file_meta.permissions().mode()&0o7777;let empty_mode=empty_meta.permissions().mode()&0o7777;let root_mode=root_meta.permissions().mode()&0o7777;assert_eq!(file_mode,0o640);assert_eq!(empty_mode,0o710);assert_eq!(root_mode,0o750);assert_eq!((file_meta.uid(),file_meta.gid()),(2103,3103));assert_eq!((empty_meta.uid(),empty_meta.gid()),(2102,3102));assert_eq!((root_meta.uid(),root_meta.gid()),(2101,3101));assert_eq!((file_meta.mtime(),file_meta.mtime_nsec()),(1_700_000_003,333_000_000));assert_eq!((empty_meta.mtime(),empty_meta.mtime_nsec()),(1_700_000_002,222_000_000));assert_eq!((root_meta.mtime(),root_meta.mtime_nsec()),(1_700_000_001,111_000_000));assert_eq!(source_xattrs(&destination.join("mode.txt"),&file_meta,false).unwrap(),vec![(b"user.shnas.file".to_vec(),b"file-meta".to_vec())]);assert_eq!(source_xattrs(&destination.join("empty"),&empty_meta,true).unwrap(),vec![(b"user.shnas.dir".to_vec(),b"dir-meta".to_vec())]);assert_eq!(source_xattrs(&destination,&root_meta,true).unwrap(),vec![(b"user.shnas.root".to_vec(),b"root-meta".to_vec())]);
         assert_eq!(finalize_restore(&destination,||Ok(())).expect("finalize"),"finalized");
+    }
+    // Production spent 96 runs reporting one error for two different faults. These pin that
+    // the report now tells the operator which half to fix, because the remedy differs:
+    // a missing binary needs a new image, a missing config needs the owner's credentials.
+    #[test]
+    fn a_missing_rclone_binary_and_a_missing_config_report_differently(){
+        let temporary=tempfile::tempdir().unwrap();
+        let bin=temporary.path().join("rclone");
+        let config=temporary.path().join("rclone.conf");
+
+        // Neither present: the binary is the blocking fault and must be named first,
+        // since a config is useless without something to run it.
+        let error=rclone_preflight(&bin,&config).expect_err("absent binary must fail");
+        assert_eq!(error.to_string(),"backup-rclone-binary-missing");
+
+        // Binary present, config absent: this is the deployment that needs credentials.
+        std::fs::write(&bin,b"#!/bin/sh
+exit 0
+").unwrap();
+        let error=rclone_preflight(&bin,&config).expect_err("absent config must fail");
+        assert_eq!(error.to_string(),"backup-rclone-config-missing");
+
+        // Both present: preflight must not be the thing that blocks a working install.
+        std::fs::write(&config,b"[gdrive]
+type = drive
+").unwrap();
+        rclone_preflight(&bin,&config).expect("a complete install must pass preflight");
+
+        // A directory at the binary path is not a runnable binary, and `exists()` would
+        // wrongly accept it.
+        let dir_bin=temporary.path().join("as-a-directory");
+        std::fs::create_dir(&dir_bin).unwrap();
+        let error=rclone_preflight(&dir_bin,&config).expect_err("a directory is not a binary");
+        assert_eq!(error.to_string(),"backup-rclone-binary-missing");
     }
 }

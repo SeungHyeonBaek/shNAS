@@ -27,7 +27,15 @@ fn hwp_save_max()->usize{std::env::var("NAS_HWP_SAVE_MAX").ok().and_then(|v|v.pa
 fn text_max()->usize{std::env::var("NAS_TEXT_EDIT_MAX").ok().and_then(|v|v.parse().ok()).unwrap_or(4*1024*1024)}
 fn office_save_max()->usize{std::env::var("NAS_OFFICE_SAVE_MAX").ok().and_then(|v|v.parse().ok()).unwrap_or(512*1024*1024)}
 fn office_public()->String{std::env::var("NAS_OFFICE_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_owned()}
-fn office_internal()->String{std::env::var("NAS_OFFICE_INTERNAL_URL").unwrap_or_default().trim_end_matches('/').to_owned()}
+// Editing is an optional capability. An installed editor app supplies the
+// internal address; the environment variable remains the fallback so an
+// appliance configured before the app store existed keeps editing after upgrade.
+fn office_internal()->String{
+    if let Some(config)=crate::config::current(){
+        if let Some(endpoint)=crate::apps::endpoint_for(&config,"documents.edit"){return format!("http://{endpoint}")}
+    }
+    std::env::var("NAS_OFFICE_INTERNAL_URL").unwrap_or_default().trim_end_matches('/').to_owned()
+}
 fn callback_base()->String{std::env::var("NAS_OFFICE_CALLBACK_BASE").unwrap_or_default().trim_end_matches('/').to_owned()}
 fn office_jwt_secret()->String{std::env::var("NAS_OFFICE_JWT_SECRET").unwrap_or_default()}
 pub fn office_enabled()->bool{!office_public().is_empty()&&!office_jwt_secret().is_empty()&&!callback_base().is_empty()}
@@ -51,8 +59,54 @@ pub fn editor_staging_path(config:&Config,user:&SessionUser,kind:&str,q:&HashMap
 
 fn guest_grant(config:&Config,user:&SessionUser,scope:&str,path:&str,expires:i64)->String{let payload=format!("{}\0{}\0{scope}\0{path}\0{expires}",user.id,user.sid);let mac=hmac_hex(&config.secret,format!("shNAS/guest-edit-grant/v1\0{payload}").as_bytes());format!("{expires}.{mac}")}
 fn guest_grant_valid(config:&Config,user:&SessionUser,scope:&str,path:&str,token:&str)->bool{if !user.guest{return false}let p=token.split('.').collect::<Vec<_>>();if p.len()!=2{return false}let Ok(expires)=p[0].parse::<i64>()else{return false};let n=auth::now();if expires<=n||expires>n+guest_ttl()*2{return false}let expected=guest_grant(config,user,scope,path,expires);expected.as_bytes().ct_eq(token.as_bytes()).into()}
-fn guest_verifier(config:&Config,password:&str)->Option<String>{if password.len()!=4||!password.bytes().all(|b|b.is_ascii_digit()){return None}Some(hmac_hex(&config.secret,format!("shNAS/guest-file-password/v1\0{password}").as_bytes()))}
-fn guest_password_ok(config:&Config,user:&SessionUser,scope:&str,path:&str,password:&str)->Result<()> {if !user.guest{return Ok(())}if scope!="shared"{bail!("guest-scope-forbidden")};let expected=guest_verifier(config,password).context("guest-file-password-invalid")?;let conn=db::open(&config.db)?;let stored=conn.query_row("SELECT verifier FROM guest_file_credentials WHERE owner_id=? AND path=?",params![user.id,path],|r|r.get::<_,String>(0)).optional()?.context("guest-file-password-invalid")?;if !bool::from(stored.as_bytes().ct_eq(expected.as_bytes())){bail!("guest-file-password-invalid")};Ok(())}
+/// Authorize a guest mutation against one uploaded file or an uploaded folder.
+///
+/// A folder does not have a credential row of its own.  Folder deletion is
+/// therefore allowed only when every regular file below it belongs to this
+/// guest and has the supplied verifier.  The complete tree is collected and
+/// checked before this function returns, so callers never start deleting a
+/// partially authorized folder.
+pub fn require_guest_file_password(config:&Config,user:&SessionUser,scope:&str,root:&Path,target:&Path,password:Option<&str>,recursive:bool)->Result<()> {
+    if !user.guest{return Ok(())}
+    if scope!="shared"{bail!("guest-scope-forbidden")}
+    let password=password.context("guest-file-password-required")?;
+    let expected=security::guest_file_password_verifier(&config.secret,password).context("guest-file-password-invalid")?;
+    let metadata=fs::symlink_metadata(target)?;
+    if metadata.file_type().is_symlink(){bail!("symlink-mutation-forbidden")}
+
+    let mut paths_to_check=Vec::new();
+    if metadata.is_file(){
+        paths_to_check.push(files::rel(target,root)?);
+    }else if metadata.is_dir()&&recursive{
+        for entry in walkdir::WalkDir::new(target).min_depth(1).follow_links(false){
+            let entry=entry?;
+            if entry.file_type().is_symlink(){bail!("symlink-mutation-forbidden")}
+            if entry.file_type().is_file(){paths_to_check.push(files::rel(entry.path(),root)?)}
+            else if !entry.file_type().is_dir(){bail!("guest-file-password-invalid")}
+        }
+    }else if metadata.is_dir(){
+        bail!("guest-folder-forbidden")
+    }else{
+        bail!("guest-file-password-invalid")
+    }
+    // An empty directory has no durable guest ownership proof.  Letting a
+    // guest remove it would allow deletion of another user's empty folder.
+    if paths_to_check.is_empty(){bail!("guest-file-password-invalid")}
+
+    let conn=db::open(&config.db)?;
+    let mut statement=conn.prepare("SELECT verifier FROM guest_file_credentials WHERE owner_id=? AND path=?")?;
+    for path in paths_to_check{
+        let stored=statement.query_row(params![user.id,path],|row|row.get::<_,String>(0)).optional()?.context("guest-file-password-invalid")?;
+        if !bool::from(stored.as_bytes().ct_eq(expected.as_bytes())){bail!("guest-file-password-invalid")}
+    }
+    Ok(())
+}
+
+fn guest_password_ok(config:&Config,user:&SessionUser,scope:&str,path:&str,password:&str)->Result<()> {
+    let root=auth::scope_root(config,user,scope)?;
+    let target=paths::safe_path(&root,path)?;
+    require_guest_file_password(config,user,scope,&root,&target,Some(password),false)
+}
 fn inherit_guest(config:&Config,user:&SessionUser,scope:&str,src:&str,dst:&str)->Result<()> {if !user.guest{return Ok(())}if scope!="shared"{bail!("guest-scope-forbidden")};let n=auth::now();let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let verifier=tx.query_row("SELECT verifier FROM guest_file_credentials WHERE owner_id=? AND path=?",params![user.id,src],|r|r.get::<_,String>(0)).optional()?.context("guest-file-password-invalid")?;let expiry=tx.query_row("SELECT expires FROM shared_expiries WHERE owner_id=? AND path=?",params![user.id,src],|r|r.get::<_,i64>(0)).optional()?.filter(|v|*v>n).context("guest-file-password-invalid")?;tx.execute("INSERT INTO guest_file_credentials(path,owner_id,verifier,created) VALUES(?,?,?,?)",params![dst,user.id,verifier,n])?;tx.execute("INSERT INTO shared_expiries(path,owner_id,expires,created) VALUES(?,?,?,?)",params![dst,user.id,expiry,n])?;tx.commit()?;Ok(())}
 
 fn stage_bytes(config:&Config,user:&SessionUser,scope:&str,root:&Path,target:&Path,bytes:&[u8],replace:bool,prefix:&str)->Result<()> {let old=fs::symlink_metadata(target).ok().filter(|m|m.is_file()&&!m.file_type().is_symlink()).map(|m|m.len()).unwrap_or(0);let growth=if replace{(bytes.len() as u64).saturating_sub(old)}else{bytes.len() as u64};let owner=mutations::quota_owner_id(user,scope);let reservation=mutations::check_quota(config,owner.as_deref(),root,scope,growth)?;let result=(||->Result<()>{if replace&&!user.guest&&target.exists(){let _=mutations::capture_version(config,user,scope,root,target);}let uploads=mutations::internal_dir(root,".uploads")?;let staging=uploads.join(format!("{prefix}-{}",security::random_token(18)));let mut f=OpenOptions::new().write(true).create_new(true).mode(0o660).open(&staging)?;f.write_all(bytes)?;f.sync_all()?;drop(f);if replace{fs::rename(&staging,target)?}else{mutations::rename_noreplace(&staging,target)?}mutations::cooperative_permissions(target)?;Ok(())})();mutations::release_quota(config,reservation.as_deref());result}
@@ -82,7 +136,7 @@ pub fn guest_edit(config:&Config,user:&SessionUser,body:&Value,password:&str)->R
 
 fn office_grant(config:&Config,owner:&str,scope:&str,path:&str,expires:i64,mode:&str)->String{let payload=format!("{owner}\0{scope}\0{path}\0{mode}\0{expires}");let mac=hmac_hex(&config.secret,format!("shnas/office-grant/v1\0{payload}").as_bytes());format!("{expires}.{mode}.{}",&mac[..40])}
 fn office_grant_valid(config:&Config,owner:&str,scope:&str,path:&str,token:&str)->Option<String>{let p=token.split('.').collect::<Vec<_>>();if p.len()!=3||!matches!(p[1],"edit"|"view"){return None}let expires=p[0].parse::<i64>().ok()?;let n=auth::now();if expires<=n||expires>n+office_ttl()*2{return None}let expected=office_grant(config,owner,scope,path,expires,p[1]);if !bool::from(expected.as_bytes().ct_eq(token.as_bytes())){return None}Some(p[1].to_owned())}
-fn office_key(scope:&str,path:&str,mtime:i64,size:u64)->String{let raw=format!("{scope}\0{path}\0{mtime}\0{size}");hex::encode(security::sha256(raw.as_bytes()))[..32].to_owned()}
+fn office_key(scope:&str,path:&str,mtime:i64,size:u64)->String{let raw=format!("shnas/office-key/v2\0{scope}\0{path}\0{mtime}\0{size}");hex::encode(security::sha256(raw.as_bytes()))[..32].to_owned()}
 fn jwt(payload:&Value)->Result<String>{let secret=office_jwt_secret();if secret.is_empty(){bail!("office-disabled")};let head=URL_SAFE_NO_PAD.encode(serde_json::to_vec(&json!({"alg":"HS256","typ":"JWT"}))?);let body=URL_SAFE_NO_PAD.encode(serde_json::to_vec(payload)?);let signing=format!("{head}.{body}");let sig=URL_SAFE_NO_PAD.encode(security::hmac_sha256(secret.as_bytes(),signing.as_bytes()));Ok(format!("{signing}.{sig}"))}
 fn jwt_payload(token:&str)->Option<Value>{let p=token.split('.').collect::<Vec<_>>();if p.len()!=3{return None}let secret=office_jwt_secret();let signing=format!("{}.{}",p[0],p[1]);let sig=URL_SAFE_NO_PAD.encode(security::hmac_sha256(secret.as_bytes(),signing.as_bytes()));if !bool::from(sig.as_bytes().ct_eq(p[2].as_bytes())){return None}serde_json::from_slice(&URL_SAFE_NO_PAD.decode(p[1]).ok()?).ok()}
 fn load_user(config:&Config,id:&str)->Result<SessionUser>{let conn=db::open(&config.db)?;conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0),COALESCE(privacy_mode,0),COALESCE(display_name,''),COALESCE(email,''),COALESCE(timezone,''),COALESCE(locale,'') FROM users WHERE id=? AND state NOT IN ('disabled','retired')",params![id],|r|Ok(SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)}
@@ -107,3 +161,89 @@ pub async fn office_convert_bytes(config:&Config,payload:&[u8],source_type:&str,
 
 pub async fn office_save_as(config:&Config,user:&SessionUser,q:&HashMap<String,String>,body:&Value)->Result<Value>{let owner=q.get("owner").map(String::as_str).unwrap_or("");let scope=q.get("scope").map(String::as_str).unwrap_or("home");let src=q.get("path").map(String::as_str).unwrap_or("");if owner!=user.id||office_grant_valid(config,owner,scope,src,q.get("grant").map(String::as_str).unwrap_or("")).as_deref()!=Some("edit"){bail!("forbidden")};let root=auth::scope_root(config,user,scope)?;mutations::require_scope_write(config,user,scope)?;mutations::require_shared_owner(config,user,scope,src,false)?;let original=paths::safe_path(&root,src)?;if !original.is_file()||!office_editable().contains(suffix(&original).as_str()){bail!("unsupported-media")};let name=body.get("name").and_then(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).context("invalid-office-save-as")?;paths::valid_name(name)?;let typ=body.get("file_type").and_then(Value::as_str).unwrap_or("").trim_start_matches('.').to_ascii_lowercase();if suffix(Path::new(name))!=typ||!office_save_types().contains(typ.as_str()){bail!("invalid-save-as-name")};let url=body.get("source_url").and_then(Value::as_str).context("invalid-office-save-as")?;let payload=fetch_result(url).await?;let dir=paths::safe_path(&root,body.get("directory").and_then(Value::as_str).unwrap_or(""))?;if !dir.is_dir()||dir.symlink_metadata()?.file_type().is_symlink(){bail!("invalid-save-as-path")};let dst=dir.join(name);stage_bytes(config,user,scope,&root,&dst,&payload,false,"office-copy")?;let relative=files::rel(&dst,&root)?;if scope=="shared"{if user.guest{inherit_guest(config,user,scope,src,&relative)?}else{mutations::register_shared_owner(config,&user.id,&relative)?}}Ok(json!({"saved":true,"size":payload.len(),"path":relative}))}
 pub async fn office_convert_save(config:&Config,user:&SessionUser,q:&HashMap<String,String>,body:&Value)->Result<Value>{let owner=q.get("owner").map(String::as_str).unwrap_or("");let scope=q.get("scope").map(String::as_str).unwrap_or("home");let src=q.get("path").map(String::as_str).unwrap_or("");if owner!=user.id||office_grant_valid(config,owner,scope,src,q.get("grant").map(String::as_str).unwrap_or("")).as_deref()!=Some("edit"){bail!("forbidden")};let root=auth::scope_root(config,user,scope)?;mutations::require_scope_write(config,user,scope)?;mutations::require_shared_owner(config,user,scope,src,false)?;let name=body.get("name").and_then(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).context("invalid-office-convert")?;paths::valid_name(name)?;let out=body.get("file_type").and_then(Value::as_str).unwrap_or("").trim_start_matches('.').to_ascii_lowercase();let source_type=body.get("source_type").and_then(Value::as_str).unwrap_or("pdf").trim_start_matches('.').to_ascii_lowercase();if source_type!="pdf"||suffix(Path::new(name))!=out||!office_image_types().contains(out.as_str()){bail!("invalid-save-as-name")};let source=fetch_result(body.get("source_url").and_then(Value::as_str).context("invalid-office-convert")?).await?;let payload=office_convert_bytes(config,&source,&source_type,&out,name).await?;let dir=paths::safe_path(&root,body.get("directory").and_then(Value::as_str).unwrap_or(""))?;if !dir.is_dir(){bail!("invalid-save-as-path")};let dst=dir.join(name);stage_bytes(config,user,scope,&root,&dst,&payload,false,"office-image-copy")?;let relative=files::rel(&dst,&root)?;if scope=="shared"{if user.guest{inherit_guest(config,user,scope,src,&relative)?}else{mutations::register_shared_owner(config,&user.id,&relative)?}}Ok(json!({"saved":true,"size":payload.len(),"path":relative}))}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use std::{net::IpAddr,sync::Arc};
+
+    fn test_config(root:&Path)->Config{Config{
+        root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,
+        secret:Arc::new(b"guest-password-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,
+        default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),
+        totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,
+        shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,
+        share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None,
+    }}
+
+    fn guest(id:&str)->SessionUser{SessionUser{
+        id:id.into(),username:id.into(),role:"user".into(),state:"active".into(),quota_bytes:0,must_change_password:false,session_epoch:0,
+        guest:true,created:1,password_changed:1,privacy_mode:false,csrf:String::new(),sid:"guest-session".into(),restricted:false,
+        device_id:String::new(),display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new(),
+    }}
+
+    fn setup()->(tempfile::TempDir,Config,SessionUser,SessionUser){
+        let temporary=tempfile::tempdir().unwrap();
+        let root=temporary.path().join("data");
+        fs::create_dir(&root).unwrap();
+        let config=test_config(&root);
+        db::initialize(&config).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        for (id,name) in [("guest-1","guest_one"),("guest-2","guest_two")]{
+            conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,password_changed,guest) VALUES(?,?,'user','x',0,'active',0,0,1,1,1)",params![id,name]).unwrap();
+        }
+        drop(conn);
+        let shared=root.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        (temporary,config,guest("guest-1"),guest("guest-2"))
+    }
+
+    fn add_credential(config:&Config,owner:&str,path:&str,password:&str){
+        let verifier=security::guest_file_password_verifier(&config.secret,password).unwrap();
+        db::open(&config.db).unwrap().execute("INSERT OR REPLACE INTO guest_file_credentials(path,owner_id,verifier,created) VALUES(?,?,?,1)",params![path,owner,verifier]).unwrap();
+    }
+
+    #[test]
+    fn guest_file_password_distinguishes_missing_invalid_and_owner(){
+        let (_temporary,config,user,other)=setup();
+        let root=config.root.join("shared");
+        let target=root.join("single.txt");
+        fs::write(&target,b"guest file").unwrap();
+        add_credential(&config,&user.id,"single.txt","3141");
+
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&target,None,false).unwrap_err().to_string(),"guest-file-password-required");
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&target,Some("31ab"),false).unwrap_err().to_string(),"guest-file-password-invalid");
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&target,Some("2718"),false).unwrap_err().to_string(),"guest-file-password-invalid");
+        require_guest_file_password(&config,&user,"shared",&root,&target,Some("3141"),false).unwrap();
+
+        add_credential(&config,&other.id,"single.txt","3141");
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&target,Some("3141"),false).unwrap_err().to_string(),"guest-file-password-invalid");
+    }
+
+    #[test]
+    fn guest_folder_password_requires_every_descendant_before_delete(){
+        let (_temporary,config,user,other)=setup();
+        let root=config.root.join("shared");
+        let folder=root.join("folder");
+        fs::create_dir_all(folder.join("nested")).unwrap();
+        fs::write(folder.join("first.txt"),b"first").unwrap();
+        fs::write(folder.join("nested/second.txt"),b"second").unwrap();
+        add_credential(&config,&user.id,"folder/first.txt","3141");
+        add_credential(&config,&user.id,"folder/nested/second.txt","3141");
+        require_guest_file_password(&config,&user,"shared",&root,&folder,Some("3141"),true).unwrap();
+
+        add_credential(&config,&other.id,"folder/nested/second.txt","3141");
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&folder,Some("3141"),true).unwrap_err().to_string(),"guest-file-password-invalid");
+        assert!(folder.join("first.txt").is_file());
+        assert!(folder.join("nested/second.txt").is_file());
+
+        add_credential(&config,&user.id,"folder/nested/second.txt","2718");
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&folder,Some("3141"),true).unwrap_err().to_string(),"guest-file-password-invalid");
+        assert!(folder.join("first.txt").is_file());
+        assert!(folder.join("nested/second.txt").is_file());
+
+        let empty=root.join("empty");
+        fs::create_dir(&empty).unwrap();
+        assert_eq!(require_guest_file_password(&config,&user,"shared",&root,&empty,Some("3141"),true).unwrap_err().to_string(),"guest-file-password-invalid");
+    }
+}

@@ -1,4 +1,4 @@
-use crate::{auth, backup, config::Config, control, db, documents, editors, files, http_clients, lifecycle, media, mutations, paths, passkeys, pdf_tools, security, shares, snapshots, sync_catalog, uploads, vault};
+use crate::{auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients, ldap, lifecycle, media, mutations, oidc, paths, passkeys, pdf_tools, perf, pimdav, scheduler, security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault};
 use anyhow::{Context, Result};
 use axum::{
     body::{Body, Bytes},
@@ -36,6 +36,13 @@ fn field_str<'a>(value:&'a Value,key:&str,default:&'a str)->&'a str{
     value.get(key).and_then(Value::as_str).unwrap_or(default)
 }
 
+fn guest_file_password_header(headers:&HeaderMap)->Result<Option<&str>>{
+    match headers.get("x-shnas-guest-file-password"){
+        Some(value)=>value.to_str().map(Some).map_err(|_|anyhow::anyhow!("guest-file-password-invalid")),
+        None=>Ok(None),
+    }
+}
+
 fn api_error(error:anyhow::Error)->Response{
     if mutations::is_exists_error(&error){return auth::v2_error("destination-exists",StatusCode::CONFLICT)}
     let code=error.to_string();
@@ -46,6 +53,33 @@ fn api_error(error:anyhow::Error)->Response{
         "guest-scope-forbidden"=>(StatusCode::FORBIDDEN,"guest-scope-forbidden"),
         "guest-folder-forbidden"=>(StatusCode::FORBIDDEN,"guest-folder-forbidden"),
         "forbidden"|"account-not-active"=>(StatusCode::FORBIDDEN,"forbidden"),
+        "oidc-disabled"=>(StatusCode::FORBIDDEN,"oidc-disabled"),
+        "oidc-link-user-missing"|"oidc-link-not-found"=>(StatusCode::NOT_FOUND,code.as_str()),
+        "oidc-identity-link-conflict"|"oidc-identity-already-linked"=>(StatusCode::CONFLICT,code.as_str()),
+        "oidc-subject-invalid"=>(StatusCode::BAD_REQUEST,"oidc-subject-invalid"),
+        "oidc-state-capacity"=>(StatusCode::SERVICE_UNAVAILABLE,"oidc-busy"),
+        "ldap-disabled"=>(StatusCode::FORBIDDEN,"ldap-disabled"),
+        "ldap-link-user-missing"|"ldap-link-not-found"=>(StatusCode::NOT_FOUND,code.as_str()),
+        "ldap-identity-link-conflict"|"ldap-identity-already-linked"=>(StatusCode::CONFLICT,code.as_str()),
+        "ldap-required-group-missing"=>(StatusCode::FORBIDDEN,"ldap-required-group-missing"),
+        "ldap-unavailable"=>(StatusCode::SERVICE_UNAVAILABLE,"ldap-unavailable"),
+        "pim-disabled"=>(StatusCode::FORBIDDEN,"pim-disabled"),
+        "pim-collection-not-found"|"pim-object-not-found"=>(StatusCode::NOT_FOUND,code.as_str()),
+        "pim-collection-conflict"|"pim-uid-conflict"|"pim-default-collection-protected"=>(StatusCode::CONFLICT,code.as_str()),
+        "pim-result-limit"=>(StatusCode::INSUFFICIENT_STORAGE,"pim-result-limit"),
+        value if value.starts_with("invalid-pim-")||value=="pim-kind-mismatch"=>(StatusCode::BAD_REQUEST,code.as_str()),
+        "invalid-sync-token-dto"|"invalid-sync-token-name"|"invalid-sync-token-ttl"=>(StatusCode::BAD_REQUEST,code.as_str()),
+        "sync-token-forbidden"|"sync-token-scope-forbidden"=>(StatusCode::FORBIDDEN,code.as_str()),
+        "sync-token-not-found"=>(StatusCode::NOT_FOUND,"sync-token-not-found"),
+        "sync-token-capacity"=>(StatusCode::CONFLICT,"sync-token-capacity"),
+        "invalid-sync-enrollment-dto"|"invalid-sync-enrollment-secret"=>(StatusCode::BAD_REQUEST,"invalid-sync-enrollment-request"),
+        "sync-enrollment-not-found"=>(StatusCode::NOT_FOUND,"sync-enrollment-not-found"),
+        "sync-enrollment-not-pending"=>(StatusCode::CONFLICT,"sync-enrollment-not-pending"),
+        "sync-enrollment-forbidden"=>(StatusCode::FORBIDDEN,"sync-enrollment-forbidden"),
+        "sync-enrollment-rate-limited"|"sync-enrollment-slow-down"=>(StatusCode::TOO_MANY_REQUESTS,code.as_str()),
+        "sync-enrollment-busy"|"sync-enrollment-rate-unavailable"=>(StatusCode::SERVICE_UNAVAILABLE,"sync-enrollment-busy"),
+        "sync-enrollment-expired"=>(StatusCode::GONE,"sync-enrollment-expired"),
+        "sync-enrollment-invalid"=>(StatusCode::UNAUTHORIZED,"sync-enrollment-invalid"),
         "quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"quota-exceeded"),
         "appliance-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"appliance-quota-exceeded"),
         "folder-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"folder-quota-exceeded"),
@@ -58,6 +92,7 @@ fn api_error(error:anyhow::Error)->Response{
         "upload-session-not-found"=>(StatusCode::NOT_FOUND,"upload-session-not-found"),
         "upload-session-not-ready"=>(StatusCode::CONFLICT,"upload-session-not-ready"),
         "invalid-resumable-dto"=>(StatusCode::BAD_REQUEST,"invalid-resumable-dto"),
+        "invalid-guest-file-password"=>(StatusCode::BAD_REQUEST,"invalid-guest-file-password"),
         "invalid-media-sha256"|"invalid-media-captured-at"|"invalid-media-mime"|"unsupported-media"=>(StatusCode::BAD_REQUEST,"invalid-media-metadata"),
         "media-hash-mismatch"=>(StatusCode::BAD_REQUEST,"media-hash-mismatch"),
         "invalid-upload-conflicts-dto"=>(StatusCode::BAD_REQUEST,"invalid-upload-conflicts-dto"),
@@ -83,6 +118,7 @@ fn api_error(error:anyhow::Error)->Response{
         "invalid-sync-cursor"|"invalid-sync-path"=>(StatusCode::BAD_REQUEST,"invalid-sync-request"),
         "invalid-sync-destination"=>(StatusCode::CONFLICT,"invalid-sync-destination"),
         "guest-file-password-required"=>(StatusCode::FORBIDDEN,"guest-file-password-required"),
+        "guest-file-password-invalid"=>(StatusCode::FORBIDDEN,"guest-file-password-invalid"),
         "upload-too-large"=>(StatusCode::PAYLOAD_TOO_LARGE,"upload-too-large"),
         "share-target-required"=>(StatusCode::BAD_REQUEST,"share-target-required"),
         "invalid-expiry"=>(StatusCode::BAD_REQUEST,"invalid-expiry"),
@@ -97,6 +133,10 @@ async fn recovery_write_gate(State(state):State<AppState>,req:Request<Body>,next
     let safe=matches!(*req.method(),Method::GET|Method::HEAD|Method::OPTIONS);
     if !safe&&lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
     next.run(req).await
+}
+
+async fn performance_observer(req:Request<Body>,next:Next)->Response{
+    let method=req.method().as_str().to_owned();let path=req.uri().path().to_owned();let started=std::time::Instant::now();let response=next.run(req).await;perf::route_observe(&method,&path,response.status().as_u16(),started.elapsed());response
 }
 
 async fn health(State(state):State<AppState>)->Response{
@@ -140,6 +180,53 @@ async fn capabilities(State(state):State<AppState>)->Response{
     match auth::capabilities(&state.config){Ok(value)=>auth::v2_ok(value),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
 
+async fn oidc_config_handler(State(state):State<AppState>)->Response{auth::v2_ok(oidc::public_config(&state.config))}
+async fn oidc_start_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    let remember=match query.get("remember").map(String::as_str){None|Some("0"|"false")=>false,Some("1"|"true")=>true,_=>return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)};
+    let ip=auth::remote_ip(peer,&headers,&state.config);match oidc::start(Arc::clone(&state.config),remember,ip).await{Ok(response)=>response,Err(error)=>{let code=error.to_string();if code=="oidc-rate-limited"{return auth::v2_error("oidc-rate-limited",StatusCode::TOO_MANY_REQUESTS)}if code=="oidc-busy"||code=="oidc-state-capacity"{return auth::v2_error("oidc-busy",StatusCode::SERVICE_UNAVAILABLE)}eprintln!("oidc start failed: {error:#}");auth::v2_error("oidc-start-failed",StatusCode::BAD_GATEWAY)}}
+}
+async fn oidc_callback_handler(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    oidc::callback(Arc::clone(&state.config),headers,query).await
+}
+async fn oidc_link_start_handler(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/oidc/link/start"){Ok(value)=>value,Err(response)=>return response};
+    match oidc::link_start(Arc::clone(&state.config),&user).await{Ok(response)=>response,Err(error)=>api_error(error)}
+}
+async fn oidc_status_handler(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,false,"/api/v2/oidc/status"){Ok(value)=>value,Err(response)=>return response};let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||oidc::status(&config,&user)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn oidc_admin_overview_handler(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let _admin=match require_admin(&state.config,&headers,false,"/api/v2/admin/oidc"){Ok(value)=>value,Err(response)=>return response};let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||oidc::admin_overview(&config)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn oidc_admin_link_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/oidc/links"){Ok(value)=>value,Err(response)=>return response};
+    let Some(object)=body.as_object()else{return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)};if object.len()!=3||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)}
+    let Some(user_id)=body.get("user_id").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=64).map(ToOwned::to_owned)else{return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)};let Some(subject)=body.get("subject").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=255).map(ToOwned::to_owned)else{return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)};let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||oidc::admin_link(&config,&admin,&user_id,&subject)).await{Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn oidc_admin_unlink_handler(State(state):State<AppState>,headers:HeaderMap,AxumPath(user_id):AxumPath<String>)->Response{
+    let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/oidc/links"){Ok(value)=>value,Err(response)=>return response};if user_id.is_empty()||user_id.len()>64{return auth::v2_error("invalid-oidc-request",StatusCode::BAD_REQUEST)}let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||oidc::admin_unlink(&config,&admin,&user_id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn ldap_config_handler(State(state):State<AppState>)->Response{auth::v2_ok(ldap::public_config(&state.config))}
+async fn ldap_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<ldap::LoginRequest>)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}ldap::login(Arc::clone(&state.config),peer,headers,body).await
+}
+async fn ldap_link_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/ldap/link"){Ok(value)=>value,Err(response)=>return response};let Some(object)=body.as_object()else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};if object.len()!=3||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)}let Some(username)=body.get("username").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=256).map(ToOwned::to_owned)else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};let Some(password)=body.get("password").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=4096).map(ToOwned::to_owned)else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};match ldap::link(Arc::clone(&state.config),&user,&username,&password).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>{let code=error.to_string();if code=="ldap-invalid-credentials"{auth::v2_error("invalid-credentials",StatusCode::UNAUTHORIZED)}else{api_error(error)}}}
+}
+async fn ldap_status_handler(State(state):State<AppState>,headers:HeaderMap)->Response{let user=match auth::authenticate(&state.config,&headers,false,false,"/api/v2/ldap/status"){Ok(value)=>value,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||ldap::status(&config,&user)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
+async fn ldap_admin_overview_handler(State(state):State<AppState>,headers:HeaderMap)->Response{let _admin=match require_admin(&state.config,&headers,false,"/api/v2/admin/ldap"){Ok(value)=>value,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||ldap::admin_overview(&config)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
+async fn ldap_admin_link_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/ldap/links"){Ok(value)=>value,Err(response)=>return response};let Some(object)=body.as_object()else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};if object.len()!=3||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)}let Some(user_id)=body.get("user_id").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=64).map(ToOwned::to_owned)else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};let Some(directory_username)=body.get("directory_username").and_then(Value::as_str).filter(|value|!value.is_empty()&&value.len()<=256).map(ToOwned::to_owned)else{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)};match ldap::admin_link(Arc::clone(&state.config),&admin,&user_id,&directory_username).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+}
+async fn ldap_admin_unlink_handler(State(state):State<AppState>,headers:HeaderMap,AxumPath(user_id):AxumPath<String>)->Response{let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/ldap/links"){Ok(value)=>value,Err(response)=>return response};if user_id.is_empty()||user_id.len()>64{return auth::v2_error("invalid-ldap-request",StatusCode::BAD_REQUEST)}let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||ldap::admin_unlink(&config,&admin,&user_id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
+
 async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/list"){Ok(value)=>value,Err(response)=>return response};
     let scope=query.get("scope").cloned().unwrap_or_else(||"home".into());
@@ -157,7 +244,7 @@ async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):
     let result=tokio::task::spawn_blocking(move||files::list_directory(&config,&user,&scope,&path,&cursor,limit,&sort,ascending,paged)).await;
     match result{
         Ok(Ok(value))=>auth::v2_ok(value),
-        Ok(Err(error))=>{let code=error.to_string();let status=if code.contains("cursor")||code.contains("path")||code.contains("sort"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)},
+        Ok(Err(error))=>{let code=error.to_string();let status=if code.contains("cursor")||code.contains("path")||code.contains("sort")||code.contains("pagination-required"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)},
         Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -213,20 +300,32 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
     let scope=query.get("scope").map(String::as_str).unwrap_or("home");
     let path=query.get("path").map(String::as_str).unwrap_or("");
     files::touch_metadata(&state.config,&user,scope,path);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    // accel_response refuses targets the front end cannot read. Falling through to
+    // application streaming keeps the response correct instead of surfacing the
+    // front end's 403 or a misleading 404.
+    if offload{
+        if let Ok(mut response)=files::accel_response(&state.config,&user,scope,path,download){
+            response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
+            return response
+        }
+        if files::transfer_target(&state.config,&user,scope,path).is_err(){return auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+    }
     let direct=std::env::var("NAS_DIRECT_DOWNLOAD").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     if direct{
         return match files::transfer_target(&state.config,&user,scope,path){
-            Ok((target,label))=>{
-                let mime=files::mime_for(&label);
-                let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;
-                if download{response=attachment(response,&label)}
-                response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
-                response
-            },
+            Ok((target,label))=>{let mime=files::mime_for(&label);let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},
             Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
         };
     }
-    match files::accel_response(&state.config,&user,scope,path,download){Ok(mut response)=>{response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND)}
+    if let Ok(mut response)=files::accel_response(&state.config,&user,scope,path,download){
+        response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
+        return response
+    }
+    match files::transfer_target(&state.config,&user,scope,path){
+        Ok((target,label))=>{let mime=files::mime_for(&label);let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},
+        Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
+    }
 }
 #[derive(Serialize,Deserialize)]
 struct DownloadTicketClaims{v:u8,rel:String,name:String,dev:u64,ino:u64,size:u64,mtime:i64,mtime_ns:i64,exp:i64}
@@ -256,9 +355,15 @@ async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPa
     let now=auth::now();if claims.v!=1||claims.exp<=now||claims.exp>now+180||claims.rel.is_empty()||claims.name.is_empty(){return invalid_download_ticket()}
     let target=match paths::safe_path(&state.config.root,&claims.rel){Ok(value)=>value,Err(_)=>return invalid_download_ticket()};let meta=match fs::symlink_metadata(&target){Ok(value) if value.is_file()&&!value.file_type().is_symlink()=>value,_=>return invalid_download_ticket()};
     if meta.dev()!=claims.dev||meta.ino()!=claims.ino||meta.len()!=claims.size||meta.mtime()!=claims.mtime||meta.mtime_nsec()!=claims.mtime_ns||target.file_name().and_then(|v|v.to_str())!=Some(claims.name.as_str()){return invalid_download_ticket()}
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    // An offload refusal means the front end cannot read the target, so the
+    // ticket is still valid and the bytes must come from the application.
+    if offload{if let Ok(response)=files::accel_resolved_response(&state.config,&target,&claims.name,true){return response}}
     let direct=std::env::var("NAS_DIRECT_DOWNLOAD").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     if direct{let mime=files::mime_for(&claims.name);return attachment(private_file(&target,&claims.name,&headers,&method,Some(&mime)).await,&claims.name)}
-    match files::accel_resolved_response(&state.config,&target,&claims.name,true){Ok(response)=>response,Err(_)=>invalid_download_ticket()}
+    if let Ok(response)=files::accel_resolved_response(&state.config,&target,&claims.name,true){return response}
+    let mime=files::mime_for(&claims.name);
+    attachment(private_file(&target,&claims.name,&headers,&method,Some(&mime)).await,&claims.name)
 }
 
 async fn download(state:State<AppState>,headers:HeaderMap,query:Query<HashMap<String,String>>,method:Method)->Response{file_transfer(state,headers,query,&method,true,"/api/v2/files/download").await}
@@ -300,8 +405,11 @@ async fn file_mutation(State(state):State<AppState>,AxumPath(action):AxumPath<St
     if user.guest{
         let is_dir=src_meta.as_ref().is_some_and(|meta|meta.is_dir());
         if action=="mkdir"||action=="copy"||((action=="rename"||action=="move")&&is_dir){return auth::v2_error("guest-folder-forbidden",StatusCode::FORBIDDEN)}
-        // Guest per-file password verification is ported with the guest/share surface.
-        if matches!(action.as_str(),"rename"|"move"|"delete"){return auth::v2_error("guest-file-password-required",StatusCode::FORBIDDEN)}
+        if matches!(action.as_str(),"rename"|"move"|"delete"){
+            let password=match guest_file_password_header(&headers){Ok(value)=>value,Err(error)=>return api_error(error)}
+                .or_else(||body.get("guest_file_password").and_then(Value::as_str));
+            if let Err(error)=editors::require_guest_file_password(&state.config,&user,scope,&root,&src,password,action=="delete"&&is_dir){return api_error(error)}
+        }
     }else if action!="mkdir"{
         let recursive=src_meta.as_ref().is_some_and(|meta|meta.is_dir());
         let relative=match files::rel(&src,&root){Ok(value)=>value,Err(error)=>return api_error(error)};
@@ -363,7 +471,7 @@ async fn delete_file(AxumPath(action):AxumPath<String>,State(state):State<AppSta
     if action!="delete"{return auth::v2_error("not-found",StatusCode::NOT_FOUND)}
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/delete"){Ok(value)=>value,Err(response)=>return response};
     let scope=query.get("scope").map(String::as_str).unwrap_or("home");let raw=query.get("path").map(String::as_str).unwrap_or("");
-    let result=(||->Result<Value>{let(root,path,_)=mutations::mutation_boundary(&state.config,&user,scope,raw,false)?;if user.guest{anyhow::bail!("guest-file-password-required")};mutations::require_shared_owner(&state.config,&user,scope,&files::rel(&path,&root)?,path.is_dir())?;if scope=="shared"{mutations::delete_shared_permanently(&state.config,&user,&root,&path)}else{Ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&path)?}))}})();
+    let result=(||->Result<Value>{let(root,path,_)=mutations::mutation_boundary(&state.config,&user,scope,raw,false)?;if user.guest{editors::require_guest_file_password(&state.config,&user,scope,&root,&path,guest_file_password_header(&headers)?,path.is_dir())?}else{mutations::require_shared_owner(&state.config,&user,scope,&files::rel(&path,&root)?,path.is_dir())?};if scope=="shared"{mutations::delete_shared_permanently(&state.config,&user,&root,&path)}else{Ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&path)?}))}})();
     match result{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 
@@ -417,8 +525,19 @@ async fn direct_upload_handler(State(state):State<AppState>,headers:HeaderMap,Qu
     match uploads::direct_upload(&state.config,&user,&headers,scope,path,name,body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
 }
 
+fn sync_api_user(config:&Config,headers:&HeaderMap,writable:bool,path:&str)->Result<auth::SessionUser,Response>{
+    if sync_tokens::has_sync_bearer(headers){sync_tokens::authenticate(config,headers,writable,path)}else{auth::authenticate(config,headers,writable,true,path)}
+}
+fn sync_upload_user(config:&Config,headers:&HeaderMap,writable:bool,path:&str)->Result<auth::SessionUser,Response>{
+    if sync_tokens::has_sync_bearer(headers){sync_tokens::authenticate(config,headers,writable,path)}else{auth::authenticate_upload(config,headers,writable,path)}
+}
+fn require_sync_token_home_upload(config:&Config,headers:&HeaderMap,user:&auth::SessionUser,id:&str)->Result<(),Response>{
+    if !sync_tokens::has_sync_bearer(headers){return Ok(())}sync_tokens::require_home_upload(config,user,id).map_err(api_error)
+}
+
 async fn resumable_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/uploads/resumable"){Ok(value)=>value,Err(response)=>return response};
+    let token_auth=sync_tokens::has_sync_bearer(&headers);let user=match sync_upload_user(&state.config,&headers,true,"/api/v2/uploads/resumable"){Ok(value)=>value,Err(response)=>return response};
+    if token_auth&&body.get("scope").and_then(Value::as_str)!=Some("home"){return auth::v2_error("sync-token-scope-forbidden",StatusCode::FORBIDDEN)}
     match uploads::create(&state.config,&user,&body){Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
 }
 async fn resumable_lookup(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
@@ -435,19 +554,19 @@ async fn upload_conflicts_resolve(State(state):State<AppState>,headers:HeaderMap
     match uploads::resolve_conflicts(&state.config,&user,&body){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 async fn resumable_status(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
-    let user=match auth::authenticate_upload(&state.config,&headers,false,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};let parts=query.get("parts").is_some_and(|v|v=="1");match uploads::status(&state.config,&user,&id,parts){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+    let user=match sync_upload_user(&state.config,&headers,false,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};if let Err(response)=require_sync_token_home_upload(&state.config,&headers,&user,&id){return response}let parts=query.get("parts").is_some_and(|v|v=="1");match uploads::status(&state.config,&user,&id,parts){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 async fn resumable_put(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
-    let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};let part=match query.get("part"){Some(value)=>match value.parse::<u64>(){Ok(v)=>Some(v),Err(_)=>return auth::v2_error("invalid-upload-part",StatusCode::BAD_REQUEST)},None=>None};match uploads::put_chunk(&state.config,&user,&headers,&id,part,body).await{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+    let user=match sync_upload_user(&state.config,&headers,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};if let Err(response)=require_sync_token_home_upload(&state.config,&headers,&user,&id){return response}let part=match query.get("part"){Some(value)=>match value.parse::<u64>(){Ok(v)=>Some(v),Err(_)=>return auth::v2_error("invalid-upload-part",StatusCode::BAD_REQUEST)},None=>None};match uploads::put_chunk(&state.config,&user,&headers,&id,part,body).await{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 async fn resumable_complete(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/uploads/resumable/complete"){Ok(value)=>value,Err(response)=>return response};let object=match body.as_object(){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};if object.len()!=2||object.get("v").and_then(Value::as_i64)!=Some(1)||object.get("id").and_then(Value::as_str).is_none(){return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let id=object["id"].as_str().unwrap();match uploads::complete(&state.config,&user,id){Ok((value,created))=>auth::v2_json(if created{StatusCode::CREATED}else{StatusCode::OK},value),Err(error)=>api_error(error)}
 }
 async fn sync_resumable_complete(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/sync/upload/complete"){Ok(value)=>value,Err(response)=>return response};let object=match body.as_object(){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};if object.len()!=4||object.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let Some(id)=object.get("id").and_then(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=128) else{return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let expected_revision=match object.get("expected_revision").and_then(Value::as_i64).filter(|v|*v>=0){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let expected_file_id=match object.get("expected_file_id"){Some(Value::Null)=>None,Some(Value::String(v)) if !v.is_empty()&&v.len()<=64=>Some(v.as_str()),_=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};match uploads::complete_sync(&state.config,&user,id,expected_file_id,expected_revision){Ok((value,created))=>auth::v2_json(if created{StatusCode::CREATED}else{StatusCode::OK},value),Err(error)=>api_error(error)}
+    let user=match sync_upload_user(&state.config,&headers,true,"/api/v2/sync/upload/complete"){Ok(value)=>value,Err(response)=>return response};let object=match body.as_object(){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};if object.len()!=4||object.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let Some(id)=object.get("id").and_then(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=128) else{return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};if let Err(response)=require_sync_token_home_upload(&state.config,&headers,&user,id){return response}let expected_revision=match object.get("expected_revision").and_then(Value::as_i64).filter(|v|*v>=0){Some(v)=>v,None=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};let expected_file_id=match object.get("expected_file_id"){Some(Value::Null)=>None,Some(Value::String(v)) if !v.is_empty()&&v.len()<=64=>Some(v.as_str()),_=>return auth::v2_error("invalid-resumable-dto",StatusCode::BAD_REQUEST)};match uploads::complete_sync(&state.config,&user,id,expected_file_id,expected_revision){Ok((value,created))=>auth::v2_json(if created{StatusCode::CREATED}else{StatusCode::OK},value),Err(error)=>api_error(error)}
 }
 async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap)->Response{
-    let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};match uploads::cancel(&state.config,&user,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+    let user=match sync_upload_user(&state.config,&headers,true,"/api/v2/uploads/resumable/item"){Ok(value)=>value,Err(response)=>return response};if let Err(response)=require_sync_token_home_upload(&state.config,&headers,&user,&id){return response}match uploads::cancel(&state.config,&user,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 
 
@@ -455,26 +574,62 @@ async fn resumable_cancel(State(state):State<AppState>,AxumPath(id):AxumPath<Str
 
 
 
+/// If-None-Match uses the weak comparison function, so a "W/" prefix on
+/// either side still matches and "*" matches any existing representation.
+fn etag_list_matches(raw:&str,current:&str)->bool{
+    let normalize=|value:&str|value.trim().trim_start_matches("W/").trim().to_owned();
+    let target=normalize(current);
+    raw.split(',').any(|candidate|{let candidate=candidate.trim();candidate=="*"||normalize(candidate)==target})
+}
+
 async fn private_file(path:&Path,label:&str,headers:&HeaderMap,method:&Method,content_type:Option<&str>)->Response{
-    let meta=match std::fs::symlink_metadata(path){Ok(v) if v.is_file()&&!v.file_type().is_symlink()=>v,_=>return StatusCode::NOT_FOUND.into_response()};let size=meta.len();let mut start=0u64;let mut end=size.saturating_sub(1);let mut status=StatusCode::OK;if let Some(raw)=headers.get("range").and_then(|v|v.to_str().ok()){let Some(spec)=raw.strip_prefix("bytes=")else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};let Some((left,right))=spec.split_once('-')else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if !left.is_empty(){let Ok(v)=left.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=v;if !right.is_empty(){let Ok(v)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=v}}else if !right.is_empty(){let Ok(n)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=size.saturating_sub(n)}else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if start>end||start>=size{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=end.min(size.saturating_sub(1));status=StatusCode::PARTIAL_CONTENT}let count=if size==0{0}else{end-start+1};let body=if *method==Method::HEAD{Body::empty()}else{let mut file=match tokio::fs::File::open(path).await{Ok(v)=>v,Err(_)=>return StatusCode::NOT_FOUND.into_response()};if file.seek(std::io::SeekFrom::Start(start)).await.is_err(){return StatusCode::NOT_FOUND.into_response()}Body::from_stream(ReaderStream::new(file.take(count)))};let mut response=Response::new(body);*response.status_mut()=status;auth::apply_common_headers(response.headers_mut());let mime=content_type.map(ToOwned::to_owned).unwrap_or_else(||mime_guess::from_path(label).first_raw().unwrap_or("application/octet-stream").to_owned());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime).unwrap());response.headers_mut().insert("content-length",HeaderValue::from_str(&count.to_string()).unwrap());response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("inline; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());if status==StatusCode::PARTIAL_CONTENT{response.headers_mut().insert("content-range",HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());}response
+    let meta=match std::fs::symlink_metadata(path){Ok(v) if v.is_file()&&!v.file_type().is_symlink()=>v,_=>return StatusCode::NOT_FOUND.into_response()};
+    // The offloaded path lets the front end answer conditional requests, so the
+    // application must evaluate If-None-Match itself to keep caching behaviour
+    // identical when a response streams from here instead.
+    let current_etag=sync_catalog::metadata_etag(&meta);
+    if let Some(raw)=headers.get("if-none-match").and_then(|v|v.to_str().ok()){
+        if etag_list_matches(raw,&current_etag){
+            let mut response=StatusCode::NOT_MODIFIED.into_response();
+            auth::apply_common_headers(response.headers_mut());
+            response.headers_mut().insert("etag",HeaderValue::from_str(&current_etag).unwrap());
+            response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));
+            return response
+        }
+    }let size=meta.len();let mut start=0u64;let mut end=size.saturating_sub(1);let mut status=StatusCode::OK;if let Some(raw)=headers.get("range").and_then(|v|v.to_str().ok()){let Some(spec)=raw.strip_prefix("bytes=")else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};let Some((left,right))=spec.split_once('-')else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if !left.is_empty(){let Ok(v)=left.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=v;if !right.is_empty(){let Ok(v)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=v}}else if !right.is_empty(){let Ok(n)=right.parse::<u64>()else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};start=size.saturating_sub(n)}else{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};if start>end||start>=size{return StatusCode::RANGE_NOT_SATISFIABLE.into_response()};end=end.min(size.saturating_sub(1));status=StatusCode::PARTIAL_CONTENT}let count=if size==0{0}else{end-start+1};let body=if *method==Method::HEAD{Body::empty()}else{perf::app_stream_response();perf::app_stream_bytes(count);let mut file=match tokio::fs::File::open(path).await{Ok(v)=>v,Err(_)=>return StatusCode::NOT_FOUND.into_response()};if file.seek(std::io::SeekFrom::Start(start)).await.is_err(){return StatusCode::NOT_FOUND.into_response()}Body::from_stream(ReaderStream::with_capacity(file.take(count),files::STREAM_CHUNK_BYTES))};let mut response=Response::new(body);*response.status_mut()=status;auth::apply_common_headers(response.headers_mut());let mime=content_type.map(ToOwned::to_owned).unwrap_or_else(||mime_guess::from_path(label).first_raw().unwrap_or("application/octet-stream").to_owned());response.headers_mut().insert("content-type",HeaderValue::from_str(&mime).unwrap());response.headers_mut().insert("content-length",HeaderValue::from_str(&count.to_string()).unwrap());response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("etag",HeaderValue::from_str(&sync_catalog::metadata_etag(&meta)).unwrap());response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("inline; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());if status==StatusCode::PARTIAL_CONTENT{response.headers_mut().insert("content-range",HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());}response
+}
+
+async fn managed_private_file(config:&Config,path:&Path,label:&str,headers:&HeaderMap,method:&Method,content_type:Option<&str>,download:bool)->Response{
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_ARTIFACTS").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    if offload{
+        if let Ok(mut response)=files::accel_resolved_response(config,path,label,download){
+            if let Ok(meta)=fs::symlink_metadata(path){if meta.is_file()&&!meta.file_type().is_symlink(){response.headers_mut().insert("content-length",HeaderValue::from_str(&meta.len().to_string()).unwrap());}}
+            if let Some(content_type)=content_type{if let Ok(value)=HeaderValue::from_str(content_type){response.headers_mut().insert("content-type",value);}}
+            response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));return response
+        }
+    }
+    let mut response=private_file(path,label,headers,method,content_type).await;if download{response=attachment(response,label)}response
 }
 
 fn document_error(error:anyhow::Error)->Response{let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"archive-member-missing"=>StatusCode::NOT_FOUND,"unsupported-media"|"invalid-archive"|"archive-member-is-directory"|"archive-encrypted"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"media-too-large"|"archive-member-too-large"|"archive-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"preview-timeout"=>StatusCode::GATEWAY_TIMEOUT,"preview-disabled"|"preview-unavailable"=>StatusCode::SERVICE_UNAVAILABLE,"destination-exists"=>StatusCode::CONFLICT,"quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"|"appliance-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"forbidden"=>StatusCode::FORBIDDEN,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
-async fn cached_private_file(path:&Path,label:&str,etag:&str,content_type:&str,headers:&HeaderMap,method:&Method)->Response{if headers.get("if-none-match").and_then(|v|v.to_str().ok())==Some(etag){let mut r=StatusCode::NOT_MODIFIED.into_response();auth::apply_common_headers(r.headers_mut());r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));return r}let mut r=private_file(path,label,headers,method,Some(content_type)).await;r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));r}
-async fn file_thumbnail(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/thumbnail"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::thumbnail(&state.config,&user,scope,raw).await{Ok((path,label,etag))=>cached_private_file(&path,&label,&etag,"image/jpeg",&headers,&method).await,Err(e)=>document_error(e)}}
-async fn file_document(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/document"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::document(&state.config,&user,scope,raw).await{Ok((path,label,etag,ct))=>cached_private_file(&path,&label,&etag,&ct,&headers,&method).await,Err(e)=>document_error(e)}}
-async fn file_archive_list(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-list"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");match documents::archive_list(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),q.get("inner").map(String::as_str).unwrap_or("")).await{Ok(v)=>auth::v2_ok(v),Err(e)=>document_error(e)}}
-async fn file_archive_member(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-member"){Ok(v)=>v,Err(r)=>return r};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let member=q.get("member").map(String::as_str).unwrap_or("");if member.is_empty(){return auth::v2_error("invalid-archive-member",StatusCode::BAD_REQUEST)}match documents::archive_member(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),member).await{Ok((label,body))=>{let mut r=Response::new(Body::from(body));auth::apply_common_headers(r.headers_mut());let ct=mime_guess::from_path(&label).first_raw().unwrap_or("application/octet-stream");r.headers_mut().insert("content-type",HeaderValue::from_str(ct).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));let disposition=if q.get("download").is_some_and(|v|v=="1"){"attachment"}else{"inline"};r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r},Err(e)=>document_error(e)}}
-async fn file_archive_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/archive"){Ok(v)=>v,Err(r)=>return r};let obj=match body.as_object(){Some(v) if v.len()==3&&body.get("v").and_then(Value::as_i64)==Some(1)=>v,_=>return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};let scope=field_str(&body,"scope","home").to_owned();let Some(paths)=obj.get("paths").and_then(Value::as_array).and_then(|a|a.iter().map(|v|v.as_str().map(ToOwned::to_owned)).collect::<Option<Vec<_>>>())else{return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};let config=Arc::clone(&state.config);let worker_user=user.clone();let worker_scope=scope.clone();let worker_paths=paths.clone();match tokio::task::spawn_blocking(move||documents::archive_bundle(&config,&worker_user,&worker_scope,&worker_paths)).await{Ok(Ok((file,size,name)))=>{let f=tokio::fs::File::from_std(file);let mut r=Response::new(Body::from_stream(ReaderStream::new(f)));auth::apply_common_headers(r.headers_mut());r.headers_mut().insert("content-type",HeaderValue::from_static("application/zip"));r.headers_mut().insert("content-length",HeaderValue::from_str(&size.to_string()).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&name,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r},Ok(Err(e))=>document_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
-async fn file_extract(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/extract"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-extract-dto",StatusCode::BAD_REQUEST)}let scope=field_str(&body,"scope","home").to_owned();let path=field_str(&body,"path","").to_owned();let config=Arc::clone(&state.config);let worker_user=user.clone();match tokio::task::spawn_blocking(move||documents::extract_zip(&config,&worker_user,&scope,&path)).await{Ok(Ok(v))=>auth::v2_json(StatusCode::CREATED,v),Ok(Err(e))=>document_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
+async fn cached_private_file(config:&Config,path:&Path,label:&str,etag:&str,content_type:&str,headers:&HeaderMap,method:&Method)->Response{if headers.get("if-none-match").and_then(|v|v.to_str().ok())==Some(etag){let mut r=StatusCode::NOT_MODIFIED.into_response();auth::apply_common_headers(r.headers_mut());r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));return r}let mut r=managed_private_file(config,path,label,headers,method,Some(content_type),false).await;r.headers_mut().insert("etag",HeaderValue::from_str(etag).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, max-age=604800, immutable"));r}
+async fn file_thumbnail(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/thumbnail"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(1)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::thumbnail(&state.config,&user,scope,raw).await{Ok((path,label,etag))=>cached_private_file(&state.config,&path,&label,&etag,"image/jpeg",&headers,&method).await,Err(e)=>document_error(e)}}
+async fn file_document(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/document"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(1)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let raw=q.get("path").map(String::as_str).unwrap_or("");match documents::document(&state.config,&user,scope,raw).await{Ok((path,label,etag,ct))=>cached_private_file(&state.config,&path,&label,&etag,&ct,&headers,&method).await,Err(e)=>document_error(e)}}
+async fn file_archive_list(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-list"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(1)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};let scope=q.get("scope").map(String::as_str).unwrap_or("home");match documents::archive_list(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),q.get("inner").map(String::as_str).unwrap_or("")).await{Ok(v)=>auth::v2_ok(v),Err(e)=>document_error(e)}}
+async fn file_archive_member(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/files/archive-member"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(1)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};let scope=q.get("scope").map(String::as_str).unwrap_or("home");let member=q.get("member").map(String::as_str).unwrap_or("");if member.is_empty(){return auth::v2_error("invalid-archive-member",StatusCode::BAD_REQUEST)}match documents::archive_member(&state.config,&user,scope,q.get("path").map(String::as_str).unwrap_or(""),member).await{Ok((path,label))=>{let ct=mime_guess::from_path(&label).first_raw().unwrap_or("application/octet-stream");let download=q.get("download").is_some_and(|v|v=="1");let mut r=managed_private_file(&state.config,&path,&label,&headers,&method,Some(ct),download).await;if !download{r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("inline; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());}r},Err(e)=>document_error(e)}}
+async fn file_archive_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/archive"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(2)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};let obj=match body.as_object(){Some(v) if v.len()==3&&body.get("v").and_then(Value::as_i64)==Some(1)=>v,_=>return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};let scope=field_str(&body,"scope","home").to_owned();let Some(paths)=obj.get("paths").and_then(Value::as_array).and_then(|a|a.iter().map(|v|v.as_str().map(ToOwned::to_owned)).collect::<Option<Vec<_>>>())else{return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};let config=Arc::clone(&state.config);let worker_user=user.clone();let worker_scope=scope.clone();let worker_paths=paths.clone();match tokio::task::spawn_blocking(move||documents::archive_bundle(&config,&worker_user,&worker_scope,&worker_paths)).await{Ok(Ok((file,size,name)))=>{let f=tokio::fs::File::from_std(file);let mut r=Response::new(Body::from_stream(ReaderStream::with_capacity(f,files::STREAM_CHUNK_BYTES)));auth::apply_common_headers(r.headers_mut());r.headers_mut().insert("content-type",HeaderValue::from_static("application/zip"));r.headers_mut().insert("content-length",HeaderValue::from_str(&size.to_string()).unwrap());r.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&name,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r},Ok(Err(e))=>document_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
+async fn file_extract(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/extract"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(2)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-extract-dto",StatusCode::BAD_REQUEST)}let scope=field_str(&body,"scope","home").to_owned();let path=field_str(&body,"path","").to_owned();let config=Arc::clone(&state.config);let worker_user=user.clone();match tokio::task::spawn_blocking(move||documents::extract_zip(&config,&worker_user,&scope,&path)).await{Ok(Ok(v))=>auth::v2_json(StatusCode::CREATED,v),Ok(Err(e))=>document_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
 
 
 fn editor_error(error:anyhow::Error)->Response{let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"forbidden"|"shared-owner-required"|"guest-scope-forbidden"|"guest-file-password-invalid"=>StatusCode::FORBIDDEN,"not-found"|"office-source-expired"=>StatusCode::NOT_FOUND,"unsupported-media"|"office-invalid-output-type"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"editor-conflict"=>StatusCode::CONFLICT,"destination-exists"=>StatusCode::CONFLICT,"editor-source-too-large"|"office-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"office-disabled"=>StatusCode::SERVICE_UNAVAILABLE,"office-unreachable"|"office-bad-result-url"|"office-convert-failed"|"office-convert-error"|"office-convert-invalid-result"=>StatusCode::BAD_GATEWAY,"office-convert-timeout"=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
 fn attachment(mut r:Response,label:&str)->Response{r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r}
+// ONLYOFFICE fetches these URLs directly from shnas-web:8080, bypassing the
+// front nginx. X-Accel-Redirect would therefore produce a successful empty body.
+async fn office_private_file(path:&Path,label:&str,headers:&HeaderMap,method:&Method)->Response{attachment(private_file(path,label,headers,method,None).await,label)}
 async fn editor_session_handler(kind:&'static str,state:AppState,headers:HeaderMap,body:Value)->Response{let path=format!("/api/v2/files/{kind}-session");let user=match auth::authenticate(&state.config,&headers,true,true,&path){Ok(v)=>v,Err(r)=>return r};match editors::editor_session(&state.config,&user,kind,&body){Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 async fn hwp_session(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{editor_session_handler("hwp",state,headers,body).await}
 async fn text_session(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{editor_session_handler("text",state,headers,body).await}
-async fn editor_content_handler(kind:&'static str,state:AppState,headers:HeaderMap,method:Method,q:HashMap<String,String>)->Response{let path=format!("/api/v2/files/{kind}-content");let user=match auth::authenticate(&state.config,&headers,false,true,&path){Ok(v)=>v,Err(r)=>return r};match editors::editor_content(&state.config,&user,kind,&q){Ok((p,label))=>private_file(&p,&label,&headers,&method,None).await,Err(e)=>editor_error(e)}}
+async fn editor_content_handler(kind:&'static str,state:AppState,headers:HeaderMap,method:Method,q:HashMap<String,String>)->Response{let path=format!("/api/v2/files/{kind}-content");let user=match auth::authenticate(&state.config,&headers,false,true,&path){Ok(v)=>v,Err(r)=>return r};match editors::editor_content(&state.config,&user,kind,&q){Ok((p,label))=>managed_private_file(&state.config,&p,&label,&headers,&method,None,false).await,Err(e)=>editor_error(e)}}
 async fn hwp_content(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{editor_content_handler("hwp",state,headers,method,q).await}
 async fn text_content(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{editor_content_handler("text",state,headers,method,q).await}
 async fn stream_editor_body(path:&Path,body:Body,limit:u64)->Result<u64>{let mut file=tokio_fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await?;let mut stream=body.into_data_stream();let mut total=0u64;while let Some(chunk)=stream.next().await{let chunk=chunk?;total=total.saturating_add(chunk.len() as u64);if total>limit{let _=tokio_fs::remove_file(path).await;anyhow::bail!("invalid-editor-body")};file.write_all(&chunk).await?}file.flush().await?;file.sync_all().await?;Ok(total)}
@@ -486,18 +641,18 @@ async fn hwp_save_as(State(state):State<AppState>,headers:HeaderMap,Query(q):Que
 async fn text_save_as(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,body:Body)->Response{editor_save_as_handler("text",state,headers,q,body).await}
 async fn guest_edit(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/guest-edit"){Ok(v)=>v,Err(r)=>return r};let password=headers.get("x-shnas-guest-file-password").and_then(|v|v.to_str().ok()).unwrap_or("");match editors::guest_edit(&state.config,&user,&body,password){Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 async fn office_session(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/office-session"){Ok(v)=>v,Err(r)=>return r};match editors::office_session(&state.config,&user,&body){Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
-async fn office_content(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{match editors::office_content(&state.config,&q){Ok((p,label))=>attachment(private_file(&p,&label,&headers,&method,None).await,&label),Err(e)=>editor_error(e)}}
-async fn office_source(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{match editors::office_source(&state.config,q.get("token").map(String::as_str).unwrap_or("")){Ok((p,label))=>attachment(private_file(&p,&label,&headers,&method,None).await,&label),Err(e)=>editor_error(e)}}
+async fn office_content(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{match editors::office_content(&state.config,&q){Ok((p,label))=>office_private_file(&p,&label,&headers,&method).await,Err(e)=>editor_error(e)}}
+async fn office_source(State(state):State<AppState>,headers:HeaderMap,method:Method,Query(q):Query<HashMap<String,String>>)->Response{match editors::office_source(&state.config,q.get("token").map(String::as_str).unwrap_or("")){Ok((p,label))=>office_private_file(&p,&label,&headers,&method).await,Err(e)=>editor_error(e)}}
 async fn office_callback(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,body:Body)->Response{let raw=match axum::body::to_bytes(body,1024*1024).await{Ok(v)=>v,Err(_)=>return auth::v2_error("invalid-office-callback",StatusCode::BAD_REQUEST)};let value:Value=match serde_json::from_slice(&raw){Ok(v)=>v,Err(_)=>return auth::v2_error("invalid-office-callback",StatusCode::BAD_REQUEST)};match editors::office_callback(&state.config,&q,&headers,&value).await{Ok(v)=>(StatusCode::OK,Json(v)).into_response(),Err(e)=>editor_error(e)}}
 async fn office_save_as(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/office-save-as"){Ok(v)=>v,Err(r)=>return r};match editors::office_save_as(&state.config,&user,&q,&body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 async fn office_convert_save(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/office-convert-save"){Ok(v)=>v,Err(r)=>return r};match editors::office_convert_save(&state.config,&user,&q,&body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 
-async fn file_pdf_tool(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/pdf-tool"){Ok(v)=>v,Err(r)=>return r};match pdf_tools::execute(&state.config,&user,&body).await{Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>{let code=e.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"destination-not-found"=>StatusCode::NOT_FOUND,"destination-exists"=>StatusCode::CONFLICT,"forbidden"=>StatusCode::FORBIDDEN,"pdf-tool-source-too-large"|"pdf-tool-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"pdf-tool-timeout"=>StatusCode::GATEWAY_TIMEOUT,"pdf-tool-unavailable"|"pdf-tool-busy"=>StatusCode::SERVICE_UNAVAILABLE,"pdf-tool-input-unsupported"|"pdf-tool-processing-failed"|"pdf-tool-invalid-option"|"pdf-tool-invalid-pages"|"pdf-tool-invalid-password"|"pdf-tool-unsupported"=>StatusCode::UNPROCESSABLE_ENTITY,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}}}
+async fn file_pdf_tool(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/pdf-tool"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(1)).await else{return auth::v2_error("pdf-tool-busy",StatusCode::SERVICE_UNAVAILABLE)};match pdf_tools::execute(&state.config,&user,&body).await{Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>{let code=e.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"destination-not-found"=>StatusCode::NOT_FOUND,"destination-exists"=>StatusCode::CONFLICT,"forbidden"=>StatusCode::FORBIDDEN,"pdf-tool-source-too-large"|"pdf-tool-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"pdf-tool-timeout"=>StatusCode::GATEWAY_TIMEOUT,"pdf-tool-unavailable"|"pdf-tool-busy"=>StatusCode::SERVICE_UNAVAILABLE,"pdf-tool-input-unsupported"|"pdf-tool-processing-failed"|"pdf-tool-invalid-option"|"pdf-tool-invalid-pages"|"pdf-tool-invalid-password"|"pdf-tool-unsupported"=>StatusCode::UNPROCESSABLE_ENTITY,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}}}
 fn media_error(error:anyhow::Error)->Response{let code=error.to_string();let status=match code.as_str(){"feature-disabled"=>StatusCode::FORBIDDEN,"not-found"=>StatusCode::NOT_FOUND,"media-not-ready"=>StatusCode::CONFLICT,"media-result-unavailable"=>StatusCode::CONFLICT,"unsupported-media"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,_=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)}
 async fn media_gallery(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/gallery"){Ok(v)=>v,Err(r)=>return r};let scope=query.get("scope").cloned().unwrap_or_else(||"home".into());let limit=query.get("limit").and_then(|v|v.parse::<i64>().ok()).unwrap_or(100).clamp(1,200);let cursor=query.get("cursor").cloned().unwrap_or_default();let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||media::gallery(&config,&user,&scope,limit,&cursor)).await{Ok(Ok((items,next)))=>auth::v2_ok(json!({"v":1,"items":items,"next_cursor":next})),Ok(Err(e))=>media_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
-async fn media_asset(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/assets"){Ok(v)=>v,Err(r)=>return r};match media::asset(&state.config,&user,&id){Ok((p,label))=>private_file(&p,&label,&headers,&method,None).await,Err(e)=>media_error(e)}}
+async fn media_asset(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/assets"){Ok(v)=>v,Err(r)=>return r};match media::asset(&state.config,&user,&id){Ok((p,label))=>managed_private_file(&state.config,&p,&label,&headers,&method,None,false).await,Err(e)=>media_error(e)}}
 async fn media_derivative_status(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/derivatives"){Ok(v)=>v,Err(r)=>return r};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||media::derivative(&config,&user,&id)).await{Ok(Ok(v))=>auth::v2_ok(v),Ok(Err(e))=>media_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
-async fn media_derivative_artifact(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/derivatives/artifact"){Ok(v)=>v,Err(r)=>return r};match media::derivative_artifact(&state.config,&user,&id){Ok(p)=>private_file(&p,"derivative.jpg",&headers,&method,Some("image/jpeg")).await,Err(e)=>media_error(e)}}
+async fn media_derivative_artifact(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/derivatives/artifact"){Ok(v)=>v,Err(r)=>return r};match media::derivative_artifact(&state.config,&user,&id){Ok(p)=>managed_private_file(&state.config,&p,"derivative.jpg",&headers,&method,Some("image/jpeg"),false).await,Err(e)=>media_error(e)}}
 async fn media_index(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/media/index"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1)||body.get("scope").and_then(Value::as_str).is_none()||body.get("path").and_then(Value::as_str).is_none(){return auth::v2_error("invalid-media-dto",StatusCode::BAD_REQUEST)};let scope=body["scope"].as_str().unwrap();let root=match auth::scope_root(&state.config,&user,scope){Ok(v)=>v,Err(_)=>return auth::v2_error("forbidden",StatusCode::FORBIDDEN)};let source=match paths::safe_path(&root,body["path"].as_str().unwrap()){Ok(v)=>v,Err(e)=>return media_error(e)};match media::index(&state.config,&user,scope,&root,&source){Ok((id,kind))=>auth::v2_json(StatusCode::CREATED,json!({"v":1,"id":id,"kind":kind,"indexed":true})),Err(e)=>media_error(e)}}
 async fn media_derivative_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/media/derivatives"){Ok(v)=>v,Err(r)=>return r};if body.as_object().is_none_or(|o|o.len()!=4)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-media-dto",StatusCode::BAD_REQUEST)};let scope=field_str(&body,"scope","home");let path=field_str(&body,"path","");let preset=field_str(&body,"preset","thumbnail");let root=match auth::scope_root(&state.config,&user,scope){Ok(v)=>v,Err(_)=>return auth::v2_error("forbidden",StatusCode::FORBIDDEN)};match media::queue_derivative(&state.config,&user,scope,&root,path,preset){Ok(id)=>auth::v2_json(StatusCode::ACCEPTED,json!({"v":1,"derivative_id":id,"state":"queued","poll_url":format!("/api/v2/media/derivatives/{id}")})),Err(e)=>media_error(e)}}
 
@@ -619,6 +774,10 @@ async fn vault_items_metadata_batch(State(state):State<AppState>,headers:HeaderM
     let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/metadata-batch"){Ok(v)=>v,Err(r)=>return r};let config=Arc::clone(&state.config);
     match tokio::task::spawn_blocking(move||vault::metadata_batch(&config,&user,&body)).await{Ok(Ok(v))=>auth::v2_ok(v),Ok(Err(e))=>vault_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
+async fn vault_item_move(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match vault_user(&state.config,&headers,true,"/api/v2/vault/items/move"){Ok(v)=>v,Err(r)=>return r};let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||vault::move_item(&config,&user,&id,&body)).await{Ok(Ok(v))=>auth::v2_ok(v),Ok(Err(e))=>vault_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
 async fn vault_item_get(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};vault::serve_file(&state.config,&user,&id,false,&headers,method==Method::HEAD).await}
 async fn vault_thumb_get(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match vault_user(&state.config,&headers,false,"/api/v2/vault/items/thumbnail"){Ok(v)=>v,Err(r)=>return r};vault::serve_file(&state.config,&user,&id,true,&headers,method==Method::HEAD).await}
 async fn vault_item_put(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{let user=match vault_upload_user(&state.config,&headers,true,"/api/v2/vault/items/item"){Ok(v)=>v,Err(r)=>return r};let Some(index)=query.get("part").and_then(|v|v.parse::<u64>().ok())else{return auth::v2_error("invalid-vault-part",StatusCode::BAD_REQUEST)};match vault::put_part(&state.config,&user,&id,index,&headers,body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>vault_error(e)}}
@@ -667,6 +826,258 @@ async fn control_delete(State(state):State<AppState>,headers:HeaderMap,Query(que
         Ok(response)=>response,
         Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
     }
+}
+
+fn comments_error(error:anyhow::Error)->Response{
+    let code=error.to_string();let(status,public)=match code.as_str(){
+        "invalid-comment-body"|"invalid-comment-target"=>(StatusCode::BAD_REQUEST,code.as_str()),
+        "comment-parent-not-found"|"comment-not-found"|"not-found"=>(StatusCode::NOT_FOUND,"comment-not-found"),
+        "comment-deleted"=>(StatusCode::CONFLICT,"comment-deleted"),
+        "forbidden"|"guest-scope-forbidden"=>(StatusCode::FORBIDDEN,"forbidden"),
+        _=>(StatusCode::BAD_REQUEST,"comment-operation-failed"),
+    };auth::v2_error(public,status)
+}
+
+async fn comments_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/comments"){Ok(user)=>user,Err(response)=>return response};
+    let scope=query.get("scope").cloned().unwrap_or_else(||"home".into());let path=query.get("path").cloned().unwrap_or_default();let cursor=query.get("cursor").and_then(|v|v.parse::<i64>().ok()).unwrap_or(0);let limit=query.get("limit").and_then(|v|v.parse::<usize>().ok()).unwrap_or(100);let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::list(&config,&user,&scope,&path,cursor,limit)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn comments_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/comments"){Ok(user)=>user,Err(response)=>return response};
+    if body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-comment-dto",StatusCode::BAD_REQUEST)}
+    let scope=field_str(&body,"scope","home").to_owned();let path=field_str(&body,"path","").to_owned();let text=field_str(&body,"body","").to_owned();let parent=body.get("parent_id").and_then(Value::as_str).map(ToOwned::to_owned);let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::create(&config,&user,&scope,&path,&text,parent.as_deref())).await{Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn comments_update(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/comments/item"){Ok(user)=>user,Err(response)=>return response};
+    if body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-comment-dto",StatusCode::BAD_REQUEST)}
+    let text=field_str(&body,"body","").to_owned();let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::update(&config,&user,&id,&text)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn comments_delete(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/comments/item"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::delete(&config,&user,&id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn mentions_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/mentions"){Ok(user)=>user,Err(response)=>return response};let cursor=query.get("cursor").and_then(|v|v.parse::<i64>().ok()).unwrap_or(0);let limit=query.get("limit").and_then(|v|v.parse::<usize>().ok()).unwrap_or(100);let unread=query.get("unread").is_some_and(|v|matches!(v.as_str(),"1"|"true"|"yes"));let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::inbox(&config,&user,cursor,limit,unread)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn mentions_read(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/mentions/read"){Ok(user)=>user,Err(response)=>return response};if body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-mention-dto",StatusCode::BAD_REQUEST)}let id=body.get("comment_id").and_then(Value::as_str).map(ToOwned::to_owned);let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||comments::mark_read(&config,&user,id.as_deref())).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>comments_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+async fn pim_well_known_caldav()->Response{pimdav::well_known("caldav")}
+// ---- OCM federation -------------------------------------------------------
+/// Public OCM discovery. Unauthenticated by protocol design; it exposes only
+/// capability metadata and no user or peer data.
+async fn ocm_discovery(State(state):State<AppState>)->Response{
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::discovery_document(&config)).await{
+        Ok(value)=>{let mut response=auth::v2_ok(value);response.headers_mut().insert("cache-control",HeaderValue::from_static("public, max-age=300"));response}
+        Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+/// POST /ocm/shares. Authenticated by peer allowlist inside receive_share, not
+/// by session, because OCM senders are remote servers.
+async fn ocm_receive_share(State(state):State<AppState>,body:Bytes)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    if body.len()>federation::PAYLOAD_MAX{return auth::v2_error("federation-payload-too-large",StatusCode::PAYLOAD_TOO_LARGE)}
+    let Ok(value)=serde_json::from_slice::<Value>(&body)else{return auth::v2_error("federation-invalid-payload",StatusCode::BAD_REQUEST)};
+    let config=Arc::clone(&state.config);let len=body.len();
+    match tokio::task::spawn_blocking(move||federation::receive_share(&config,&value,len)).await{
+        Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),
+        Ok(Err(error))=>federation_error(error),
+        Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+async fn ocm_invite_accepted(State(state):State<AppState>,body:Bytes)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    if body.len()>federation::PAYLOAD_MAX{return auth::v2_error("federation-payload-too-large",StatusCode::PAYLOAD_TOO_LARGE)}
+    let Ok(value)=serde_json::from_slice::<Value>(&body)else{return auth::v2_error("federation-invalid-payload",StatusCode::BAD_REQUEST)};
+    let config=Arc::clone(&state.config);let len=body.len();
+    match tokio::task::spawn_blocking(move||federation::invite_accepted(&config,&value,len)).await{
+        Ok(Ok(value))=>auth::v2_ok(value),
+        Ok(Err(error))=>federation_error(error),
+        Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+/// Map federation failures to statuses without leaking which peers or accounts
+/// exist: unknown peer, unknown recipient and bad secret all read as refusals.
+fn federation_error(error:anyhow::Error)->Response{
+    // Error strings are stable machine codes, sometimes with a ":detail" tail.
+    // Take the leading code token and keep the rest for the log only.
+    let full=error.to_string();
+    let code=full.split([' ','\n']).next().filter(|value|!value.is_empty()).unwrap_or("federation-error");
+    let head=code.split(':').next().unwrap_or(code);
+    let status=match head{
+        "federation-disabled"=>StatusCode::NOT_FOUND,
+        "forbidden"|"federation-peer-inbound-disabled"|"federation-peer-outbound-disabled"=>StatusCode::FORBIDDEN,
+        "federation-peer-unknown"|"federation-recipient-unknown"|"not-found"|"federation-invite-unknown"|"federation-share-unknown"=>StatusCode::NOT_FOUND,
+        "federation-payload-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,
+        "federation-share-unauthorized"=>StatusCode::UNAUTHORIZED,
+        "federation-invite-consumed"|"federation-invite-expired"=>StatusCode::CONFLICT,
+        // Shared path/validation vocabulary from paths::safe_path and friends.
+        // A peer probing outside its share is a bad request, not a server fault.
+        "invalid-path"|"path-outside-root"|"invalid-scope"=>StatusCode::BAD_REQUEST,
+        "guest-scope-forbidden"=>StatusCode::FORBIDDEN,
+        "user-not-found"=>StatusCode::NOT_FOUND,
+        value if value.starts_with("federation-")=>StatusCode::BAD_REQUEST,
+        // Anything not in the federation vocabulary is an internal fault, and
+        // its text must not be echoed back to a remote caller.
+        _=>StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    if status==StatusCode::INTERNAL_SERVER_ERROR{
+        eprintln!("federation failed: {error:#}");
+        return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    // Log the full chain so operators can see why discovery or delivery failed.
+    eprintln!("federation refused ({}): {error:#}",status.as_u16());
+    auth::v2_error(code,status)
+}
+async fn federation_peers_get(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let _admin=match require_admin(&state.config,&headers,false,"/api/v2/admin/federation/peers"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::list_peers(&config)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_peers_post(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/federation/peers"){Ok(value)=>value,Err(response)=>return response};
+    match federation::upsert_peer(&state.config,&admin,&body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>federation_error(error)}
+}
+async fn federation_peer_delete(State(state):State<AppState>,headers:HeaderMap,AxumPath(domain):AxumPath<String>)->Response{
+    let admin=match require_admin(&state.config,&headers,true,"/api/v2/admin/federation/peers"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::remove_peer(&config,&admin,&domain)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_outgoing_get(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,false,"/api/v2/federation/shares"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::list_outgoing(&config,&user)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_outgoing_post(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/federation/shares"){Ok(value)=>value,Err(response)=>return response};
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    match federation::create_outgoing(&state.config,&user,&body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>federation_error(error)}
+}
+async fn federation_outgoing_delete(State(state):State<AppState>,headers:HeaderMap,AxumPath(id):AxumPath<String>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/federation/shares"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::revoke_outgoing(&config,&user,&id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_incoming_get(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,false,"/api/v2/federation/incoming"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::list_incoming(&config,&user)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_incoming_post(State(state):State<AppState>,headers:HeaderMap,AxumPath(id):AxumPath<String>,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/federation/incoming"){Ok(value)=>value,Err(response)=>return response};
+    let Some(accept)=body.get("accept").and_then(Value::as_bool)else{return auth::v2_error("invalid-federation-request",StatusCode::BAD_REQUEST)};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::respond_incoming(&config,&user,&id,accept)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_invites_get(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,false,"/api/v2/federation/invites"){Ok(value)=>value,Err(response)=>return response};
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::list_invites(&config,&user)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn federation_invites_post(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/federation/invites"){Ok(value)=>value,Err(response)=>return response};
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    let config=Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move||federation::create_invite(&config,&user,&body)).await{Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),Ok(Err(error))=>federation_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+
+/// OCM data plane: GET/HEAD/PROPFIND on /ocm/dav/{providerId}/{path}.
+///
+/// A remote peer authenticates with the sharedSecret it was given, not a shNAS
+/// session. Read-only by design: OCM write-back is not implemented, so mutating
+/// methods are refused rather than silently ignored.
+async fn ocm_dav(State(state):State<AppState>,method:Method,AxumPath((provider_id,path)):AxumPath<(String,String)>,headers:HeaderMap)->Response{
+    ocm_dav_inner(state,method,provider_id,path,headers).await
+}
+
+/// Share root, where no sub-path is present.
+async fn ocm_dav_root(State(state):State<AppState>,method:Method,AxumPath(provider_id):AxumPath<String>,headers:HeaderMap)->Response{
+    ocm_dav_inner(state,method,provider_id,String::new(),headers).await
+}
+
+async fn ocm_dav_inner(state:AppState,method:Method,provider_id:String,path:String,headers:HeaderMap)->Response{
+    let Some(secret)=federation::present_secret(headers.get("authorization").and_then(|v|v.to_str().ok()))else{
+        let mut response=auth::v2_error("federation-share-unauthorized",StatusCode::UNAUTHORIZED);
+        response.headers_mut().insert("www-authenticate",HeaderValue::from_static("Basic realm=\"shNAS OCM\""));
+        return response;
+    };
+    if !matches!(method.as_str(),"GET"|"HEAD"|"PROPFIND"|"OPTIONS"){
+        return auth::v2_error("federation-read-only",StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let config=Arc::clone(&state.config);
+    let resolved=tokio::task::spawn_blocking(move||{
+        let grant=federation::authorize_outgoing(&config,&provider_id,&secret)?;
+        let target=federation::resolve_in_grant(&grant,&path)?;
+        let metadata=std::fs::symlink_metadata(&target)?;
+        anyhow::Ok((grant,target,metadata.is_dir()))
+    }).await;
+    let (grant,target,is_dir)=match resolved{
+        Ok(Ok(value))=>value,
+        Ok(Err(error))=>return federation_error(error),
+        Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    if method==Method::OPTIONS{
+        let mut response=StatusCode::NO_CONTENT.into_response();
+        response.headers_mut().insert("dav",HeaderValue::from_static("1"));
+        response.headers_mut().insert("allow",HeaderValue::from_static("OPTIONS, GET, HEAD, PROPFIND"));
+        auth::apply_common_headers(response.headers_mut());
+        return response;
+    }
+    if method.as_str()=="PROPFIND"{
+        let depth=headers.get("depth").and_then(|v|v.to_str().ok()).unwrap_or("1").to_ascii_lowercase();
+        if depth=="infinity"{return auth::v2_error("federation-depth-infinity-refused",StatusCode::FORBIDDEN)}
+        let base=format!("/ocm/dav/{}",grant.id);
+        let body=match tokio::task::spawn_blocking(move||federation::propfind_body(&grant,&target,is_dir,&depth,&base)).await{
+            Ok(Ok(value))=>value,
+            Ok(Err(error))=>return federation_error(error),
+            Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+        };
+        let mut response=(StatusCode::MULTI_STATUS,body).into_response();
+        response.headers_mut().insert("content-type",HeaderValue::from_static("application/xml; charset=utf-8"));
+        response.headers_mut().insert("dav",HeaderValue::from_static("1"));
+        auth::apply_common_headers(response.headers_mut());
+        return response;
+    }
+    if is_dir{return auth::v2_error("federation-is-collection",StatusCode::METHOD_NOT_ALLOWED)}
+    // Reuse the ordinary private-file path so federated reads get the same
+    // Range, strong-ETag and streaming behavior as every other download.
+    let label=target.file_name().and_then(|v|v.to_str()).unwrap_or("download").to_owned();
+    attachment(private_file(&target,&label,&headers,&method,None).await,&label)
+}
+async fn pim_well_known_carddav()->Response{pimdav::well_known("carddav")}
+async fn pim_dav(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,method:Method,uri:Uri,headers:HeaderMap,body:Body)->Response{pimdav::handle(Arc::clone(&state.config),peer,method,uri,headers,body).await}
+async fn pim_collections_get(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/pim/collections"){Ok(user)=>user,Err(response)=>return response};let kind=query.get("kind").cloned();let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_collections(&config,&user,kind.as_deref())).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_collections_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<pimdav::CollectionRequest>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/collections"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_create_collection(&config,&user,body)).await{Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_collection_delete(State(state):State<AppState>,headers:HeaderMap,AxumPath(id):AxumPath<String>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/collections/item"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_delete_collection(&config,&user,&id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_objects_get(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/pim/objects"){Ok(user)=>user,Err(response)=>return response};let collection=query.get("collection_id").cloned().unwrap_or_default();let from=query.get("from").and_then(|value|value.parse::<i64>().ok());let to=query.get("to").and_then(|value|value.parse::<i64>().ok());let needle=query.get("q").cloned();let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_objects(&config,&user,&collection,from,to,needle.as_deref())).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_event_upsert(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<pimdav::EventRequest>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/events"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_upsert_event(&config,&user,body)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_contact_upsert(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<pimdav::ContactRequest>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/contacts"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_upsert_contact(&config,&user,body)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn pim_object_delete(State(state):State<AppState>,headers:HeaderMap,AxumPath(id):AxumPath<String>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/objects/item"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_delete_object(&config,&user,&id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
 
 async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>,Query(query):Query<HashMap<String,String>>)->Response{
@@ -718,8 +1129,29 @@ async fn serve_static(path:&PathBuf,no_store:bool)->Response{
     }
 }
 
+async fn google_calendar_status(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/integrations/google-calendar/status"){Ok(value)=>value,Err(response)=>return response};match crate::google_calendar::status(&state.config,&user){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn google_calendar_connect(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/integrations/google-calendar/connect"){Ok(value)=>value,Err(response)=>return response};match crate::google_calendar::connect_url(&state.config,&user){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn google_calendar_disconnect(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/integrations/google-calendar/disconnect"){Ok(value)=>value,Err(response)=>return response};match crate::google_calendar::disconnect(&state.config,&user).await{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn google_calendar_sync(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/integrations/google-calendar/sync"){Ok(value)=>value,Err(response)=>return response};match crate::google_calendar::sync_user(&state.config,&user).await{Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn google_calendar_callback(State(state):State<AppState>,Query(query):Query<HashMap<String,String>>)->Response{
+    let state_value=query.get("state").map(String::as_str).unwrap_or("");let code=query.get("code").map(String::as_str).unwrap_or("");let denied=query.get("error").is_some();
+    if denied{return axum::response::Redirect::to("/?page=calendar&google_calendar=denied").into_response()}
+    match crate::google_calendar::complete_oauth(&state.config,state_value,code).await{
+        Ok(owner)=>{let config=Arc::clone(&state.config);tokio::spawn(async move{let _=crate::google_calendar::sync_owner(&config,&owner,true).await;});axum::response::Redirect::to("/?page=calendar&google_calendar=connected").into_response()},
+        Err(error)=>{eprintln!("google-calendar oauth callback failed: {}",error.to_string().split(':').next().unwrap_or("oauth-failed"));axum::response::Redirect::to("/?page=calendar&google_calendar=error").into_response()}
+    }
+}
+
 async fn sync_changes_handler(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
-    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/sync/changes"){Ok(v)=>v,Err(r)=>return r};
+    let user=match sync_api_user(&state.config,&headers,false,"/api/v2/sync/changes"){Ok(v)=>v,Err(r)=>return r};
     let scope=query.get("scope").cloned().unwrap_or_else(||"home".into());
     let cursor=match query.get("cursor"){Some(v)=>match v.parse::<i64>(){Ok(n) if n>=0=>n,_=>return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)},None=>0};
     let limit=match query.get("limit"){Some(v)=>match v.parse::<i64>(){Ok(n) if n>0=>n,_=>return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)},None=>500};
@@ -728,7 +1160,7 @@ async fn sync_changes_handler(State(state):State<AppState>,headers:HeaderMap,Que
     match tokio::task::spawn_blocking(move||sync_catalog::changes_mode(&config,&user,&scope,cursor,limit,&prefix,bootstrap)).await{Ok(Ok(v))=>auth::v2_ok(v),Ok(Err(e))=>api_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
 async fn sync_rename_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/rename"){Ok(v)=>v,Err(r)=>return r};
+    let user=match sync_api_user(&state.config,&headers,true,"/api/v2/sync/rename"){Ok(v)=>v,Err(r)=>return r};
     let Some(obj)=body.as_object() else{return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)};
     if obj.len()!=4||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)}
     let Some(file_id)=body.get("file_id").and_then(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=64).map(ToOwned::to_owned) else{return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)};
@@ -737,7 +1169,7 @@ async fn sync_rename_handler(State(state):State<AppState>,headers:HeaderMap,Json
     let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_catalog::rename(&config,&user,&file_id,expected,&new_path)).await{Ok(Ok(v))=>auth::v2_ok(v),Ok(Err(e))=>api_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
 async fn sync_delete_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/delete"){Ok(v)=>v,Err(r)=>return r};
+    let user=match sync_api_user(&state.config,&headers,true,"/api/v2/sync/delete"){Ok(v)=>v,Err(r)=>return r};
     let Some(obj)=body.as_object() else{return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)};
     if obj.len()!=3||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)}
     let Some(file_id)=body.get("file_id").and_then(Value::as_str).filter(|v|!v.is_empty()&&v.len()<=64).map(ToOwned::to_owned) else{return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)};
@@ -746,7 +1178,7 @@ async fn sync_delete_handler(State(state):State<AppState>,headers:HeaderMap,Json
 }
 
 async fn sync_download_handler(State(state):State<AppState>,AxumPath(file_id):AxumPath<String>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,method:Method)->Response{
-    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/sync/download"){Ok(v)=>v,Err(r)=>return r};
+    let user=match sync_api_user(&state.config,&headers,false,"/api/v2/sync/download"){Ok(v)=>v,Err(r)=>return r};
     if file_id.is_empty()||file_id.len()>64{return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)}
     let expected=match query.get("expected_revision").and_then(|v|v.parse::<i64>().ok()).filter(|v|*v>=1){Some(v)=>v,None=>return auth::v2_error("invalid-sync-request",StatusCode::BAD_REQUEST)};
     let config=Arc::clone(&state.config);let spec=match tokio::task::spawn_blocking(move||sync_catalog::download_spec(&config,&user,&file_id,expected)).await{Ok(Ok(v))=>v,Ok(Err(e))=>return api_error(e),Err(_)=>return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)};
@@ -762,8 +1194,39 @@ async fn sync_download_handler(State(state):State<AppState>,AxumPath(file_id):Ax
         if !left.is_empty(){let Ok(v)=left.parse::<u64>()else{return bad()};start=v;if !right.is_empty(){let Ok(v)=right.parse::<u64>()else{return bad()};end=v}}else if !right.is_empty(){let Ok(n)=right.parse::<u64>()else{return bad()};if n==0{return bad()}start=size.saturating_sub(n)}else{return bad()}
         if size==0||start>end||start>=size{return bad()}end=end.min(size-1);status=StatusCode::PARTIAL_CONTENT;
     }}
-    let count=if size==0{0}else{end-start+1};let body=if method==Method::HEAD{Body::empty()}else{let mut f=tokio_fs::File::from_std(file);if f.seek(std::io::SeekFrom::Start(start)).await.is_err(){return StatusCode::NOT_FOUND.into_response()}Body::from_stream(ReaderStream::new(f.take(count)))};
+    let count=if size==0{0}else{end-start+1};let body=if method==Method::HEAD{Body::empty()}else{let mut f=tokio_fs::File::from_std(file);if f.seek(std::io::SeekFrom::Start(start)).await.is_err(){return StatusCode::NOT_FOUND.into_response()}Body::from_stream(ReaderStream::with_capacity(f.take(count),files::STREAM_CHUNK_BYTES))};
     let mut response=Response::new(body);*response.status_mut()=status;auth::apply_common_headers(response.headers_mut());response.headers_mut().insert("accept-ranges",HeaderValue::from_static("bytes"));response.headers_mut().insert("cache-control",HeaderValue::from_static("private, no-store"));response.headers_mut().insert("etag",HeaderValue::from_str(&spec.etag).unwrap());response.headers_mut().insert("content-length",HeaderValue::from_str(&count.to_string()).unwrap());response.headers_mut().insert("content-type",HeaderValue::from_str(mime_guess::from_path(&spec.name).first_raw().unwrap_or("application/octet-stream")).unwrap());response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&spec.name,&percent_encoding::NON_ALPHANUMERIC))).unwrap());if status==StatusCode::PARTIAL_CONTENT{response.headers_mut().insert("content-range",HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());}response
+}
+
+async fn sync_tokens_list(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/sync/tokens"){Ok(v)=>v,Err(r)=>return r};match sync_tokens::list(&state.config,&user){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn sync_tokens_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/tokens"){Ok(v)=>v,Err(r)=>return r};match sync_tokens::create(&state.config,&user,&body){Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+}
+async fn sync_tokens_revoke(State(state):State<AppState>,AxumPath(id):AxumPath<String>,headers:HeaderMap)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/tokens/item"){Ok(v)=>v,Err(r)=>return r};match sync_tokens::revoke(&state.config,&user,&id){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
+}
+async fn sync_enrollment_start(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<sync_enrollment::StartRequest>)->Response{
+    if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}let ip=auth::remote_ip(peer,&headers,&state.config);let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::start(&config,ip,body)).await{Ok(Ok(value))=>auth::v2_json(StatusCode::CREATED,value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_enrollment_poll(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<sync_enrollment::PollRequest>)->Response{
+    let ip=auth::remote_ip(peer,&headers,&state.config);let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::poll(&config,ip,body)).await{Ok(Ok((status,value)))=>auth::v2_json(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_enrollment_ack(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<sync_enrollment::PollRequest>)->Response{
+    let ip=auth::remote_ip(peer,&headers,&state.config);let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::acknowledge(&config,ip,body)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_enrollment_status(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/sync/enroll/status"){Ok(value)=>value,Err(response)=>return response};let Some(code)=query.get("code").filter(|value|value.len()<=32).cloned()else{return auth::v2_error("invalid-sync-enrollment-request",StatusCode::BAD_REQUEST)};let key=format!("{}\0{}",user.id,auth::remote_ip(peer,&headers,&state.config));let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::browser_status(&config,&user,key,&code)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_enrollment_approve(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<sync_enrollment::CodeRequest>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/enroll/approve"){Ok(value)=>value,Err(response)=>return response};let key=format!("{}\0{}",user.id,auth::remote_ip(peer,&headers,&state.config));let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::approve(&config,&user,key,body)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_enrollment_deny(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<sync_enrollment::CodeRequest>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/sync/enroll/deny"){Ok(value)=>value,Err(response)=>return response};let key=format!("{}\0{}",user.id,auth::remote_ip(peer,&headers,&state.config));let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||sync_enrollment::deny(&config,&user,key,body)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+}
+async fn sync_token_self_revoke(State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match sync_api_user(&state.config,&headers,true,"/api/v2/sync/token/self"){Ok(value)=>value,Err(response)=>return response};match sync_tokens::revoke_self(&state.config,&user){Ok(value)=>auth::v2_ok(value),Err(error)=>api_error(error)}
 }
 
 pub async fn run()->Result<()> {
@@ -772,6 +1235,9 @@ pub async fn run()->Result<()> {
     let mut recovery=if existing_db{lifecycle::boot_check(&config)?}else{json!({"v":1,"read_only":false,"bootstrap":true})};
     if recovery["read_only"].as_bool()!=Some(true){
         db::initialize(&config)?;
+        // Sidecars wired by environment on an earlier build become visible installs,
+        // so the app store reflects what is actually running on this appliance.
+        match crate::apps::adopt_environment(&config){Ok(n)if n>0=>eprintln!("apps: adopted {n} environment-configured sidecar(s)"),Err(failure)=>eprintln!("apps: adoption skipped: {failure}"),_=>{}}
         fs::create_dir_all(config.root.join("shared"))?;fs::create_dir_all(config.root.join("homes"))?;
         let snapshot_reconcile=snapshots::reconcile(&config)?;let restore_reconcile=snapshots::reconcile_restore_journals(&config)?;
         if snapshot_reconcile["recovered"].as_array().is_some_and(|items|!items.is_empty())||snapshot_reconcile["failed"].as_array().is_some_and(|items|!items.is_empty())||snapshot_reconcile["missing"].as_array().is_some_and(|items|!items.is_empty())||restore_reconcile["recovered"].as_array().is_some_and(|items|!items.is_empty())||restore_reconcile["failed"].as_array().is_some_and(|items|!items.is_empty()){eprintln!("snapshot reconciliation: catalog={snapshot_reconcile} restore={restore_reconcile}");}
@@ -784,16 +1250,45 @@ pub async fn run()->Result<()> {
     if recovery["read_only"].as_bool()==Some(true){eprintln!("recovery gate active: {recovery}");}
     let addr=(config.host,config.port);
     spawn_maintenance_reconciler(Arc::clone(&config));
+    crate::google_calendar::spawn_sync_loop(Arc::clone(&config));
     let state=AppState{config};
     let app=Router::new()
         .route("/dav/",any(webdav_proxy)).route("/dav/{*path}",any(webdav_proxy))
+        .route("/.well-known/caldav",any(pim_well_known_caldav)).route("/.well-known/carddav",any(pim_well_known_carddav))
+        .route("/caldav/",any(pim_dav)).route("/caldav/{*path}",any(pim_dav)).route("/carddav/",any(pim_dav)).route("/carddav/{*path}",any(pim_dav)).route("/pim/principals/",any(pim_dav)).route("/pim/principals/{*path}",any(pim_dav))
         .route("/api/health",get(health))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
+        .route("/api/v2/oidc/config",get(oidc_config_handler)).route("/api/v2/oidc/start",get(oidc_start_handler)).route("/api/v2/oidc/callback",get(oidc_callback_handler))
+        .route("/api/v2/oidc/link/start",post(oidc_link_start_handler)).route("/api/v2/oidc/status",get(oidc_status_handler))
+        .route("/api/v2/admin/oidc",get(oidc_admin_overview_handler)).route("/api/v2/admin/oidc/links",post(oidc_admin_link_handler)).route("/api/v2/admin/oidc/links/{user_id}",delete(oidc_admin_unlink_handler))
+        .route("/api/v2/ldap/config",get(ldap_config_handler)).route("/api/v2/ldap/login",post(ldap_login_handler)).route("/api/v2/ldap/link",post(ldap_link_handler)).route("/api/v2/ldap/status",get(ldap_status_handler))
+        .route("/api/v2/admin/ldap",get(ldap_admin_overview_handler)).route("/api/v2/admin/ldap/links",post(ldap_admin_link_handler)).route("/api/v2/admin/ldap/links/{user_id}",delete(ldap_admin_unlink_handler))
+        // OCM federation. Discovery and the two inbound endpoints are reachable
+        // without a session by protocol design; peer allowlisting is enforced in
+        // the handlers. The /api/v2 surfaces require a session as usual.
+        .route("/.well-known/ocm",get(ocm_discovery)).route("/ocm-provider",get(ocm_discovery))
+        .route("/ocm/shares",post(ocm_receive_share)).route("/ocm/invite-accepted",post(ocm_invite_accepted))
+        .route("/api/v2/admin/federation/peers",get(federation_peers_get).post(federation_peers_post))
+        .route("/api/v2/admin/federation/peers/{domain}",delete(federation_peer_delete))
+        .route("/api/v2/federation/shares",get(federation_outgoing_get).post(federation_outgoing_post))
+        .route("/api/v2/federation/shares/{id}",delete(federation_outgoing_delete))
+        .route("/api/v2/federation/incoming",get(federation_incoming_get))
+        .route("/api/v2/federation/incoming/{id}",post(federation_incoming_post))
+        .route("/api/v2/federation/invites",get(federation_invites_get).post(federation_invites_post))
+        .route("/ocm/dav/{provider_id}",any(ocm_dav_root)).route("/ocm/dav/{provider_id}/{*path}",any(ocm_dav))
         .route("/api/v2/passkeys/register/start",post(passkey_register_start)).route("/api/v2/passkeys/register/finish",post(passkey_register_finish))
         .route("/api/v2/passkeys/auth/start",post(passkey_auth_start)).route("/api/v2/passkeys/auth/finish",post(passkey_auth_finish))
         .route("/api/v2/me",get(me)).route("/api/v2/capabilities",get(capabilities))
+        .route("/api/v2/comments",get(comments_list).post(comments_create)).route("/api/v2/comments/{id}",axum::routing::patch(comments_update).delete(comments_delete))
+        .route("/api/v2/mentions",get(mentions_list)).route("/api/v2/mentions/read",post(mentions_read))
+        .route("/api/v2/integrations/google-calendar/status",get(google_calendar_status)).route("/api/v2/integrations/google-calendar/connect",post(google_calendar_connect)).route("/api/v2/integrations/google-calendar/callback",get(google_calendar_callback)).route("/api/v2/integrations/google-calendar/disconnect",post(google_calendar_disconnect)).route("/api/v2/integrations/google-calendar/sync",post(google_calendar_sync))
+        .route("/api/v2/pim/collections",get(pim_collections_get).post(pim_collections_create)).route("/api/v2/pim/collections/{id}",delete(pim_collection_delete))
+        .route("/api/v2/pim/objects",get(pim_objects_get)).route("/api/v2/pim/objects/{id}",delete(pim_object_delete)).route("/api/v2/pim/events",post(pim_event_upsert)).route("/api/v2/pim/contacts",post(pim_contact_upsert))
         .route("/api/v2/files/list",get(files_list))
         .route("/api/v2/sync/changes",get(sync_changes_handler)).route("/api/v2/sync/rename",post(sync_rename_handler)).route("/api/v2/sync/delete",post(sync_delete_handler)).route("/api/v2/sync/download/{file_id}",get(sync_download_handler)).route("/api/v2/sync/upload/complete",post(sync_resumable_complete))
+        .route("/api/v2/sync/tokens",get(sync_tokens_list).post(sync_tokens_create)).route("/api/v2/sync/tokens/{id}",delete(sync_tokens_revoke))
+        .route("/api/v2/sync/enroll/start",post(sync_enrollment_start)).route("/api/v2/sync/enroll/poll",post(sync_enrollment_poll)).route("/api/v2/sync/enroll/ack",post(sync_enrollment_ack))
+        .route("/api/v2/sync/enroll/status",get(sync_enrollment_status)).route("/api/v2/sync/enroll/approve",post(sync_enrollment_approve)).route("/api/v2/sync/enroll/deny",post(sync_enrollment_deny)).route("/api/v2/sync/token/self",delete(sync_token_self_revoke))
         .route("/api/v2/files/download",get(download)).route("/api/v2/files/download-ticket",post(download_ticket_create)).route("/d/{token}",get(download_ticket_get)).route("/api/v2/files/preview",get(preview))
         .route("/api/v2/files/upload",put(direct_upload_handler))
         .route("/api/v2/files/{action}",get(file_action_get).post(file_mutation).delete(delete_file).patch(file_metadata_patch))
@@ -831,6 +1326,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/vault/items/{id}/upload-status",get(vault_item_status))
         .route("/api/v2/vault/items/{id}/complete",post(vault_item_complete))
         .route("/api/v2/vault/items/{id}/metadata",axum::routing::patch(vault_item_metadata)).route("/api/v2/vault/items/metadata-batch",post(vault_items_metadata_batch))
+        .route("/api/v2/vault/items/{id}/move",post(vault_item_move))
         .route("/api/v2/vault/items/{id}/thumbnail",get(vault_thumb_get).put(vault_thumb_put)).route("/api/v2/vault/items/{id}/thumbnail/claim",post(vault_thumb_claim))
         .route("/api/v2/vault/items/{id}",get(vault_item_get).put(vault_item_put).delete(vault_item_delete))
         .route("/api/v2/shares",get(shares_list).post(shares_create)).route("/api/v2/shares/{id}",delete(share_revoke))
@@ -844,9 +1340,58 @@ pub async fn run()->Result<()> {
         .route("/hwp",get(hwp_page)).route("/hwp.html",get(hwp_page))
         .route("/hwp-preview",get(hwp_preview_page)).route("/hwp-preview.html",get(hwp_preview_page))
         .route("/.well-known/assetlinks.json",get(assetlinks)).route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root))
+        .layer(middleware::from_fn(performance_observer))
         .layer(middleware::from_fn_with_state(state.clone(),recovery_write_gate))
         .with_state(state);
     let listener=tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    #[test]
+    fn guest_password_header_and_errors_keep_required_distinct_from_invalid(){
+        let empty=HeaderMap::new();
+        assert_eq!(guest_file_password_header(&empty).unwrap(),None);
+        assert_eq!(api_error(anyhow::anyhow!("guest-file-password-required")).status(),StatusCode::FORBIDDEN);
+
+        let mut valid=HeaderMap::new();
+        valid.insert("x-shnas-guest-file-password",HeaderValue::from_static("3141"));
+        assert_eq!(guest_file_password_header(&valid).unwrap(),Some("3141"));
+        assert_eq!(api_error(anyhow::anyhow!("guest-file-password-invalid")).status(),StatusCode::FORBIDDEN);
+
+        let mut malformed=HeaderMap::new();
+        malformed.insert("x-shnas-guest-file-password",HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert_eq!(guest_file_password_header(&malformed).unwrap_err().to_string(),"guest-file-password-invalid");
+    }
+
+    #[test]
+    fn if_none_match_uses_weak_comparison_and_wildcard(){
+        let current="\"18cfef98a9324bd6-25-18cfef98a95b968e\"";
+        assert!(etag_list_matches(current,current),"identical strong tags match");
+        assert!(etag_list_matches(&format!("W/{current}"),current),"weak client tag still matches");
+        assert!(etag_list_matches("*",current),"wildcard matches any representation");
+        assert!(etag_list_matches(&format!("\"other\", {current}"),current),"list membership matches");
+        assert!(!etag_list_matches("\"stale\"",current),"a different tag must not match");
+        assert!(!etag_list_matches("",current),"an empty header must not match");
+    }
+
+    #[tokio::test]
+    async fn office_private_file_streams_source_bytes_without_accel_redirect(){
+        let temp=tempfile::tempdir().unwrap();
+        let path=temp.path().join("source.docx");
+        let expected=b"PK\x03\x04office-source-body".to_vec();
+        std::fs::write(&path,&expected).unwrap();
+        let response=office_private_file(&path,"source.docx",&HeaderMap::new(),&Method::GET).await;
+        assert_eq!(response.status(),StatusCode::OK);
+        assert!(response.headers().get("x-accel-redirect").is_none());
+        assert_eq!(response.headers().get("content-length").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<usize>().ok()),Some(expected.len()));
+        assert!(response.headers().get("content-disposition").and_then(|v|v.to_str().ok()).is_some_and(|v|v.starts_with("attachment;")));
+        let body=axum::body::to_bytes(response.into_body(),expected.len()+1).await.unwrap();
+        assert_eq!(body.as_ref(),expected.as_slice());
+    }
+
 }

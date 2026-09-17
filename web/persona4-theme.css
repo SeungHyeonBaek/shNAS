@@ -1383,6 +1383,7 @@ html[data-custom-theme="persona4"] .trash-row>button.danger{background:var(--p4-
 }
 
 @media (max-width:768px){
+  html[data-custom-theme="persona4"] #filesPage .file-row .more{opacity:1;min-width:44px;min-height:44px}
   html[data-custom-theme="persona4"] main>header{display:flex;flex-wrap:nowrap}
   html[data-custom-theme="persona4"] main>header .head-title{min-width:0;flex:1 1 auto}
   html[data-custom-theme="persona4"] main>header .head-actions{order:0!important;width:auto!important;flex:0 0 auto!important;margin-left:auto}

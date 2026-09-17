@@ -1,4 +1,4 @@
-use crate::{auth::{self, SessionUser}, config::Config, content_identity, db, files, paths, perf, security};
+use crate::{auth::{self, SessionUser}, comments, config::Config, content_identity, db, files, paths, perf, security};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -7,7 +7,7 @@ use std::{
     ffi::CString,
     fs,
     io::{self, Read},
-    os::unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}},
+    os::unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, PermissionsExt}},
     path::{Path, PathBuf},
 };
 
@@ -109,7 +109,36 @@ fn reservation_token()->String{hex::encode(rand::random::<[u8;16]>())}
 
 const QUOTA_RESERVATION_TTL:i64=7*24*60*60;
 
+/// Largest write eligible for reservation-free quota admission.
+const FAST_QUOTA_MAX_WRITE:u64=8*1024*1024;
+
+/// Headroom that must remain after a fast-path write is applied.
+///
+/// Sized to cover a burst of concurrent `FAST_QUOTA_MAX_WRITE` writes so the
+/// quota cannot be overshot by requests that were admitted without taking the
+/// serializing reservation lock. Once free space falls inside this band, every
+/// write falls back to the exact reserving path.
+const FAST_QUOTA_HEADROOM:u64=512*1024*1024;
+
 pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
+    check_quota_inner(config,owner_id,root,scope,increase,false)
+}
+
+/// Admission for small personal writes that are far from the quota limit.
+///
+/// `check_quota` takes an `IMMEDIATE` transaction to insert a reservation row.
+/// That serialized every concurrent upload behind one WAL commit: measured on
+/// this host, 64 KiB PUT throughput stayed flat at about 20 RPS from one to
+/// eight concurrent writers while latency grew from 54 ms to 198 ms. A write
+/// that fits with a wide margin does not need a reservation to stay correct,
+/// because the margin covers every other write that could be admitted
+/// concurrently. Returns `Ok(None)` when the write is admitted without a
+/// reservation, and otherwise falls back to the reserving path.
+pub fn check_quota_fast(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
+    check_quota_inner(config,owner_id,root,scope,increase,true)
+}
+
+fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64,allow_fast_path:bool)->Result<Option<String>>{
     let shared=scope=="shared";
     if shared&&increase==0{return Ok(None)};
     let team=scope.strip_prefix("team:");
@@ -122,12 +151,34 @@ pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,in
     if !needs_reservation{return Ok(None)}
     let Some(owner_id)=owner_id else{return Ok(None)};
 
+    // Fast admission: only for personal scopes with no appliance-wide cap, and
+    // only when the write is small relative to the headroom that remains. The
+    // read below uses a read-only connection and takes no write lock, so
+    // concurrent uploads no longer queue behind one another.
+    if allow_fast_path&&personal&&config.total_quota_bytes==0&&increase<=FAST_QUOTA_MAX_WRITE{
+        let conn=db::open_readonly(&config.db)?;
+        let state=conn.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
+        if state.1!="active"{bail!("account-not-active")}
+        let limit=state.0.max(0) as u64;
+        let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
+        drop(conn);
+        let mut used=files::enforcement_quota_usage(root);
+        if scope=="home"{used=used.saturating_add(files::enforcement_vault_usage(config,owner_id));}
+        let projected=used.saturating_add(reserved.max(0) as u64).saturating_add(increase);
+        // Require headroom for a full burst of concurrent fast-path writes on
+        // top of this one, so admitting without a reservation cannot overshoot.
+        if limit>0&&projected.saturating_add(FAST_QUOTA_HEADROOM)<=limit{
+            perf::quota_fast_admit();
+            return Ok(None)
+        }
+    }
+
     let mut conn=db::open(&config.db)?;
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let timestamp=auth::now();
     tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",params![timestamp])?;
 
-    if config.total_quota_bytes>0 && files::total_usage_with_connection(config,&tx)?.saturating_add(increase)>config.total_quota_bytes{
+    if config.total_quota_bytes>0 && files::enforcement_total_usage_with_connection(config,&tx)?.saturating_add(increase)>config.total_quota_bytes{
         bail!("appliance-quota-exceeded")
     }
 
@@ -140,8 +191,8 @@ pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,in
     }else if personal{
         let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
         if state.1!="active"{bail!("account-not-active")}
-        let mut value=files::quota_usage(root);
-        if scope=="home"{value=value.saturating_add(files::vault_usage(config,owner_id));}
+        let mut value=files::enforcement_quota_usage(root);
+        if scope=="home"{value=value.saturating_add(files::enforcement_vault_usage(config,owner_id));}
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
         if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
         Some(value)
@@ -159,6 +210,20 @@ pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,in
 
 pub fn release_quota(config:&Config,reservation:Option<&str>){
     if let Some(rid)=reservation{if let Ok(conn)=db::open(&config.db){let _=conn.execute("DELETE FROM quota_reservations WHERE id=?",params![rid]);}}
+}
+
+/// Release a reservation and fold the bytes that actually landed into the
+/// cached enforcement total for `root`.
+///
+/// Callers pass the signed byte delta the completed operation applied to the
+/// tree, so the next quota check sees the new size without walking it again.
+pub fn release_quota_committed(config:&Config,reservation:Option<&str>,root:&Path,delta:i64){
+    release_quota(config,reservation);
+    files::note_enforcement_usage_delta(root,delta);
+    // The appliance-wide total is cached under the appliance root, so a write
+    // that lands inside a scope has to be folded in there too. Without this the
+    // cached appliance total would drift low until the TTL forced a rescan.
+    if root!=config.root{files::note_enforcement_usage_delta(&config.root,delta);}
 }
 
 pub fn growth_size(path:&Path)->u64{if path.is_dir(){files::usage(path)}else{path.metadata().map(|m|m.len()).unwrap_or(0)}}
@@ -201,11 +266,48 @@ fn has_symlink(path:&Path)->bool{
 }
 
 pub fn copy_noreplace(src:&Path,dst:&Path)->Result<()> {
+    copy_noreplace_verified(src,dst,&mut ||Ok(()))
+}
+
+/// Same as [`copy_noreplace`] but runs `verify` after the payload is staged and
+/// immediately before the destination is published. Callers use this to assert
+/// the source did not change while the copy ran without paying for a second
+/// staging directory around the whole operation.
+pub fn copy_noreplace_verified(src:&Path,dst:&Path,verify:&mut dyn FnMut()->Result<()>)->Result<()> {
     if has_symlink(src){bail!("symlink-copy-forbidden")}
     let parent=dst.parent().context("invalid-destination")?;
+    // Single-file copies are the common case and do not need a staging
+    // directory. Creating and removing one costs two extra directory metadata
+    // updates on the destination parent per copy, which dominated the cost of
+    // copying a small file. Stage into a sibling temp file instead and keep the
+    // same publish step: the destination only ever appears via the atomic
+    // no-replace rename, and a crash leaves a hidden temp file rather than a
+    // partially written destination.
+    if !src.is_dir(){
+        let name=dst.file_name().and_then(|value|value.to_str()).context("invalid-destination")?;
+        let temp=loop{
+            let candidate=parent.join(format!(".{}.{}.copy",name,hex::encode(rand::random::<[u8;16]>())));
+            match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&candidate){
+                Ok(_)=>break candidate,
+                Err(error) if error.kind()==io::ErrorKind::AlreadyExists=>continue,
+                Err(error)=>return Err(error.into()),
+            }
+        };
+        let staged=(||->Result<()>{
+            fs::copy(src,&temp)?;
+            fs::set_permissions(&temp,src.metadata()?.permissions())?;
+            if has_symlink(&temp){bail!("symlink-copy-forbidden")}
+            cooperative_permissions(&temp)?;
+            Ok(())
+        })();
+        if let Err(error)=staged{let _=fs::remove_file(&temp);return Err(error)}
+        if let Err(error)=verify(){let _=fs::remove_file(&temp);return Err(error)}
+        if let Err(error)=rename_noreplace(&temp,dst){let _=fs::remove_file(&temp);return Err(error)}
+        return Ok(())
+    }
     let staging=tempfile::Builder::new().prefix(".shnas-copy-").tempdir_in(parent)?;
     let payload=staging.path().join("payload");
-    if src.is_dir(){
+    {
         fs::create_dir(&payload)?;
         fs::set_permissions(&payload,src.metadata()?.permissions())?;
         for entry in walkdir::WalkDir::new(src).follow_links(false).min_depth(1).into_iter(){
@@ -214,11 +316,10 @@ pub fn copy_noreplace(src:&Path,dst:&Path)->Result<()> {
             if entry.file_type().is_dir(){fs::create_dir(&target)?;fs::set_permissions(&target,entry.metadata()?.permissions())?;}
             else if entry.file_type().is_file(){fs::copy(entry.path(),&target)?;fs::set_permissions(&target,entry.metadata()?.permissions())?;}
         }
-    }else{
-        fs::copy(src,&payload)?;fs::set_permissions(&payload,src.metadata()?.permissions())?;
     }
     if has_symlink(&payload){bail!("symlink-copy-forbidden")}
     cooperative_permissions(&payload)?;
+    verify()?;
     rename_noreplace(&payload,dst)
 }
 
@@ -278,6 +379,7 @@ fn finalize_mutation_tx(config:&Config,conn:&Connection,journal:&MutationJournal
         }
     }
     let namespace=content_identity::namespace(&journal.actor_id,&journal.scope);let now=auth::now();
+    comments::rename_tx(conn,&namespace,&journal.source_path,&journal.target_path)?;
     conn.execute("UPDATE content_identities SET path=?||substr(path,?) WHERE namespace=? AND path LIKE ?",params![journal.target_path,(journal.source_path.len()+1) as i64,namespace,format!("{}/%",journal.source_path)])?;
     conn.execute("UPDATE content_identities SET path=?,updated=? WHERE namespace=? AND path=?",params![journal.target_path,now,namespace,journal.source_path])?;
     conn.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,0,0,1,?) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated",params![namespace,now])?;
@@ -378,7 +480,7 @@ pub fn purge_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,r
     let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?",params![row.id,user.id,scope])?;audit_tx(&tx,&user.id,"trash.purged",&row.path,json!({"trash_id":row.id}))?;commit_trash_journal_tx(&tx,&journal)?;tx.commit()?;Ok(())
 }
 
-pub fn delete_shared_permanently(config:&Config,user:&SessionUser,root:&Path,source:&Path)->Result<Value>{
+pub fn delete_shared_permanently(config:&Config,user:&SessionUser,root:&Path,source:&Path)->Result<Value>{files::invalidate_enforcement_usage(root);
     let meta=fs::symlink_metadata(source)?;if meta.file_type().is_symlink(){bail!("symlink-mutation-forbidden")};let original=files::rel(source,root)?;
     if meta.is_dir(){fs::remove_dir_all(source)?}else{fs::remove_file(source)?}
     let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let pattern=format!("{original}/%");

@@ -1,3 +1,4 @@
+use crate::perf;
 use anyhow::{bail, Context, Result};
 use axum::{body::{Body, Bytes}, extract::State, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::{get, post}, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -5,7 +6,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::{collections::HashSet, net::SocketAddr, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
 use tempfile::TempDir;
-use tokio::{fs, io::AsyncWriteExt, process::Command, time::timeout};
+use tokio::{fs, io::{AsyncReadExt,AsyncWriteExt}, process::Command, time::timeout};
 
 #[derive(Clone)]
 struct RenderConfig {
@@ -14,6 +15,7 @@ struct RenderConfig {
     timeout: Duration,
     preview_edge: u32,
     archive_max_entries: usize,
+    text_max: usize,
 }
 
 fn office_suffixes() -> HashSet<&'static str> { [
@@ -45,7 +47,7 @@ fn err(status: StatusCode, code: &str) -> Response { json_reply(status, json!({"
 
 async fn health() -> Response {
     let which = |name:&str| std::process::Command::new("sh").args(["-c", &format!("command -v {name} >/dev/null 2>&1")]).status().is_ok_and(|s|s.success());
-    json_reply(StatusCode::OK, json!({"status":"ok","tools":{"soffice":which("soffice"),"magick":which("magick"),"bsdtar":which("bsdtar")}}))
+    json_reply(StatusCode::OK, json!({"status":"ok","tools":{"soffice":which("soffice"),"magick":which("magick"),"bsdtar":which("bsdtar"),"gs":which("gs")}}))
 }
 
 async fn write_body(body: Body, target: &Path, limit: u64) -> Result<u64> {
@@ -63,7 +65,7 @@ async fn write_body(body: Body, target: &Path, limit: u64) -> Result<u64> {
 }
 
 async fn run_cmd(mut cmd: Command, duration: Duration) -> Result<std::process::Output> {
-    cmd.stdin(Stdio::null());
+    cmd.stdin(Stdio::null());perf::process_spawn();
     timeout(duration, cmd.output()).await.context("render-timeout")??.pipe(Ok)
 }
 trait Pipe: Sized { fn pipe<T>(self, f: impl FnOnce(Self)->T)->T { f(self) } }
@@ -124,6 +126,18 @@ async fn convert_text_thumbnail(source:&Path,workspace:&Path,edge:u32,cfg:&Rende
     bail!("text-thumbnail-failed")
 }
 
+fn normalized_text(raw:&[u8],max:usize)->(String,bool){
+    let decoded=String::from_utf8_lossy(raw);let mut out=String::with_capacity(decoded.len().min(max));let mut truncated=false;
+    for c in decoded.chars(){let mapped=match c{'\r'=>'\n','\n'|'\t'=>c,c if c.is_control()=>' ',_=>c};if out.len().saturating_add(mapped.len_utf8())>max{truncated=true;break}out.push(mapped)}
+    if raw.len()>max{truncated=true}(out,truncated)
+}
+async fn read_text_output(path:&Path,max:usize)->Result<(String,bool)>{let file=fs::File::open(path).await?;let mut raw=Vec::with_capacity(max.saturating_add(1));file.take(max.saturating_add(1) as u64).read_to_end(&mut raw).await?;Ok(normalized_text(&raw,max))}
+async fn extract_text(source:&Path,workspace:&Path,suffix:&str,cfg:&RenderConfig)->Result<(String,bool)>{
+    if text_thumb_suffixes().contains(suffix){return read_text_output(source,cfg.text_max).await}
+    let pdf=if suffix==".pdf"{source.to_path_buf()}else if office_suffixes().contains(suffix){convert_office(source,workspace,"pdf",cfg).await?}else{bail!("unsupported-suffix")};
+    let produced=workspace.join("content.txt");let mut cmd=Command::new("gs");cmd.args(["-dSAFER","-dBATCH","-dNOPAUSE","-q","-sDEVICE=txtwrite"]).arg(format!("-sOutputFile={}",produced.display())).arg(&pdf);let output=run_cmd(cmd,cfg.timeout).await?;if !output.status.success()||!fs::metadata(&produced).await.ok().is_some_and(|m|m.is_file()){bail!("text-extract-failed")}read_text_output(&produced,cfg.text_max).await
+}
+
 fn mtree_unescape(input:&[u8])->String{let mut out=Vec::new();let mut i=0;while i<input.len(){if input[i]==b'\\'&&i+3<input.len()&&input[i+1..i+4].iter().all(|b|matches!(b,b'0'..=b'7')){let n=((input[i+1]-b'0')*64+(input[i+2]-b'0')*8+(input[i+3]-b'0')) as u8;out.push(n);i+=4;}else{out.push(input[i]);i+=1;}}let s=String::from_utf8_lossy(&out).to_string();s.strip_prefix("./").unwrap_or(&s).to_owned()}
 async fn archive_listing(source:&Path,cfg:&RenderConfig)->Result<Vec<Value>>{
     let mut cmd=Command::new("bsdtar");cmd.args(["-cf","-","--format=mtree","--options=!all,type,size,time"]).arg(format!("@{}",source.display()));
@@ -136,7 +150,7 @@ async fn extract_member(source:&Path,name:&str,cfg:&RenderConfig)->Result<Vec<u8
 
 async fn render(State(cfg):State<Arc<RenderConfig>>,uri:axum::http::Uri,headers:HeaderMap,body:Body)->Response{
     if cfg.secret.is_empty()||headers.get("x-docrender-auth").and_then(|v|v.to_str().ok())!=Some(cfg.secret.as_str()){return err(StatusCode::FORBIDDEN,"forbidden")}
-    let endpoint=uri.path();if !matches!(endpoint,"/render/pdf"|"/render/pptx"|"/render/image"|"/render/archive"|"/render/thumbnail"|"/render/member"){return err(StatusCode::NOT_FOUND,"not-found")}
+    let endpoint=uri.path();if !matches!(endpoint,"/render/pdf"|"/render/pptx"|"/render/image"|"/render/archive"|"/render/thumbnail"|"/render/member"|"/render/text"){return err(StatusCode::NOT_FOUND,"not-found")}
     let suffix=headers.get("x-docrender-suffix").and_then(|v|v.to_str().ok()).unwrap_or("").to_ascii_lowercase();if !suffix.starts_with('.')||suffix.len()>12||!suffix[1..].chars().all(|c|c.is_ascii_alphanumeric()){return err(StatusCode::BAD_REQUEST,"bad-suffix")}
     let workspace=match tempfile::tempdir(){Ok(v)=>v,Err(_)=>return err(StatusCode::INTERNAL_SERVER_ERROR,"render-io")};let source=workspace.path().join(format!("input{suffix}"));
     match write_body(body,&source,cfg.max_body).await {Ok(0)=>return err(StatusCode::PAYLOAD_TOO_LARGE,"body-too-large"),Ok(_)=>{},Err(e) if e.to_string().contains("body-too-large")=>return err(StatusCode::PAYLOAD_TOO_LARGE,"body-too-large"),Err(_)=>return err(StatusCode::BAD_REQUEST,"short-body")}
@@ -148,15 +162,23 @@ async fn render(State(cfg):State<Arc<RenderConfig>>,uri:axum::http::Uri,headers:
             "/render/thumbnail"=>{let edge=headers.get("x-docrender-edge").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<u32>().ok()).unwrap_or(320).clamp(64,1024);let p=if text_thumb_suffixes().contains(suffix.as_str()){convert_text_thumbnail(&source,workspace.path(),edge,&cfg).await?}else{let mut allowed=image_suffixes();allowed.extend(office_suffixes());allowed.insert(".pdf");if !allowed.contains(suffix.as_str()){bail!("unsupported-suffix")};convert_thumbnail(&source,workspace.path(),&suffix,edge,&cfg).await?};Ok((fs::read(p).await?,"image/jpeg"))},
             "/render/archive"=>{if !archive_suffixes().contains(suffix.as_str()){bail!("unsupported-suffix")};Ok((serde_json::to_vec(&json!({"entries":archive_listing(&source,&cfg).await?}))?,"application/json; charset=utf-8"))},
             "/render/member"=>{if !archive_suffixes().contains(suffix.as_str()){bail!("unsupported-suffix")};let encoded=headers.get("x-docrender-member").and_then(|v|v.to_str().ok()).context("bad-member")?;let member=String::from_utf8(URL_SAFE_NO_PAD.decode(encoded).context("bad-member")?).context("bad-member")?;let data=extract_member(&source,&member,&cfg).await?;if data.len() as u64>cfg.max_body{bail!("member-too-large")};if let Some(expected)=headers.get("x-docrender-member-size").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<usize>().ok()){if expected!=data.len(){bail!("member-size-mismatch")}}Ok((data,"application/octet-stream"))},
+            "/render/text"=>{let(text,truncated)=extract_text(&source,workspace.path(),&suffix,&cfg).await?;Ok((serde_json::to_vec(&json!({"v":1,"text":text,"truncated":truncated}))?,"application/json; charset=utf-8"))},
             _=>bail!("not-found")
         }
     }.await;
-    match result{Ok((data,ct))=>reply(StatusCode::OK,data,ct),Err(e)=>{let code=e.to_string();if code.contains("render-timeout"){err(StatusCode::GATEWAY_TIMEOUT,"render-timeout")}else if code.contains("unsupported-suffix"){err(StatusCode::UNSUPPORTED_MEDIA_TYPE,"unsupported-suffix")}else if code.contains("member-too-large"){err(StatusCode::PAYLOAD_TOO_LARGE,"member-too-large")}else if code.contains("member-size-mismatch"){err(StatusCode::CONFLICT,"member-size-mismatch")}else if code.contains("bad-member"){err(StatusCode::BAD_REQUEST,"bad-member")}else{json_reply(StatusCode::UNPROCESSABLE_ENTITY,json!({"error":code.chars().take(300).collect::<String>()}))}}}
+    match result{Ok((data,ct))=>reply(StatusCode::OK,data,ct),Err(e)=>{let code=e.to_string();if code.contains("render-timeout"){err(StatusCode::GATEWAY_TIMEOUT,"render-timeout")}else if code.contains("unsupported-suffix"){err(StatusCode::UNSUPPORTED_MEDIA_TYPE,"unsupported-suffix")}else if code.contains("member-too-large"){err(StatusCode::PAYLOAD_TOO_LARGE,"member-too-large")}else if code.contains("member-size-mismatch"){err(StatusCode::CONFLICT,"member-size-mismatch")}else if code.contains("bad-member"){err(StatusCode::BAD_REQUEST,"bad-member")}else if endpoint=="/render/text"{err(StatusCode::UNPROCESSABLE_ENTITY,"text-extract-failed")}else{json_reply(StatusCode::UNPROCESSABLE_ENTITY,json!({"error":code.chars().take(300).collect::<String>()}))}}}
 }
 
 pub async fn run() -> Result<()> {
     let host=std::env::var("DOCRENDER_HOST").unwrap_or_else(|_|"0.0.0.0".into());let port=std::env::var("DOCRENDER_PORT").ok().and_then(|v|v.parse::<u16>().ok()).unwrap_or(8090);
-    let cfg=Arc::new(RenderConfig{secret:std::env::var("DOCRENDER_SECRET").unwrap_or_default(),max_body:std::env::var("DOCRENDER_MAX_BODY").ok().and_then(|v|v.parse().ok()).unwrap_or(256*1024*1024),timeout:Duration::from_secs(std::env::var("DOCRENDER_TIMEOUT").ok().and_then(|v|v.parse().ok()).unwrap_or(120)),preview_edge:std::env::var("DOCRENDER_PREVIEW_EDGE").ok().and_then(|v|v.parse().ok()).unwrap_or(1600),archive_max_entries:std::env::var("DOCRENDER_ARCHIVE_MAX_ENTRIES").ok().and_then(|v|v.parse().ok()).unwrap_or(20_000)});
+    let cfg=Arc::new(RenderConfig{secret:std::env::var("DOCRENDER_SECRET").unwrap_or_default(),max_body:std::env::var("DOCRENDER_MAX_BODY").ok().and_then(|v|v.parse().ok()).unwrap_or(256*1024*1024),timeout:Duration::from_secs(std::env::var("DOCRENDER_TIMEOUT").ok().and_then(|v|v.parse().ok()).unwrap_or(120)),preview_edge:std::env::var("DOCRENDER_PREVIEW_EDGE").ok().and_then(|v|v.parse().ok()).unwrap_or(1600),archive_max_entries:std::env::var("DOCRENDER_ARCHIVE_MAX_ENTRIES").ok().and_then(|v|v.parse().ok()).unwrap_or(20_000),text_max:std::env::var("DOCRENDER_TEXT_MAX_BYTES").ok().and_then(|v|v.parse().ok()).unwrap_or(4*1024*1024).clamp(64*1024,16*1024*1024)});
     let app=Router::new().route("/health",get(health)).route("/render/{*rest}",post(render)).with_state(cfg);
     let listener=tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;axum::serve(listener,app).await?;Ok(())
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn extracted_text_is_bounded_and_control_char_safe(){let(text,truncated)=normalized_text(b"hello\0world\r\nmore",12);assert!(truncated);assert_eq!(text,"hello world\n");assert!(!text.contains('\0'));}
 }

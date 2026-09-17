@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -18,11 +18,22 @@ services:
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_DIRECT_DOWNLOAD: "1"
+      # Identity the front end opens offloaded files as. shNAS probes it before
+      # emitting X-Accel-Redirect so an unreadable target streams through the
+      # application instead of becoming a front-end 403.
+      NAS_HTTP_OFFLOAD_UID: ${NAS_HTTP_OFFLOAD_UID:-}
+      NAS_HTTP_OFFLOAD_GIDS: ${NAS_HTTP_OFFLOAD_GIDS:-}
+      # Per-surface offload switches. Unset keeps offload on, matching the
+      # previous behaviour; set to 0 to stream through the application when the
+      # front end cannot read the data tree.
+      NAS_HTTP_OFFLOAD_FILES: ${NAS_HTTP_OFFLOAD_FILES:-}
+      NAS_HTTP_OFFLOAD_ARTIFACTS: ${NAS_HTTP_OFFLOAD_ARTIFACTS:-}
+      NAS_HTTP_OFFLOAD_SHARE: ${NAS_HTTP_OFFLOAD_SHARE:-}
       NAS_DOCRENDER_URL: http://docrender:8090
       NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
       NAS_OFFICE_PUBLIC_URL: ${NAS_OFFICE_PUBLIC_URL:?set NAS_OFFICE_PUBLIC_URL in .env}
       NAS_OFFICE_INTERNAL_URL: ${NAS_OFFICE_INTERNAL_URL:-http://office}
-      NAS_OFFICE_CALLBACK_BASE: ${NAS_OFFICE_CALLBACK_BASE:-http://web:8080}
+      NAS_OFFICE_CALLBACK_BASE: ${NAS_OFFICE_CALLBACK_BASE:-http://shnas-web:8080}
       NAS_DAV_PROXY_URL: ${NAS_DAV_PROXY_URL:-http://webdav:8081}
       NAS_OFFICE_JWT_SECRET: ${NAS_OFFICE_JWT_SECRET:?set NAS_OFFICE_JWT_SECRET in .env}
       NAS_PDF_ENGINE_URL: http://pdf-engine:8080
@@ -30,7 +41,7 @@ services:
       NAS_RESOURCE_PDF_BASE_BYTES: ${NAS_RESOURCE_PDF_BASE_BYTES:-1342177280}
       NAS_RESOURCE_PDF_MEDIUM_BYTES: ${NAS_RESOURCE_PDF_MEDIUM_BYTES:-2147483648}
       NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
-      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-805306368}
+      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-2147483648}
       NAS_RESOURCE_OFFICE_MEDIUM_BYTES: ${NAS_RESOURCE_OFFICE_MEDIUM_BYTES:-2147483648}
       NAS_RESOURCE_OFFICE_MAX_BYTES: ${NAS_RESOURCE_OFFICE_MAX_BYTES:-12884901888}
       NAS_RESOURCE_APPLY_WAIT_MS: ${NAS_RESOURCE_APPLY_WAIT_MS:-4500}
@@ -41,6 +52,37 @@ services:
       NAS_PASSKEY_RP_ID: ${NAS_PASSKEY_RP_ID:-shnas.cloud}
       NAS_PASSKEY_ORIGIN: ${NAS_PASSKEY_ORIGIN:-https://shnas.cloud}
       NAS_PASSKEY_ANDROID_ORIGINS: ${NAS_PASSKEY_ANDROID_ORIGINS:-android:apk-key-hash:1aAqOsNfMSbzbpxIDEdD6K91_TFPm_uCdDV-d3N7Jg4}
+      # Web Push is opt-in. The private VAPID key is read only from the
+      # process environment and is never persisted in SQLite.
+      NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}
+      NAS_VAPID_SUBJECT: ${NAS_VAPID_SUBJECT:-}
+      NAS_PUSH_CA_FILE: ${NAS_PUSH_CA_FILE:-}
+      NAS_OIDC_ISSUER: ${NAS_OIDC_ISSUER:-}
+      NAS_OIDC_CLIENT_ID: ${NAS_OIDC_CLIENT_ID:-}
+      NAS_OIDC_CLIENT_SECRET: ${NAS_OIDC_CLIENT_SECRET:-}
+      NAS_OIDC_REDIRECT_URI: ${NAS_OIDC_REDIRECT_URI:-}
+      NAS_OIDC_LABEL: ${NAS_OIDC_LABEL:-Single sign-on}
+      NAS_OIDC_AUTO_PROVISION: ${NAS_OIDC_AUTO_PROVISION:-false}
+      NAS_OIDC_REQUIRED_GROUP: ${NAS_OIDC_REQUIRED_GROUP:-}
+      NAS_GOOGLE_CALENDAR_CLIENT_ID: ${NAS_GOOGLE_CALENDAR_CLIENT_ID:-}
+      NAS_GOOGLE_CALENDAR_CLIENT_SECRET: ${NAS_GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      NAS_GOOGLE_CALENDAR_REDIRECT_URI: ${NAS_GOOGLE_CALENDAR_REDIRECT_URI:-}
+      NAS_GOOGLE_CALENDAR_SYNC_SECONDS: ${NAS_GOOGLE_CALENDAR_SYNC_SECONDS:-300}
+      NAS_LDAP_DIRECTORY_ID: ${NAS_LDAP_DIRECTORY_ID:-}
+      NAS_LDAP_URL: ${NAS_LDAP_URL:-}
+      NAS_LDAP_STARTTLS: ${NAS_LDAP_STARTTLS:-false}
+      NAS_LDAP_BASE_DN: ${NAS_LDAP_BASE_DN:-}
+      NAS_LDAP_BIND_DN: ${NAS_LDAP_BIND_DN:-}
+      NAS_LDAP_BIND_PASSWORD: ${NAS_LDAP_BIND_PASSWORD:-}
+      NAS_LDAP_USER_FILTER: ${NAS_LDAP_USER_FILTER:-}
+      NAS_LDAP_ID_ATTRIBUTE: ${NAS_LDAP_ID_ATTRIBUTE:-entryUUID}
+      NAS_LDAP_USERNAME_ATTRIBUTE: ${NAS_LDAP_USERNAME_ATTRIBUTE:-uid}
+      NAS_LDAP_DISPLAY_NAME_ATTRIBUTE: ${NAS_LDAP_DISPLAY_NAME_ATTRIBUTE:-displayName}
+      NAS_LDAP_EMAIL_ATTRIBUTE: ${NAS_LDAP_EMAIL_ATTRIBUTE:-mail}
+      NAS_LDAP_GROUP_ATTRIBUTE: ${NAS_LDAP_GROUP_ATTRIBUTE:-memberOf}
+      NAS_LDAP_REQUIRED_GROUP: ${NAS_LDAP_REQUIRED_GROUP:-}
+      NAS_LDAP_AUTO_PROVISION: ${NAS_LDAP_AUTO_PROVISION:-false}
+      NAS_LDAP_LABEL: ${NAS_LDAP_LABEL:-Directory}
       NAS_SMART_ALLOWLIST: ${NAS_SMART_ALLOWLIST:-}
       NAS_MAX_UPLOAD: ${NAS_MAX_UPLOAD:-10737418240}
       NAS_UPLOAD_PUBLIC_BASE: ${NAS_UPLOAD_PUBLIC_BASE:-}
@@ -84,6 +126,7 @@ services:
       DOCRENDER_TIMEOUT: ${NAS_DOCRENDER_TIMEOUT:-120}
       DOCRENDER_PREVIEW_EDGE: ${NAS_DOCRENDER_PREVIEW_EDGE:-1600}
       DOCRENDER_ARCHIVE_MAX_ENTRIES: ${NAS_DOCRENDER_ARCHIVE_MAX_ENTRIES:-20000}
+      DOCRENDER_TEXT_MAX_BYTES: ${NAS_FULLTEXT_RESULT_MAX_BYTES:-4194304}
     expose:
       - "8090"
     healthcheck:
@@ -168,7 +211,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -176,15 +219,26 @@ services:
     depends_on:
       web:
         condition: service_healthy
+      docrender:
+        condition: service_healthy
     command: ["shnas", "webdav"]
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_DAV_HOST: "0.0.0.0"
       NAS_DAV_PORT: "8081"
+      NAS_DAV_MAX_BODY: ${NAS_DAV_MAX_BODY:-10737418240}
+      NAS_DAV_FREE_RESERVE_BYTES: ${NAS_DAV_FREE_RESERVE_BYTES:-10737418240}
+      NAS_HTTP_OFFLOAD_UID: ${NAS_HTTP_OFFLOAD_UID:-}
+      NAS_HTTP_OFFLOAD_GIDS: ${NAS_HTTP_OFFLOAD_GIDS:-}
+      NAS_HTTP_OFFLOAD_WEBDAV: ${NAS_HTTP_OFFLOAD_WEBDAV:-}
       # nginx must be the only ingress and set X-Forwarded-Proto: https.
       NAS_DAV_TRUSTED_PROXIES: ${NAS_DAV_TRUSTED_PROXIES:?set to nginx proxy CIDR}
     expose:
       - "8081"
+    ports:
+      # Public ingress remains owned by the host nginx; this loopback-only
+      # binding removes the extra web -> reqwest -> webdav hop for /dav/.
+      - "127.0.0.1:${NAS_WEBDAV_PORT:-56535}:8081"
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
@@ -192,9 +246,9 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
-    # No host port: a TLS-terminating nginx on this private Compose network owns ingress.
+    # The published port is loopback-only and is consumed by the TLS-terminating host nginx.
   worker:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -210,6 +264,11 @@ services:
       NAS_WORKER_ID: ${NAS_WORKER_ID:-notification-worker}
       # Server configuration stores only this environment variable name.
       NAS_NOTIFICATION_WEBHOOK_URL: ${NAS_NOTIFICATION_WEBHOOK_URL:-}
+      # These values are optional; without a VAPID key the Web Push channel
+      # reports an explicit unconfigured state instead of silently failing.
+      NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}
+      NAS_VAPID_SUBJECT: ${NAS_VAPID_SUBJECT:-}
+      NAS_PUSH_CA_FILE: ${NAS_PUSH_CA_FILE:-}
     user: "1000:1000"
     read_only: true
     cap_drop: ["ALL"]
@@ -220,7 +279,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -244,7 +303,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     container_name: shnas-maintenance-controller
     restart: unless-stopped
     command: ["shnas", "maintenance"]
@@ -260,7 +319,7 @@ services:
       NAS_RESOURCE_PDF_BASE_BYTES: ${NAS_RESOURCE_PDF_BASE_BYTES:-1342177280}
       NAS_RESOURCE_PDF_MEDIUM_BYTES: ${NAS_RESOURCE_PDF_MEDIUM_BYTES:-2147483648}
       NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
-      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-805306368}
+      NAS_RESOURCE_OFFICE_BASE_BYTES: ${NAS_RESOURCE_OFFICE_BASE_BYTES:-2147483648}
       NAS_RESOURCE_OFFICE_MEDIUM_BYTES: ${NAS_RESOURCE_OFFICE_MEDIUM_BYTES:-2147483648}
       NAS_RESOURCE_OFFICE_MAX_BYTES: ${NAS_RESOURCE_OFFICE_MAX_BYTES:-12884901888}
       NAS_RESOURCE_IDLE_SECONDS: ${NAS_RESOURCE_IDLE_SECONDS:-300}
@@ -298,8 +357,39 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
+  catalog-worker:
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    labels:
+      com.shnas.writer: "true"
+    container_name: shnas-catalog-worker
+    restart: unless-stopped
+    command: ["shnas", "catalog-worker"]
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      NAS_WORKER_MODE: "1"
+      NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
+      NAS_WORKER_ID: ${NAS_CATALOG_WORKER_ID:-catalog-worker}
+      NAS_CATALOG_RECONCILE_INTERVAL: ${NAS_CATALOG_RECONCILE_INTERVAL:-900}
+      NAS_CATALOG_SCOPE_TTL: ${NAS_CATALOG_SCOPE_TTL:-30}
+      NAS_DOCRENDER_URL: http://docrender:8090
+      NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
+      NAS_DOCRENDER_TIMEOUT: ${NAS_DOCRENDER_TIMEOUT:-120}
+      NAS_FULLTEXT_SOURCE_MAX_BYTES: ${NAS_FULLTEXT_SOURCE_MAX_BYTES:-67108864}
+      NAS_FULLTEXT_RESULT_MAX_BYTES: ${NAS_FULLTEXT_RESULT_MAX_BYTES:-4194304}
+      NAS_FULLTEXT_QUEUE_BATCH: ${NAS_FULLTEXT_QUEUE_BATCH:-2048}
+    user: "1000:1000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
+
   media-worker:
-    image: shnas-rust:all-features-20260824-r122-opt-core
+    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
@@ -351,6 +441,33 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/shares
       - samba-state:/var/lib/samba
 
+
+  # Antivirus sidecar. Installed and enabled from the app store rather than being
+  # a core dependency: with the app uninstalled, shNAS runs unchanged and this
+  # container can be stopped. Holds no shNAS credentials and mounts no user data;
+  # bytes arrive over clamd INSTREAM and only a verdict comes back.
+  clamav:
+    image: shnas-clamav:1.4.3-alpine3.22
+    container_name: shnas-clamav
+    restart: unless-stopped
+    profiles: ["apps"]
+    volumes:
+      - clamav-db:/var/lib/clamav
+    expose:
+      - "3310"
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --version >/dev/null 2>&1 || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${NAS_CLAMAV_MEMORY:-2g}
+    cpus: ${NAS_CLAMAV_CPUS:-1.5}
+    networks:
+      - default
+
 volumes:
   samba-state:
   maintenance-authority:
@@ -362,6 +479,7 @@ volumes:
   pdf-engine-logs:
   pdf-engine-pipeline:
   pdf-engine-config:
+  clamav-db:
 
 networks:
   document-engine:

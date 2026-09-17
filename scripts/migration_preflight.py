@@ -34,9 +34,44 @@ def db_state(path: pathlib.Path) -> dict[str, Any]:
     try:
         con.execute("PRAGMA query_only=ON")
         quick = con.execute("PRAGMA quick_check").fetchone()[0]
+        foreign_key_issues = sum(1 for _ in con.execute("PRAGMA foreign_key_check"))
         schema = con.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
         users = con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        return {"quick_check": quick, "schema": int(schema or 0), "users": int(users)}
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        indexes = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        triggers = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        legacy_media_jobs = con.execute("SELECT COUNT(*) FROM worker_jobs WHERE worker='media'").fetchone()[0] if "worker_jobs" in tables else 0
+        core_media_jobs = con.execute("SELECT COUNT(*) FROM core_jobs WHERE kind='media.derivative'").fetchone()[0] if "core_jobs" in tables else 0
+        return {
+            "quick_check": quick,
+            "foreign_key_issues": foreign_key_issues,
+            "schema": int(schema or 0),
+            "users": int(users),
+            "legacy_media_jobs": int(legacy_media_jobs),
+            "core_media_jobs": int(core_media_jobs),
+            "schema54_tables": {name: name in tables for name in ("upload_parts", "core_jobs", "catalog_terms")},
+            "schema55_tables": {name: name in tables for name in ("file_comments", "comment_mentions")},
+            "schema55_indexes": {name: name in indexes for name in ("file_comments_target_idx", "file_comments_author_idx", "comment_mentions_inbox_idx")},
+            "schema56_tables": {name: name in tables for name in ("oidc_login_states", "oidc_identities")},
+            "schema56_indexes": {name: name in indexes for name in ("oidc_login_states_expiry_idx", "oidc_identities_user_idx")},
+            "schema57_tables": {name: name in tables for name in ("sync_tokens",)},
+            "schema57_indexes": {name: name in indexes for name in ("sync_tokens_owner_active_idx", "sync_tokens_expiry_idx")},
+            "schema58_tables": {name: name in tables for name in ("fulltext_documents", "fulltext_fts")},
+            "schema58_indexes": {name: name in indexes for name in ("fulltext_documents_state_idx",)},
+            "schema58_triggers": {name: name in triggers for name in ("fulltext_documents_ai", "fulltext_documents_ad", "fulltext_documents_au_delete", "fulltext_documents_au_insert", "catalog_user_namespace_cleanup", "catalog_team_namespace_cleanup")},
+            "schema59_tables": {name: name in tables for name in ("ldap_identities",)},
+            "schema59_indexes": {name: name in indexes for name in ("ldap_identities_user_idx",)},
+            "schema60_tables": {name: name in tables for name in ("sync_device_enrollments",)},
+            "schema60_indexes": {name: name in indexes for name in ("sync_device_enrollments_expiry_idx", "sync_device_enrollments_owner_idx")},
+            "schema61_tables": {name: name in tables for name in ("pim_collections", "pim_objects", "pim_changes")},
+            "schema61_indexes": {name: name in indexes for name in ("pim_collections_owner_idx", "pim_objects_range_idx", "pim_objects_updated_idx", "pim_changes_href_idx")},
+            "schema62_tables": {name: name in tables for name in ("federation_peers", "federation_outgoing_shares", "federation_incoming_shares", "federation_invites")},
+            "schema62_indexes": {name: name in indexes for name in ("federation_outgoing_owner_idx", "federation_outgoing_peer_idx", "federation_incoming_recipient_idx", "federation_invites_creator_idx")},
+            # The new protocol surface must never come online just because a
+            # migration ran; the operator has to enable it explicitly.
+            "pim_flag_enabled": bool(con.execute("SELECT COALESCE((SELECT enabled FROM feature_flags WHERE name='pim'),0)").fetchone()[0]) if "feature_flags" in tables else False,
+            "federation_flag_enabled": bool(con.execute("SELECT COALESCE((SELECT enabled FROM feature_flags WHERE name='federation'),0)").fetchone()[0]) if "feature_flags" in tables else False,
+        }
     finally:
         con.close()
 
@@ -101,6 +136,8 @@ def main() -> int:
         before = db_state(prod)
         if before["quick_check"] != "ok":
             issues.append(f"production-quick-check:{before['quick_check']}")
+        if before["foreign_key_issues"]:
+            issues.append(f"production-foreign-key-check:{before['foreign_key_issues']}")
         online_backup(prod, clone)
         clone_before = db_state(clone)
         if clone_before != before:
@@ -153,6 +190,8 @@ def main() -> int:
             states.append(state)
             if state["quick_check"] != "ok":
                 issues.append(f"clone-quick-check-{attempt}:{state['quick_check']}")
+            if state["foreign_key_issues"]:
+                issues.append(f"clone-foreign-key-check-{attempt}:{state['foreign_key_issues']}")
             if state["users"] != before["users"]:
                 issues.append(f"users-changed-{attempt}:{before['users']}->{state['users']}")
 
@@ -160,6 +199,77 @@ def main() -> int:
         schema_changed = after["schema"] != before["schema"]
         if after["schema"] < before["schema"]:
             issues.append(f"schema-regressed:{before['schema']}->{after['schema']}")
+        if after["schema"] >= 54:
+            missing = [name for name, present in after["schema54_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema54-tables-missing:{','.join(missing)}")
+            if before["schema"] < 54 <= after["schema"] and after["core_media_jobs"] < before["legacy_media_jobs"]:
+                issues.append(f"media-job-import-incomplete:{before['legacy_media_jobs']}->{after['core_media_jobs']}")
+        if after["schema"] >= 55:
+            missing = [name for name, present in after["schema55_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema55-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema55_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema55-indexes-missing:{','.join(missing_indexes)}")
+        if after["schema"] >= 56:
+            missing = [name for name, present in after["schema56_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema56-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema56_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema56-indexes-missing:{','.join(missing_indexes)}")
+        if after["schema"] >= 57:
+            missing = [name for name, present in after["schema57_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema57-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema57_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema57-indexes-missing:{','.join(missing_indexes)}")
+        if after["schema"] >= 58:
+            missing = [name for name, present in after["schema58_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema58-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema58_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema58-indexes-missing:{','.join(missing_indexes)}")
+            missing_triggers = [name for name, present in after["schema58_triggers"].items() if not present]
+            if missing_triggers:
+                issues.append(f"schema58-triggers-missing:{','.join(missing_triggers)}")
+        if after["schema"] >= 59:
+            missing = [name for name, present in after["schema59_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema59-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema59_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema59-indexes-missing:{','.join(missing_indexes)}")
+        if after["schema"] >= 60:
+            missing = [name for name, present in after["schema60_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema60-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema60_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema60-indexes-missing:{','.join(missing_indexes)}")
+        if after["schema"] >= 61:
+            missing = [name for name, present in after["schema61_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema61-tables-missing:{','.join(missing)}")
+            missing_indexes = [name for name, present in after["schema61_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema61-indexes-missing:{','.join(missing_indexes)}")
+            if after["pim_flag_enabled"] and not before["pim_flag_enabled"]:
+                issues.append("pim-feature-auto-enabled-by-migration")
+
+        if after["schema"] >= 62:
+            missing = [name for name, present in after["schema62_tables"].items() if not present]
+            if missing:
+                issues.append(f"schema62-tables-missing:{missing}")
+            missing_indexes = [name for name, present in after["schema62_indexes"].items() if not present]
+            if missing_indexes:
+                issues.append(f"schema62-indexes-missing:{missing_indexes}")
+            # Server-to-server sharing must never switch itself on during upgrade.
+            if after["federation_flag_enabled"] and not before["federation_flag_enabled"]:
+                issues.append("federation-feature-auto-enabled-by-migration")
         if schema_changed and not args.allow_schema_change:
             issues.append(
                 f"automatic-rollback-blocked-schema-change:{before['schema']}->{after['schema']}"

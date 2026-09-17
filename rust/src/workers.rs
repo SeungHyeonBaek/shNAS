@@ -1,4 +1,4 @@
-use crate::{auth,backup,catalog,config::Config,db,http_clients,lifecycle,maintenance,media,paths,resource_limits,scheduler,snapshots};
+use crate::{auth,backup,buffer_pool,catalog,catalog_watcher,config::Config,db,fulltext,http_clients,jobs,lifecycle,maintenance,media,paths,resource_limits,scheduler,snapshots};
 use anyhow::{bail,Context,Result};
 use rusqlite::{params,Connection,OptionalExtension};
 use serde_json::{json,Value};
@@ -15,13 +15,300 @@ fn heartbeat(conn:&Connection,id:&str,owner:&str,fence:i64,ttl:i64)->Result<bool
 fn terminal(conn:&Connection,id:&str,worker:&str,owner:&str,fence:i64,state:&str,result:Option<&Value>)->Result<bool>{let now=auth::now();let text=result.map(serde_json::to_string).transpose()?;Ok(conn.execute("UPDATE worker_jobs SET state=?,result=?,owner=NULL,lease_expires=0,retry_at=0,last_error=NULL,updated=? WHERE id=? AND worker=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![state,text,now,id,worker,owner,fence,now])?==1)}
 fn fail(conn:&Connection,id:&str,worker:&str,owner:&str,fence:i64,error:&str,archive:bool)->Result<String>{let now=auth::now();let row=conn.query_row("SELECT attempts,max_attempts FROM worker_jobs WHERE id=? AND worker=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![id,worker,owner,fence,now],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?;let Some((attempts,max_attempts))=row else{return Ok("lost".into())};let exhausted=attempts>=max_attempts;let state=if exhausted{"failed"}else{"queued"};let delay=std::cmp::min(3600,30*(1i64<<((attempts-1).max(0) as u32)));let result=if archive&&exhausted{Some(serde_json::to_string(&json!({"version":1,"state":"failed","error":"archive-operation-failed"}))?)}else{None};let safe=if worker=="media"{"media-derivative-failed"}else if worker=="archive_dedup"{"archive-operation-failed"}else{"worker-operation-failed"};let changed=conn.execute("UPDATE worker_jobs SET state=?,result=?,owner=NULL,lease_expires=0,retry_at=?,last_error=?,updated=? WHERE id=? AND worker=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![state,result,if exhausted{0}else{now+delay},safe,now,id,worker,owner,fence,now])?;if changed==0{Ok("lost".into())}else{let _=error;Ok(state.into())}}
 
-async fn notification_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;let now=auth::now();let mut conn=db::open(&config.db)?;conn.execute("UPDATE notification_events SET state=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,owner=NULL,lease_expires=0,retry_at=0,last_error=CASE WHEN attempts>=max_attempts THEN 'notification-delivery-failed' ELSE last_error END,updated=? WHERE state='running' AND lease_expires<=?",params![now,now])?;let tx=conn.transaction()?;let row=tx.query_row("SELECT e.id,e.kind,e.payload,e.lease_fence,e.attempts,e.max_attempts,c.destination_env FROM notification_events e JOIN notification_config c ON c.user_id=e.owner_id WHERE e.state='queued' AND e.retry_at<=? AND e.attempts<e.max_attempts AND c.enabled=1 ORDER BY e.created,e.delivery_key LIMIT 1",params![now],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,String>(6)?))).optional()?;let Some(row)=row else{tx.commit()?;return Ok(None)};let fence=row.3+1;if tx.execute("UPDATE notification_events SET state='running',owner=?,lease_expires=?,lease_fence=?,attempts=attempts+1,updated=? WHERE id=? AND state='queued' AND lease_fence=?",params![owner,now+60,fence,now,row.0,row.3])?!=1{tx.rollback()?;return Ok(None)}tx.commit()?;let parsed:Value=serde_json::from_str(&row.2)?;let body=parsed.get("payload").and_then(Value::as_object).context("invalid-notification-event")?;let text=body.get("text").and_then(Value::as_str).map(ToOwned::to_owned).unwrap_or_else(||format!("{}: {}",row.1,serde_json::to_string(body).unwrap_or_default()));let destination=std::env::var(&row.6).ok().filter(|v|v.starts_with("https://"));let delivered=if let Some(url)=destination{http_clients::webhook().post(url).timeout(Duration::from_secs(10)).json(&json!({"text":text})).send().await.map(|r|r.status().is_success()).unwrap_or(false)}else{false};let conn=db::open(&config.db)?;let current=auth::now();if delivered{let changed=conn.execute("UPDATE notification_events SET state='sent',owner=NULL,lease_expires=0,updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![current,row.0,owner,fence,current])?;return Ok(Some(if changed==1{"sent"}else{"lost"}.into()))}let current_row=conn.query_row("SELECT attempts,max_attempts FROM notification_events WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![row.0,owner,fence,current],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?;let Some((attempts,max_attempts))=current_row else{return Ok(Some("lost".into()))};let exhausted=attempts>=max_attempts;let state=if exhausted{"failed"}else{"queued"};let delay=if exhausted{0}else{std::cmp::min(3600,30*(1i64<<((attempts-1).max(0) as u32)))};conn.execute("UPDATE notification_events SET state=?,owner=NULL,lease_expires=0,retry_at=?,last_error='notification-delivery-failed',updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![state,if exhausted{0}else{current+delay},current,row.0,owner,fence,current])?;Ok(Some(state.into()))}
+// How a queued notification should leave the machine.
+//
+// Decided from the stored row alone, so the routing rules can be tested
+// without a relay, a webhook receiver, or the process environment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    Webhook { destination_env: String },
+    Email(EmailRoute),
+    // Web push. Carries no per-user settings: the destinations are the rows in
+    // push_subscriptions and the sender identity comes from the environment.
+    WebPush,
+    // Nothing deliverable is configured. Reported rather than silently
+    // retried forever, because an operator who enabled notifications and gets
+    // nothing has the same experience as one who never enabled them.
+    Unconfigured(&'static str),
+}
 
-fn media_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;let mut conn=db::open(&config.db)?;recover(&conn,auth::now())?;let row=conn.query_row("SELECT id,payload FROM worker_jobs WHERE worker='media' AND state='queued' AND retry_at<=? AND attempts<max_attempts ORDER BY created,id LIMIT 1",params![auth::now()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;let Some((id,payload_text))=row else{return Ok(None)};let Some(fence)=claim(&mut conn,"media",&id,owner,3600)? else{return Ok(None)};let payload:Value=serde_json::from_str(&payload_text)?;let result=media::run_derivative_payload(config,&payload);let conn=db::open(&config.db)?;match result{Ok(derivative)=>{if !heartbeat(&conn,&id,owner,fence,3600)?{return Ok(Some("lost".into()))};let value=json!({"state":"succeeded","derivative_id":derivative});Ok(Some(if terminal(&conn,&id,"media",owner,fence,"succeeded",Some(&value))?{"succeeded"}else{"lost"}.into()))},Err(e)=>{let state=fail(&conn,&id,"media",owner,fence,&e.to_string(),false)?;if state=="failed"{let value=json!({"state":"failed","error":"media-derivative-failed"});let _=conn.execute("UPDATE worker_jobs SET result=? WHERE id=? AND worker='media' AND state='failed'",params![serde_json::to_string(&value)?,id]);}Ok(Some(state))}}}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmailRoute {
+    pub to: String,
+    pub host: String,
+    pub port: u16,
+    pub security: String,
+    pub from: String,
+    pub username_env: String,
+    pub password_env: String,
+}
+
+// The stored notification_config row, in the order the worker selects it.
+#[derive(Clone, Debug, Default)]
+pub struct DeliveryConfig {
+    pub channel: String,
+    pub destination_env: String,
+    pub email_to: String,
+    pub smtp_host: String,
+    pub smtp_port: i64,
+    pub smtp_security: String,
+    pub smtp_from: String,
+    pub smtp_username_env: String,
+    pub smtp_password_env: String,
+    // How many browser subscriptions this user has. Passed in rather than
+    // queried here so route_for stays testable without a database.
+    pub push_subscriptions: i64,
+}
+
+// Choose the route for one configuration.
+//
+// web_push has no server-side sender yet, so it is reported as unconfigured
+// instead of being counted as a delivery that happened.
+pub fn route_for(config: &DeliveryConfig) -> Route {
+    match config.channel.as_str() {
+        "email" => {
+            if config.email_to.is_empty() {
+                return Route::Unconfigured("notification-email-recipient-unset");
+            }
+            if config.smtp_host.is_empty() {
+                return Route::Unconfigured("notification-smtp-host-unset");
+            }
+            if config.smtp_from.is_empty() {
+                return Route::Unconfigured("notification-smtp-from-unset");
+            }
+            let port = u16::try_from(config.smtp_port).unwrap_or(0);
+            if port == 0 {
+                return Route::Unconfigured("notification-smtp-port-invalid");
+            }
+            Route::Email(EmailRoute {
+                to: config.email_to.clone(),
+                host: config.smtp_host.clone(),
+                port,
+                security: config.smtp_security.clone(),
+                from: config.smtp_from.clone(),
+                username_env: config.smtp_username_env.clone(),
+                password_env: config.smtp_password_env.clone(),
+            })
+        }
+        "webhook" => {
+            if config.destination_env.is_empty() {
+                return Route::Unconfigured("notification-webhook-destination-unset");
+            }
+            Route::Webhook {
+                destination_env: config.destination_env.clone(),
+            }
+        }
+        "web_push" => {
+            // No subscription means nothing to POST to. Reported rather than
+            // counted as sent, which is what happened before this route existed.
+            if config.push_subscriptions <= 0 {
+                return Route::Unconfigured("notification-push-subscription-unset");
+            }
+            Route::WebPush
+        }
+        _ => Route::Unconfigured("notification-channel-unsupported"),
+    }
+}
+
+// Split an alert into a subject line and a body.
+//
+// A webhook receiver shows the whole string, but a mail client shows the
+// subject in the list view, so the first line has to carry the point.
+pub fn subject_and_body(kind: &str, text: &str) -> (String, String) {
+    let first = text.lines().next().unwrap_or_default().trim();
+    let subject = if first.is_empty() {
+        format!("shNAS: {}", kind)
+    } else if first.chars().count() > 120 {
+        let truncated: String = first.chars().take(117).collect();
+        format!("shNAS: {}...", truncated)
+    } else {
+        format!("shNAS: {}", first)
+    };
+    let mut body = String::new();
+    body.push_str(text);
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.push_str("\n--\nshNAS ");
+    body.push_str(kind);
+    body.push('\n');
+    (subject, body)
+}
+
+// RFC 5322 date for the Date header, built from the local offset.
+pub fn rfc5322_date(now: chrono::DateTime<chrono::Local>) -> String {
+    now.format("%a, %d %b %Y %H:%M:%S %z").to_string()
+}
+
+// Send one alert through whichever route the configuration selects.
+//
+// Returns false on every failure so the caller keeps its existing retry and
+// backoff behaviour; the reason is logged rather than surfaced to the user,
+// because a delivery error can carry a relay hostname.
+// What to do with one stored subscription after an attempt.
+//
+// Split from the sender so the retire-versus-retry decision is testable without
+// a push service. The bug this guards against is treating 410 Gone as
+// retryable, which leaves a dead browser profile consuming every alert's
+// attempts until the event fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushRowAction {
+    MarkUsed,
+    Retire,
+    CountFailure,
+}
+
+pub fn push_row_action(outcome: Option<crate::webpush::Outcome>) -> PushRowAction {
+    match outcome {
+        Some(crate::webpush::Outcome::Delivered) => PushRowAction::MarkUsed,
+        Some(crate::webpush::Outcome::Expired) => PushRowAction::Retire,
+        // A transport error or a 5xx is the push service being unavailable,
+        // not the subscription being wrong, so the row stays.
+        _ => PushRowAction::CountFailure,
+    }
+}
+
+// Send one alert to every browser this user has subscribed.
+//
+// Counts as delivered when at least one browser accepted it. A person with a
+// laptop that is switched off and a phone that is awake should still be told
+// their disk failed.
+//
+// A 404 or 410 means the subscription is gone for good, so the row is deleted
+// rather than retried: otherwise a closed browser profile would keep every
+// alert queued until it exhausted its attempts.
+async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> bool {
+    let Ok(Some(vapid)) = crate::webpush::from_environment() else {
+        return false;
+    };
+    let Ok(conn) = db::open(db) else { return false };
+    let rows = {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=? ORDER BY created",
+        ) else {
+            return false;
+        };
+        let Ok(mapped) = stmt.query_map(params![owner], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        }) else {
+            return false;
+        };
+        mapped.filter_map(Result::ok).collect::<Vec<_>>()
+    };
+    if rows.is_empty() {
+        return false;
+    }
+
+    let (subject, _) = subject_and_body(kind, text);
+    let title = subject.strip_prefix("shNAS: ").unwrap_or(&subject).to_string();
+    let Ok(payload) = serde_json::to_vec(&json!({"title":"shNAS","body":title,"kind":kind})) else {
+        return false;
+    };
+
+    let now = auth::now();
+    let mut delivered = false;
+    for (id, endpoint, p256dh, auth_secret) in rows {
+        let Ok(subscription) = crate::webpush::Subscription::parse(&endpoint, &p256dh, &auth_secret)
+        else {
+            // Stored value can no longer be parsed, so it can never be used.
+            let _ = conn.execute("DELETE FROM push_subscriptions WHERE id=?", params![id]);
+            continue;
+        };
+        let outcome = crate::webpush::send(
+            http_clients::push(),
+            &vapid,
+            &subscription,
+            &payload,
+            now,
+        )
+        .await
+        .ok();
+        match push_row_action(outcome) {
+            PushRowAction::MarkUsed => {
+                delivered = true;
+                let _ = conn.execute(
+                    "UPDATE push_subscriptions SET last_used=?,failures=0 WHERE id=?",
+                    params![now, id],
+                );
+            }
+            PushRowAction::Retire => {
+                let _ = conn.execute("DELETE FROM push_subscriptions WHERE id=?", params![id]);
+            }
+            PushRowAction::CountFailure => {
+                let _ = conn.execute(
+                    "UPDATE push_subscriptions SET failures=failures+1 WHERE id=?",
+                    params![id],
+                );
+            }
+        }
+    }
+    delivered
+}
+
+async fn deliver(db: &Path, owner: &str, config: &DeliveryConfig, kind: &str, text: &str) -> bool {
+    match route_for(config) {
+        Route::Webhook { destination_env } => {
+            let Some(url) = std::env::var(&destination_env)
+                .ok()
+                .filter(|v| v.starts_with("https://"))
+            else {
+                return false;
+            };
+            http_clients::webhook()
+                .post(url)
+                .timeout(Duration::from_secs(10))
+                .json(&json!({"text": text}))
+                .send()
+                .await
+                .map(|r| r.status().is_success())
+                .unwrap_or(false)
+        }
+        Route::Email(route) => {
+            let Ok(security) = crate::smtp::Security::parse(&route.security) else {
+                return false;
+            };
+            let settings = crate::smtp::Settings {
+                host: route.host,
+                port: route.port,
+                security,
+                from: route.from,
+                username_env: route.username_env,
+                password_env: route.password_env,
+            };
+            let Ok(endpoint) = settings.resolve() else {
+                return false;
+            };
+            let (subject, body) = subject_and_body(kind, text);
+            let message = crate::smtp::Message {
+                to: route.to,
+                subject,
+                body,
+            };
+            let date = rfc5322_date(chrono::Local::now());
+            let message_id = format!("{}.{}@shnas", auth::now(), uuid::Uuid::new_v4());
+            crate::smtp::send(&endpoint, &message, &date, &message_id)
+                .await
+                .is_ok()
+        }
+        Route::WebPush => deliver_web_push(db, owner, kind, text).await,
+        Route::Unconfigured(_) => false,
+    }
+}
+
+async fn notification_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;let now=auth::now();let mut conn=db::open(&config.db)?;conn.execute("UPDATE notification_events SET state=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,owner=NULL,lease_expires=0,retry_at=0,last_error=CASE WHEN attempts>=max_attempts THEN 'notification-delivery-failed' ELSE last_error END,updated=? WHERE state='running' AND lease_expires<=?",params![now,now])?;let tx=conn.transaction()?;let row=tx.query_row("SELECT e.id,e.kind,e.payload,e.lease_fence,e.attempts,e.max_attempts,e.owner_id,c.destination_env,c.channel,c.email_to,c.smtp_host,c.smtp_port,c.smtp_security,c.smtp_from,c.smtp_username_env,c.smtp_password_env,(SELECT count(*) FROM push_subscriptions p WHERE p.user_id=e.owner_id) FROM notification_events e JOIN notification_config c ON c.user_id=e.owner_id WHERE e.state='queued' AND e.retry_at<=? AND e.attempts<e.max_attempts AND c.enabled=1 ORDER BY e.created,e.delivery_key LIMIT 1",params![now],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,String>(6)?,DeliveryConfig{destination_env:r.get::<_,String>(7)?,channel:r.get::<_,String>(8)?,email_to:r.get::<_,String>(9)?,smtp_host:r.get::<_,String>(10)?,smtp_port:r.get::<_,i64>(11)?,smtp_security:r.get::<_,String>(12)?,smtp_from:r.get::<_,String>(13)?,smtp_username_env:r.get::<_,String>(14)?,smtp_password_env:r.get::<_,String>(15)?,push_subscriptions:r.get::<_,i64>(16)?}))).optional()?;let Some(row)=row else{tx.commit()?;return Ok(None)};let fence=row.3+1;if tx.execute("UPDATE notification_events SET state='running',owner=?,lease_expires=?,lease_fence=?,attempts=attempts+1,updated=? WHERE id=? AND state='queued' AND lease_fence=?",params![owner,now+60,fence,now,row.0,row.3])?!=1{tx.rollback()?;return Ok(None)}tx.commit()?;let parsed:Value=serde_json::from_str(&row.2)?;let body=parsed.get("payload").and_then(Value::as_object).context("invalid-notification-event")?;let text=body.get("text").and_then(Value::as_str).map(ToOwned::to_owned).unwrap_or_else(||format!("{}: {}",row.1,serde_json::to_string(body).unwrap_or_default()));let delivered=deliver(&config.db,&row.6,&row.7,&row.1,&text).await;let conn=db::open(&config.db)?;let current=auth::now();if delivered{let changed=conn.execute("UPDATE notification_events SET state='sent',owner=NULL,lease_expires=0,updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![current,row.0,owner,fence,current])?;return Ok(Some(if changed==1{"sent"}else{"lost"}.into()))}let current_row=conn.query_row("SELECT attempts,max_attempts FROM notification_events WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![row.0,owner,fence,current],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?;let Some((attempts,max_attempts))=current_row else{return Ok(Some("lost".into()))};let exhausted=attempts>=max_attempts;let state=if exhausted{"failed"}else{"queued"};let delay=if exhausted{0}else{std::cmp::min(3600,30*(1i64<<((attempts-1).max(0) as u32)))};conn.execute("UPDATE notification_events SET state=?,owner=NULL,lease_expires=0,retry_at=?,last_error='notification-delivery-failed',updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![state,if exhausted{0}else{current+delay},current,row.0,owner,fence,current])?;Ok(Some(state.into()))}
+
+fn media_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;let _=jobs::recover(config)?;let Some(job)=jobs::claim(config,"media.derivative",owner,3600)? else{return Ok(None)};let result=media::run_derivative_payload(config,&job.payload);match result{Ok(derivative)=>{if !jobs::heartbeat(config,&job,owner,3600)?{return Ok(Some("lost".into()))};let value=json!({"state":"succeeded","derivative_id":derivative});Ok(Some(if jobs::succeed_with_result(config,&job,owner,Some(&value))?{"succeeded"}else{"lost"}.into()))},Err(e)=>{let value=json!({"state":"failed","error":"media-derivative-failed"});Ok(Some(jobs::fail_with_result(config,&job,owner,&e.to_string(),Some(&value))?))}}}
 
 fn safe_relative(raw:&str)->Result<PathBuf>{let p=Path::new(raw);if raw.is_empty()||p.is_absolute()||p.components().any(|c|matches!(c,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("unsafe-archive-path")};Ok(p.to_path_buf())}
-fn archive_root(config:&Config,payload:&Value)->Result<PathBuf>{if payload.get("version").and_then(Value::as_i64)!=Some(1){bail!("invalid-archive-dedup-job")};let submitter=payload.get("submitter_id").and_then(Value::as_str).context("invalid-archive-dedup-job")?;let scope=payload.get("scope").and_then(Value::as_str).context("invalid-archive-dedup-job")?;let expected=if scope=="shared"{"shared".to_owned()}else if scope=="home"{format!("homes/{submitter}")}else{bail!("archive-root-principal-mismatch")};if payload.get("root").and_then(Value::as_str)!=Some(&expected){bail!("archive-root-principal-mismatch")};let root=config.root.join(expected);let meta=fs::symlink_metadata(&root)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("unsafe-archive-path")};Ok(root)}
-fn sha_path(path:&Path)->Result<(u64,String)>{if path.is_file(){let mut f=File::open(path)?;let mut h=Sha256::new();let mut total=0u64;let mut buf=vec![0u8;1024*1024];loop{let n=f.read(&mut buf)?;if n==0{break}total+=n as u64;h.update(&buf[..n])}return Ok((total,hex::encode(h.finalize())))}let mut h=Sha256::new();let mut total=0u64;let mut rows=WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).filter(|e|e.file_type().is_file()).collect::<Vec<_>>();rows.sort_by_key(|e|e.path().to_path_buf());for e in rows{if e.path().symlink_metadata()?.file_type().is_symlink(){bail!("unsafe-file")};let rel=e.path().strip_prefix(path)?.to_string_lossy();h.update(rel.as_bytes());h.update([0]);let(data_size,digest)=sha_path(e.path())?;total+=data_size;h.update(hex::decode(&digest)?)}Ok((total,hex::encode(h.finalize())))}
+fn archive_payload_submitter(payload:&Value)->Result<&str>{let submitter=payload.get("submitter_id").and_then(Value::as_str).context("invalid-archive-dedup-job")?;if submitter.is_empty(){bail!("invalid-archive-dedup-job")}Ok(submitter)}
+fn validate_archive_job_principal(payload:&Value,queued_submitter:Option<&str>)->Result<()> {let submitter=archive_payload_submitter(payload)?;if queued_submitter!=Some(submitter){bail!("archive-root-principal-mismatch")}Ok(())}
+fn archive_root(config:&Config,payload:&Value)->Result<PathBuf>{if payload.get("version").and_then(Value::as_i64)!=Some(1){bail!("invalid-archive-dedup-job")};let submitter=archive_payload_submitter(payload)?;let scope=payload.get("scope").and_then(Value::as_str).context("invalid-archive-dedup-job")?;let expected=if scope=="shared"{"shared".to_owned()}else if scope=="home"{format!("homes/{submitter}")}else{bail!("archive-root-principal-mismatch")};if payload.get("root").and_then(Value::as_str)!=Some(&expected){bail!("archive-root-principal-mismatch")};let root=config.root.join(expected);let meta=fs::symlink_metadata(&root)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("unsafe-archive-path")};Ok(root)}
+fn sha_path(path:&Path)->Result<(u64,String)>{if path.is_file(){let mut f=File::open(path)?;let mut h=Sha256::new();let total=buffer_pool::with_zeroed(1024*1024,|buf|->Result<u64>{let mut total=0u64;loop{let n=f.read(buf)?;if n==0{break}total=total.checked_add(n as u64).context("archive-too-large")?;h.update(&buf[..n])}Ok(total)})?;return Ok((total,hex::encode(h.finalize())))}let mut h=Sha256::new();let mut total=0u64;let mut rows=WalkDir::new(path).follow_links(false).into_iter().filter_map(Result::ok).filter(|e|e.file_type().is_file()).collect::<Vec<_>>();rows.sort_by_key(|e|e.path().to_path_buf());for e in rows{if e.path().symlink_metadata()?.file_type().is_symlink(){bail!("unsafe-file")};let rel=e.path().strip_prefix(path)?.to_string_lossy();h.update(rel.as_bytes());h.update([0]);let(data_size,digest)=sha_path(e.path())?;total=total.checked_add(data_size).context("archive-too-large")?;h.update(hex::decode(&digest)?)}Ok((total,hex::encode(h.finalize())))}
 fn artifact(path:&Path,root:&Path)->Result<Value>{let(bytes,sha)=sha_path(path)?;Ok(json!({"path":path.strip_prefix(root)?.to_string_lossy().replace('\\',"/"),"bytes":bytes,"sha256":sha}))}
 fn archive_create(root:&Path,payload:&Value)->Result<Value>{let source=root.join(safe_relative(payload.get("source").and_then(Value::as_str).context("invalid-archive-dedup-job")?)?);let dest_rel=safe_relative(payload.get("destination").and_then(Value::as_str).context("invalid-archive-dedup-job")?)?;let dest=root.join(&dest_rel);if dest.exists(){bail!("destination-exists")};if source.symlink_metadata()?.file_type().is_symlink()||!source.is_dir(){bail!("unsafe-file")};if let Some(parent)=dest.parent(){fs::create_dir_all(parent)?}let format=payload.get("format").and_then(Value::as_str).unwrap_or("");let tmp=dest.with_file_name(format!(".{}.{}.tmp",dest.file_name().unwrap_or_default().to_string_lossy(),crate::security::random_token(8)));match format{"zip"=>{if dest.extension().and_then(|v|v.to_str())!=Some("zip"){bail!("archive-format-mismatch")};let file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;let mut zip=zip::ZipWriter::new(file);let opts=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o640);let mut entries=WalkDir::new(&source).min_depth(1).follow_links(false).into_iter().collect::<Result<Vec<_>,_>>()?;entries.sort_by_key(|e|e.path().to_path_buf());for e in entries{if e.file_type().is_symlink(){let _=fs::remove_file(&tmp);bail!("unsafe-file")};let rel=e.path().strip_prefix(&source)?.to_string_lossy().replace('\\',"/");if e.file_type().is_dir(){zip.add_directory(format!("{rel}/"),opts)?}else if e.file_type().is_file(){zip.start_file(rel,opts)?;let mut f=File::open(e.path())?;std::io::copy(&mut f,&mut zip)?;}}let mut f=zip.finish()?;f.sync_all()?},"tar"=>{if dest.extension().and_then(|v|v.to_str())!=Some("tar"){bail!("archive-format-mismatch")};let file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;let mut tar=tar::Builder::new(file);for e in WalkDir::new(&source).min_depth(1).follow_links(false).into_iter(){let e=e?;if e.file_type().is_symlink(){let _=fs::remove_file(&tmp);bail!("unsafe-file")};let rel=e.path().strip_prefix(&source)?;if e.file_type().is_file(){tar.append_path_with_name(e.path(),rel)?}else if e.file_type().is_dir(){tar.append_dir(rel,e.path())?}}tar.finish()?;tar.into_inner()?.sync_all()?},_=>bail!("invalid-archive-format")};fs::rename(&tmp,&dest)?;Ok(artifact(&dest,root)?)}
 fn sanitize_archive_path(path:&Path)->Result<PathBuf>{if path.as_os_str().is_empty()||path.is_absolute()||path.components().any(|c|matches!(c,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("unsafe-archive-path")};Ok(path.to_path_buf())}
@@ -29,46 +316,56 @@ fn archive_extract(root:&Path,payload:&Value)->Result<Value>{let source=root.joi
 fn archive_find(root:&Path)->Result<Value>{artifact(root,root)}
 #[repr(C)]struct DedupeRange{src_offset:u64,src_length:u64,dest_count:u16,reserved1:u16,reserved2:u32,info:DedupeInfo}
 #[repr(C)]#[derive(Copy,Clone)]struct DedupeInfo{dest_fd:i64,dest_offset:u64,bytes_deduped:u64,status:i32,reserved:u32}
-fn archive_dedup(root:&Path,payload:&Value)->Result<Value>{let source=root.join(safe_relative(payload["source"].as_str().context("invalid-archive-dedup-job")?)?);let target=root.join(safe_relative(payload["destination"].as_str().context("invalid-archive-dedup-job")?)?);if !payload.get("approved").and_then(Value::as_bool).unwrap_or(false){bail!("approval-required")};let offset=payload["offset"].as_u64().context("invalid-dedup-range")?;let length=payload["length"].as_u64().context("invalid-dedup-range")?;let src=OpenOptions::new().read(true).open(&source)?;let dst=OpenOptions::new().read(true).write(true).open(&target)?;let mut request=DedupeRange{src_offset:offset,src_length:length,dest_count:1,reserved1:0,reserved2:0,info:DedupeInfo{dest_fd:dst.as_raw_fd() as i64,dest_offset:offset,bytes_deduped:0,status:0,reserved:0}};let rc=unsafe{libc::ioctl(src.as_raw_fd(),0xC0189436u32 as libc::c_int,&mut request)};if rc<0{bail!("dedup-ioctl-error")};Ok(artifact(&target,root)?)}
-fn archive_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;if std::env::var("NAS_ARCHIVE_DEDUP_ENABLED").ok().as_deref()!=Some("1"){return Ok(None)}let mut conn=db::open(&config.db)?;recover(&conn,auth::now())?;let row=conn.query_row("SELECT id,payload FROM worker_jobs WHERE worker='archive_dedup' AND state='queued' AND retry_at<=? AND attempts<max_attempts ORDER BY created,id LIMIT 1",params![auth::now()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;let Some((id,text))=row else{return Ok(None)};let Some(fence)=claim(&mut conn,"archive_dedup",&id,owner,3600)? else{return Ok(None)};let payload:Value=serde_json::from_str(&text)?;let root=archive_root(config,&payload);let result=root.and_then(|root|match payload["operation"].as_str().unwrap_or(""){"create"=>archive_create(&root,&payload),"extract"=>archive_extract(&root,&payload),"find"=>archive_find(&root),"deduplicate"=>archive_dedup(&root,&payload),_=>bail!("invalid-archive-dedup-job")});let conn=db::open(&config.db)?;match result{Ok(artifact)=>{if !heartbeat(&conn,&id,owner,fence,3600)?{return Ok(Some("lost".into()))};let value=json!({"version":1,"state":"succeeded","artifact":artifact});Ok(Some(if terminal(&conn,&id,"archive_dedup",owner,fence,"succeeded",Some(&value))?{"succeeded"}else{"lost"}.into()))},Err(e)=>Ok(Some(fail(&conn,&id,"archive_dedup",owner,fence,&e.to_string(),true)?))}}
+#[repr(C)]struct OpenHow{flags:u64,mode:u64,resolve:u64}
+const RESOLVE_NO_MAGICLINKS:u64=0x02;
+const RESOLVE_NO_SYMLINKS:u64=0x04;
+const RESOLVE_BENEATH:u64=0x08;
+fn dedupe_relative(payload:&Value,key:&str)->Result<(PathBuf,String)>{let raw=payload.get(key).and_then(Value::as_str).context("invalid-archive-dedup-job")?;let path=Path::new(raw);if raw.is_empty()||path.is_absolute(){bail!("unsafe-archive-path")};let mut normalized=PathBuf::new();for component in path.components(){match component{std::path::Component::Normal(part)=>normalized.push(part),std::path::Component::CurDir=>{},_=>bail!("unsafe-archive-path")}}if normalized.as_os_str().is_empty(){bail!("unsafe-archive-path")};let internal=normalized.components().next().and_then(|component|match component{std::path::Component::Normal(part)=>part.to_str(),_=>None}).map(|name|matches!(name,".trash"|".versions"|".uploads"|".thumbs"|".previews"|".shnas-sync-state")).unwrap_or(false);if internal{bail!("archive-dedup-internal-path")};let display=normalized.to_string_lossy().replace('\\',"/");Ok((normalized,display))}
+fn open_archive_root(root:&Path)->Result<File>{let file=OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC).open(root).context("unsafe-archive-path")?;if !file.metadata()?.is_dir(){bail!("unsafe-archive-path")};Ok(file)}
+fn open_beneath(root:&File,relative:&Path,write:bool)->Result<File>{let bytes=std::os::unix::ffi::OsStrExt::as_bytes(relative.as_os_str());let path=std::ffi::CString::new(bytes).map_err(|_|anyhow::anyhow!("unsafe-archive-path"))?;let access=if write{libc::O_RDWR}else{libc::O_RDONLY};let how=OpenHow{flags:(access|libc::O_CLOEXEC|libc::O_NONBLOCK) as u64,mode:0,resolve:RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS};let raw=unsafe{libc::syscall(libc::SYS_openat2,root.as_raw_fd(),path.as_ptr(),&how,std::mem::size_of::<OpenHow>())};if raw<0{return Err(anyhow::anyhow!("unsafe-archive-path: {}",std::io::Error::last_os_error()))};let fd=i32::try_from(raw).context("unsafe-archive-path")?;Ok(unsafe{<File as std::os::fd::FromRawFd>::from_raw_fd(fd)})}
+fn artifact_open_file(file:&mut File,path:&str)->Result<Value>{let bytes=file.metadata()?.len();file.seek(std::io::SeekFrom::Start(0))?;let mut h=Sha256::new();buffer_pool::with_zeroed(1024*1024,|buf|->Result<()>{loop{let n=file.read(buf)?;if n==0{break}h.update(&buf[..n])}Ok(())})?;Ok(json!({"path":path,"bytes":bytes,"sha256":hex::encode(h.finalize())}))}
+#[cfg(target_env="musl")]
+unsafe fn btrfs_dedupe_ioctl(fd:i32,request:&mut DedupeRange)->i32{unsafe{libc::ioctl(fd,0xC0189436u32 as libc::c_int,request)}}
+#[cfg(not(target_env="musl"))]
+unsafe fn btrfs_dedupe_ioctl(fd:i32,request:&mut DedupeRange)->i32{unsafe{libc::ioctl(fd,0xC0189436u64 as libc::c_ulong,request)}}
+fn archive_dedup(root:&Path,payload:&Value)->Result<Value>{if !payload.get("approved").and_then(Value::as_bool).unwrap_or(false){bail!("approval-required")};if payload.get("scope").and_then(Value::as_str)!=Some("home"){bail!("archive-dedup-scope-not-isolated")};let(source_rel,source_name)=dedupe_relative(payload,"source")?;let(target_rel,target_name)=dedupe_relative(payload,"destination")?;if source_name==target_name{bail!("invalid-dedup-range")};let offset=payload["offset"].as_u64().context("invalid-dedup-range")?;let length=payload["length"].as_u64().filter(|v|*v>0).context("invalid-dedup-range")?;let end=offset.checked_add(length).context("invalid-dedup-range")?;let root_fd=open_archive_root(root)?;let src=open_beneath(&root_fd,&source_rel,false)?;let mut dst=open_beneath(&root_fd,&target_rel,true)?;let src_meta=src.metadata()?;let dst_meta=dst.metadata()?;if !src_meta.is_file()||!dst_meta.is_file(){bail!("unsafe-file")};if src_meta.dev()==dst_meta.dev()&&src_meta.ino()==dst_meta.ino(){bail!("invalid-dedup-range")};if end>src_meta.len()||end>dst_meta.len(){bail!("invalid-dedup-range")};let mut request=DedupeRange{src_offset:offset,src_length:length,dest_count:1,reserved1:0,reserved2:0,info:DedupeInfo{dest_fd:dst.as_raw_fd() as i64,dest_offset:offset,bytes_deduped:0,status:0,reserved:0}};let rc=unsafe{btrfs_dedupe_ioctl(src.as_raw_fd(),&mut request)};if rc<0{bail!("dedup-ioctl-error")};if request.info.status==1{bail!("dedup-data-differs")};if request.info.status!=0{bail!("dedup-ioctl-status")};if request.info.bytes_deduped!=length{bail!("dedup-partial")};dst.sync_all()?;artifact_open_file(&mut dst,&target_name)}
+fn archive_once(config:&Config,owner:&str)->Result<Option<String>>{lifecycle::require_writable(config)?;if std::env::var("NAS_ARCHIVE_DEDUP_ENABLED").ok().as_deref()!=Some("1"){return Ok(None)}let mut conn=db::open(&config.db)?;recover(&conn,auth::now())?;let row=conn.query_row("SELECT id,payload,submitter_id FROM worker_jobs WHERE worker='archive_dedup' AND state='queued' AND retry_at<=? AND attempts<max_attempts ORDER BY created,id LIMIT 1",params![auth::now()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?))).optional()?;let Some((id,text,queued_submitter))=row else{return Ok(None)};let Some(fence)=claim(&mut conn,"archive_dedup",&id,owner,3600)? else{return Ok(None)};let result=(||->Result<Value>{let payload:Value=serde_json::from_str(&text).context("invalid-archive-dedup-job")?;validate_archive_job_principal(&payload,queued_submitter.as_deref())?;let root=archive_root(config,&payload)?;match payload["operation"].as_str().unwrap_or(""){"create"=>archive_create(&root,&payload),"extract"=>archive_extract(&root,&payload),"find"=>archive_find(&root),"deduplicate"=>archive_dedup(&root,&payload),_=>bail!("invalid-archive-dedup-job")}})();let conn=db::open(&config.db)?;match result{Ok(artifact)=>{if !heartbeat(&conn,&id,owner,fence,3600)?{return Ok(Some("lost".into()))};let value=json!({"version":1,"state":"succeeded","artifact":artifact});Ok(Some(if terminal(&conn,&id,"archive_dedup",owner,fence,"succeeded",Some(&value))?{"succeeded"}else{"lost"}.into()))},Err(e)=>Ok(Some(fail(&conn,&id,"archive_dedup",owner,fence,&e.to_string(),true)?))}}
+
+#[cfg(test)]
+mod archive_dedup_security_tests{
+    use super::*;
+    #[test]fn queue_principal_must_match_payload(){let payload=json!({"submitter_id":"user-a"});validate_archive_job_principal(&payload,Some("user-a")).unwrap();assert_eq!(validate_archive_job_principal(&payload,Some("user-b")).unwrap_err().to_string(),"archive-root-principal-mismatch");assert_eq!(validate_archive_job_principal(&payload,None).unwrap_err().to_string(),"archive-root-principal-mismatch");}
+    #[test]fn dedupe_paths_normalize_without_parent_escape(){let payload=json!({"source":"./folder/a.bin","destination":"folder/b.bin"});let(_,source)=dedupe_relative(&payload,"source").unwrap();assert_eq!(source,"folder/a.bin");for bad in ["../escape","/absolute",".","folder/../../escape"]{let value=json!({"source":bad});assert_eq!(dedupe_relative(&value,"source").unwrap_err().to_string(),"unsafe-archive-path");}for internal in [".trash/item",".versions/item",".uploads/item",".thumbs/item",".previews/item",".shnas-sync-state/item"]{let value=json!({"source":internal});assert_eq!(dedupe_relative(&value,"source").unwrap_err().to_string(),"archive-dedup-internal-path");}}
+    #[test]fn open_beneath_rejects_symlink_components(){let temp=tempfile::tempdir().unwrap();let root=temp.path().join("root");let outside=temp.path().join("outside");fs::create_dir(&root).unwrap();fs::write(&outside,b"outside").unwrap();std::os::unix::fs::symlink(&outside,root.join("link")).unwrap();let root_fd=open_archive_root(&root).unwrap();assert!(open_beneath(&root_fd,Path::new("link"),false).is_err());}
+    #[test]fn shared_dedup_is_fail_closed(){let temp=tempfile::tempdir().unwrap();let payload=json!({"approved":true,"scope":"shared","source":"a","destination":"b","offset":0,"length":1});assert_eq!(archive_dedup(temp.path(),&payload).unwrap_err().to_string(),"archive-dedup-scope-not-isolated");}
+}
 
 pub async fn run_notification()->Result<()> {
-    let config=Config::load()?;
-    while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}
-    db::ensure_current_schema(&config)?;
-    let owner=worker_owner("notification");
-    let catalog_interval=std::env::var("NAS_CATALOG_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
-    let mut next_catalog=Instant::now();
-    loop{
-        if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}
-        if Instant::now()>=next_catalog{
-            if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{
-                let cfg=config.clone();
-                match tokio::task::spawn_blocking(move||catalog::reconcile_all(&cfg)).await{
-                    Ok(Ok(_))=>{},Ok(Err(error))=>eprintln!("catalog-error: {error}"),Err(error)=>eprintln!("catalog-worker-join-error: {error}")
-                }
-            }
-            next_catalog=Instant::now()+Duration::from_secs(catalog_interval);
-        }
-        let result=notification_once(&config,&owner).await?;
-        if result.is_none(){sleep(Duration::from_secs(poll())).await}
+    let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("notification");
+    loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let result=notification_once(&config,&owner).await?;if result.is_none(){sleep(Duration::from_secs(poll())).await}}
+}
+
+pub async fn run_media()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let imported=media::migrate_legacy_jobs(&config)?;if imported>0{eprintln!("media: imported {imported} legacy jobs into core_jobs")};let owner=worker_owner("media");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let mut worked=false;
+    if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{if media::process_index_outbox(&config,64)?>0{worked=true}}
+    for _ in 0..64{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};if media_once(&config,&owner)?.is_none(){break}worked=true}
+    if !worked{sleep(Duration::from_secs(poll())).await}
+}}
+pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await else{sleep(Duration::from_secs(1)).await;continue};if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
+
+pub async fn run_catalog()->Result<()> {
+    let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("catalog");let interval=std::env::var("NAS_CATALOG_RECONCILE_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(900).clamp(60,86_400);
+    let initial=config.clone();let _=tokio::task::spawn_blocking(move||catalog::reconcile_all(&initial)).await;
+    let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(watcher){eprintln!("catalog-watcher-error: {error:#}")}});
+    let mut next_full=Instant::now()+Duration::from_secs(interval);
+    loop{if lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await;continue}let mut worked=false;if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();let owner=owner.clone();match tokio::task::spawn_blocking(move||catalog::process_jobs(&cfg,&owner,32)).await{Ok(Ok(n))if n>0=>worked=true,Ok(Ok(_))=>{},Ok(Err(error))=>eprintln!("catalog-job-error: {error}"),Err(error)=>eprintln!("catalog-job-join-error: {error}")}}
+        for _ in 0..4{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};match fulltext::process_one(&config,&owner).await{Ok(Some(_))=>worked=true,Ok(None)=>break,Err(error)=>{eprintln!("fulltext-job-error: {error}");break}}}
+        if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{match crate::antivirus::process_queue(&config,16).await{Ok(n)if n>0=>worked=true,Ok(_)=>{},Err(error)=>eprintln!("antivirus-job-error: {error}")}}
+        if Instant::now()>=next_full{if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();match tokio::task::spawn_blocking(move||catalog::reconcile_all(&cfg)).await{Ok(Ok(summary))=>eprintln!("catalog-reconcile: {}",serde_json::to_string(&summary).unwrap_or_default()),Ok(Err(error))=>eprintln!("catalog-error: {error}"),Err(error)=>eprintln!("catalog-worker-join-error: {error}")}}next_full=Instant::now()+Duration::from_secs(interval);worked=true}
+        if !worked{sleep(Duration::from_secs(1)).await}
     }
 }
 
-pub async fn run_media()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("media");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let mut worked=false;
-    // Upload completion queues media_index_outbox so the gallery can become
-    // usable without waiting for a full filesystem rescan.  Keep this in the
-    // same worker loop as derivative jobs; previously the queue was produced
-    // but never consumed in production.
-    if media::process_index_outbox(&config,64)? > 0{worked=true}
-    for _ in 0..64{if media_once(&config,&owner)?.is_none(){break}worked=true}
-    if !worked{sleep(Duration::from_secs(poll())).await}
-}}
-pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
-
-pub async fn run_catalog()->Result<()> {let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let interval=std::env::var("NAS_CATALOG_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);loop{if lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await;continue}let cfg=config.clone();match tokio::task::spawn_blocking(move||catalog::reconcile_all(&cfg)).await{Ok(Ok(summary))=>eprintln!("catalog: {}",serde_json::to_string(&summary).unwrap_or_default()),Ok(Err(error))=>eprintln!("catalog-error: {error}"),Err(error)=>eprintln!("catalog-worker-join-error: {error}")}sleep(Duration::from_secs(interval)).await}}
-
-pub async fn run_catalog_once()->Result<()> {let config=Config::load()?;db::ensure_current_schema(&config)?;println!("{}",serde_json::to_string(&catalog::reconcile_all(&config)?)?);Ok(())}
+pub async fn run_catalog_once()->Result<()> {let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("catalog-once");let summary=catalog::reconcile_all(&config)?;let catalog_jobs=catalog::process_jobs(&config,&owner,128)?;let mut fulltext_jobs=0usize;while fulltext_jobs<128&&fulltext::process_one(&config,&owner).await?.is_some(){fulltext_jobs+=1}let antivirus_scans=crate::antivirus::process_queue(&config,128).await.unwrap_or(0);println!("{}",serde_json::to_string(&json!({"reconcile":summary,"catalog_jobs":catalog_jobs,"fulltext_jobs":fulltext_jobs,"antivirus_scans":antivirus_scans}))?);Ok(())}
 
 pub async fn run_media_once()->Result<()> {let config=Config::load()?;let state=media_once(&config,&worker_owner("media-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 pub async fn run_archive_once()->Result<()> {let config=Config::load()?;let state=archive_once(&config,&worker_owner("archive-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
@@ -82,6 +379,43 @@ fn restore_work_pending(config:&Config,now:i64)->Result<bool>{
 }
 
 fn backup_queue_work_pending(config:&Config,now:i64)->Result<bool>{let conn=db::open(&config.db)?;let queued:i64=conn.query_row("SELECT count(*) FROM worker_jobs WHERE worker='backup' AND ((state='queued' AND retry_at<=? AND attempts<max_attempts) OR (state='running' AND lease_expires<=?))",params![now,now],|r|r.get(0)).unwrap_or(0);Ok(queued>0)}
+/// Queue operator alerts for pools that need a human.
+///
+/// Runs on the maintenance loop rather than on the snapshot read path: the host
+/// agent is what changes pool state, and an alert must be raised whether or not
+/// an admin happens to open the storage tab. Every admin with notifications
+/// enabled is a recipient, because a single-owner alert silently disappears when
+/// that person leaves.
+fn queue_pool_alerts(config:&Config)->Result<usize>{
+    let snapshot=match crate::control::storage_pool_snapshot(config){Ok(value)=>value,Err(_)=>return Ok(0)};
+    let pools=snapshot.get("pools").and_then(Value::as_array).cloned().unwrap_or_default();
+    let alerts=crate::storage_health::pool_alerts(&pools);
+    if alerts.is_empty(){return Ok(0)}
+    let mut conn=db::open(&config.db)?;
+    let recipients:Vec<String>={
+        let mut stmt=conn.prepare("SELECT u.id FROM users u JOIN notification_config c ON c.user_id=u.id WHERE u.role='admin' AND u.state='active' AND c.enabled=1 AND c.destination_env!=''")?;
+        stmt.query_map([],|r|r.get::<_,String>(0))?.filter_map(std::result::Result::ok).collect()
+    };
+    if recipients.is_empty(){return Ok(0)}
+    let now=auth::now();
+    let tx=conn.transaction()?;
+    let mut queued=0usize;
+    for alert in &alerts{
+        for owner in &recipients{
+            let payload=json!({"version":1,"payload":{
+                "text":alert.text,"pool_id":alert.pool_id,"pool":alert.pool_name,"health":alert.health}});
+            // INSERT OR IGNORE plus the per-recipient delivery key is what makes
+            // this idempotent: the same situation re-queues nothing.
+            let changed=tx.execute(
+                "INSERT OR IGNORE INTO notification_events(id,owner_id,kind,payload,delivery_key,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",
+                params![crate::security::random_token(18),owner,"storage-pool.health",
+                    serde_json::to_string(&payload)?,format!("{}:{}",alert.delivery_key,owner),now,now])?;
+            queued+=changed;
+        }
+    }
+    tx.commit()?;
+    Ok(queued)
+}
 fn maintenance_pending(config:&Config,now:i64)->Result<bool>{
     if !snapshots::due_backups(config,now)?.is_empty(){return Ok(true)}
     if !snapshots::pending_backup_prunes(config,now)?.is_empty(){return Ok(true)}
@@ -250,12 +584,15 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
     loop{
         if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}
         if let Err(error)=resource_limits::reconcile(&config){eprintln!("resource limit reconciliation failed: {error:#}")}
+        // Independent of the maintenance queue: a failed disk has to raise an
+        // alert even when there is no backup or restore work to do.
+        if let Err(error)=queue_pool_alerts(&config){eprintln!("storage pool alerting failed: {error:#}")}
         if Instant::now()>=maintenance_due{
-            if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}
+            if let Ok(_permit)=scheduler::maintenance(Duration::from_secs(1)).await{if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}}
             maintenance_due=Instant::now()+Duration::from_secs(poll());
         }
         if Instant::now()>=drill_due{
-            if backup_drill_work_pending(&config)?{let _=backup_drill_once(&config,&owner).await?;drill_due=Instant::now();continue}
+            if backup_drill_work_pending(&config)?{if let Ok(_permit)=scheduler::maintenance(Duration::from_secs(1)).await{let _=backup_drill_once(&config,&owner).await?;drill_due=Instant::now();continue}}
             drill_due=Instant::now()+Duration::from_secs(poll());
         }
         sleep(Duration::from_secs(1)).await;
@@ -267,7 +604,7 @@ mod phase3_restore_lifecycle_tests{
     use super::*;
     use std::{net::IpAddr,sync::Arc};
 
-    fn test_config(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"phase3-worker-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100}}
+    fn test_config(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"phase3-worker-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None}}
 
     #[test]
     fn legacy_backup_jobs_get_stable_unique_snapshot_ids_when_missing(){
@@ -327,5 +664,233 @@ mod phase3_restore_lifecycle_tests{
     #[tokio::test]
     async fn failed_run_without_manifest_gets_empty_cleanup_plan(){
         let temporary=tempfile::tempdir().unwrap();let root=temporary.path().join("data");fs::create_dir(&root).unwrap();let config=test_config(&root);db::initialize(&config).unwrap();let target_path=temporary.path().join("backup-target");let target=format!("file://{}",target_path.display());let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO backup_schedules(id,scope,target,interval_seconds,keep_count,enabled,next_run,created,repository_id,deleted) VALUES('schedule-1','home',?,3600,1,1,0,1,'repo-cleanup',0)",params![target]).unwrap();conn.execute("INSERT INTO backup_runs(id,schedule_id,scope,target,state,detail,started,finished,repository_id,snapshot_id,pruned) VALUES('run-1','schedule-1','home',?,'failed','source-failed-before-manifest',1,2,'repo-cleanup','snap-no-manifest',0)",params![target]).unwrap();drop(conn);let job=snapshots::BackupPruneJob{id:"job-1".into(),schedule_id:"schedule-1".into(),repository_id:"repo-cleanup".into(),target:target.clone(),stale_snapshot_ids:vec!["snap-no-manifest".into()],retained_snapshot_ids:vec![],plan:None};let mut keys=BTreeMap::new();keys.insert(1,vec![0x11;32]);let plan=build_prune_plan(&config,&job,&keys).await.expect("manifest-first failed run with no manifest needs no remote objects deleted");assert_eq!(plan["stale_snapshot_ids"],json!(["snap-no-manifest"]));assert_eq!(plan["deletable_chunks"],json!([]));assert!(!backup::repository_manifest_exists(&target,"repo-cleanup","snap-no-manifest").await.unwrap());let result=backup::execute_repository_prune_plan(&target,&plan,&[],&keys).await.unwrap();assert_eq!(result["deleted_manifests"],0);assert_eq!(result["deleted_chunks"],0);
+    }
+}
+
+#[cfg(test)]
+mod notification_route_tests {
+    use super::*;
+
+    fn email_config() -> DeliveryConfig {
+        DeliveryConfig {
+            channel: "email".into(),
+            destination_env: String::new(),
+            email_to: "ops@example.com".into(),
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 587,
+            smtp_security: "starttls".into(),
+            smtp_from: "nas@example.com".into(),
+            smtp_username_env: "NAS_SMTP_USERNAME".into(),
+            smtp_password_env: "NAS_SMTP_PASSWORD".into(),
+            push_subscriptions: 0,
+        }
+    }
+
+    #[test]
+    fn an_email_configuration_routes_to_email_not_the_webhook() {
+        // The regression this guards against is a config that has both a
+        // webhook env name left over and email selected: the alert must go
+        // where the operator last chose, not to the stale webhook.
+        let mut config = email_config();
+        config.destination_env = "NAS_ALERT_WEBHOOK".into();
+        match route_for(&config) {
+            Route::Email(route) => {
+                assert_eq!(route.to, "ops@example.com");
+                assert_eq!(route.port, 587);
+                assert_eq!(route.security, "starttls");
+            }
+            other => panic!("expected an email route, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn an_incomplete_email_configuration_is_reported_not_silently_dropped() {
+        // Each of these is a deployment mistake an operator can make in the UI.
+        // The route has to name which one, otherwise the only symptom is that
+        // disk-failure mail never arrives.
+        let cases = [
+            (
+                DeliveryConfig { email_to: String::new(), ..email_config() },
+                "notification-email-recipient-unset",
+            ),
+            (
+                DeliveryConfig { smtp_host: String::new(), ..email_config() },
+                "notification-smtp-host-unset",
+            ),
+            (
+                DeliveryConfig { smtp_from: String::new(), ..email_config() },
+                "notification-smtp-from-unset",
+            ),
+            (
+                DeliveryConfig { smtp_port: 0, ..email_config() },
+                "notification-smtp-port-invalid",
+            ),
+            (
+                DeliveryConfig { smtp_port: 70000, ..email_config() },
+                "notification-smtp-port-invalid",
+            ),
+        ];
+        for (config, expected) in cases {
+            assert_eq!(
+                route_for(&config),
+                Route::Unconfigured(expected),
+                "configuration {:?} must report {}",
+                config,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn a_subscription_the_push_service_says_is_gone_is_retired() {
+        // 404 and 410 both mean the endpoint will never work again. Retrying
+        // would burn the event's attempts on a browser profile that no longer
+        // exists, so the row is deleted instead.
+        for status in [404u16, 410] {
+            assert_eq!(
+                push_row_action(Some(crate::webpush::classify(status))),
+                PushRowAction::Retire,
+                "status {} must retire the subscription",
+                status
+            );
+        }
+    }
+
+    #[test]
+    fn a_push_service_outage_keeps_the_subscription() {
+        // The subscription is fine; the service is not. Deleting the row here
+        // would silently unsubscribe every browser during an outage.
+        for status in [429u16, 500, 502, 503] {
+            assert_eq!(
+                push_row_action(Some(crate::webpush::classify(status))),
+                PushRowAction::CountFailure,
+                "status {} must keep the subscription",
+                status
+            );
+        }
+        // A transport error reaches us as None and must behave the same way.
+        assert_eq!(push_row_action(None), PushRowAction::CountFailure);
+    }
+
+    #[test]
+    fn an_accepted_push_marks_the_subscription_used() {
+        for status in [200u16, 201, 202, 204] {
+            assert_eq!(
+                push_row_action(Some(crate::webpush::classify(status))),
+                PushRowAction::MarkUsed,
+                "status {} must count as delivered",
+                status
+            );
+        }
+    }
+
+    #[test]
+    fn web_push_without_a_subscription_is_not_counted_as_delivered() {
+        // Nothing to POST to. Reporting this as deliverable would mark disk
+        // alerts sent while nothing left the machine.
+        let config = DeliveryConfig {
+            channel: "web_push".into(),
+            ..DeliveryConfig::default()
+        };
+        assert_eq!(
+            route_for(&config),
+            Route::Unconfigured("notification-push-subscription-unset")
+        );
+    }
+
+    #[test]
+    fn web_push_with_a_subscription_routes_to_the_push_sender() {
+        let config = DeliveryConfig {
+            channel: "web_push".into(),
+            push_subscriptions: 1,
+            ..DeliveryConfig::default()
+        };
+        assert_eq!(route_for(&config), Route::WebPush);
+    }
+
+    #[test]
+    fn a_push_subscription_does_not_make_an_unconfigured_channel_deliverable() {
+        // A user who subscribed a browser and then switched the channel back to
+        // webhook must not have webhook alerts silently sent as push.
+        for channel in ["webhook", "email", "", "sms"] {
+            let config = DeliveryConfig {
+                channel: channel.into(),
+                push_subscriptions: 3,
+                ..DeliveryConfig::default()
+            };
+            assert_ne!(
+                route_for(&config),
+                Route::WebPush,
+                "channel {:?} must not route to web push",
+                channel
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_channel_is_still_reported_as_unsupported() {
+        let config = DeliveryConfig {
+            channel: "carrier-pigeon".into(),
+            push_subscriptions: 2,
+            ..DeliveryConfig::default()
+        };
+        assert_eq!(
+            route_for(&config),
+            Route::Unconfigured("notification-channel-unsupported")
+        );
+    }
+
+    #[test]
+    fn a_webhook_without_a_destination_name_is_unconfigured() {
+        let config = DeliveryConfig {
+            channel: "webhook".into(),
+            ..DeliveryConfig::default()
+        };
+        assert_eq!(
+            route_for(&config),
+            Route::Unconfigured("notification-webhook-destination-unset")
+        );
+    }
+
+    #[test]
+    fn the_subject_carries_the_first_line_so_a_mail_list_view_is_useful() {
+        // A mail client shows the subject in the list. A disk alert whose
+        // subject is only the event kind forces the operator to open it.
+        let (subject, body) = subject_and_body(
+            "storage-pool.health",
+            "Storage pool tank has 1 failed disk(s) and no spare.\nRedundancy is reduced.",
+        );
+        assert_eq!(
+            subject,
+            "shNAS: Storage pool tank has 1 failed disk(s) and no spare."
+        );
+        assert!(body.contains("Redundancy is reduced."));
+        assert!(body.contains("storage-pool.health"));
+    }
+
+    #[test]
+    fn a_very_long_first_line_is_truncated_not_wrapped_into_the_headers() {
+        let long = "x".repeat(400);
+        let (subject, _) = subject_and_body("disk.failed", &long);
+        assert!(subject.chars().count() <= 128, "subject was {}", subject.len());
+        assert!(subject.ends_with("..."));
+        assert!(!subject.contains('\r') && !subject.contains('\n'));
+    }
+
+    #[test]
+    fn an_empty_alert_still_gets_a_subject() {
+        let (subject, body) = subject_and_body("disk.failed", "");
+        assert_eq!(subject, "shNAS: disk.failed");
+        assert!(body.contains("disk.failed"));
+    }
+
+    #[test]
+    fn the_date_header_carries_an_offset_a_relay_will_accept() {
+        let date = rfc5322_date(chrono::Local::now());
+        // e.g. "Mon, 31 Aug 2026 09:00:00 +0900"
+        assert!(date.contains(','), "date was {}", date);
+        let offset = date.rsplit(' ').next().unwrap();
+        assert_eq!(offset.len(), 5, "expected a numeric offset in {}", date);
+        assert!(offset.starts_with('+') || offset.starts_with('-'));
     }
 }

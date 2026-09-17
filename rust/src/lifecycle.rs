@@ -1,5 +1,6 @@
 use crate::{config::Config, db, maintenance};
 use anyhow::{bail, Context, Result};
+use once_cell::sync::Lazy;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
@@ -8,12 +9,14 @@ use std::{
     io::{Read, Write},
     os::{unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, PermissionsExt}}},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const STATE_DIR: &str = ".recovery";
 const MARKER: &str = "emergency-read-only.json";
 const MAX_MARKER_BYTES: u64 = 4096;
+static STATUS_DB_CACHE:Lazy<Mutex<Option<(PathBuf,Instant,bool,Value)>>>=Lazy::new(||Mutex::new(None));
 
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 fn state_dir(root:&Path)->PathBuf { root.join(STATE_DIR) }
@@ -88,6 +91,12 @@ fn quick_check(path:&Path)->Result<Vec<String>>{
     Ok(stmt.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 fn quick_ok(path:&Path)->Result<bool>{let rows=quick_check(path)?;Ok(rows.len()==1&&rows[0].eq_ignore_ascii_case("ok"))}
+fn status_db_state(path:&Path)->(bool,Value){
+    let ttl=Duration::from_millis(std::env::var("NAS_HEALTH_DB_CHECK_TTL_MS").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(1000).clamp(100,10_000));
+    if let Ok(cache)=STATUS_DB_CACHE.lock(){if let Some((cached,at,ok,value))=cache.as_ref(){if cached==path&&at.elapsed()<ttl{return (*ok,value.clone())}}}
+    let rows=quick_check(path);let ok=rows.as_ref().is_ok_and(|values|values.len()==1&&values[0].eq_ignore_ascii_case("ok"));let value=if ok{json!("ok")}else{rows.map(Value::from).unwrap_or_else(|_|json!("unavailable"))};
+    if let Ok(mut cache)=STATUS_DB_CACHE.lock(){*cache=Some((path.to_path_buf(),Instant::now(),ok,value.clone()));}(ok,value)
+}
 
 pub fn is_read_only(config:&Config)->bool{
     if filesystem_read_only(&config.root).unwrap_or(true){return true}
@@ -113,10 +122,9 @@ pub fn clear_if_safe(config:&Config)->Result<Value>{
 pub fn status(config:&Config)->Value{
     let fs_ro=filesystem_read_only(&config.root).unwrap_or(true);
     let (marker,marker_invalid)=match read_marker(&config.root){Ok(v)=>(v,false),Err(_)=>(Some(json!({"v":1,"read_only":true,"source":"invalid-marker","reason":"invalid-recovery-marker","updated":Value::Null})),true)};
-    let db_rows=quick_check(&config.db);
-    let db_ok=db_rows.as_ref().is_ok_and(|rows|rows.len()==1&&rows[0].eq_ignore_ascii_case("ok"));
+    let(db_ok,db_quick_check)=status_db_state(&config.db);
     let read_only=fs_ro||marker.is_some()||marker_invalid||!db_ok;
-    json!({"v":1,"read_only":read_only,"filesystem_read_only":fs_ro,"db_quick_check":if db_ok{json!("ok")}else{db_rows.map(Value::from).unwrap_or_else(|_|json!("unavailable"))},"marker":marker})
+    json!({"v":1,"read_only":read_only,"filesystem_read_only":fs_ro,"db_quick_check":db_quick_check,"marker":marker})
 }
 
 pub fn boot_check(config:&Config)->Result<Value>{
@@ -155,7 +163,7 @@ mod tests{
         default_quota_admin:1024,default_quota_user:1024,total_quota_bytes:4096,trusted_proxies:Arc::new(vec![]),
         bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,
         trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,
-        upload_publish_attempts:4,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,
+        upload_publish_attempts:4,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None,
     }}
     #[test]
     fn marker_is_private_and_fail_closed(){

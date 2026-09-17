@@ -1,0 +1,13 @@
+[Unit]
+Description=Run the shNAS storage pool agent every 30 seconds
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=30s
+AccuracySec=5s
+# Not Persistent: a missed run is harmless because pending intents stay pending,
+# and catching up on boot would delay the first real inventory.
+Unit=shnas-storage-pool.service
+
+[Install]
+WantedBy=timers.target

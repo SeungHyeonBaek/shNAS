@@ -1,18 +1,22 @@
 use crate::{config::Config, perf, security};
 use anyhow::{bail, Context, Result};
+use once_cell::sync::Lazy;
 use rusqlite::{params, Connection, OpenFlags};
 use std::{
+    collections::HashMap,
     env,
     ffi::OsString,
     fs::{self, File, OpenOptions},
+    ops::{Deref, DerefMut},
     os::{fd::AsRawFd, unix::fs::{OpenOptionsExt, PermissionsExt}},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 53;
-const FEATURE_NAMES: [&str; 7] = [
+pub const SCHEMA_VERSION:i64=71;
+const FEATURE_NAMES: [&str; 9] = [
     "backup",
     "restore",
     "media",
@@ -20,6 +24,8 @@ const FEATURE_NAMES: [&str; 7] = [
     "webdav",
     "resumable_upload",
     "dedupe",
+    "pim",
+    "federation",
 ];
 
 struct MigrationLock(File);
@@ -57,30 +63,45 @@ fn private_sqlite_files(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn open(path: &Path) -> Result<Connection> {
-    perf::db_open_rw();
-    if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_FULL_MUTEX)
-        .with_context(|| format!("open sqlite {}", path.display()))?;
-    conn.busy_timeout(Duration::from_secs(15))?;
-    conn.set_prepared_statement_cache_capacity(128);
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;
-    if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None, "journal_mode", "WAL")?;}
-    conn.pragma_update(None, "secure_delete", "ON")?;
-    Ok(conn)
-}
+type PoolKey=(PathBuf,bool);
+static CONNECTION_POOL:Lazy<Mutex<HashMap<PoolKey,Vec<Connection>>>>=Lazy::new(||Mutex::new(HashMap::new()));
+const RW_POOL_PER_DB:usize=8;
+const RO_POOL_PER_DB:usize=16;
+const MAX_POOL_DATABASES:usize=8;
 
-pub fn open_readonly(path:&Path)->Result<Connection>{
-    perf::db_open_ro();
-    let conn=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_FULL_MUTEX)
-        .with_context(||format!("open sqlite read-only {}",path.display()))?;
-    conn.busy_timeout(Duration::from_secs(15))?;
-    conn.set_prepared_statement_cache_capacity(128);
-    conn.pragma_update(None,"foreign_keys","ON")?;
-    conn.pragma_update(None,"query_only","ON")?;
-    Ok(conn)
+pub struct DbConnection{conn:Option<Connection>,path:PathBuf,read_only:bool,poolable:bool}
+impl Deref for DbConnection{type Target=Connection;fn deref(&self)->&Connection{self.conn.as_ref().expect("db connection present")}}
+impl DerefMut for DbConnection{fn deref_mut(&mut self)->&mut Connection{self.conn.as_mut().expect("db connection present")}}
+impl Drop for DbConnection{
+    fn drop(&mut self){
+        let Some(conn)=self.conn.take()else{return};
+        if !self.poolable||!conn.is_autocommit(){return}
+        let max=if self.read_only{RO_POOL_PER_DB}else{RW_POOL_PER_DB};
+        let mut pool=CONNECTION_POOL.lock().unwrap();
+        let key=(self.path.clone(),self.read_only);
+        if !pool.contains_key(&key)&&pool.len()>=MAX_POOL_DATABASES{return}
+        let entries=pool.entry(key).or_default();if entries.len()<max{entries.push(conn)}
+    }
 }
+fn pooled(path:&Path,read_only:bool)->Option<Connection>{
+    if cfg!(test){return None}
+    let mut pool=CONNECTION_POOL.lock().unwrap();let key=(path.to_path_buf(),read_only);let conn=pool.get_mut(&key).and_then(Vec::pop);if pool.get(&key).is_some_and(Vec::is_empty){pool.remove(&key);}conn
+}
+fn configure(conn:&mut Connection,read_only:bool)->Result<()>{
+    conn.busy_timeout(Duration::from_secs(15))?;conn.set_prepared_statement_cache_capacity(256);conn.profile(Some(perf::db_profile));conn.pragma_update(None,"foreign_keys","ON")?;
+    if read_only{conn.pragma_update(None,"query_only","ON")?;}else{let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None,"journal_mode","WAL")?;}conn.pragma_update(None,"secure_delete","ON")?;}
+    Ok(())
+}
+fn open_connection(path:&Path,read_only:bool)->Result<DbConnection>{
+    if read_only{perf::db_open_ro()}else{perf::db_open_rw()}
+    if !read_only{if let Some(parent)=path.parent(){fs::create_dir_all(parent)?;}}
+    if let Some(conn)=pooled(path,read_only){perf::db_pool_hit(!read_only);return Ok(DbConnection{conn:Some(conn),path:path.to_path_buf(),read_only,poolable:true})}
+    let flags=if read_only{OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_FULL_MUTEX}else{OpenFlags::SQLITE_OPEN_READ_WRITE|OpenFlags::SQLITE_OPEN_CREATE|OpenFlags::SQLITE_OPEN_FULL_MUTEX};
+    let mut conn=Connection::open_with_flags(path,flags).with_context(||format!("open sqlite{} {}",if read_only{" read-only"}else{""},path.display()))?;configure(&mut conn,read_only)?;perf::db_physical(!read_only);
+    Ok(DbConnection{conn:Some(conn),path:path.to_path_buf(),read_only,poolable:!cfg!(test)})
+}
+pub fn open(path:&Path)->Result<DbConnection>{open_connection(path,false)}
+pub fn open_readonly(path:&Path)->Result<DbConnection>{open_connection(path,true)}
 
 fn migrate_46_to_47(conn: &mut Connection) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
@@ -403,6 +424,786 @@ fn migrate_52_to_53(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+fn migrate_53_to_54(conn: &mut Connection) -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE upload_parts(
+           upload_id TEXT NOT NULL REFERENCES upload_sessions(id) ON DELETE CASCADE,
+           part_index INTEGER NOT NULL CHECK(part_index>=0),
+           size INTEGER NOT NULL CHECK(size>=0),
+           durable_at INTEGER NOT NULL,
+           PRIMARY KEY(upload_id,part_index)
+         );
+         CREATE INDEX upload_parts_upload_idx ON upload_parts(upload_id,part_index);
+         CREATE TABLE core_jobs(
+           id TEXT PRIMARY KEY,
+           kind TEXT NOT NULL,
+           dedupe_key TEXT,
+           submitter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+           payload TEXT NOT NULL DEFAULT '{}',
+           result TEXT,
+           state TEXT NOT NULL CHECK(state IN ('queued','running','succeeded','failed','cancelled')),
+           owner TEXT,
+           lease_expires INTEGER NOT NULL DEFAULT 0,
+           lease_fence INTEGER NOT NULL DEFAULT 0,
+           attempts INTEGER NOT NULL DEFAULT 0,
+           max_attempts INTEGER NOT NULL DEFAULT 5,
+           retry_at INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT,
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE UNIQUE INDEX core_jobs_active_dedupe_idx ON core_jobs(kind,dedupe_key)
+           WHERE dedupe_key IS NOT NULL AND state IN ('queued','running');
+         CREATE INDEX core_jobs_ready_idx ON core_jobs(state,retry_at,kind,created,id);
+         CREATE INDEX core_jobs_submitter_idx ON core_jobs(kind,submitter_id,state,updated);
+         CREATE TABLE catalog_terms(
+           namespace TEXT NOT NULL,
+           token TEXT NOT NULL,
+           path TEXT NOT NULL,
+           PRIMARY KEY(namespace,token,path),
+           FOREIGN KEY(namespace,path) REFERENCES file_catalog(namespace,path) ON DELETE CASCADE
+         );
+         CREATE INDEX catalog_terms_lookup_idx ON catalog_terms(namespace,token,path);"
+    )?;
+    tx.execute("INSERT OR IGNORE INTO core_jobs(id,kind,dedupe_key,submitter_id,payload,result,state,owner,lease_expires,lease_fence,attempts,max_attempts,retry_at,last_error,created,updated) SELECT id,'media.derivative',id,submitter_id,payload,result,state,owner,lease_expires,lease_fence,attempts,max_attempts,retry_at,last_error,created,updated FROM worker_jobs WHERE worker='media'", [])?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(54,?)", params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn migrate_54_to_55(conn: &mut Connection) -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE file_comments(
+           seq INTEGER PRIMARY KEY AUTOINCREMENT,
+           id TEXT NOT NULL UNIQUE,
+           namespace TEXT NOT NULL,
+           path TEXT NOT NULL,
+           target_device INTEGER NOT NULL,
+           target_inode INTEGER NOT NULL,
+           author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+           author_name TEXT NOT NULL,
+           body TEXT,
+           parent_id TEXT REFERENCES file_comments(id),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL,
+           deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)),
+           CHECK((deleted=0 AND body IS NOT NULL AND length(body)>0) OR deleted=1)
+         );
+         CREATE INDEX file_comments_target_idx ON file_comments(namespace,path,seq);
+         CREATE INDEX file_comments_author_idx ON file_comments(author_id,created);
+         CREATE TABLE comment_mentions(
+           seq INTEGER PRIMARY KEY AUTOINCREMENT,
+           comment_id TEXT NOT NULL REFERENCES file_comments(id) ON DELETE CASCADE,
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           created INTEGER NOT NULL,
+           read_at INTEGER NOT NULL DEFAULT 0,
+           UNIQUE(comment_id,user_id)
+         );
+         CREATE INDEX comment_mentions_inbox_idx ON comment_mentions(user_id,read_at,seq);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(55,?)", params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn migrate_55_to_56(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE oidc_login_states(
+           state_hash BLOB PRIMARY KEY CHECK(length(state_hash)=32),
+           nonce_hash BLOB NOT NULL CHECK(length(nonce_hash)=32),
+           verifier_ciphertext BLOB NOT NULL,
+           verifier_nonce BLOB NOT NULL CHECK(length(verifier_nonce)=12),
+           link_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+           remember INTEGER NOT NULL DEFAULT 0 CHECK(remember IN (0,1)),
+           created INTEGER NOT NULL,
+           expires INTEGER NOT NULL
+         );
+         CREATE INDEX oidc_login_states_expiry_idx ON oidc_login_states(expires);
+         CREATE TABLE oidc_identities(
+           issuer TEXT NOT NULL,
+           subject TEXT NOT NULL,
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           email_snapshot TEXT NOT NULL DEFAULT '',
+           username_snapshot TEXT NOT NULL DEFAULT '',
+           created INTEGER NOT NULL,
+           last_login INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY(issuer,subject),
+           UNIQUE(issuer,user_id)
+         );
+         CREATE INDEX oidc_identities_user_idx ON oidc_identities(user_id,issuer);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(56,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_56_to_57(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE sync_tokens(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 20 AND 64),
+           owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           secret_hash BLOB NOT NULL UNIQUE CHECK(length(secret_hash)=32),
+           name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 64),
+           scope TEXT NOT NULL DEFAULT 'home' CHECK(scope='home'),
+           session_epoch INTEGER NOT NULL CHECK(session_epoch>=0),
+           created INTEGER NOT NULL,
+           expires INTEGER NOT NULL CHECK(expires>created),
+           last_used INTEGER NOT NULL DEFAULT 0 CHECK(last_used>=0),
+           revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1))
+         );
+         CREATE INDEX sync_tokens_owner_active_idx ON sync_tokens(owner_id,revoked,expires);
+         CREATE INDEX sync_tokens_expiry_idx ON sync_tokens(expires);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(57,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_57_to_58(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE fulltext_documents(
+           id INTEGER PRIMARY KEY,
+           namespace TEXT NOT NULL,
+           path TEXT NOT NULL,
+           name TEXT NOT NULL,
+           size INTEGER NOT NULL CHECK(size>=0),
+           modified_ns INTEGER NOT NULL,
+           ctime_ns INTEGER NOT NULL,
+           device INTEGER NOT NULL,
+           inode INTEGER NOT NULL,
+           mime TEXT NOT NULL DEFAULT '',
+           status TEXT NOT NULL CHECK(status IN ('queued','ready','too_large','failed')),
+           body TEXT NOT NULL DEFAULT '',
+           truncated INTEGER NOT NULL DEFAULT 0 CHECK(truncated IN (0,1)),
+           error_code TEXT,
+           updated INTEGER NOT NULL,
+           UNIQUE(namespace,path),
+           FOREIGN KEY(namespace,path) REFERENCES file_catalog(namespace,path) ON DELETE CASCADE
+         );
+         CREATE INDEX fulltext_documents_state_idx ON fulltext_documents(namespace,status,updated,path);
+         CREATE VIRTUAL TABLE fulltext_fts USING fts5(
+           name,path,body,
+           content='fulltext_documents',content_rowid='id',
+           tokenize='unicode61 remove_diacritics 2'
+         );
+         CREATE TRIGGER fulltext_documents_ai AFTER INSERT ON fulltext_documents
+           WHEN new.status='ready' BEGIN
+             INSERT INTO fulltext_fts(rowid,name,path,body) VALUES(new.id,new.name,new.path,new.body);
+           END;
+         CREATE TRIGGER fulltext_documents_ad AFTER DELETE ON fulltext_documents
+           WHEN old.status='ready' BEGIN
+             INSERT INTO fulltext_fts(fulltext_fts,rowid,name,path,body) VALUES('delete',old.id,old.name,old.path,old.body);
+           END;
+         CREATE TRIGGER fulltext_documents_au_delete AFTER UPDATE ON fulltext_documents
+           WHEN old.status='ready' BEGIN
+             INSERT INTO fulltext_fts(fulltext_fts,rowid,name,path,body) VALUES('delete',old.id,old.name,old.path,old.body);
+           END;
+         CREATE TRIGGER fulltext_documents_au_insert AFTER UPDATE ON fulltext_documents
+           WHEN new.status='ready' BEGIN
+             INSERT INTO fulltext_fts(rowid,name,path,body) VALUES(new.id,new.name,new.path,new.body);
+           END;
+         CREATE TRIGGER catalog_user_namespace_cleanup BEFORE DELETE ON users BEGIN
+           DELETE FROM file_catalog WHERE namespace='home:'||old.id;
+           DELETE FROM catalog_directories WHERE namespace='home:'||old.id;
+           DELETE FROM catalog_state WHERE namespace='home:'||old.id;
+           DELETE FROM content_identities WHERE namespace='home:'||old.id;
+           DELETE FROM core_events WHERE namespace='home:'||old.id;
+         END;
+         CREATE TRIGGER catalog_team_namespace_cleanup BEFORE DELETE ON team_folders BEGIN
+           DELETE FROM file_catalog WHERE namespace='team:'||old.id;
+           DELETE FROM catalog_directories WHERE namespace='team:'||old.id;
+           DELETE FROM catalog_state WHERE namespace='team:'||old.id;
+           DELETE FROM content_identities WHERE namespace='team:'||old.id;
+           DELETE FROM core_events WHERE namespace='team:'||old.id;
+           END;"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(58,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_58_to_59(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE ldap_identities(
+           directory_id TEXT NOT NULL CHECK(length(directory_id) BETWEEN 1 AND 64),
+           subject TEXT NOT NULL CHECK(length(subject) BETWEEN 1 AND 2048),
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           dn_snapshot TEXT NOT NULL DEFAULT '' CHECK(length(dn_snapshot)<=2048),
+           username_snapshot TEXT NOT NULL DEFAULT '' CHECK(length(username_snapshot)<=128),
+           email_snapshot TEXT NOT NULL DEFAULT '' CHECK(length(email_snapshot)<=254),
+           display_name_snapshot TEXT NOT NULL DEFAULT '' CHECK(length(display_name_snapshot)<=256),
+           created INTEGER NOT NULL,
+           last_verified INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY(directory_id,subject),
+           UNIQUE(directory_id,user_id)
+         );
+         CREATE INDEX ldap_identities_user_idx ON ldap_identities(user_id,directory_id);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(59,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_59_to_60(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE sync_device_enrollments(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 20 AND 64),
+           secret_challenge BLOB NOT NULL CHECK(length(secret_challenge)=32),
+           user_code_hash BLOB NOT NULL UNIQUE CHECK(length(user_code_hash)=32),
+           device_name TEXT NOT NULL CHECK(length(device_name) BETWEEN 1 AND 64),
+           ttl_days INTEGER NOT NULL CHECK(ttl_days BETWEEN 1 AND 365),
+           state TEXT NOT NULL CHECK(state IN ('pending','approved','denied','delivered','acknowledged')),
+           owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+           session_epoch INTEGER,
+           created INTEGER NOT NULL,
+           expires INTEGER NOT NULL CHECK(expires>created),
+           approved INTEGER NOT NULL DEFAULT 0,
+           delivered INTEGER NOT NULL DEFAULT 0,
+           last_poll INTEGER NOT NULL DEFAULT 0,
+           token_ciphertext BLOB,
+           token_nonce BLOB CHECK(token_nonce IS NULL OR length(token_nonce)=12),
+           issued_token_id TEXT REFERENCES sync_tokens(id) ON DELETE CASCADE,
+           CHECK(state IN ('pending','denied') OR (owner_id IS NOT NULL AND session_epoch IS NOT NULL)),
+           CHECK(state!='delivered' OR (length(token_ciphertext)>=17 AND length(token_nonce)=12 AND issued_token_id IS NOT NULL)),
+           CHECK(state!='acknowledged' OR (token_ciphertext IS NULL AND token_nonce IS NULL AND issued_token_id IS NOT NULL))
+         );
+         CREATE INDEX sync_device_enrollments_expiry_idx ON sync_device_enrollments(expires,state);
+         CREATE INDEX sync_device_enrollments_owner_idx ON sync_device_enrollments(owner_id,state,expires);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(60,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_60_to_61(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE pim_collections(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 20 AND 64),
+           owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           kind TEXT NOT NULL CHECK(kind IN ('calendar','addressbook')),
+           slug TEXT NOT NULL CHECK(length(slug) BETWEEN 1 AND 64),
+           display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 128),
+           description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=1024),
+           color TEXT NOT NULL DEFAULT '' CHECK(length(color)<=16),
+           sync_revision INTEGER NOT NULL DEFAULT 0 CHECK(sync_revision>=0),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL,
+           UNIQUE(owner_id,kind,slug)
+         );
+         CREATE INDEX pim_collections_owner_idx ON pim_collections(owner_id,kind,display_name,id);
+         CREATE TABLE pim_objects(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 20 AND 64),
+           collection_id TEXT NOT NULL REFERENCES pim_collections(id) ON DELETE CASCADE,
+           href TEXT NOT NULL CHECK(length(href) BETWEEN 1 AND 255),
+           uid TEXT NOT NULL CHECK(length(uid) BETWEEN 1 AND 512),
+           component_type TEXT NOT NULL CHECK(component_type IN ('VEVENT','VTODO','VJOURNAL','VCARD')),
+           content_type TEXT NOT NULL CHECK(content_type IN ('text/calendar','text/vcard')),
+           payload TEXT NOT NULL CHECK(length(payload)<=5242880),
+           etag TEXT NOT NULL CHECK(length(etag)=66),
+           start_ts INTEGER,
+           end_ts INTEGER,
+           revision INTEGER NOT NULL CHECK(revision>=1),
+           deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE UNIQUE INDEX pim_objects_active_href_idx ON pim_objects(collection_id,href) WHERE deleted=0;
+         CREATE UNIQUE INDEX pim_objects_active_uid_idx ON pim_objects(collection_id,uid) WHERE deleted=0;
+         CREATE INDEX pim_objects_range_idx ON pim_objects(collection_id,deleted,start_ts,end_ts,href);
+         CREATE INDEX pim_objects_updated_idx ON pim_objects(collection_id,deleted,updated DESC,id);
+         CREATE TABLE pim_changes(
+           collection_id TEXT NOT NULL REFERENCES pim_collections(id) ON DELETE CASCADE,
+           revision INTEGER NOT NULL CHECK(revision>=1),
+           href TEXT NOT NULL CHECK(length(href) BETWEEN 1 AND 255),
+           deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),
+           etag TEXT NOT NULL DEFAULT '' CHECK(length(etag) IN (0,66)),
+           changed INTEGER NOT NULL,
+           PRIMARY KEY(collection_id,revision)
+         );
+         CREATE INDEX pim_changes_href_idx ON pim_changes(collection_id,href,revision DESC);
+         INSERT INTO pim_collections(id,owner_id,kind,slug,display_name,color,created,updated)
+           SELECT lower(hex(randomblob(16))),id,'calendar','personal','Personal','#4F7DFFFF',strftime('%s','now'),strftime('%s','now') FROM users WHERE guest=0;
+         INSERT INTO pim_collections(id,owner_id,kind,slug,display_name,created,updated)
+           SELECT lower(hex(randomblob(16))),id,'addressbook','contacts','Contacts',strftime('%s','now'),strftime('%s','now') FROM users WHERE guest=0;
+         INSERT OR IGNORE INTO feature_flags(name,enabled) VALUES('pim',0);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(61,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_62_to_63(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE app_catalog(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 64),
+           source TEXT NOT NULL DEFAULT 'builtin' CHECK(source IN ('builtin','registry')),
+           name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 128),
+           summary TEXT NOT NULL DEFAULT '' CHECK(length(summary)<=512),
+           version TEXT NOT NULL CHECK(length(version) BETWEEN 1 AND 32),
+           kind TEXT NOT NULL CHECK(kind IN ('editor','scanner','viewer','integration')),
+           capabilities TEXT NOT NULL DEFAULT '[]' CHECK(length(capabilities)<=4096),
+           manifest TEXT NOT NULL CHECK(length(manifest)<=65536),
+           digest TEXT NOT NULL DEFAULT '' CHECK(length(digest)<=128),
+           published INTEGER NOT NULL DEFAULT 0,
+           updated INTEGER NOT NULL
+         );
+         CREATE TABLE app_installs(
+           app_id TEXT PRIMARY KEY REFERENCES app_catalog(id) ON DELETE CASCADE,
+           state TEXT NOT NULL DEFAULT 'installed' CHECK(state IN ('installed','disabled','failed')),
+           version TEXT NOT NULL CHECK(length(version) BETWEEN 1 AND 32),
+           settings TEXT NOT NULL DEFAULT '{}' CHECK(length(settings)<=16384),
+           granted TEXT NOT NULL DEFAULT '[]' CHECK(length(granted)<=4096),
+           endpoint TEXT NOT NULL DEFAULT '' CHECK(length(endpoint)<=512),
+           health TEXT NOT NULL DEFAULT 'unknown' CHECK(health IN ('unknown','ok','degraded','down')),
+           health_checked INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT NOT NULL DEFAULT '' CHECK(length(last_error)<=512),
+           installed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+           installed INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE INDEX app_installs_state ON app_installs(state,app_id);
+         CREATE TABLE antivirus_scans(
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           namespace TEXT NOT NULL CHECK(length(namespace) BETWEEN 1 AND 128),
+           path TEXT NOT NULL CHECK(length(path) BETWEEN 1 AND 1024),
+           size INTEGER NOT NULL DEFAULT 0 CHECK(size>=0),
+           device INTEGER NOT NULL DEFAULT 0,
+           inode INTEGER NOT NULL DEFAULT 0,
+           modified_ns INTEGER NOT NULL DEFAULT 0,
+           digest TEXT NOT NULL DEFAULT '' CHECK(length(digest)<=128),
+           verdict TEXT NOT NULL CHECK(verdict IN ('clean','infected','skipped','error')),
+           signature TEXT NOT NULL DEFAULT '' CHECK(length(signature)<=256),
+           engine TEXT NOT NULL DEFAULT '' CHECK(length(engine)<=128),
+           quarantined INTEGER NOT NULL DEFAULT 0 CHECK(quarantined IN (0,1)),
+           quarantine_path TEXT NOT NULL DEFAULT '' CHECK(length(quarantine_path)<=1024),
+           detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=1024),
+           scanned INTEGER NOT NULL
+         );
+         CREATE UNIQUE INDEX antivirus_scans_target ON antivirus_scans(namespace,path);
+         CREATE INDEX antivirus_scans_verdict ON antivirus_scans(verdict,scanned DESC);
+         CREATE TABLE antivirus_queue(
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           namespace TEXT NOT NULL CHECK(length(namespace) BETWEEN 1 AND 128),
+           path TEXT NOT NULL CHECK(length(path) BETWEEN 1 AND 1024),
+           reason TEXT NOT NULL DEFAULT 'upload' CHECK(reason IN ('upload','rescan','manual','signature-update')),
+           attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),
+           enqueued INTEGER NOT NULL
+         );
+         CREATE UNIQUE INDEX antivirus_queue_target ON antivirus_queue(namespace,path);"
+    )?;
+    // Built-in catalog entries. These describe integrations shNAS already knows
+    // how to talk to; installing one wires the existing client code to a running
+    // sidecar instead of loading third-party code into this process.
+    for (id,name,summary,version,kind,caps) in [
+        ("clamav","ClamAV Antivirus","Upload and scheduled malware scanning with quarantine.","1.0.0","scanner",r#"["scan.files","quarantine.write"]"#),
+        ("onlyoffice","ONLYOFFICE Document Server","Collaborative editing for Word, Excel and PowerPoint formats.","1.0.0","editor",r#"["documents.edit","documents.convert"]"#),
+        ("rhwp","rHWP Viewer","Preview and convert Hangul HWP and HWPX documents.","1.0.0","viewer",r#"["documents.preview","documents.convert"]"#),
+    ]{
+        tx.execute("INSERT INTO app_catalog(id,source,name,summary,version,kind,capabilities,manifest,digest,published,updated) VALUES(?,'builtin',?,?,?,?,?,'{}','',?,?)",
+            params![id,name,summary,version,kind,caps,now,now])?;
+    }
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(63,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+
+// A locked-out user previously had no path back except an administrator editing the
+// database directly or handing over a password out of band, which is how shared
+// plaintext passwords get created. This models recovery as an explicit request an
+// administrator approves, mirroring the signup-request flow that already exists.
+//
+// The reset token is stored as a verifier, never in the clear: a leaked database
+// must not hand out account recovery. The token is shown once at approval time and
+// is consumed on use, so an approval cannot be replayed.
+fn migrate_63_to_64(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE password_reset_requests(
+           id TEXT PRIMARY KEY,
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           username TEXT NOT NULL COLLATE NOCASE,
+           reason TEXT NOT NULL DEFAULT '' CHECK(length(reason)<=512),
+           state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected','consumed','expired')),
+           token_verifier TEXT NOT NULL DEFAULT '',
+           token_expires INTEGER NOT NULL DEFAULT 0,
+           requested INTEGER NOT NULL,
+           requested_ip TEXT NOT NULL DEFAULT '' CHECK(length(requested_ip)<=64),
+           decided INTEGER,
+           decided_by TEXT REFERENCES users(id),
+           consumed INTEGER
+         );
+         CREATE UNIQUE INDEX password_reset_requests_pending_idx
+           ON password_reset_requests(user_id) WHERE state IN ('pending','approved');
+         CREATE INDEX password_reset_requests_state_idx
+           ON password_reset_requests(state,requested);
+         CREATE INDEX password_reset_requests_user_idx
+           ON password_reset_requests(user_id,requested DESC);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(64,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_64_to_65(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE storage_pools(
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(length(name)BETWEEN 1 AND 32),
+           level TEXT NOT NULL CHECK(level IN ('raid0','raid1','raid5','raid6','raid10','linear')),
+           device TEXT NOT NULL DEFAULT '' CHECK(length(device)<=64),
+           filesystem TEXT NOT NULL DEFAULT 'ext4' CHECK(filesystem IN ('ext4','xfs','btrfs')),
+           mount_point TEXT NOT NULL DEFAULT '' CHECK(length(mount_point)<=256),
+           state TEXT NOT NULL CHECK(state IN ('planned','creating','active','degraded','failed','removed')),
+           usable_bytes INTEGER NOT NULL DEFAULT 0 CHECK(usable_bytes>=0),
+           raw_bytes INTEGER NOT NULL DEFAULT 0 CHECK(raw_bytes>=0),
+           created INTEGER NOT NULL,
+           created_by TEXT REFERENCES users(id) ON DELETE SET NULL
+         );
+         CREATE INDEX storage_pools_state_idx ON storage_pools(state,created DESC);
+         CREATE TABLE storage_pool_members(
+           pool_id TEXT NOT NULL REFERENCES storage_pools(id) ON DELETE CASCADE,
+           device TEXT NOT NULL CHECK(length(device)BETWEEN 1 AND 64),
+           role TEXT NOT NULL CHECK(role IN ('active','spare','failed')),
+           size_bytes INTEGER NOT NULL DEFAULT 0 CHECK(size_bytes>=0),
+           added INTEGER NOT NULL,
+           PRIMARY KEY(pool_id,device)
+         );
+         CREATE INDEX storage_pool_members_device_idx ON storage_pool_members(device);
+         CREATE TABLE storage_pool_intents(
+           id TEXT PRIMARY KEY,
+           pool_id TEXT REFERENCES storage_pools(id) ON DELETE CASCADE,
+           operation TEXT NOT NULL CHECK(operation IN ('create','add-spare','fail-device','remove-device','scrub','delete')),
+           payload TEXT NOT NULL DEFAULT '{}' CHECK(length(payload)<=8192),
+           state TEXT NOT NULL CHECK(state IN ('pending','running','succeeded','failed','rejected')),
+           requested INTEGER NOT NULL,
+           requested_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+           started INTEGER,
+           finished INTEGER,
+           detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=4096)
+         );
+         CREATE INDEX storage_pool_intents_state_idx ON storage_pool_intents(state,requested);
+         CREATE INDEX storage_pool_intents_pool_idx ON storage_pool_intents(pool_id,requested DESC);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(65,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_68_to_69(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    // Email is the channel a commercial NAS uses to report a failed disk. Until
+    // now the only delivery routes were an outbound webhook and web push, both of
+    // which need something already running to receive them.
+    //
+    // The relay credentials are not stored here: smtp_username_env and
+    // smtp_password_env hold the *names* of environment variables, the same
+    // convention destination_env already uses for the webhook URL. A database
+    // copy therefore never carries a usable mail credential.
+    tx.execute_batch(
+        "CREATE TABLE notification_config_new(
+           user_id TEXT PRIMARY KEY REFERENCES users(id),
+           enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+           destination TEXT NOT NULL DEFAULT '',
+           updated INTEGER NOT NULL,
+           channel TEXT NOT NULL DEFAULT 'webhook' CHECK(channel IN ('webhook','web_push','email')),
+           public_key TEXT NOT NULL DEFAULT '',
+           destination_env TEXT NOT NULL DEFAULT '',
+           email_to TEXT NOT NULL DEFAULT '' CHECK(length(email_to)<=254),
+           smtp_host TEXT NOT NULL DEFAULT '' CHECK(length(smtp_host)<=253),
+           smtp_port INTEGER NOT NULL DEFAULT 587 CHECK(smtp_port>=0 AND smtp_port<=65535),
+           smtp_security TEXT NOT NULL DEFAULT 'starttls' CHECK(smtp_security IN ('starttls','implicit_tls')),
+           smtp_from TEXT NOT NULL DEFAULT '' CHECK(length(smtp_from)<=254),
+           smtp_username_env TEXT NOT NULL DEFAULT '' CHECK(length(smtp_username_env)<=128),
+           smtp_password_env TEXT NOT NULL DEFAULT '' CHECK(length(smtp_password_env)<=128)
+         );
+         INSERT INTO notification_config_new(user_id,enabled,destination,updated,channel,public_key,destination_env)
+           SELECT user_id,enabled,destination,updated,channel,public_key,destination_env FROM notification_config;
+         DROP TABLE notification_config;
+         ALTER TABLE notification_config_new RENAME TO notification_config;",
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(69,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_69_to_70(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    // Web push subscriptions cannot live in notification_config: that table is
+    // one row per user, and a person browsing from a phone and a laptop has one
+    // subscription per browser. Each row is also independently revocable,
+    // because a push service reports 410 Gone per endpoint.
+    //
+    // endpoint is UNIQUE so a browser re-subscribing replaces its own row
+    // instead of accumulating duplicates that would each get a copy of every
+    // alert. ON DELETE CASCADE means retiring a user takes their subscriptions
+    // with them; a stale row would keep receiving disk alerts after the account
+    // is gone.
+    tx.execute_batch(
+        "CREATE TABLE push_subscriptions(
+           id TEXT PRIMARY KEY,
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           endpoint TEXT NOT NULL UNIQUE CHECK(length(endpoint)<=2048 AND endpoint LIKE 'https://%'),
+           p256dh TEXT NOT NULL CHECK(length(p256dh)<=200),
+           auth TEXT NOT NULL CHECK(length(auth)<=48),
+           user_agent TEXT NOT NULL DEFAULT '' CHECK(length(user_agent)<=200),
+           created INTEGER NOT NULL,
+           last_used INTEGER NOT NULL DEFAULT 0,
+           failures INTEGER NOT NULL DEFAULT 0 CHECK(failures>=0)
+         );
+         CREATE INDEX push_subscriptions_user ON push_subscriptions(user_id);",
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(70,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_70_to_71(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE google_oauth_flows(
+           state_hash TEXT PRIMARY KEY CHECK(length(state_hash)=64),
+           owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           verifier_cipher BLOB NOT NULL CHECK(length(verifier_cipher)>16),
+           verifier_nonce BLOB NOT NULL CHECK(length(verifier_nonce)=12),
+           created INTEGER NOT NULL,
+           expires INTEGER NOT NULL
+         );
+         CREATE UNIQUE INDEX google_oauth_flows_owner ON google_oauth_flows(owner_id);
+         CREATE INDEX google_oauth_flows_expiry ON google_oauth_flows(expires);
+         CREATE TABLE google_calendar_accounts(
+           owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+           primary_calendar_id TEXT NOT NULL DEFAULT '' CHECK(length(primary_calendar_id)<=1024),
+           account_label TEXT NOT NULL DEFAULT '' CHECK(length(account_label)<=200),
+           refresh_cipher BLOB NOT NULL,
+           refresh_nonce BLOB NOT NULL CHECK(length(refresh_nonce)=12),
+           access_cipher BLOB NOT NULL DEFAULT X'',
+           access_nonce BLOB NOT NULL DEFAULT X'',
+           access_expires INTEGER NOT NULL DEFAULT 0,
+           scopes TEXT NOT NULL DEFAULT '' CHECK(length(scopes)<=2048),
+           state TEXT NOT NULL DEFAULT 'connected' CHECK(state IN ('connected','error')),
+           last_sync INTEGER NOT NULL DEFAULT 0,
+           last_calendar_list INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT NOT NULL DEFAULT '' CHECK(length(last_error)<=512),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE TABLE google_calendar_links(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 20 AND 64),
+           owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           local_collection_id TEXT NOT NULL UNIQUE REFERENCES pim_collections(id) ON DELETE CASCADE,
+           remote_calendar_id TEXT NOT NULL CHECK(length(remote_calendar_id) BETWEEN 1 AND 1024),
+           access_role TEXT NOT NULL CHECK(access_role IN ('reader','writer','owner')),
+           color TEXT NOT NULL DEFAULT '#4285F4FF' CHECK(length(color)<=16),
+           selected INTEGER NOT NULL DEFAULT 1 CHECK(selected IN (0,1)),
+           sync_token TEXT NOT NULL DEFAULT '' CHECK(length(sync_token)<=4096),
+           last_sync INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT NOT NULL DEFAULT '' CHECK(length(last_error)<=512),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL,
+           UNIQUE(owner_id,remote_calendar_id)
+         );
+         CREATE INDEX google_calendar_links_owner ON google_calendar_links(owner_id,remote_calendar_id);
+         CREATE TABLE google_calendar_event_map(
+           link_id TEXT NOT NULL REFERENCES google_calendar_links(id) ON DELETE CASCADE,
+           local_object_id TEXT NOT NULL UNIQUE REFERENCES pim_objects(id) ON DELETE CASCADE,
+           remote_event_id TEXT NOT NULL CHECK(length(remote_event_id) BETWEEN 1 AND 1024),
+           remote_etag TEXT NOT NULL DEFAULT '' CHECK(length(remote_etag)<=512),
+           remote_updated TEXT NOT NULL DEFAULT '' CHECK(length(remote_updated)<=128),
+           local_revision INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY(link_id,remote_event_id)
+         );
+         CREATE TABLE google_calendar_outbox(
+           local_object_id TEXT PRIMARY KEY REFERENCES pim_objects(id) ON DELETE CASCADE,
+           link_id TEXT NOT NULL REFERENCES google_calendar_links(id) ON DELETE CASCADE,
+           operation TEXT NOT NULL CHECK(operation IN ('upsert','delete')),
+           revision INTEGER NOT NULL,
+           attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),
+           retry_at INTEGER NOT NULL DEFAULT 0,
+           last_error TEXT NOT NULL DEFAULT '' CHECK(length(last_error)<=512),
+           queued INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE INDEX google_calendar_outbox_due ON google_calendar_outbox(retry_at,queued);"
+    )?;
+    tx.execute(
+        "INSERT INTO app_catalog(id,source,name,summary,version,kind,capabilities,manifest,digest,published,updated)
+         VALUES('google-calendar','builtin','Google Calendar','Sync Google calendars and events with the shNAS calendar.','1.0.0','integration','[\"calendar.google.sync\"]','{\"runtime\":\"core\",\"oauth\":true}','',?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name,summary=excluded.summary,version=excluded.version,kind=excluded.kind,capabilities=excluded.capabilities,manifest=excluded.manifest,published=excluded.published,updated=excluded.updated",
+        params![now,now],
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(71,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_67_to_68(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    // Second time this CHECK has blocked a new operation after the code shipped
+    // (attach in 66, grow here). The list is now generated from POOL_OPERATIONS
+    // so adding an operation without widening the constraint fails a test rather
+    // than only failing in production.
+    tx.execute_batch(&format!(
+        "CREATE TABLE storage_pool_intents_new(
+           id TEXT PRIMARY KEY,
+           pool_id TEXT REFERENCES storage_pools(id) ON DELETE CASCADE,
+           operation TEXT NOT NULL CHECK(operation IN ({})),
+           payload TEXT NOT NULL DEFAULT '{{}}' CHECK(length(payload)<=8192),
+           state TEXT NOT NULL CHECK(state IN ('pending','running','succeeded','failed','rejected')),
+           requested INTEGER NOT NULL,
+           requested_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+           started INTEGER,
+           finished INTEGER,
+           detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=4096)
+         );
+         INSERT INTO storage_pool_intents_new(id,pool_id,operation,payload,state,requested,requested_by,started,finished,detail)
+           SELECT id,pool_id,operation,payload,state,requested,requested_by,started,finished,detail FROM storage_pool_intents;
+         DROP TABLE storage_pool_intents;
+         ALTER TABLE storage_pool_intents_new RENAME TO storage_pool_intents;
+         CREATE INDEX storage_pool_intents_state_idx ON storage_pool_intents(state,requested);
+         CREATE INDEX storage_pool_intents_pool_idx ON storage_pool_intents(pool_id,requested DESC);",
+        crate::storage_pools::operation_sql_list()
+    ))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(68,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_66_to_67(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    // 66 added attach columns but left the intent operation CHECK listing only the
+    // six pre-attach operations, so every attach request was rejected by the
+    // constraint rather than by any deliberate guard. SQLite cannot alter a CHECK,
+    // so the table is rebuilt with the wider list. Rows carry over unchanged; the
+    // old values are all still legal.
+    tx.execute_batch(
+        "CREATE TABLE storage_pool_intents_new(
+           id TEXT PRIMARY KEY,
+           pool_id TEXT REFERENCES storage_pools(id) ON DELETE CASCADE,
+           operation TEXT NOT NULL CHECK(operation IN ('create','add-spare','fail-device','remove-device','scrub','delete','attach','detach')),
+           payload TEXT NOT NULL DEFAULT '{}' CHECK(length(payload)<=8192),
+           state TEXT NOT NULL CHECK(state IN ('pending','running','succeeded','failed','rejected')),
+           requested INTEGER NOT NULL,
+           requested_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+           started INTEGER,
+           finished INTEGER,
+           detail TEXT NOT NULL DEFAULT '' CHECK(length(detail)<=4096)
+         );
+         INSERT INTO storage_pool_intents_new(id,pool_id,operation,payload,state,requested,requested_by,started,finished,detail)
+           SELECT id,pool_id,operation,payload,state,requested,requested_by,started,finished,detail FROM storage_pool_intents;
+         DROP TABLE storage_pool_intents;
+         ALTER TABLE storage_pool_intents_new RENAME TO storage_pool_intents;
+         CREATE INDEX storage_pool_intents_state_idx ON storage_pool_intents(state,requested);
+         CREATE INDEX storage_pool_intents_pool_idx ON storage_pool_intents(pool_id,requested DESC);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(67,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_65_to_66(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    // Promoting a pool to hold real data needs two things the pool tables did not
+    // track: where inside the data root it is attached, and whether the running
+    // containers can actually see it. The API containers bind-mount the data root
+    // with rprivate propagation, so a mount created on the host after they started
+    // is invisible to them until they are recreated. Recording that explicitly
+    // keeps the UI from claiming a pool is serving data when it is not.
+    tx.execute_batch(
+        "ALTER TABLE storage_pools ADD COLUMN attach_path TEXT NOT NULL DEFAULT '';
+         ALTER TABLE storage_pools ADD COLUMN attach_state TEXT NOT NULL DEFAULT 'detached'
+           CHECK(attach_state IN ('detached','attaching','visible','awaiting-restart','failed'));
+         ALTER TABLE storage_pools ADD COLUMN attach_checked INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE team_folders ADD COLUMN pool_id TEXT REFERENCES storage_pools(id) ON DELETE SET NULL;
+         CREATE INDEX team_folders_pool_idx ON team_folders(pool_id);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(66,?)",params![now])?;
+    tx.commit()?;
+    Ok(())
+}
+fn migrate_61_to_62(conn:&mut Connection)->Result<()> {
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let tx=conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE federation_peers(
+           domain TEXT PRIMARY KEY CHECK(length(domain) BETWEEN 3 AND 255),
+           display_name TEXT NOT NULL DEFAULT '' CHECK(length(display_name)<=255),
+           api_version TEXT NOT NULL DEFAULT '' CHECK(length(api_version)<=32),
+           end_point TEXT NOT NULL CHECK(length(end_point) BETWEEN 1 AND 512),
+           webdav_root TEXT NOT NULL DEFAULT '' CHECK(length(webdav_root)<=255),
+           inbound_enabled INTEGER NOT NULL DEFAULT 1 CHECK(inbound_enabled IN (0,1)),
+           outbound_enabled INTEGER NOT NULL DEFAULT 1 CHECK(outbound_enabled IN (0,1)),
+           created INTEGER NOT NULL,
+           last_seen INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE federation_outgoing_shares(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 8 AND 64),
+           owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           scope TEXT NOT NULL CHECK(scope IN ('home','shared')),
+           path TEXT NOT NULL CHECK(length(path) BETWEEN 1 AND 4096),
+           name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 255),
+           resource_type TEXT NOT NULL CHECK(resource_type IN ('file','folder')),
+           share_with TEXT NOT NULL CHECK(length(share_with) BETWEEN 3 AND 255),
+           peer_domain TEXT NOT NULL REFERENCES federation_peers(domain) ON DELETE CASCADE,
+           permissions TEXT NOT NULL CHECK(permissions IN ('read','write')),
+           secret_verifier TEXT NOT NULL,
+           state TEXT NOT NULL CHECK(state IN ('sent','accepted','declined','revoked')),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL
+         );
+         CREATE INDEX federation_outgoing_owner_idx ON federation_outgoing_shares(owner_id,state,created DESC);
+         CREATE INDEX federation_outgoing_peer_idx ON federation_outgoing_shares(peer_domain,state);
+         CREATE TABLE federation_incoming_shares(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 8 AND 64),
+           recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           provider_id TEXT NOT NULL CHECK(length(provider_id) BETWEEN 1 AND 64),
+           peer_domain TEXT NOT NULL REFERENCES federation_peers(domain) ON DELETE CASCADE,
+           owner_address TEXT NOT NULL CHECK(length(owner_address) BETWEEN 3 AND 255),
+           sender_address TEXT NOT NULL CHECK(length(sender_address) BETWEEN 3 AND 255),
+           name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 255),
+           resource_type TEXT NOT NULL CHECK(resource_type IN ('file','folder')),
+           remote_uri TEXT NOT NULL CHECK(length(remote_uri) BETWEEN 1 AND 512),
+           permissions TEXT NOT NULL CHECK(permissions IN ('read','write')),
+           secret_cipher BLOB NOT NULL,
+           secret_nonce BLOB NOT NULL,
+           state TEXT NOT NULL CHECK(state IN ('pending','accepted','declined')),
+           created INTEGER NOT NULL,
+           updated INTEGER NOT NULL,
+           UNIQUE(peer_domain,provider_id)
+         );
+         CREATE INDEX federation_incoming_recipient_idx ON federation_incoming_shares(recipient_id,state,created DESC);
+         CREATE TABLE federation_invites(
+           id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 8 AND 64),
+           token_hash BLOB NOT NULL UNIQUE,
+           creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           peer_domain TEXT NOT NULL REFERENCES federation_peers(domain) ON DELETE CASCADE,
+           state TEXT NOT NULL CHECK(state IN ('open','accepted','revoked')),
+           created INTEGER NOT NULL,
+           expires INTEGER NOT NULL,
+           accepted INTEGER NOT NULL DEFAULT 0,
+           accepted_user TEXT,
+           accepted_provider TEXT
+         );
+         CREATE INDEX federation_invites_creator_idx ON federation_invites(creator_id,state,created DESC);
+         INSERT OR IGNORE INTO feature_flags(name,enabled) VALUES('federation',0);"
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(62,?)",params![now])?;
+    tx.commit()?;Ok(())
+}
+
 fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
     let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'", [], |r| r.get(0))?;
     if exists == 0 { return Ok(()); }
@@ -417,6 +1218,24 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             50 => migrate_50_to_51(conn)?,
             51 => migrate_51_to_52(conn)?,
             52 => migrate_52_to_53(conn)?,
+            53 => migrate_53_to_54(conn)?,
+            54 => migrate_54_to_55(conn)?,
+            55 => migrate_55_to_56(conn)?,
+            56 => migrate_56_to_57(conn)?,
+            57 => migrate_57_to_58(conn)?,
+            58 => migrate_58_to_59(conn)?,
+            59 => migrate_59_to_60(conn)?,
+            60 => migrate_60_to_61(conn)?,
+            61 => migrate_61_to_62(conn)?,
+            62 => migrate_62_to_63(conn)?,
+            63 => migrate_63_to_64(conn)?,
+            64 => migrate_64_to_65(conn)?,
+            65 => migrate_65_to_66(conn)?,
+            66 => migrate_66_to_67(conn)?,
+            67 => migrate_67_to_68(conn)?,
+            68 => migrate_68_to_69(conn)?,
+            69 => migrate_69_to_70(conn)?,
+            70 => migrate_70_to_71(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }
@@ -743,9 +1562,225 @@ mod tests {
         conn.execute("INSERT INTO backup_run_progress(run_id,phase,files_done,files_total,bytes_done,bytes_total,started,updated) VALUES('progress-run','uploading',2,4,10,20,1,2)",[]).unwrap();
         let row:(String,i64,i64)=conn.query_row("SELECT phase,files_done,bytes_done FROM backup_run_progress WHERE run_id='progress-run'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(row,("uploading".to_owned(),2,10));
         ensure_backup_progress_catalog(&conn).expect("idempotent progress catalog");
-        require_current_schema(&conn).expect_err("schema52 is intentionally one migration behind current schema53");
+        require_current_schema(&conn).expect_err("schema52 is intentionally behind the current schema");
         let mut conn=conn;apply_schema_migrations(&mut conn).expect("migrate current");require_current_schema(&conn).expect("schema current");
-        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),53);
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);
+    }
+
+    fn schema53_connection() -> Connection {
+        let mut conn=schema52_connection();migrate_52_to_53(&mut conn).expect("schema53");conn
+    }
+
+    #[test]
+    fn schema53_to_54_adds_upload_part_job_and_search_indexes() {
+        let mut conn=schema53_connection();
+        conn.execute("INSERT INTO worker_jobs(id,worker,state,payload,created,updated,result) VALUES('legacy-media','media','succeeded','{\"v\":1}',1,2,'{\"state\":\"succeeded\"}')",[]).unwrap();
+        migrate_53_to_54(&mut conn).expect("migrate 54");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),54);
+        for table in ["upload_parts","core_jobs","catalog_terms"] { let rows:i64=conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|r|r.get(0)).unwrap(); assert_eq!(rows,1,"missing {table}"); }
+        for name in ["upload_id","part_index","size","durable_at"] { assert!(column_names(&conn,"upload_parts").contains(&name.to_owned()),"missing upload_parts.{name}"); }
+        for name in ["id","kind","dedupe_key","submitter_id","payload","result","state","owner","lease_expires","lease_fence","attempts","max_attempts","retry_at","last_error","created","updated"] { assert!(column_names(&conn,"core_jobs").contains(&name.to_owned()),"missing core_jobs.{name}"); }
+        let imported:(String,String,String)=conn.query_row("SELECT kind,state,result FROM core_jobs WHERE id='legacy-media'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(imported.0,"media.derivative");assert_eq!(imported.1,"succeeded");assert!(imported.2.contains("succeeded"));
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+        assert_eq!(conn.query_row("SELECT count(*) FROM schema_migrations WHERE version=54",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        assert_eq!(conn.query_row("SELECT count(*) FROM schema_migrations WHERE version=55",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        assert_eq!(conn.query_row("SELECT count(*) FROM schema_migrations WHERE version=56",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        assert_eq!(conn.query_row("SELECT count(*) FROM schema_migrations WHERE version=57",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+
+    fn schema54_connection() -> Connection {
+        let mut conn=schema53_connection();migrate_53_to_54(&mut conn).expect("schema54");conn
+    }
+
+    #[test]
+    fn schema54_to_55_adds_file_comments_and_mentions() {
+        let mut conn=schema54_connection();migrate_54_to_55(&mut conn).expect("migrate 55");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),55);
+        for table in ["file_comments","comment_mentions"] { let rows:i64=conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|r|r.get(0)).unwrap();assert_eq!(rows,1,"missing {table}"); }
+        for(id,name)in[("comment-author","comment_author"),("comment-recipient","comment_recipient")]{conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,?,'user','x',0,'active',1)",params![id,name]).unwrap();}
+        conn.execute("INSERT INTO file_comments(id,namespace,path,target_device,target_inode,author_id,author_name,body,created,updated) VALUES('c1','shared','report.pdf',1,2,'comment-author','comment_author','hello',1,1)",[]).unwrap();
+        conn.execute("INSERT INTO comment_mentions(comment_id,user_id,created) VALUES('c1','comment-recipient',1)",[]).unwrap();
+        let duplicate=conn.execute("INSERT INTO comment_mentions(comment_id,user_id,created) VALUES('c1','comment-recipient',2)",[]);assert!(duplicate.is_err(),"one mention per user and comment");
+        conn.execute("UPDATE file_comments SET body=NULL,deleted=1 WHERE id='c1'",[]).unwrap();
+        conn.execute("DELETE FROM users WHERE id IN ('comment-author','comment-recipient')",[]).unwrap();assert!(conn.query_row("SELECT author_id FROM file_comments WHERE id='c1'",[],|r|r.get::<_,Option<String>>(0)).unwrap().is_none());assert_eq!(conn.query_row("SELECT count(*) FROM comment_mentions WHERE comment_id='c1'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    fn schema55_connection()->Connection{let mut conn=schema54_connection();migrate_54_to_55(&mut conn).expect("schema55");conn}
+
+    #[test]
+    fn schema55_to_56_adds_oidc_state_and_identity_constraints(){
+        let mut conn=schema55_connection();migrate_55_to_56(&mut conn).expect("migrate 56");assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),56);
+        for table in ["oidc_login_states","oidc_identities"]{assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|r|r.get::<_,i64>(0)).unwrap(),1,"missing {table}")}
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('oidc-user','oidc_user','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO oidc_identities(issuer,subject,user_id,created) VALUES('https://issuer.example','subject-1','oidc-user',1)",[]).unwrap();assert!(conn.execute("INSERT INTO oidc_identities(issuer,subject,user_id,created) VALUES('https://issuer.example','subject-2','oidc-user',1)",[]).is_err(),"one identity per issuer and user");
+        assert!(conn.execute("INSERT INTO oidc_login_states(state_hash,nonce_hash,verifier_ciphertext,verifier_nonce,created,expires) VALUES(zeroblob(31),zeroblob(32),x'01',zeroblob(12),1,2)",[]).is_err(),"state hashes require 256 bits");
+        conn.execute("DELETE FROM users WHERE id='oidc-user'",[]).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM oidc_identities",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    fn schema56_connection()->Connection{let mut conn=schema55_connection();migrate_55_to_56(&mut conn).expect("schema56");conn}
+
+    #[test]
+    fn schema56_to_57_adds_scoped_sync_tokens_and_cascade(){
+        let mut conn=schema56_connection();migrate_56_to_57(&mut conn).expect("migrate 57");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),57);
+        let columns=column_names(&conn,"sync_tokens");for name in ["id","owner_id","secret_hash","name","scope","session_epoch","created","expires","last_used","revoked"]{assert!(columns.contains(&name.to_owned()),"missing sync_tokens.{name}");}
+        conn.execute("INSERT INTO sync_tokens(id,owner_id,secret_hash,name,session_epoch,created,expires) VALUES('01234567890123456789','user-1',zeroblob(32),'Laptop',0,1,2)",[]).unwrap();
+        assert!(conn.execute("INSERT INTO sync_tokens(id,owner_id,secret_hash,name,scope,session_epoch,created,expires) VALUES('11234567890123456789','user-1',randomblob(32),'Bad','shared',0,1,2)",[]).is_err(),"scope must remain home-only");
+        assert!(conn.execute("INSERT INTO sync_tokens(id,owner_id,secret_hash,name,session_epoch,created,expires) VALUES('21234567890123456789','user-1',zeroblob(31),'Bad hash',0,1,2)",[]).is_err(),"secret hashes require 256 bits");
+        conn.execute("DELETE FROM users WHERE id='user-1'",[]).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM sync_tokens",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    fn schema57_connection()->Connection{let mut conn=schema56_connection();migrate_56_to_57(&mut conn).expect("schema57");conn}
+
+    #[test]
+    fn schema57_to_58_adds_transactional_fts5_catalog(){
+        let mut conn=schema57_connection();migrate_57_to_58(&mut conn).expect("migrate 58");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),58);
+        for table in ["fulltext_documents","fulltext_fts"]{assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|r|r.get::<_,i64>(0)).unwrap(),1,"missing {table}")}
+        conn.execute("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated) VALUES('home:user-1','report.txt','.','report.txt','report.txt',0,12,1,1,1,1,'text/plain','',0,1)",[]).unwrap();
+        conn.execute("INSERT INTO fulltext_documents(namespace,path,name,size,modified_ns,ctime_ns,device,inode,mime,status,body,updated) VALUES('home:user-1','report.txt','report.txt',12,1,1,1,1,'text/plain','ready','transactional search needle',1)",[]).unwrap();
+        let found:i64=conn.query_row("SELECT count(*) FROM fulltext_fts WHERE fulltext_fts MATCH 'needle'",[],|r|r.get(0)).unwrap();assert_eq!(found,1,"FTS5 trigger must publish ready content");
+        conn.execute("UPDATE fulltext_documents SET status='failed',body='',error_code='test' WHERE namespace='home:user-1' AND path='report.txt'",[]).unwrap();
+        let removed:i64=conn.query_row("SELECT count(*) FROM fulltext_fts WHERE fulltext_fts MATCH 'needle'",[],|r|r.get(0)).unwrap();assert_eq!(removed,0,"non-ready content must not remain searchable");
+        conn.execute("DELETE FROM file_catalog WHERE namespace='home:user-1' AND path='report.txt'",[]).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM fulltext_documents",[],|r|r.get::<_,i64>(0)).unwrap(),0,"catalog deletion must cascade");
+        conn.execute("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated) VALUES('home:user-1','private.txt','.','private.txt','private.txt',0,6,1,1,1,2,'text/plain','',0,1)",[]).unwrap();conn.execute("INSERT INTO fulltext_documents(namespace,path,name,size,modified_ns,ctime_ns,device,inode,mime,status,body,updated) VALUES('home:user-1','private.txt','private.txt',6,1,1,1,2,'text/plain','ready','private needle',1)",[]).unwrap();conn.execute("DELETE FROM users WHERE id='user-1'",[]).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM fulltext_documents",[],|r|r.get::<_,i64>(0)).unwrap(),0,"account purge must erase extracted text");
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    fn schema58_connection()->Connection{let mut conn=schema57_connection();migrate_57_to_58(&mut conn).expect("schema58");conn}
+
+    #[test]
+    fn schema58_to_59_adds_stable_ldap_identity_constraints(){
+        let mut conn=schema58_connection();migrate_58_to_59(&mut conn).expect("migrate 59");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),59);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='ldap_identities'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('ldap-u1','ldap_one','user','x',0,'active',1),('ldap-u2','ldap_two','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO ldap_identities(directory_id,subject,user_id,dn_snapshot,created) VALUES('corp','c3RhYmxlLTE','ldap-u1','uid=one,dc=example,dc=org',1)",[]).unwrap();
+        assert!(conn.execute("INSERT INTO ldap_identities(directory_id,subject,user_id,created) VALUES('corp','c3RhYmxlLTI','ldap-u1',1)",[]).is_err(),"one identity per directory and user");
+        assert!(conn.execute("INSERT INTO ldap_identities(directory_id,subject,user_id,created) VALUES('corp','c3RhYmxlLTE','ldap-u2',1)",[]).is_err(),"stable subject cannot bind two users");
+        conn.execute("DELETE FROM users WHERE id='ldap-u1'",[]).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM ldap_identities",[],|r|r.get::<_,i64>(0)).unwrap(),0,"user purge cascades directory identity");
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    #[test]
+    fn schema59_migration_failure_rolls_back_all_ddl(){
+        let mut conn=schema58_connection();conn.execute_batch("CREATE TABLE ldap_identities(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("ldap_identities"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),58);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='ldap_identities_user_idx'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    fn schema59_connection()->Connection{let mut conn=schema58_connection();migrate_58_to_59(&mut conn).expect("schema59");conn}
+
+    #[test]
+    fn schema59_to_60_adds_fail_closed_sync_device_enrollment(){
+        let mut conn=schema59_connection();migrate_59_to_60(&mut conn).expect("migrate 60");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),60);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sync_device_enrollments'",[],|row|row.get::<_,i64>(0)).unwrap(),1);
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('pair-u1','pair_one','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO sync_device_enrollments(id,secret_challenge,user_code_hash,device_name,ttl_days,state,created,expires) VALUES('01234567890123456789',zeroblob(32),randomblob(32),'Laptop',90,'pending',1,2)",[]).unwrap();
+        assert!(conn.execute("INSERT INTO sync_device_enrollments(id,secret_challenge,user_code_hash,device_name,ttl_days,state,owner_id,session_epoch,created,expires) VALUES('11234567890123456789',zeroblob(32),randomblob(32),'Bad',90,'delivered','pair-u1',0,1,2)",[]).is_err(),"delivered state requires encrypted token material");
+        assert!(conn.execute("INSERT INTO sync_device_enrollments(id,secret_challenge,user_code_hash,device_name,ttl_days,state,owner_id,session_epoch,created,expires) VALUES('31234567890123456789',zeroblob(32),randomblob(32),'Bad',90,'acknowledged','pair-u1',0,1,2)",[]).is_err(),"acknowledged state requires an issued token reference");
+        assert!(conn.execute("INSERT INTO sync_device_enrollments(id,secret_challenge,user_code_hash,device_name,ttl_days,state,created,expires) VALUES('21234567890123456789',zeroblob(31),randomblob(32),'Bad',90,'pending',1,2)",[]).is_err(),"client challenge must be 256 bits");
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    #[test]
+    fn schema60_migration_failure_rolls_back_all_ddl(){
+        let mut conn=schema59_connection();conn.execute_batch("CREATE TABLE sync_device_enrollments(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("sync_device_enrollments"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),59);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='sync_device_enrollments_expiry_idx'",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    fn schema60_connection()->Connection{let mut conn=schema59_connection();migrate_59_to_60(&mut conn).expect("schema60");conn}
+
+    #[test]
+    fn schema60_to_61_adds_personal_calendar_and_contacts_catalog(){
+        let mut conn=schema60_connection();migrate_60_to_61(&mut conn).expect("migrate 61");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),61);
+        for table in ["pim_collections","pim_objects","pim_changes"]{assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|row|row.get::<_,i64>(0)).unwrap(),1,"missing {table}");}
+        assert_eq!(conn.query_row("SELECT enabled FROM feature_flags WHERE name='pim'",[],|row|row.get::<_,i64>(0)).unwrap(),0,"new protocol must be opt-in at migration time");
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('pim-user','pim_user','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO pim_collections(id,owner_id,kind,slug,display_name,created,updated) VALUES('01234567890123456789','pim-user','calendar','personal','Personal',1,1)",[]).unwrap();
+        conn.execute("INSERT INTO pim_objects(id,collection_id,href,uid,component_type,content_type,payload,etag,revision,created,updated) VALUES('11234567890123456789','01234567890123456789','event.ics','uid-1','VEVENT','text/calendar','BEGIN:VCALENDAR','\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"',1,1,1)",[]).unwrap();
+        assert!(conn.execute("INSERT INTO pim_objects(id,collection_id,href,uid,component_type,content_type,payload,etag,revision,created,updated) VALUES('21234567890123456789','01234567890123456789','other.ics','uid-1','VEVENT','text/calendar','x','\"1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"',2,1,1)",[]).is_err(),"active UID must be unique per collection");
+        conn.execute("UPDATE pim_objects SET deleted=1 WHERE id='11234567890123456789'",[]).unwrap();
+        conn.execute("INSERT INTO pim_objects(id,collection_id,href,uid,component_type,content_type,payload,etag,revision,created,updated) VALUES('21234567890123456789','01234567890123456789','other.ics','uid-1','VEVENT','text/calendar','x','\"1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"',2,1,1)",[]).unwrap();
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    #[test]
+    fn schema61_migration_failure_rolls_back_all_pim_ddl(){
+        let mut conn=schema60_connection();conn.execute_batch("CREATE TABLE pim_objects(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("pim_objects"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),60);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pim_collections'",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(conn.query_row("SELECT count(*) FROM feature_flags WHERE name='pim'",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    fn schema61_connection()->Connection{let mut conn=schema60_connection();migrate_60_to_61(&mut conn).expect("schema61");conn}
+
+    #[test]
+    fn schema61_to_62_adds_federation_catalog_disabled_by_default(){
+        let mut conn=schema61_connection();migrate_61_to_62(&mut conn).expect("migrate 62");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),62);
+        for table in ["federation_peers","federation_outgoing_shares","federation_incoming_shares","federation_invites"]{
+            assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",params![table],|row|row.get::<_,i64>(0)).unwrap(),1,"missing {table}");
+        }
+        // Server-to-server sharing must never switch itself on during an upgrade.
+        assert_eq!(conn.query_row("SELECT enabled FROM feature_flags WHERE name='federation'",[],|row|row.get::<_,i64>(0)).unwrap(),0,"federation must be opt-in at migration time");
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('fed-user','fed_user','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO federation_peers(domain,end_point,created) VALUES('peer.example','https://peer.example/ocm',1)",[]).unwrap();
+        // A share must reference a registered peer: the allowlist is enforced in the schema too.
+        assert!(conn.execute("INSERT INTO federation_outgoing_shares(id,owner_id,scope,path,name,resource_type,share_with,peer_domain,permissions,secret_verifier,state,created,updated) VALUES('out12345','fed-user','home','a/b.txt','b.txt','file','bob@other.example','other.example','read','v','sent',1,1)",[]).is_err(),"unregistered peer must be refused");
+        conn.execute("INSERT INTO federation_outgoing_shares(id,owner_id,scope,path,name,resource_type,share_with,peer_domain,permissions,secret_verifier,state,created,updated) VALUES('out12345','fed-user','home','a/b.txt','b.txt','file','bob@peer.example','peer.example','read','v','sent',1,1)",[]).unwrap();
+        conn.execute("INSERT INTO federation_incoming_shares(id,recipient_id,provider_id,peer_domain,owner_address,sender_address,name,resource_type,remote_uri,permissions,secret_cipher,secret_nonce,state,created,updated) VALUES('in123456','fed-user','p-1','peer.example','a@peer.example','a@peer.example','doc.txt','file','https://peer.example/dav/','read',x'00',x'01','pending',1,1)",[]).unwrap();
+        // The same remote share must not be able to land twice.
+        assert!(conn.execute("INSERT INTO federation_incoming_shares(id,recipient_id,provider_id,peer_domain,owner_address,sender_address,name,resource_type,remote_uri,permissions,secret_cipher,secret_nonce,state,created,updated) VALUES('in999999','fed-user','p-1','peer.example','a@peer.example','a@peer.example','doc.txt','file','https://peer.example/dav/','read',x'00',x'01','pending',1,1)",[]).is_err(),"duplicate provider id per peer must be refused");
+        // Removing a peer must not leave shares pointing at an unknown origin.
+        conn.execute("DELETE FROM federation_peers WHERE domain='peer.example'",[]).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM federation_outgoing_shares",[],|r|r.get::<_,i64>(0)).unwrap(),0,"peer removal must cascade");
+        assert_eq!(conn.query_row("SELECT count(*) FROM federation_incoming_shares",[],|r|r.get::<_,i64>(0)).unwrap(),0,"peer removal must cascade");
+        apply_schema_migrations(&mut conn).expect("idempotent current");require_current_schema(&conn).expect("current schema");
+    }
+
+    #[test]
+    fn schema62_migration_failure_rolls_back_all_federation_ddl(){
+        let mut conn=schema61_connection();conn.execute_batch("CREATE TABLE federation_invites(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");
+        assert!(error.to_string().contains("federation_invites"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|row|row.get::<_,i64>(0)).unwrap(),61);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='federation_peers'",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(conn.query_row("SELECT count(*) FROM feature_flags WHERE name='federation'",[],|row|row.get::<_,i64>(0)).unwrap(),0);
+    }
+
+    #[test]
+    fn schema58_migration_failure_rolls_back_fts_ddl(){
+        let mut conn=schema57_connection();conn.execute_batch("CREATE TABLE fulltext_fts(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("fulltext_fts"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),57);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='fulltext_documents'",[],|r|r.get::<_,i64>(0)).unwrap(),0,"schema58 table must roll back");
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='fulltext_documents_ai'",[],|r|r.get::<_,i64>(0)).unwrap(),0,"schema58 triggers must roll back");
+    }
+
+    #[test]
+    fn schema57_migration_failure_rolls_back_all_ddl(){
+        let mut conn=schema56_connection();conn.execute_batch("CREATE TABLE sync_tokens(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("sync_tokens"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),56);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='sync_tokens_expiry_idx'",[],|r|r.get::<_,i64>(0)).unwrap(),0,"schema57 DDL must roll back");
+    }
+
+    #[test]
+    fn schema56_migration_failure_rolls_back_all_ddl(){
+        let mut conn=schema55_connection();conn.execute_batch("CREATE TABLE oidc_identities(conflict TEXT);").expect("conflicting table");
+        let error=apply_schema_migrations(&mut conn).expect_err("migration must fail closed");assert!(error.to_string().contains("oidc_identities"),"unexpected migration error: {error:#}");
+        assert_eq!(conn.query_row("SELECT max(version) FROM schema_migrations",[],|r|r.get::<_,i64>(0)).unwrap(),55);
+        assert_eq!(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='oidc_login_states'",[],|r|r.get::<_,i64>(0)).unwrap(),0,"earlier schema56 DDL must roll back");
     }
 
     #[test]

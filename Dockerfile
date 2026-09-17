@@ -1,7 +1,9 @@
 FROM rust:1.88-alpine3.22@sha256:9dfaae478ecd298b6b5a039e1f2cc4fc040fc818a2de9aa78fa714dea036574d AS build
 RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf
 WORKDIR /src
-ARG SHNAS_CARGO_PROFILE=release
+# Production defaults to the tunable optimized profile; builders can
+# still pass --build-arg SHNAS_CARGO_PROFILE=release for an immediate rollback/A-B baseline.
+ARG SHNAS_CARGO_PROFILE=release-optimized
 COPY rust/Cargo.toml rust/Cargo.lock* ./
 RUN mkdir src \
  && printf 'fn main() {}\n' > src/main.rs \
@@ -13,8 +15,18 @@ RUN touch src/main.rs \
  && cp "/src/target/$SHNAS_CARGO_PROFILE/shnas" /src/shnas-bin
 
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+# The pinned 3.22 base still ships openssl 3.5.7-r0, which carries CVE-2026-14456.
+# Upgrade only the affected packages so the pinned digest stays the provenance
+# anchor while the release still clears the HIGH/CRITICAL CVE gate.
+# rclone is not optional tooling: backup.rs resolves off-device targets through it and
+# fails the whole schedule with backup-rclone-unavailable when the binary is missing.
+# It shipped in Dockerfile.maintenance-rclone before and was dropped from this image,
+# which silently broke every rclone:// backup schedule. The package installs to
+# /usr/bin/rclone, matching the NAS_RCLONE_BIN default, so no configuration is implied.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg libheif-tools docker-cli docker-cli-compose libgcc libcrypto3
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools docker-cli docker-cli-compose libgcc libcrypto3 rclone \
+ && apk upgrade --no-cache libcrypto3 libssl3 \
+ && apk list --installed libcrypto3 libssl3
 WORKDIR /app
 COPY --from=build /src/shnas-bin /usr/local/bin/shnas
 COPY web /app/web

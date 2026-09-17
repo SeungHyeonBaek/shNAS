@@ -27,6 +27,7 @@ CORE_CONTAINERS = [
     "shnas-archive-dedup-worker",
     "shnas-maintenance-controller",
     "shnas-media-worker",
+    "shnas-catalog-worker",
     "shnas-docrender",
     "shnas-pdf-engine",
     "shnas-office",

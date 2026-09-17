@@ -1,9 +1,8 @@
-use crate::{auth, config::Config, db, perf};
+use crate::{auth, buffer_pool, config::Config, db, perf};
 use anyhow::{bail, Result};
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::RefCell,
     fs::{File, OpenOptions},
     io::Read,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -11,7 +10,6 @@ use std::{
 };
 
 const HASH_BUFFER_BYTES:usize=1024*1024;
-thread_local!{static HASH_BUFFER:RefCell<Vec<u8>>=RefCell::new(vec![0u8;HASH_BUFFER_BYTES]);}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContentIdentity {
@@ -109,7 +107,7 @@ pub fn get_or_hash(config: &Config, namespace: &str, path_key: &str, path: &Path
         return Ok(ContentIdentity { size: before.size, sha256: digest, cache_hit: true });
     }
     let mut hash = Sha256::new();
-    let total=HASH_BUFFER.with(|cell|->Result<u64>{let mut buffer=cell.borrow_mut();let mut total=0u64;loop{let read=file.read(&mut buffer)?;if read==0{break};total=total.checked_add(read as u64).ok_or_else(||anyhow::anyhow!("file-too-large"))?;hash.update(&buffer[..read]);}Ok(total)})?;
+    let total=buffer_pool::with_zeroed(HASH_BUFFER_BYTES,|buffer|->Result<u64>{let mut total=0u64;loop{let read=file.read(buffer)?;if read==0{break};total=total.checked_add(read as u64).ok_or_else(||anyhow::anyhow!("file-too-large"))?;hash.update(&buffer[..read]);}Ok(total)})?;
     let after = file_identity(&file)?;
     if before != after || total != before.size { bail!("file-changed-during-hash"); }
     let digest = hex::encode(hash.finalize());
