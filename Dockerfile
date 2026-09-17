@@ -1,5 +1,5 @@
 FROM rust:1.88-alpine3.22@sha256:9dfaae478ecd298b6b5a039e1f2cc4fc040fc818a2de9aa78fa714dea036574d AS build
-RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf
+RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf python3
 WORKDIR /src
 # Production defaults to the tunable optimized profile; builders can
 # still pass --build-arg SHNAS_CARGO_PROFILE=release for an immediate rollback/A-B baseline.
@@ -16,6 +16,10 @@ RUN touch src/main.rs \
  && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \
  && cp "/src/target/$SHNAS_CARGO_PROFILE/shnas" /src/shnas-bin
 
+COPY scripts/precompress_assets.py /src/precompress_assets.py
+COPY web /public
+RUN python3 /src/precompress_assets.py /public --manifest /src/public-assets.json
+
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 # The pinned 3.22 base still ships openssl 3.5.7-r0, which carries CVE-2026-14456.
 # Upgrade only the affected packages so the pinned digest stays the provenance
@@ -31,7 +35,8 @@ RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
  && apk list --installed libcrypto3 libssl3
 WORKDIR /app
 COPY --from=build /src/shnas-bin /usr/local/bin/shnas
-COPY web /app/web
+COPY --from=build /public /app/web
+COPY --from=build /src/public-assets.json /app/public-assets.json
 RUN find /app/web -type d -exec chmod 0755 {} + && find /app/web -type f -exec chmod 0644 {} +
 COPY compose.yaml /app/compose.yaml
 RUN mkdir /data /run/shnas-maintenance && chown nas:nas /data && chmod 0700 /run/shnas-maintenance

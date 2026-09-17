@@ -30,6 +30,9 @@ jobs:
         run: cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
       - name: Build the exact locked dependency graph
         run: cargo build --manifest-path rust/Cargo.toml --locked
+      - name: Build and verify public compression artifacts
+        run: |
+          python3 scripts/precompress_assets.py web --manifest public-assets.json
       - name: Run HTTP behavior against a disposable server
         run: python3 scripts/r203_http_regression.py --binary rust/target/debug/shnas --web web
       - name: Parse web assets and run UI contract checks

@@ -144,7 +144,7 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r203-hardening","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r204-performance","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
@@ -256,7 +256,7 @@ async fn files_list(State(state):State<AppState>,headers:HeaderMap,Query(query):
     let result=tokio::task::spawn_blocking(move||files::list_directory(&config,&user,&scope,&path,&cursor,limit,&sort,ascending,paged)).await;
     match result{
         Ok(Ok(value))=>auth::v2_ok(value),
-        Ok(Err(error))=>{let code=error.to_string();let status=if code.contains("cursor")||code.contains("path")||code.contains("sort")||code.contains("pagination-required"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)},
+        Ok(Err(error))=>{let code=error.to_string();let status=if code=="catalog-busy"{StatusCode::SERVICE_UNAVAILABLE}else if code.contains("cursor")||code.contains("path")||code.contains("sort")||code.contains("pagination-required"){StatusCode::BAD_REQUEST}else if code.contains("forbidden")||code.contains("scope"){StatusCode::FORBIDDEN}else{StatusCode::NOT_FOUND};auth::v2_error(&code,status)},
         Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -389,7 +389,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r203-hardening","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r204-performance","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -1092,18 +1092,34 @@ async fn pim_object_delete(State(state):State<AppState>,headers:HeaderMap,AxumPa
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/pim/objects/item"){Ok(user)=>user,Err(response)=>return response};let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||pimdav::api_delete_object(&config,&user,&id)).await{Ok(Ok(value))=>auth::v2_ok(value),Ok(Err(error))=>api_error(error),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
 }
 
-async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>,Query(query):Query<HashMap<String,String>>)->Response{
-    let service_worker=path=="sw.js";
-    let versioned=query.get("v").is_some_and(|value|!value.is_empty());
-    let mut response=serve_static(&state.config.static_root.join(path),false).await;
-    if service_worker&&response.status().is_success(){
+async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<String>,Query(query):Query<HashMap<String,String>>,headers:HeaderMap,method:Method)->Response{
+    if path.is_empty()||path.starts_with('/')||path.split('/').any(|part|part.is_empty()||part.starts_with('.')||part.contains('\\')||part.contains('\0')){
+        return StatusCode::NOT_FOUND.into_response()
+    }
+    let Ok(root)=tokio_fs::canonicalize(&state.config.static_root).await else{return StatusCode::NOT_FOUND.into_response()};
+    let Ok(target)=tokio_fs::canonicalize(root.join(&path)).await else{return StatusCode::NOT_FOUND.into_response()};
+    if !target.starts_with(&root){return StatusCode::NOT_FOUND.into_response()}
+    for suffix in ["gz","br"]{
+        if let Ok(sidecar)=tokio_fs::canonicalize(root.join(format!("{path}.{suffix}"))).await{
+            if !sidecar.starts_with(&root){return StatusCode::NOT_FOUND.into_response()}
+        }
+    }
+    let encoded=path.split('/').map(|p|percent_encoding::utf8_percent_encode(p,percent_encoding::NON_ALPHANUMERIC).to_string()).collect::<Vec<_>>().join("/");
+    let Ok(mut request)=axum::http::Request::builder().method(method).uri(format!("/{encoded}")).body(Body::empty())else{return StatusCode::BAD_REQUEST.into_response()};
+    *request.headers_mut()=headers;
+    let mut service=tower_http::services::ServeDir::new(&root).append_index_html_on_directories(false).precompressed_gzip().precompressed_br().with_buf_chunk_size(128*1024);
+    let mut response=match service.try_call(request).await{Ok(response)=>response.map(Body::new),Err(_)=>return StatusCode::NOT_FOUND.into_response()};
+    auth::apply_common_headers(response.headers_mut());
+    response.headers_mut().insert("vary",HeaderValue::from_static("Accept-Encoding"));
+    if path=="sw.js"&&(response.status().is_success()||response.status()==StatusCode::NOT_MODIFIED){
         response.headers_mut().insert("service-worker-allowed",HeaderValue::from_static("/"));
         response.headers_mut().insert("cache-control",HeaderValue::from_static("no-cache"));
-    }else if versioned&&response.status().is_success(){
+    }else if (response.status().is_success()||response.status()==StatusCode::NOT_MODIFIED)&&query.get("v").is_some_and(|v|!v.is_empty()){
         response.headers_mut().insert("cache-control",HeaderValue::from_static("public, max-age=31536000, immutable"));
-    }
+    }else{response.headers_mut().insert("cache-control",HeaderValue::from_static("public, max-age=3600"));}
     response
 }
+
 fn spawn_maintenance_reconciler(config:Arc<Config>){
     tokio::spawn(async move{
         let mut interval=time::interval(Duration::from_secs(60));
@@ -1407,4 +1423,35 @@ mod tests{
         assert_eq!(body.as_ref(),expected.as_slice());
     }
 
+}
+
+#[cfg(test)]
+mod static_performance_tests {
+    use super::*;
+    use std::io::Write;
+    fn fixture()->(tempfile::TempDir,AppState){let tmp=tempfile::tempdir().unwrap();let mut config=Config::test(tmp.path());config.static_root=tmp.path().join("web");fs::create_dir(&config.static_root).unwrap();let state=AppState{config:Arc::new(config)};(tmp,state)}
+    #[tokio::test]
+    async fn public_asset_gzip_negotiates_and_preserves_bytes_and_security(){
+        let (_tmp,state)=fixture();let plain=b"const message='public static fixture';".repeat(500);
+        fs::write(state.config.static_root.join("app.js"),&plain).unwrap();
+        let mut encoder=flate2::write::GzEncoder::new(Vec::new(),flate2::Compression::best());encoder.write_all(&plain).unwrap();fs::write(state.config.static_root.join("app.js.gz"),encoder.finish().unwrap()).unwrap();
+        for accepted in ["gzip","gzip;q=0"]{
+            let mut headers=HeaderMap::new();headers.insert("accept-encoding",HeaderValue::from_str(accepted).unwrap());
+            let response=static_asset(State(state.clone()),AxumPath("app.js".into()),Query(HashMap::from([("v".into(),"fixture".into())])),headers,Method::GET).await;
+            assert_eq!(response.status(),StatusCode::OK);assert_eq!(response.headers()["vary"],"Accept-Encoding");assert_eq!(response.headers()["x-content-type-options"],"nosniff");
+            let compressed=response.headers().get("content-encoding").is_some();let raw=axum::body::to_bytes(response.into_body(),1024*1024).await.unwrap();
+            if accepted=="gzip"{assert!(compressed);let mut decoder=flate2::read::GzDecoder::new(raw.as_ref());let mut decoded=Vec::new();std::io::Read::read_to_end(&mut decoder,&mut decoded).unwrap();assert_eq!(decoded,plain);}else{assert!(!compressed);assert_eq!(raw.as_ref(),plain.as_slice());}
+        }
+    }
+    #[tokio::test]
+    async fn static_head_worker_revalidation_and_escape_guards(){
+        let (tmp,state)=fixture();fs::write(state.config.static_root.join("sw.js"),b"self.addEventListener('fetch',()=>{});").unwrap();
+        let response=static_asset(State(state.clone()),AxumPath("sw.js".into()),Query(HashMap::new()),HeaderMap::new(),Method::HEAD).await;
+        assert_eq!(response.status(),StatusCode::OK);assert_eq!(response.headers()["cache-control"],"no-cache");assert_eq!(response.headers()["service-worker-allowed"],"/");
+        let modified=response.headers()["last-modified"].clone();assert!(axum::body::to_bytes(response.into_body(),1024).await.unwrap().is_empty());
+        let mut headers=HeaderMap::new();headers.insert("if-modified-since",modified);
+        let response=static_asset(State(state.clone()),AxumPath("sw.js".into()),Query(HashMap::new()),headers,Method::GET).await;assert_eq!(response.status(),StatusCode::NOT_MODIFIED);
+        fs::write(tmp.path().join("outside"),b"not public").unwrap();std::os::unix::fs::symlink(tmp.path().join("outside"),state.config.static_root.join("escape.js")).unwrap();
+        for path in ["../outside","/etc/passwd",".env","escape.js"]{let response=static_asset(State(state.clone()),AxumPath(path.into()),Query(HashMap::new()),HeaderMap::new(),Method::GET).await;assert_eq!(response.status(),StatusCode::NOT_FOUND,"{path}");}
+    }
 }

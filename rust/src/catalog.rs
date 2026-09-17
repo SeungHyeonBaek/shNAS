@@ -2,6 +2,11 @@ use crate::{auth, config::Config, content_identity, db, files, fulltext, jobs, p
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
+use serde::{Serialize,Deserialize};
+use base64::{Engine,engine::general_purpose::URL_SAFE_NO_PAD};
+use subtle::ConstantTimeEq;
+use std::{hash::{Hash,Hasher},sync::Mutex};
+use once_cell::sync::Lazy;
 use std::{
     fs::{self, File},
     io::Read,
@@ -82,7 +87,7 @@ fn terms(row:&Entry)->Vec<String>{
 }
 
 fn upsert(tx: &rusqlite::Transaction<'_>, namespace: &str, row: &Entry, now: i64) -> Result<()> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
          ON CONFLICT(namespace,path) DO UPDATE SET
@@ -90,15 +95,15 @@ fn upsert(tx: &rusqlite::Transaction<'_>, namespace: &str, row: &Entry, now: i64
            size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,
            device=excluded.device,inode=excluded.inode,mime=excluded.mime,
            search_text=CASE WHEN excluded.search_text<>'' THEN excluded.search_text ELSE file_catalog.search_text END,
-           deleted=0,updated=excluded.updated",
+           deleted=0,updated=excluded.updated")?.execute(
         params![
             namespace, row.path, row.parent, row.name, row.name_fold, row.directory as i64,
             i64::try_from(row.size)?, row.modified_ns, row.ctime_ns,
             i64::try_from(row.device)?, i64::try_from(row.inode)?, row.mime, row.search_text, now,
         ],
     )?;
-    tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND path=?",params![namespace,row.path])?;
-    if !row.directory{for token in terms(row){tx.execute("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) VALUES(?,?,?)",params![namespace,token,row.path])?;}}
+    tx.prepare_cached("DELETE FROM catalog_terms WHERE namespace=? AND path=?")?.execute(params![namespace,row.path])?;
+    if !row.directory{for token in terms(row){tx.prepare_cached("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) VALUES(?,?,?)")?.execute(params![namespace,token,row.path])?;}}
     Ok(())
 }
 
@@ -110,7 +115,12 @@ fn scope_ttl() -> i64 {
     std::env::var("NAS_CATALOG_SCOPE_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(30).clamp(5, 3600)
 }
 
+static REFRESH_LOCKS:Lazy<[Mutex<()>;64]>=Lazy::new(||std::array::from_fn(|_|Mutex::new(())));
+
 pub fn refresh_directory(config: &Config, namespace: &str, root: &Path, directory: &Path) -> Result<i64> {
+    let mut hash=std::collections::hash_map::DefaultHasher::new();
+    config.db.hash(&mut hash);namespace.hash(&mut hash);directory.hash(&mut hash);
+    let _singleflight=REFRESH_LOCKS[(hash.finish()%64) as usize].lock().map_err(|_|anyhow::anyhow!("catalog-busy"))?;
     let meta = fs::symlink_metadata(directory)?;
     if meta.file_type().is_symlink() || !meta.is_dir() { bail!("not-directory"); }
     let key = files::rel(directory, root)?;
@@ -125,7 +135,19 @@ pub fn refresh_directory(config: &Config, namespace: &str, root: &Path, director
     if let Some((generation,last_scan,known_mtime)) = recorded {
         if known_mtime == mtime_ns && last_scan >= now-directory_ttl() { return Ok(generation); }
     }
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // The pre-lock observation is only a fast-read hint. Another process may
+    // publish a newer generation while BEGIN IMMEDIATE waits for its writer.
+    // Re-read inside the transaction so an older observation cannot roll back
+    // a cursor generation or overwrite freshly published directory counts.
+    let recorded = tx.query_row(
+        "SELECT generation,last_scan,mtime_ns FROM catalog_directories WHERE namespace=? AND path=?",
+        params![namespace,key],
+        |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)),
+    ).optional()?;
+    if let Some((generation,last_scan,known_mtime))=recorded {
+        if known_mtime==mtime_ns&&last_scan>=now-directory_ttl(){tx.commit()?;return Ok(generation)}
+    }
     let previous_generation = recorded.map(|(generation,_,_)|generation).unwrap_or(0);
     // The generation stamps list cursors, so bumping it invalidates every page
     // a client is currently walking. A TTL lapse alone is not a change in
@@ -150,17 +172,18 @@ pub fn refresh_directory(config: &Config, namespace: &str, root: &Path, director
         }
     }
     let mut present:std::collections::HashSet<String>=std::collections::HashSet::with_capacity(known.len());
-    let mut entries=0usize;
+    let mut entries=0usize;let mut folders=0usize;let mut changed=0usize;
     for child in fs::read_dir(directory)?{
         let child=child?;let name=child.file_name().to_string_lossy().into_owned();if name.starts_with('.'){continue}
         let ty=child.file_type()?;if ty.is_symlink(){continue}
         if !(ty.is_file()||ty.is_dir()){continue}
         let row=entry(&child.path(),root,false)?;
-        entries=entries.saturating_add(1);
+        entries=entries.saturating_add(1);if row.directory{folders+=1;}
         let identity=(i64::try_from(row.size).unwrap_or(-1),row.modified_ns,row.ctime_ns,i64::try_from(row.device).unwrap_or(-1),i64::try_from(row.inode).unwrap_or(-1),row.directory);
         let unchanged=known.get(&row.path).is_some_and(|current|*current==identity);
         present.insert(row.path.clone());
         if unchanged{continue}
+        changed+=1;
         upsert(&tx,namespace,&row,now)?;
     }
     // Only children that disappeared need tombstoning, so a steady-state
@@ -174,12 +197,12 @@ pub fn refresh_directory(config: &Config, namespace: &str, root: &Path, director
     }
     let appeared=present.iter().filter(|path|!known.contains_key(path.as_str())).count();
     let membership_changed=vanished>0||appeared>0;
-    let generation=if unchanged_mtime&&!membership_changed{previous_generation.max(1)}else{previous_generation.saturating_add(1)};
+    let generation=if unchanged_mtime&&!membership_changed&&changed==0{previous_generation.max(1)}else{previous_generation.saturating_add(1)};
     perf::catalog_directory_scan(entries);
     tx.execute(
-        "INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,updated) VALUES(?,?,?,?,?,?)
-         ON CONFLICT(namespace,path) DO UPDATE SET generation=excluded.generation,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,updated=excluded.updated",
-        params![namespace,key,generation,now,mtime_ns,now],
+        "INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,updated,item_count,folder_count) VALUES(?,?,?,?,?,?,?,?)
+         ON CONFLICT(namespace,path) DO UPDATE SET generation=excluded.generation,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,updated=excluded.updated,item_count=excluded.item_count,folder_count=excluded.folder_count",
+        params![namespace,key,generation,now,mtime_ns,now,i64::try_from(entries)?,i64::try_from(folders)?],
     )?;
     tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,'catalog.directory-refreshed',?,'{}',?)", params![namespace,key,now])?;
     perf::core_event();
@@ -234,41 +257,90 @@ pub fn duplicate_candidates(config: &Config, namespace: &str, root: &Path, minim
     Ok((out, usize::try_from(scanned.max(0)).unwrap_or(usize::MAX)))
 }
 
-pub fn list_page(config: &Config, namespace: &str, root: &Path, directory: &Path, cursor: &str, limit: usize, sort: &str, ascending: bool) -> Result<Value> {
-    let generation = refresh_directory(config, namespace, root, directory)?;
-    let offset = if cursor.is_empty() { 0usize } else {
-        let mut parts = cursor.split('.');
-        if parts.next()!=Some("c1") { bail!("invalid-list-cursor"); }
-        let cursor_generation = parts.next().context("invalid-list-cursor")?.parse::<i64>().context("invalid-list-cursor")?;
-        let offset = parts.next().context("invalid-list-cursor")?.parse::<usize>().context("invalid-list-cursor")?;
-        if parts.next().is_some() || cursor_generation!=generation { bail!("invalid-list-cursor"); }
-        offset
-    };
-    let key = files::rel(directory, root)?;
-    let order = match sort {
-        "modified" => "modified_ns",
-        "size" => "size",
-        "kind" => "mime",
-        "name"|"" => "name_fold",
-        _ => bail!("invalid-list-sort"),
-    };
-    let direction = if ascending { "ASC" } else { "DESC" };
-    let sql = format!("SELECT path,name,directory,size,modified_ns,mime FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0 ORDER BY directory DESC,{order} {direction},name_fold {direction},path {direction} LIMIT ? OFFSET ?");
-    let conn = db::open_readonly(&config.db)?;
-    let total: i64 = conn.query_row("SELECT count(*) FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0",params![namespace,key],|r|r.get(0))?;
-    let folders: i64 = conn.query_row("SELECT count(*) FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0 AND directory=1",params![namespace,key],|r|r.get(0))?;
-    let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map(params![namespace,key,i64::try_from(limit)?,i64::try_from(offset)?], |r| {
-        let modified_ns:i64=r.get(4)?;
-        Ok(json!({
-            "path":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"directory":r.get::<_,i64>(2)?!=0,
-            "size":r.get::<_,i64>(3)?,"modified":modified_ns/1_000_000_000,"revision":modified_ns.to_string(),
-            "type":r.get::<_,String>(5)?,"entries":Value::Null
-        }))
-    })?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let end = offset.saturating_add(rows.len());
-    let next = if end < usize::try_from(total.max(0)).unwrap_or(usize::MAX) { format!("c1.{generation}.{end}") } else { String::new() };
-    Ok(json!({"path":key,"items":rows,"next_cursor":next,"total":total.max(0),"folders":folders.max(0),"catalog_generation":generation}))
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SeekCursor {
+    generation:i64, namespace:String, parent:String, sort:String, ascending:bool,
+    offset:usize, directory:i64, key:Value, name_fold:String, path:String,
+}
+fn seal_cursor(config:&Config,cursor:&SeekCursor)->Result<String>{
+    let payload=URL_SAFE_NO_PAD.encode(serde_json::to_vec(cursor)?);
+    let mac=crate::security::hmac_sha256(&config.secret,format!("shnas/list-cursor/v2\0{payload}").as_bytes());
+    Ok(format!("c2.{payload}.{}",URL_SAFE_NO_PAD.encode(mac)))
+}
+fn open_cursor(config:&Config,raw:&str)->Result<SeekCursor>{
+    if raw.len()>8192{bail!("invalid-list-cursor")}
+    let parts=raw.split('.').collect::<Vec<_>>();
+    if parts.len()!=3||parts[0]!="c2"{bail!("invalid-list-cursor")}
+    let mac=crate::security::hmac_sha256(&config.secret,format!("shnas/list-cursor/v2\0{}",parts[1]).as_bytes());
+    let supplied=URL_SAFE_NO_PAD.decode(parts[2]).map_err(|_|anyhow::anyhow!("invalid-list-cursor"))?;
+    if !bool::from(mac.as_slice().ct_eq(supplied.as_slice())){bail!("invalid-list-cursor")}
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).map_err(|_|anyhow::anyhow!("invalid-list-cursor"))?)
+        .map_err(|_|anyhow::anyhow!("invalid-list-cursor"))
+}
+
+pub fn list_page(config:&Config,namespace:&str,root:&Path,directory:&Path,cursor:&str,limit:usize,sort:&str,ascending:bool)->Result<Value>{
+    let sort=if sort.is_empty(){"name"}else{sort};
+    let order=match sort{"name"=>"name_fold","modified"=>"modified_ns","size"=>"size","kind"=>"mime",_=>bail!("invalid-list-sort")};
+    let key=files::rel(directory,root)?;let limit=limit.clamp(1,500);
+    let seek=if cursor.starts_with("c2."){Some(open_cursor(config,cursor)?)}else{None};
+    for _ in 0..3 {
+        let generation=refresh_directory(config,namespace,root,directory)?;
+        let mut conn=db::open_readonly(&config.db)?;let tx=conn.transaction()?;
+        let counts=tx.query_row("SELECT generation,last_scan,item_count,folder_count FROM catalog_directories WHERE namespace=? AND path=?",params![namespace,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?)))?;
+        // A background reconcile may have invalidated the catalog between
+        // refresh and this read snapshot. Retry before emitting mixed pages.
+        if counts.0!=generation||counts.1==0{continue}
+        let total=counts.2.max(0);let folders=counts.3.max(0);
+        let mut offset=0usize;
+        if let Some(c)=seek.as_ref(){
+            if c.generation!=generation||c.namespace!=namespace||c.parent!=key||c.sort!=sort||c.ascending!=ascending||!matches!(c.directory,0|1){bail!("invalid-list-cursor")}
+            offset=c.offset;
+        }else if !cursor.is_empty(){
+            // Continue old clients' c1 cursors, but emit context-bound c2 next.
+            let parts=cursor.split('.').collect::<Vec<_>>();
+            if parts.len()!=3||parts[0]!="c1"||parts[1].parse::<i64>().ok()!=Some(generation){bail!("invalid-list-cursor")}
+            offset=parts[2].parse().map_err(|_|anyhow::anyhow!("invalid-list-cursor"))?;
+        }
+        if offset>usize::try_from(total)?{bail!("invalid-list-cursor")}
+        let direction=if ascending{"ASC"}else{"DESC"};let comparison=if ascending{">"}else{"<"};
+        let order_by=if sort=="name"{format!("name_fold {direction},path {direction}")}else{format!("{order} {direction},name_fold {direction},path {direction}")};
+        let mut items=Vec::with_capacity(limit);let mut last=None;
+        // Keep folders first while allowing both directions to traverse the
+        // same composite index. Each query fixes directory instead of sorting it.
+        for is_dir in [1i64,0] {
+            if items.len()>=limit{break}
+            if seek.as_ref().is_some_and(|c|c.directory==0)&&is_dir==1{continue}
+            let mut values=vec![rusqlite::types::Value::Text(namespace.into()),rusqlite::types::Value::Text(key.clone()),rusqlite::types::Value::Integer(is_dir)];
+            let mut predicate=String::new();
+            if let Some(c)=seek.as_ref().filter(|c|c.directory==is_dir){
+                if sort=="name"{
+                    predicate=format!(" AND (name_fold,path) {comparison} (?,?)");
+                }else{
+                    predicate=format!(" AND ({order},name_fold,path) {comparison} (?,?,?)");
+                    values.push(if matches!(sort,"modified"|"size"){rusqlite::types::Value::Integer(c.key.as_i64().context("invalid-list-cursor")?)}else{rusqlite::types::Value::Text(c.key.as_str().context("invalid-list-cursor")?.into())});
+                }
+                values.push(c.name_fold.clone().into());values.push(c.path.clone().into());
+            }
+            let skip=if seek.is_none(){if is_dir==1{offset.min(folders as usize)}else{offset.saturating_sub(folders as usize)}}else{0};
+            if seek.is_none()&&is_dir==1&&offset>=folders as usize{continue}
+            values.push(((limit-items.len()) as i64).into());
+            let offset_sql=if skip>0{values.push(i64::try_from(skip)?.into());" OFFSET ?"}else{""};
+            let sql=format!("SELECT path,name,directory,size,modified_ns,mime,name_fold FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0 AND directory=?{predicate} ORDER BY {order_by} LIMIT ?{offset_sql}");
+            let mut statement=tx.prepare_cached(&sql)?;
+            let mut rows=statement.query(rusqlite::params_from_iter(values))?;
+            while let Some(row)=rows.next()?{
+                let path:String=row.get(0)?;let name:String=row.get(1)?;let d:i64=row.get(2)?;let size:i64=row.get(3)?;let modified:i64=row.get(4)?;let mime:String=row.get(5)?;let folded:String=row.get(6)?;
+                let value=match sort{"modified"=>json!(modified),"size"=>json!(size),"kind"=>json!(mime),_=>json!(folded)};
+                items.push(json!({"path":path,"name":name,"directory":d!=0,"size":size,"modified":modified/1_000_000_000,"revision":modified.to_string(),"type":mime,"entries":Value::Null}));
+                last=Some(SeekCursor{generation,namespace:namespace.into(),parent:key.clone(),sort:sort.into(),ascending,offset:0,directory:d,key:value,name_fold:folded,path});
+            }
+        }
+        let end=offset.saturating_add(items.len());
+        let next=if end<(total as usize){let mut c=last.context("invalid-list-cursor")?;c.offset=end;seal_cursor(config,&c)?}else{String::new()};
+        return Ok(json!({"path":key,"items":items,"next_cursor":next,"total":total,"folders":folders,"catalog_generation":generation}));
+    }
+    bail!("catalog-busy")
 }
 
 /// Record that a namespace changed and queue the reconcile that follows it.
@@ -365,5 +437,91 @@ mod tests{
         let root=config.root.join("homes").join(owner);std::fs::create_dir_all(&root).unwrap();std::fs::write(root.join("stale.txt"),b"stale needle payload").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();std::fs::remove_file(root.join("stale.txt")).unwrap();mark_dirty(&config,"home:u1","stale.txt","file.external-delete",None).unwrap();
         let stale=search_paths(&config,"home:u1",&root,"needle",10).unwrap();assert_eq!(stale,vec!["stale.txt".to_owned()],"request path must serve the durable catalog instead of walking the filesystem");let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM core_jobs WHERE kind='catalog.reconcile' AND state='queued'",[],|r|r.get::<_,i64>(0)).unwrap(),1);drop(conn);
         assert_eq!(process_jobs(&config,"catalog-test",8).unwrap(),1);assert!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod performance_regression_tests {
+    use super::*;
+    use std::sync::{Arc,Barrier};
+    fn fixture()->(tempfile::TempDir,Config,PathBuf){
+        let temp=tempfile::tempdir().unwrap();let config=Config::test(temp.path());db::initialize(&config).unwrap();
+        let root=temp.path().join("fixture");fs::create_dir(&root).unwrap();
+        for i in 0..71{fs::write(root.join(format!("item-{i:03}.{}",if i%2==0{"bin"}else{"txt"})),vec![1u8;i%9+1]).unwrap();}
+        for i in 0..11{fs::create_dir(root.join(format!("folder-{i:03}"))).unwrap();}
+        (temp,config,root)
+    }
+    #[test]
+    fn seek_pages_match_complete_order_for_every_sort_and_direction(){
+        let (_temp,config,root)=fixture();
+        for sort in ["name","size","modified","kind"]{for ascending in [true,false]{
+            let all=list_page(&config,"home:fixture",&root,&root,"",500,sort,ascending).unwrap();
+            let mut cursor=String::new();let mut seen=Vec::new();let mut hops=0;
+            loop{let page=list_page(&config,"home:fixture",&root,&root,&cursor,7,sort,ascending).unwrap();
+                assert_eq!(page["total"],82);assert_eq!(page["folders"],11);
+                seen.extend(page["items"].as_array().unwrap().iter().cloned());
+                cursor=page["next_cursor"].as_str().unwrap().into();hops+=1;assert!(hops<20);
+                if cursor.is_empty(){break}assert!(cursor.starts_with("c2."));
+            }
+            assert_eq!(seen,all["items"].as_array().unwrap().clone(),"{sort} ascending={ascending}");
+        }}
+    }
+    #[test]
+    fn seek_cursor_is_bound_to_namespace_directory_sort_and_signature(){
+        let (_temp,config,root)=fixture();let first=list_page(&config,"home:fixture",&root,&root,"",7,"name",true).unwrap();let cursor=first["next_cursor"].as_str().unwrap();
+        for (namespace,sort,asc) in [("home:other","name",true),("home:fixture","size",true),("home:fixture","name",false)]{
+            assert!(list_page(&config,namespace,&root,&root,cursor,7,sort,asc).unwrap_err().to_string().contains("cursor"));
+        }
+        let mut bad=cursor.as_bytes().to_vec();let n=bad.len();bad[n-5]=if bad[n-5]==b'A'{b'B'}else{b'A'};
+        assert!(list_page(&config,"home:fixture",&root,&root,std::str::from_utf8(&bad).unwrap(),7,"name",true).is_err());
+        let other=root.join("folder-000");assert!(list_page(&config,"home:fixture",&root,&other,cursor,7,"name",true).is_err());
+    }
+    #[test]
+    fn concurrent_cold_listing_has_no_missing_file_errors(){
+        let (_temp,config,root)=fixture();let barrier=Arc::new(Barrier::new(8));let mut handles=Vec::new();
+        for _ in 0..8{let config=config.clone();let root=root.clone();let b=barrier.clone();handles.push(std::thread::spawn(move||{b.wait();list_page(&config,"home:fixture",&root,&root,"",7,"name",true).unwrap()}));}
+        let rows=handles.into_iter().map(|h|h.join().unwrap()).collect::<Vec<_>>();for row in &rows{assert_eq!(row,&rows[0]);}
+    }
+    #[test]
+    fn metadata_change_invalidates_size_cursor_and_counts_remain_exact(){
+        let (_temp,config,root)=fixture();let page=list_page(&config,"home:fixture",&root,&root,"",7,"size",true).unwrap();
+        fs::write(root.join("item-000.bin"),[1u8;200]).unwrap();
+        let conn=db::open(&config.db).unwrap();conn.execute("UPDATE catalog_directories SET last_scan=0",[]).unwrap();drop(conn);
+        assert!(list_page(&config,"home:fixture",&root,&root,page["next_cursor"].as_str().unwrap(),7,"size",true).unwrap_err().to_string().contains("cursor"));
+        let new=list_page(&config,"home:fixture",&root,&root,"",500,"size",true).unwrap();assert_eq!(new["total"],82);
+    }
+    #[test]
+    fn old_offset_cursor_continues_and_upgrades_without_duplicate_rows(){
+        let (_temp,config,root)=fixture();let all=list_page(&config,"home:fixture",&root,&root,"",500,"name",false).unwrap();
+        for offset in [1usize,10,11,12,70,81]{let cursor=format!("c1.{}.{}",all["catalog_generation"].as_i64().unwrap(),offset);
+            let page=list_page(&config,"home:fixture",&root,&root,&cursor,7,"name",false).unwrap();
+            let expected=&all["items"].as_array().unwrap()[offset..(offset+7).min(82)];assert_eq!(page["items"].as_array().unwrap(),expected);
+        }
+    }
+    #[test]
+    fn refresh_keeps_newer_generation_committed_by_another_writer(){
+        let (_temp,config,root)=fixture();
+        let _=list_page(&config,"home:fixture",&root,&root,"",7,"name",true).unwrap();
+        let mut connection=db::open(&config.db).unwrap();connection.execute("UPDATE catalog_directories SET last_scan=0",[]).unwrap();
+        let transaction=connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        transaction.execute("UPDATE catalog_directories SET generation=777,last_scan=0",[]).unwrap();
+        let (sent,received)=std::sync::mpsc::channel();let other=config.clone();let dir=root.clone();
+        let worker=std::thread::spawn(move||{sent.send(()).unwrap();refresh_directory(&other,"home:fixture",&dir,&dir).unwrap()});
+        received.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));transaction.commit().unwrap();
+        assert_eq!(worker.join().unwrap(),777,"a waiting refresh cannot publish a stale pre-lock generation");
+        assert_eq!(connection.query_row("SELECT generation FROM catalog_directories WHERE namespace='home:fixture' AND path='.'",[],|r|r.get::<_,i64>(0)).unwrap(),777);
+    }
+    #[test]
+    fn planner_uses_path_index_and_seek_index_without_temp_sort(){
+        let (_temp,config,_root)=fixture();let conn=db::open_readonly(&config.db).unwrap();
+        let mut statement=conn.prepare("EXPLAIN QUERY PLAN DELETE FROM catalog_terms WHERE namespace=? AND path=?").unwrap();
+        let plan=statement.query_map(params!["home:fixture","item"],|r|r.get::<_,String>(3)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap().join(" ");assert!(plan.contains("catalog_terms_path_idx"),"{plan}");
+        for col in ["name_fold","size","modified_ns","mime"]{
+            let (key,after)=if col=="name_fold"{("name_fold,path".to_owned(),"'a','a'")}else{(format!("{col},name_fold,path"),"1,'a','a'")};
+            let sql=format!("EXPLAIN QUERY PLAN SELECT path,name FROM file_catalog WHERE namespace='x' AND parent='.' AND deleted=0 AND directory=0 AND ({key})>({after}) ORDER BY {key} LIMIT 300");
+            let mut statement=conn.prepare(&sql).unwrap();let plan=statement.query_map([],|r|r.get::<_,String>(3)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap().join(" ");
+            assert!(!plan.contains("TEMP B-TREE"),"{col}: {plan}");assert!(plan.contains("file_catalog_seek_"),"{plan}");
+        }
     }
 }
