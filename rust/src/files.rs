@@ -13,47 +13,50 @@ static DISPLAY_QUOTA_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new
 static DISPLAY_RAW_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 static DISPLAY_LOGICAL_SCOPE_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
 
-/// How long an enforcement-path usage total may be reused before it is
-/// recomputed from the filesystem.
-///
-/// `quota_usage` walks the whole scope tree. Calling it on every write made the
-/// cost of a single small upload grow with the number of files the user already
-/// owns: a 64 KiB PUT into a home holding 10,000 files spent about 70 ms doing
-/// roughly 21,000 `newfstatat` calls before it could admit the write, even
-/// though the write itself needed one 2.8 ms fsync. Enforcement now reuses a
-/// recent total and applies the exact byte delta of each admitted write, and
-/// falls back to a full walk once the entry ages out so any drift (external
-/// SMB writes, worker activity, crashed reservations) is corrected.
-const ENFORCE_USAGE_TTL:Duration=Duration::from_secs(15);
-static ENFORCE_USAGE:Lazy<Mutex<HashMap<PathBuf,(Instant,u64)>>>=Lazy::new(||Mutex::new(HashMap::new()));
-
-/// Scope usage for quota enforcement, reusing a recent total when available.
+/// Fresh, fail-closed usage for admission. Never use a display TTL here.
 pub fn enforcement_quota_usage(root:&Path)->u64 {
-    let now=Instant::now();
-    if let Some((at,value))=ENFORCE_USAGE.lock().unwrap().get(root).copied(){
-        if now.duration_since(at)<ENFORCE_USAGE_TTL{perf::quota_usage_reused();return value}
-    }
-    let value=quota_usage(root);
+    // A process-local TTL is not an admission authority: another process may
+    // publish a file and retire its reservation before this process sees it.
+    // Fail closed instead of treating failed traversal as zero usage.
     perf::quota_usage_scanned();
-    let mut cache=ENFORCE_USAGE.lock().unwrap();
-    if cache.len()>512{cache.retain(|_,(at,_)|now.duration_since(*at)<ENFORCE_USAGE_TTL);}
-    cache.insert(root.to_path_buf(),(now,value));
-    value
+    checked_quota_usage(root).unwrap_or(u64::MAX)
 }
 
-/// Apply the byte delta of a completed write to the cached enforcement total.
-///
-/// Keeps the cached value aligned with the tree between full rescans. The entry
-/// timestamp is left untouched so the TTL still forces a periodic true scan.
-pub fn note_enforcement_usage_delta(root:&Path,delta:i64){
-    let mut cache=ENFORCE_USAGE.lock().unwrap();
-    if let Some(entry)=cache.get_mut(root){
-        entry.1=if delta>=0{entry.1.saturating_add(delta as u64)}else{entry.1.saturating_sub(delta.unsigned_abs())};
+// ponytail: O(files) admission scan; use a shared journaled ledger only once all
+// writers participate. Display-only caches remain unaffected.
+pub fn checked_quota_usage(root:&Path)->Result<u64> {checked_usage_tree(root,QuotaTree::Scope)}
+pub fn checked_shared_usage(root:&Path)->Result<u64> {checked_usage_tree(root,QuotaTree::Shared)}
+#[derive(Clone,Copy)]enum QuotaTree{Scope,Shared,VaultOwner,Appliance}
+fn checked_usage_tree(root:&Path,tree:QuotaTree)->Result<u64> {
+    let metadata=fs::symlink_metadata(root).context("quota-source-unavailable")?;
+    if !metadata.is_dir()||metadata.file_type().is_symlink(){bail!("quota-source-unavailable")}
+    let mut total=0u64;
+    let walker=walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|entry|{
+        if !entry.file_type().is_dir(){return true}
+        let Ok(relative)=entry.path().strip_prefix(root)else{return false};
+        let parts=relative.components().filter_map(|part|part.as_os_str().to_str()).collect::<Vec<_>>();
+        let reserved=match tree{
+            QuotaTree::Scope=>matches!(parts.as_slice(),[".uploads"]),
+            QuotaTree::Shared=>matches!(parts.as_slice(),[".uploads"|".trash"|".versions"|".thumbs"|".previews"]),
+            QuotaTree::VaultOwner=>matches!(parts.as_slice(),[".parts"]|[_,".parts"]),
+            QuotaTree::Appliance=>matches!(parts.as_slice(),[".backup-batches"]|["shared",".uploads"]|["homes"|"teams",_,".uploads"]|[".vaults",_,".parts"]|[".vaults",_,_,".parts"]),
+        };
+        !reserved
+    });
+    for entry in walker{
+        let entry=entry.context("quota-scan-failed")?;
+        if entry.file_type().is_file(){total=total.checked_add(entry.metadata().context("quota-stat-failed")?.len()).context("quota-size-overflow")?;}
     }
+    Ok(total)
 }
 
-/// Drop any cached enforcement total for `root`, forcing the next check to walk.
-pub fn invalidate_enforcement_usage(root:&Path){ENFORCE_USAGE.lock().unwrap().remove(root);}
+/// Publication invalidates display estimates; authoritative usage is scanned.
+pub fn note_enforcement_usage_delta(root:&Path,_delta:i64){invalidate_enforcement_usage(root);}
+pub fn invalidate_enforcement_usage(root:&Path){
+    DISPLAY_QUOTA_USAGE.lock().unwrap().remove(root);
+    DISPLAY_RAW_USAGE.lock().unwrap().remove(root);
+    DISPLAY_LOGICAL_SCOPE_USAGE.lock().unwrap().remove(root);
+}
 
 pub fn usage(root:&Path)->u64 {
     let mut total=0u64;let walker=walkdir::WalkDir::new(root).follow_links(false).into_iter();
@@ -91,9 +94,15 @@ pub fn logical_scope_usage(root:&Path)->u64 {
 
 pub fn vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){quota_usage(&root)}else{0}}
 
-/// Vault bytes for quota enforcement, sharing the enforcement cache so a home
-/// write does not walk the vault tree on every request.
-pub fn enforcement_vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join(".vaults").join(user_id);if root.is_dir(){enforcement_quota_usage(&root)}else{0}}
+/// Fresh vault bytes for quota enforcement; an absent vault is valid.
+pub fn enforcement_vault_usage(config:&Config,user_id:&str)->u64{
+    let root=config.root.join(".vaults").join(user_id);
+    match fs::symlink_metadata(&root){
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound=>0,
+        Ok(meta) if meta.is_dir()&&!meta.file_type().is_symlink()=>checked_usage_tree(&root,QuotaTree::VaultOwner).unwrap_or(u64::MAX),
+        _=>u64::MAX,
+    }
+}
 
 fn cached_display_usage(cache:&Mutex<HashMap<PathBuf,(Instant,u64)>>,root:&Path,scan:fn(&Path)->u64)->u64{
     let now=Instant::now();
@@ -246,18 +255,12 @@ pub fn total_usage_with_connection(config:&Config,conn:&Connection)->Result<u64>
     Ok(quota_usage(&config.root).saturating_add(reserved.max(0) as u64))
 }
 
-/// Appliance-wide usage for admission checks, reusing a recent total.
-///
-/// `total_usage_with_connection` walks every home under the appliance root. The
-/// default appliance cap is non-zero, so the reserving quota path ran that walk
-/// on every write: a 64 KiB PUT cost about 41 ms on a 12.7k-file tree and grew
-/// with the number of stored files. Enforcement only needs a total that is
-/// fresh within the TTL window the per-scope cache already accepts, and
-/// completed writes fold their own delta in, so the cached total stays aligned
-/// between rescans.
+/// Fresh logical bytes plus outstanding reservations. The private backup batch
+/// staging area contains duplicate encrypted chunks, not user payload. Physical
+/// capacity is checked separately, so staging cannot consume the disk unchecked.
 pub fn enforcement_total_usage_with_connection(config:&Config,conn:&Connection)->Result<u64>{
     let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations",[],|r|r.get(0))?;
-    Ok(enforcement_quota_usage(&config.root).saturating_add(reserved.max(0) as u64))
+    Ok(checked_usage_tree(&config.root,QuotaTree::Appliance)?.saturating_add(reserved.max(0) as u64))
 }
 
 pub fn total_usage(config:&Config)->Result<u64>{
@@ -344,15 +347,14 @@ mod tests{
     use super::*;
 
     #[test]
-    fn enforcement_usage_reuses_total_then_rescans_after_ttl(){
+    fn enforcement_usage_observes_other_writer_without_waiting_for_ttl(){
         let temp=tempfile::tempdir().unwrap();
         let root=temp.path();
         fs::write(root.join("a.bin"),vec![0u8;1000]).unwrap();
         assert_eq!(enforcement_quota_usage(root),1000);
-        // A write that bypasses the commit hook is invisible until the entry ages
-        // out, which is the tradeoff the TTL bounds.
+        // Simulate another process publishing without a local cache hook.
         fs::write(root.join("b.bin"),vec![0u8;500]).unwrap();
-        assert_eq!(enforcement_quota_usage(root),1000,"cached total is reused inside the TTL");
+        assert_eq!(enforcement_quota_usage(root),1500,"a different writer must be visible immediately");
         // Committed writes report their delta, so enforcement stays aligned.
         note_enforcement_usage_delta(root,500);
         assert_eq!(enforcement_quota_usage(root),1500);
@@ -363,7 +365,7 @@ mod tests{
     }
 
     #[test]
-    fn appliance_enforcement_total_reuses_cache_and_counts_reservations(){
+    fn appliance_enforcement_total_is_fresh_and_counts_reservations(){
         let temp=tempfile::tempdir().unwrap();
         let config=Config::test(temp.path());
         db::initialize(&config).unwrap();
@@ -375,18 +377,16 @@ mod tests{
         conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('u1','u1','user','x',0,'active',1)",[]).unwrap();
         let first=enforcement_total_usage_with_connection(&config,&conn).unwrap();
         assert!(first>=4000,"the first call walks the appliance tree");
-        // A write that skips the commit hook stays invisible until the TTL
-        // expires. That is the same bound the per-scope cache accepts, and it is
-        // why admission no longer pays a full appliance walk per write.
+        // Another process may publish and release its reservation before us.
         fs::write(home.join("b.bin"),vec![0u8;7000]).unwrap();
-        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first,"cached appliance total is reused inside the TTL");
+        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first+7000,"a completed external write is immediately visible");
         // Committed writes fold their delta in, so enforcement tracks the tree.
         note_enforcement_usage_delta(&config.root,7000);
         assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first+7000);
         // Outstanding reservations still count on top of the cached total, so an
         // in-flight upload cannot be admitted twice against the appliance cap.
         conn.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES('r1','u1','home',9000,1,0)",[]).unwrap();
-        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),first+7000+9000,"reservations are added to the cached total");
+        assert_eq!(enforcement_total_usage_with_connection(&config,&conn).unwrap(),checked_quota_usage(&config.root).unwrap()+9000,"reservations are added to fresh usage including SQLite growth");
         invalidate_enforcement_usage(&config.root);
         let rescanned=enforcement_total_usage_with_connection(&config,&conn).unwrap();
         assert_eq!(rescanned,quota_usage(&config.root)+9000,"a rescan agrees with a full walk plus reservations");
@@ -399,7 +399,7 @@ mod tests{
         fs::write(root.join("a.bin"),vec![0u8;10]).unwrap();
         assert_eq!(enforcement_quota_usage(root),10);
         note_enforcement_usage_delta(root,-1_000_000);
-        assert_eq!(enforcement_quota_usage(root),0,"an oversized negative delta saturates at zero");
+        assert_eq!(enforcement_quota_usage(root),10,"a hint may not lower authoritative usage");
         invalidate_enforcement_usage(root);
     }
 

@@ -213,7 +213,7 @@ public final class ShellActivity extends FragmentActivity {
             }
 
             @Override public boolean onConsoleMessage(ConsoleMessage message) {
-                if (message != null) {
+                if (message != null && BuildConfig.DEBUG) {
                     Log.d(TAG, "JS " + message.messageLevel() + " " + message.sourceId() + ":" + message.lineNumber() + " " + message.message());
                 }
                 return true;
@@ -399,7 +399,7 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private boolean trustedUri(Uri uri) {
-        return uri != null && "https".equalsIgnoreCase(uri.getScheme()) && "shnas.cloud".equalsIgnoreCase(uri.getHost());
+        return uri != null && TrustedOrigin.page(uri.toString(), "shnas.cloud");
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -1092,7 +1092,7 @@ public final class ShellActivity extends FragmentActivity {
             if (!trustedPage) return false;
             try {
                 Uri uri = Uri.parse(base);
-                if (!"https".equalsIgnoreCase(uri.getScheme()) || !"upload.shnas.cloud".equalsIgnoreCase(uri.getHost())) return false;
+                if (!TrustedOrigin.base(base, "upload.shnas.cloud")) return false;
                 ShnasApp.from(ShellActivity.this).api().setDirectUpload(base, bearer, expires);
                 return true;
             } catch (Exception ignored) { return false; }

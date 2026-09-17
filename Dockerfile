@@ -7,11 +7,13 @@ ARG SHNAS_CARGO_PROFILE=release-optimized
 COPY rust/Cargo.toml rust/Cargo.lock* ./
 RUN mkdir src \
  && printf 'fn main() {}\n' > src/main.rs \
- && cargo build --profile "$SHNAS_CARGO_PROFILE" \
+ && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \
  && rm -rf src
+ARG SHNAS_SOURCE_REVISION=uncommitted-candidate
+ENV SHNAS_SOURCE_REVISION=$SHNAS_SOURCE_REVISION
 COPY rust/src ./src
 RUN touch src/main.rs \
- && cargo build --profile "$SHNAS_CARGO_PROFILE" \
+ && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \
  && cp "/src/target/$SHNAS_CARGO_PROFILE/shnas" /src/shnas-bin
 
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce

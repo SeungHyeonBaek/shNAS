@@ -109,36 +109,34 @@ fn reservation_token()->String{hex::encode(rand::random::<[u8;16]>())}
 
 const QUOTA_RESERVATION_TTL:i64=7*24*60*60;
 
-/// Largest write eligible for reservation-free quota admission.
-const FAST_QUOTA_MAX_WRITE:u64=8*1024*1024;
-
-/// Headroom that must remain after a fast-path write is applied.
-///
-/// Sized to cover a burst of concurrent `FAST_QUOTA_MAX_WRITE` writes so the
-/// quota cannot be overshot by requests that were admitted without taking the
-/// serializing reservation lock. Once free space falls inside this band, every
-/// write falls back to the exact reserving path.
-const FAST_QUOTA_HEADROOM:u64=512*1024*1024;
-
 pub fn check_quota(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
-    check_quota_inner(config,owner_id,root,scope,increase,false)
+    check_quota_inner(config,owner_id,root,scope,increase)
 }
 
-/// Admission for small personal writes that are far from the quota limit.
-///
-/// `check_quota` takes an `IMMEDIATE` transaction to insert a reservation row.
-/// That serialized every concurrent upload behind one WAL commit: measured on
-/// this host, 64 KiB PUT throughput stayed flat at about 20 RPS from one to
-/// eight concurrent writers while latency grew from 54 ms to 198 ms. A write
-/// that fits with a wide margin does not need a reservation to stay correct,
-/// because the margin covers every other write that could be admitted
-/// concurrently. Returns `Ok(None)` when the write is admitted without a
-/// reservation, and otherwise falls back to the reserving path.
+/// Direct uploads use the same durable reservation policy as other writers.
 pub fn check_quota_fast(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
-    check_quota_inner(config,owner_id,root,scope,increase,true)
+    check_quota_inner(config,owner_id,root,scope,increase)
 }
 
-fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64,allow_fast_path:bool)->Result<Option<String>>{
+/// A separate physical guard covers operational staging and external writers.
+/// Existing staged bytes may also have reservations: conservative rejection is
+/// preferable to accepting a payload that cannot fit on the target filesystem.
+pub(crate) fn disk_admits(available:u64,increase:u64,reserved:u64,floor:u64)->bool{
+    increase.checked_add(reserved).and_then(|v|v.checked_add(floor)).is_some_and(|needed|needed<=available)
+}
+fn require_disk_capacity(root:&Path,increase:u64,reserved:u64)->Result<()>{
+    use std::os::unix::ffi::OsStrExt;
+    let path=std::ffi::CString::new(root.as_os_str().as_bytes())?;
+    let mut stat=std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe{libc::statvfs(path.as_ptr(),stat.as_mut_ptr())}!=0{bail!("storage-capacity-unavailable")}
+    let stat=unsafe{stat.assume_init()};
+    let available=(stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
+    let floor=std::env::var("NAS_MIN_FREE_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(512*1024*1024);
+    if !disk_admits(available,increase,reserved,floor){bail!("storage-space-low")}
+    Ok(())
+}
+
+fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
     let shared=scope=="shared";
     if shared&&increase==0{return Ok(None)};
     let team=scope.strip_prefix("team:");
@@ -151,32 +149,13 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     if !needs_reservation{return Ok(None)}
     let Some(owner_id)=owner_id else{return Ok(None)};
 
-    // Fast admission: only for personal scopes with no appliance-wide cap, and
-    // only when the write is small relative to the headroom that remains. The
-    // read below uses a read-only connection and takes no write lock, so
-    // concurrent uploads no longer queue behind one another.
-    if allow_fast_path&&personal&&config.total_quota_bytes==0&&increase<=FAST_QUOTA_MAX_WRITE{
-        let conn=db::open_readonly(&config.db)?;
-        let state=conn.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
-        if state.1!="active"{bail!("account-not-active")}
-        let limit=state.0.max(0) as u64;
-        let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
-        drop(conn);
-        let mut used=files::enforcement_quota_usage(root);
-        if scope=="home"{used=used.saturating_add(files::enforcement_vault_usage(config,owner_id));}
-        let projected=used.saturating_add(reserved.max(0) as u64).saturating_add(increase);
-        // Require headroom for a full burst of concurrent fast-path writes on
-        // top of this one, so admitting without a reservation cannot overshoot.
-        if limit>0&&projected.saturating_add(FAST_QUOTA_HEADROOM)<=limit{
-            perf::quota_fast_admit();
-            return Ok(None)
-        }
-    }
-
     let mut conn=db::open(&config.db)?;
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let timestamp=auth::now();
     tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",params![timestamp])?;
+
+    let reserved_disk:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations",[],|r|r.get(0))?;
+    require_disk_capacity(root,increase,reserved_disk.max(0) as u64)?;
 
     if config.total_quota_bytes>0 && files::enforcement_total_usage_with_connection(config,&tx)?.saturating_add(increase)>config.total_quota_bytes{
         bail!("appliance-quota-exceeded")
@@ -184,7 +163,7 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
 
     let personal_used=if shared{
         let limit=files::shared_quota_limit_with_connection(&tx)?;
-        let used=files::logical_scope_usage(root);
+        let used=files::checked_shared_usage(root)?;
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope='shared'",[],|r|r.get(0))?;
         if limit>0&&used.saturating_add(reserved.max(0) as u64).saturating_add(increase)>limit{bail!("shared-quota-exceeded")}
         None
@@ -192,12 +171,13 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
         let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
         if state.1!="active"{bail!("account-not-active")}
         let mut value=files::enforcement_quota_usage(root);
-        if scope=="home"{value=value.saturating_add(files::enforcement_vault_usage(config,owner_id));}
+        value=value.saturating_add(files::enforcement_vault_usage(config,owner_id));
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
         if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
         Some(value)
     }else if team_limit>0{
-        if files::usage(root).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
+        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
+        if files::enforcement_quota_usage(root).saturating_add(reserved.max(0) as u64).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
         None
     }else{None};
 

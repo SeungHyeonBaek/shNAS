@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION:i64=71;
+pub const SCHEMA_VERSION:i64=72;
 const FEATURE_NAMES: [&str; 9] = [
     "backup",
     "restore",
@@ -1204,6 +1204,18 @@ fn migrate_61_to_62(conn:&mut Connection)->Result<()> {
     tx.commit()?;Ok(())
 }
 
+fn migrate_71_to_72(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch("CREATE TABLE security_budgets(
+        bucket TEXT PRIMARY KEY CHECK(length(bucket)=64),
+        hits INTEGER NOT NULL CHECK(hits>=0),
+        reset_at INTEGER NOT NULL);
+        CREATE INDEX security_budgets_expiry ON security_budgets(reset_at);")?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(72,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
     let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'", [], |r| r.get(0))?;
     if exists == 0 { return Ok(()); }
@@ -1236,6 +1248,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             68 => migrate_68_to_69(conn)?,
             69 => migrate_69_to_70(conn)?,
             70 => migrate_70_to_71(conn)?,
+            71 => migrate_71_to_72(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

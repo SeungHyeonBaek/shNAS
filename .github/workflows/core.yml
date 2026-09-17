@@ -1,0 +1,39 @@
+name: shNAS core regression
+on:
+  push:
+    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile', '.github/workflows/core.yml']
+  pull_request:
+    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile', '.github/workflows/core.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shnas-core-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install native build requirements
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone
+      - name: Check architecture and the architecture counter itself
+        run: |
+          python3 scripts/rust_source.py
+          python3 scripts/architecture_lint.py
+      - name: Test the core, concurrent security boundaries and backup recovery
+        run: cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
+      - name: Build the exact locked dependency graph
+        run: cargo build --manifest-path rust/Cargo.toml --locked
+      - name: Run HTTP behavior against a disposable server
+        run: python3 scripts/r203_http_regression.py --binary rust/target/debug/shnas --web web
+      - name: Parse web assets and run UI contract checks
+        run: |
+          node --check web/app.js
+          node --check web/sw.js
+          node scripts/r201_vault_gallery_shared_test.js

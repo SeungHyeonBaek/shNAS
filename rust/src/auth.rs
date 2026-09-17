@@ -17,6 +17,64 @@ use subtle::ConstantTimeEq;
 static FAILED: Lazy<Mutex<HashMap<String, Vec<i64>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 const RATE_WINDOW: i64 = 300;
 const RATE_LIMIT: usize = 5;
+static LOGIN_SLOTS: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| {
+    let count = std::env::var("NAS_LOGIN_CONCURRENCY").ok()
+        .and_then(|value| value.parse::<usize>().ok()).unwrap_or(4).clamp(1,16);
+    Arc::new(tokio::sync::Semaphore::new(count))
+});
+
+/// Never queue an unbounded number of password computations. The permit belongs
+/// to the blocking closure, so a disconnected client cannot release it early.
+pub async fn bounded_auth<F>(operation: F) -> Response
+where F: FnOnce() -> Result<Response> + Send + 'static {
+    let permit = match Arc::clone(&LOGIN_SLOTS).try_acquire_owned() {
+        Ok(value) => value,
+        Err(_) => {
+            let mut response = v2_error("login-busy", StatusCode::TOO_MANY_REQUESTS);
+            response.headers_mut().insert("retry-after", HeaderValue::from_static("2"));
+            return response;
+        }
+    };
+    match tokio::task::spawn_blocking(move || { let _permit = permit; operation() }).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) | Err(_) => v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+/// Persistent, process-shared admission budget. No credentials, IP addresses or
+/// file names are stored: only a purpose-separated keyed digest of the subject.
+/// All attempts count, including concurrent and successful requests.
+pub fn security_budget(config: &Config, purpose: &str, subject: &str, limit: i64, window: i64) -> Result<bool> {
+    if limit <= 0 || window <= 0 { bail!("invalid-security-budget") }
+    let key = hex::encode(security::hmac_sha256(&config.secret,
+        format!("shnas/security-budget/v1\0{purpose}\0{subject}").as_bytes()));
+    let timestamp = now();
+    let mut conn = db::open(&config.db)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM security_budgets WHERE reset_at<=?", params![timestamp])?;
+    let present: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM security_budgets WHERE bucket=?)", params![key], |r| r.get(0))?;
+    if !present {
+        let count: i64 = tx.query_row("SELECT count(*) FROM security_budgets", [], |r| r.get(0))?;
+        if count >= 20_000 { bail!("security-budget-capacity") }
+    }
+    let accepted = tx.execute("INSERT INTO security_budgets(bucket,hits,reset_at) VALUES(?,1,?)
+        ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 WHERE hits<?",
+        params![key,timestamp.saturating_add(window),limit])? == 1;
+    tx.commit()?;
+    Ok(accepted)
+}
+
+/// Compare-and-consume against the encrypted credential that was verified.
+/// Rotation/removal and a racing use of the same time step all lose this CAS.
+pub fn consume_totp_counter(conn: &rusqlite::Connection, user_id: &str, blob: &[u8], counter: i64) -> Result<bool> {
+    Ok(conn.execute("UPDATE security_credentials SET totp_last_counter=?
+        WHERE user_id=? AND totp_secret=? AND totp_last_counter<?",
+        params![counter,user_id,blob,counter])? == 1)
+}
+pub fn consume_recovery_code(conn: &rusqlite::Connection, user_id: &str, hash: &str) -> Result<bool> {
+    Ok(conn.execute("UPDATE recovery_codes SET used=1 WHERE user_id=? AND code_hash=? AND used=0",
+        params![user_id,hash])? == 1)
+}
 
 #[derive(Clone, Debug)]
 pub struct SessionUser {
@@ -256,7 +314,7 @@ pub(crate) fn throttled(key:&str,timestamp:i64)->bool {
     map.get(key).map_or(false,|v|v.len()>=RATE_LIMIT)
 }
 pub(crate) fn failed(key:&str,timestamp:i64)->bool {
-    let mut map=FAILED.lock().unwrap(); let list=map.entry(key.to_owned()).or_default(); list.retain(|t|timestamp-*t<RATE_WINDOW); list.push(timestamp); list.len()<RATE_LIMIT
+    let mut map=FAILED.lock().unwrap(); if map.len()>=20_000&&!map.contains_key(key){return false}let list=map.entry(key.to_owned()).or_default(); list.retain(|t|timestamp-*t<RATE_WINDOW); list.push(timestamp); list.len()<RATE_LIMIT
 }
 pub(crate) fn clear_failed(key:&str){FAILED.lock().unwrap().remove(key);}
 
@@ -284,12 +342,21 @@ fn audit(conn:&rusqlite::Connection,actor:Option<&str>,action:&str,detail:&str)-
 fn password_expired(config:&Config,user:&LoginUser)->bool { config.password_max_age>0 && user.password_changed>0 && now()-user.password_changed>=config.password_max_age }
 
 pub async fn login(config:Arc<Config>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(req):Json<LoginRequest>)->Response {
-    match login_inner(&config,peer,&headers,req) { Ok(r)=>r,Err(e)=>{eprintln!("rust login error: {e:#}");v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)} }
+    if req.username.len()>256 || req.password.len()>4096 || req.totp_code.len()>64 || req.recovery_code.len()>128 {
+        return v2_error("invalid-login-request",StatusCode::BAD_REQUEST)
+    }
+    bounded_auth(move || login_inner(&config,peer,&headers,req)).await
 }
 
 fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginRequest)->Result<Response> {
     let username=req.username.trim();let timestamp=now();let key=login_rate_key(config,peer,headers,username);
-    if throttled(&key,timestamp){return Ok(v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS))}
+    if throttled(&key,timestamp)
+        || !security_budget(config,"login-peer",&remote_ip(peer,headers,config).to_string(),30,300)?
+        || !security_budget(config,"login-account",&username.to_ascii_lowercase(),30,300)? {
+        let mut response=v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS);
+        response.headers_mut().insert("retry-after",HeaderValue::from_static("300"));
+        return Ok(response)
+    }
     let conn=db::open(&config.db)?;
     let user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username=? COLLATE NOCASE",params![username],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
     let Some(user)=user else { failed(&key,timestamp); return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED)); };
@@ -302,11 +369,15 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     let credential=conn.query_row("SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?",params![user.id],|r|Ok((r.get::<_,Option<Vec<u8>>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,i64>(2)?))).optional()?;
     if let Some((Some(blob),version,last))=credential { if !trusted {
         let secret=match unprotect_totp(config,&blob,version){Ok(v)=>v,Err(_)=>return Ok(v2_error("two-factor-unavailable",StatusCode::SERVICE_UNAVAILABLE))};
-        if let Some(counter)=verify_totp_code(&secret,&req.totp_code,last){conn.execute("UPDATE security_credentials SET totp_last_counter=? WHERE user_id=?",params![counter,user.id])?;}
+        if let Some(counter)=verify_totp_code(&secret,&req.totp_code,last){if !consume_totp_counter(&conn,&user.id,&blob,counter)? {
+            return Ok(v2_error("two-factor-replayed",StatusCode::UNAUTHORIZED))
+        };}
         else {
             let recovery=req.recovery_code.trim().to_ascii_lowercase();let mut matched=None;let mut stmt=conn.prepare("SELECT code_hash FROM recovery_codes WHERE user_id=? AND used=0")?;let rows=stmt.query_map(params![user.id],|r|r.get::<_,String>(0))?;
             for row in rows {let hash=row?;if !recovery.is_empty()&&security::verify_password(&recovery,&hash){matched=Some(hash);break}}
-            if let Some(hash)=matched{conn.execute("UPDATE recovery_codes SET used=1 WHERE user_id=? AND code_hash=?",params![user.id,hash])?;audit(&conn,Some(&user.id),"security.recovery.used","")?;}
+            if let Some(hash)=matched{if !consume_recovery_code(&conn,&user.id,&hash)? {
+                return Ok(v2_error("two-factor-replayed",StatusCode::UNAUTHORIZED))
+            };audit(&conn,Some(&user.id),"security.recovery.used","")?;}
             else {let supplied_factor=!req.totp_code.trim().is_empty()||!recovery.is_empty();if supplied_factor{audit(&conn,Some(&user.id),"security.totp.failed",&remote_ip(peer,headers,config).to_string())?;failed(&key,timestamp);}return Ok(v2_error_details("two-factor-required",StatusCode::UNAUTHORIZED,json!({"challenge":"totp-or-recovery"})));}
         }
     }}
@@ -327,11 +398,15 @@ pub(crate) fn external_password_session(config:&Config,peer:SocketAddr,headers:&
     let credential=conn.query_row("SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?",params![user.id],|r|Ok((r.get::<_,Option<Vec<u8>>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,i64>(2)?))).optional()?;
     if let Some((Some(blob),version,last))=credential{if !trusted{
         let secret=match unprotect_totp(config,&blob,version){Ok(value)=>value,Err(_)=>return Ok(v2_error("two-factor-unavailable",StatusCode::SERVICE_UNAVAILABLE))};
-        if let Some(counter)=verify_totp_code(&secret,totp_code,last){conn.execute("UPDATE security_credentials SET totp_last_counter=? WHERE user_id=?",params![counter,user.id])?;}
+        if let Some(counter)=verify_totp_code(&secret,totp_code,last){if !consume_totp_counter(&conn,&user.id,&blob,counter)? {
+            return Ok(v2_error("two-factor-replayed",StatusCode::UNAUTHORIZED))
+        };}
         else{
             let recovery=recovery_code.trim().to_ascii_lowercase();let mut matched=None;let mut stmt=conn.prepare("SELECT code_hash FROM recovery_codes WHERE user_id=? AND used=0")?;let rows=stmt.query_map(params![user.id],|r|r.get::<_,String>(0))?;
             for row in rows{let hash=row?;if !recovery.is_empty()&&security::verify_password(&recovery,&hash){matched=Some(hash);break}}
-            if let Some(hash)=matched{conn.execute("UPDATE recovery_codes SET used=1 WHERE user_id=? AND code_hash=?",params![user.id,hash])?;audit(&conn,Some(&user.id),"security.recovery.used","")?;}
+            if let Some(hash)=matched{if !consume_recovery_code(&conn,&user.id,&hash)? {
+                return Ok(v2_error("two-factor-replayed",StatusCode::UNAUTHORIZED))
+            };audit(&conn,Some(&user.id),"security.recovery.used","")?;}
             else{let supplied_factor=!totp_code.trim().is_empty()||!recovery.is_empty();if supplied_factor{audit(&conn,Some(&user.id),"security.totp.failed",&remote_ip(peer,headers,config).to_string())?;failed(key,timestamp);}return Ok(v2_error_details("two-factor-required",StatusCode::UNAUTHORIZED,json!({"challenge":"totp-or-recovery"})));}
         }
     }}
@@ -341,7 +416,12 @@ pub(crate) fn external_password_session(config:&Config,peer:SocketAddr,headers:&
 
 
 pub fn guest_login(config:&Config,peer:SocketAddr,headers:&HeaderMap)->Result<Response>{
-    let timestamp=now();let ip=remote_ip(peer,headers,config);let key=format!("{}\\0guest",ip);if throttled(&key,timestamp){return Ok(v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS))}
+    let timestamp=now();let ip=remote_ip(peer,headers,config);let key=format!("{}\0guest",ip);
+    if !security_budget(config,"guest-login-peer",&ip.to_string(),20,300)? {
+        let mut response=v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS);
+        response.headers_mut().insert("retry-after",HeaderValue::from_static("300"));
+        return Ok(response)
+    }
     let mut conn=db::open(&config.db)?;let enabled=conn.query_row("SELECT value FROM settings WHERE name='guest_access'",[],|r|r.get::<_,String>(0)).optional()?.is_some_and(|v|v=="1");if !enabled{return Ok(v2_error("guest-access-disabled",StatusCode::FORBIDDEN))}
     let mut user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username='guest'",[],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
     if user.is_none(){let id=uuid::Uuid::new_v4().to_string();let pw=security::random_token(32);conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;fs::create_dir_all(config.root.join("homes").join(&id))?;user=Some(conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE id=?",params![id],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?}))?)}

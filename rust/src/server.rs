@@ -80,6 +80,8 @@ fn api_error(error:anyhow::Error)->Response{
         "sync-enrollment-busy"|"sync-enrollment-rate-unavailable"=>(StatusCode::SERVICE_UNAVAILABLE,"sync-enrollment-busy"),
         "sync-enrollment-expired"=>(StatusCode::GONE,"sync-enrollment-expired"),
         "sync-enrollment-invalid"=>(StatusCode::UNAUTHORIZED,"sync-enrollment-invalid"),
+        "storage-space-low"=>(StatusCode::INSUFFICIENT_STORAGE,"storage-space-low"),
+        "storage-capacity-unavailable"|"quota-source-unavailable"|"quota-scan-failed"|"quota-stat-failed"=>(StatusCode::SERVICE_UNAVAILABLE,"storage-unavailable"),
         "quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"quota-exceeded"),
         "appliance-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"appliance-quota-exceeded"),
         "folder-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"folder-quota-exceeded"),
@@ -119,6 +121,7 @@ fn api_error(error:anyhow::Error)->Response{
         "invalid-sync-destination"=>(StatusCode::CONFLICT,"invalid-sync-destination"),
         "guest-file-password-required"=>(StatusCode::FORBIDDEN,"guest-file-password-required"),
         "guest-file-password-invalid"=>(StatusCode::FORBIDDEN,"guest-file-password-invalid"),
+        "guest-file-throttled"=>(StatusCode::TOO_MANY_REQUESTS,"guest-file-throttled"),
         "upload-too-large"=>(StatusCode::PAYLOAD_TOO_LARGE,"upload-too-large"),
         "share-target-required"=>(StatusCode::BAD_REQUEST,"share-target-required"),
         "invalid-expiry"=>(StatusCode::BAD_REQUEST,"invalid-expiry"),
@@ -141,12 +144,21 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":"2.1","recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r203-hardening","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
 
-async fn guest_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap)->Response{if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}match auth::guest_login(&state.config,peer,&headers){Ok(r)=>r,Err(e)=>{eprintln!("guest login error: {e:#}");auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}}
+async fn admin_readiness(State(state):State<AppState>,headers:HeaderMap)->Response{
+    if let Err(response)=require_admin(&state.config,&headers,false,"/api/v2/admin/readiness"){return response}
+    let config=state.config.clone();
+    match tokio::task::spawn_blocking(move||crate::operations::readiness(&config)).await{
+        Ok(Ok(value))=>auth::v2_ok(value),
+        _=>auth::v2_error("readiness-unavailable",StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn guest_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap)->Response{if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}auth::bounded_auth(move||auth::guest_login(&state.config,peer,&headers)).await}
 async fn login(State(state):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Json<auth::LoginRequest>)->Response{
     if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
     auth::login(state.config,connect,headers,body).await
@@ -377,7 +389,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":"2.1","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r203-hardening","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -621,7 +633,7 @@ async fn file_archive_create(State(state):State<AppState>,headers:HeaderMap,Json
 async fn file_extract(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/extract"){Ok(v)=>v,Err(r)=>return r};let Ok(_permit)=scheduler::interactive(Duration::from_secs(2)).await else{return auth::v2_error("busy",StatusCode::SERVICE_UNAVAILABLE)};if body.as_object().is_none_or(|o|o.len()!=3)||body.get("v").and_then(Value::as_i64)!=Some(1){return auth::v2_error("invalid-extract-dto",StatusCode::BAD_REQUEST)}let scope=field_str(&body,"scope","home").to_owned();let path=field_str(&body,"path","").to_owned();let config=Arc::clone(&state.config);let worker_user=user.clone();match tokio::task::spawn_blocking(move||documents::extract_zip(&config,&worker_user,&scope,&path)).await{Ok(Ok(v))=>auth::v2_json(StatusCode::CREATED,v),Ok(Err(e))=>document_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
 
 
-fn editor_error(error:anyhow::Error)->Response{let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"forbidden"|"shared-owner-required"|"guest-scope-forbidden"|"guest-file-password-invalid"=>StatusCode::FORBIDDEN,"not-found"|"office-source-expired"=>StatusCode::NOT_FOUND,"unsupported-media"|"office-invalid-output-type"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"editor-conflict"=>StatusCode::CONFLICT,"destination-exists"=>StatusCode::CONFLICT,"editor-source-too-large"|"office-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"office-disabled"=>StatusCode::SERVICE_UNAVAILABLE,"office-unreachable"|"office-bad-result-url"|"office-convert-failed"|"office-convert-error"|"office-convert-invalid-result"=>StatusCode::BAD_GATEWAY,"office-convert-timeout"=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
+fn editor_error(error:anyhow::Error)->Response{let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"guest-file-throttled"=>StatusCode::TOO_MANY_REQUESTS,"forbidden"|"shared-owner-required"|"guest-scope-forbidden"|"guest-file-password-invalid"=>StatusCode::FORBIDDEN,"not-found"|"office-source-expired"=>StatusCode::NOT_FOUND,"unsupported-media"|"office-invalid-output-type"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"editor-conflict"=>StatusCode::CONFLICT,"destination-exists"=>StatusCode::CONFLICT,"editor-source-too-large"|"office-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"office-disabled"=>StatusCode::SERVICE_UNAVAILABLE,"office-unreachable"|"office-bad-result-url"|"office-convert-failed"|"office-convert-error"|"office-convert-invalid-result"=>StatusCode::BAD_GATEWAY,"office-convert-timeout"=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
 fn attachment(mut r:Response,label:&str)->Response{r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r}
 // ONLYOFFICE fetches these URLs directly from shnas-web:8080, bypassing the
 // front nginx. X-Accel-Redirect would therefore produce a successful empty body.
@@ -1257,6 +1269,7 @@ pub async fn run()->Result<()> {
         .route("/.well-known/caldav",any(pim_well_known_caldav)).route("/.well-known/carddav",any(pim_well_known_carddav))
         .route("/caldav/",any(pim_dav)).route("/caldav/{*path}",any(pim_dav)).route("/carddav/",any(pim_dav)).route("/carddav/{*path}",any(pim_dav)).route("/pim/principals/",any(pim_dav)).route("/pim/principals/{*path}",any(pim_dav))
         .route("/api/health",get(health))
+        .route("/api/v2/admin/readiness",get(admin_readiness))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/oidc/config",get(oidc_config_handler)).route("/api/v2/oidc/start",get(oidc_start_handler)).route("/api/v2/oidc/callback",get(oidc_callback_handler))
         .route("/api/v2/oidc/link/start",post(oidc_link_start_handler)).route("/api/v2/oidc/status",get(oidc_status_handler))

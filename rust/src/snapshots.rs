@@ -942,8 +942,28 @@ pub fn update_backup_run_progress(config:&Config,run:&ClaimedBackupRun,phase:&st
     tx.execute("INSERT INTO backup_run_progress(run_id,phase,files_done,files_total,bytes_done,bytes_total,started,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET phase=excluded.phase,files_done=excluded.files_done,files_total=excluded.files_total,bytes_done=excluded.bytes_done,bytes_total=excluded.bytes_total,updated=excluded.updated",params![run.run_id,phase,files_done,files_total,bytes_done,bytes_total,started,now])?;tx.commit()?;Ok(())
 }
 pub fn finish_backup_run(config:&Config,run:&ClaimedBackupRun,state:&str,detail:&str,files:Option<i64>,logical_bytes:Option<i64>,format_version:Option<i64>,now:i64)->Result<Value>{
-    if !matches!(state,"succeeded"|"failed"){bail!("invalid-backup-run-state")};let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let changed=tx.execute("UPDATE backup_runs SET state=?,detail=?,finished=?,files=?,logical_bytes=?,format_version=?,owner=NULL,lease_expires=NULL WHERE id=? AND schedule_id=? AND state='running' AND owner=? AND lease_expires>?",params![state,detail.chars().take(512).collect::<String>(),now,files,logical_bytes,format_version,run.run_id,run.due.id,run.owner,now])?;if changed!=1{bail!("backup-run-lease-lost")};tx.execute("UPDATE backup_schedules SET last_state=? WHERE id=?",params![state,run.due.id])?;tx.commit()?;Ok(json!({"run_id":run.run_id,"snapshot_id":run.snapshot_id,"state":state}))
+    if !matches!(state,"succeeded"|"failed"){bail!("invalid-backup-run-state")}
+    let mut conn=db::open(&config.db)?;
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let changed=tx.execute("UPDATE backup_runs SET state=?,detail=?,finished=?,files=?,logical_bytes=?,format_version=?,owner=NULL,lease_expires=NULL WHERE id=? AND schedule_id=? AND state='running' AND owner=? AND lease_expires>?",params![state,detail.chars().take(512).collect::<String>(),now,files,logical_bytes,format_version,run.run_id,run.due.id,run.owner,now])?;
+    if changed!=1{bail!("backup-run-lease-lost")}
+    tx.execute("UPDATE backup_schedules SET last_state=? WHERE id=?",params![state,run.due.id])?;
+    if state=="failed"{
+        let code=detail.split(':').next().unwrap_or("backup-failed");
+        let code=if !code.is_empty()&&code.len()<=96&&code.bytes().all(|b|b.is_ascii_lowercase()||b==b'-'){code}else{"backup-failed"};
+        let payload=json!({"version":1,"payload":{"text":format!("shNAS backup failed: {code}. Check the backup target and latest successful restore point."),"run_id":run.run_id,"schedule_id":run.due.id,"code":code}});
+        let encoded=serde_json::to_string(&payload)?;
+        tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(NULL,'backup.failed','',?,?)",params![encoded,now])?;
+        let recipients={let mut stmt=tx.prepare("SELECT u.id FROM users u JOIN notification_config c ON c.user_id=u.id WHERE u.role='admin' AND u.state='active' AND c.enabled=1")?;stmt.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
+        for owner in recipients{
+            tx.execute("INSERT OR IGNORE INTO notification_events(id,owner_id,kind,payload,delivery_key,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",params![crate::security::random_token(18),owner,"backup.failed",encoded,format!("backup.failed:{}:{}",run.run_id,owner),now,now])?;
+        }
+    }
+    tx.commit()?;
+    eprintln!("backup.result run={} schedule={} state={state}",run.run_id,run.due.id);
+    Ok(json!({"run_id":run.run_id,"snapshot_id":run.snapshot_id,"state":state}))
 }
+
 pub fn backup_unpruned_snapshot_ids(config:&Config,schedule_id:&str)->Result<Vec<String>>{let conn=db::open(&config.db)?;let mut statement=conn.prepare("SELECT snapshot_id FROM backup_runs WHERE schedule_id=? AND state='succeeded' AND pruned=0 AND snapshot_id IS NOT NULL ORDER BY started DESC,id DESC")?;Ok(statement.query_map(params![schedule_id],|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)}
 pub fn backup_latest_unpruned_snapshot_id(config:&Config,schedule_id:&str)->Result<Option<String>>{let conn=db::open(&config.db)?;Ok(conn.query_row("SELECT snapshot_id FROM backup_runs WHERE schedule_id=? AND state='succeeded' AND pruned=0 AND snapshot_id IS NOT NULL ORDER BY finished DESC,started DESC,id DESC LIMIT 1",params![schedule_id],|row|row.get::<_,String>(0)).optional()?)}
 pub fn backup_pinned_snapshot_ids(config:&Config,schedule_id:&str)->Result<Vec<String>>{let conn=db::open(&config.db)?;let repository:Option<String>=conn.query_row("SELECT repository_id FROM backup_schedules WHERE id=?",params![schedule_id],|row|row.get(0)).optional()?;let Some(repository)=repository else{return Ok(Vec::new())};let mut pins=BTreeSet::new();{let mut statement=conn.prepare("SELECT snapshot_id FROM restore_requests WHERE repository_id=? AND state IN ('queued','running')")?;for row in statement.query_map(params![repository],|row|row.get::<_,String>(0))?{pins.insert(row?);}}{let mut statement=conn.prepare("SELECT snapshot_id FROM backup_restore_drills WHERE repository_id=? AND state IN ('queued','running')")?;for row in statement.query_map(params![repository],|row|row.get::<_,String>(0))?{pins.insert(row?);}}Ok(pins.into_iter().collect())}

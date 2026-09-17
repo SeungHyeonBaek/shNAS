@@ -60,7 +60,36 @@ impl BackupTarget{
     fn rclone_object(remote:&str,root:&str,name:&str)->Result<String>{let path=Path::new(name);if name.is_empty()||path.is_absolute()||path.components().any(|c|!matches!(c,Component::Normal(_))){bail!("invalid-backup-object")}let mut joined=root.trim_matches('/').to_owned();if !joined.is_empty(){joined.push('/')}joined.push_str(name);Ok(format!("{remote}:{joined}"))}
     fn rclone_root(remote:&str,root:&str)->String{let root=root.trim_matches('/');if root.is_empty(){format!("{remote}:")}else{format!("{remote}:{root}")}}
     fn is_rclone(&self)->bool{matches!(self.kind,TargetKind::Rclone{..})}
-    async fn rclone_run(bin:&Path,config:&Path,args:&[String])->Result<std::process::Output>{rclone_preflight(bin,config)?;let interval=rclone_min_interval()?;let mut gate=RCLONE_PROCESS_GATE.lock().await;if let Some(last)=*gate{if let Some(wait)=interval.checked_sub(last.elapsed()){tokio::time::sleep(wait).await}}perf::process_spawn();let output=tokio::process::Command::new(bin).arg("--config").arg(config).arg("--retries").arg("2").arg("--low-level-retries").arg("3").arg("--contimeout").arg("15s").arg("--timeout").arg("2m").args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).output().await.map_err(|_|anyhow::anyhow!("backup-target-unavailable"))?;*gate=Some(Instant::now());drop(gate);Ok(output)}
+    async fn rclone_run(bin:&Path,config:&Path,args:&[String])->Result<std::process::Output>{
+        rclone_preflight(bin,config)?;
+        let interval=rclone_min_interval()?;
+        let mut gate=RCLONE_PROCESS_GATE.lock().await;
+        if let Some(last)=*gate{if let Some(wait)=interval.checked_sub(last.elapsed()){tokio::time::sleep(wait).await}}
+        perf::process_spawn();
+        let seconds=std::env::var("NAS_RCLONE_PROCESS_TIMEOUT_SECONDS").ok()
+            .and_then(|value|value.parse::<u64>().ok()).unwrap_or(600).clamp(30,3600);
+        let mut command=tokio::process::Command::new(bin);
+        command.arg("--config").arg(config).arg("--retries").arg("2")
+            .arg("--low-level-retries").arg("3").arg("--contimeout").arg("15s")
+            .arg("--timeout").arg("2m").args(args).stdin(Stdio::null())
+            .stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        let result=tokio::time::timeout(Duration::from_secs(seconds),command.output()).await;
+        *gate=Some(Instant::now());drop(gate);
+        let output=match result{
+            Ok(Ok(output))=>output,
+            Ok(Err(_))=>bail!("backup-target-unavailable"),
+            Err(_)=>{eprintln!("backup.rclone failure=timeout");bail!("backup-target-timeout")},
+        };
+        if !output.status.success(){
+            if let Some(code)=rclone_failure_code(&output.stderr){
+                // Never put remote URLs, tokens, file names or raw stderr in logs.
+                eprintln!("backup.rclone failure={code} exit={:?}",output.status.code());
+                bail!("{code}")
+            }
+        }
+        Ok(output)
+    }
+
     fn local_parent(root:&File,name:&str,create:bool)->Result<Option<(File,CString)>>{
         let path=Path::new(name);if name.is_empty()||path.is_absolute()||path.components().any(|c|!matches!(c,Component::Normal(_))){bail!("invalid-backup-object")}
         let mut parts=path.components().map(|c|match c{Component::Normal(v)=>Ok(v),_=>bail!("invalid-backup-object")}).collect::<Result<Vec<_>>>()?;let leaf=parts.pop().context("invalid-backup-object")?;let mut dir=root.try_clone()?;
@@ -82,6 +111,20 @@ impl BackupTarget{
 // failures in production said nothing about which half was wrong, so they are named
 // separately now. The distinction lands in `backup_runs.detail`, which is where an
 // operator actually looks.
+pub(crate) fn rclone_failure_code(stderr:&[u8])->Option<&'static str>{
+    let text=String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    if text.contains("invalid_grant") || text.contains("couldn't fetch token")
+        || text.contains("token has been expired") || text.contains("token expired") {
+        Some("backup-target-authentication-required")
+    } else if text.contains("storagequotaexceeded") || text.contains("quota exceeded") || text.contains("no space left") {
+        Some("backup-target-quota-exceeded")
+    } else if text.contains("permission denied") || text.contains("insufficientpermissions") || text.contains("access denied") {
+        Some("backup-target-forbidden")
+    } else if text.contains("i/o timeout") || text.contains("context deadline exceeded") || text.contains("connection timed out") {
+        Some("backup-target-timeout")
+    } else {None}
+}
+
 fn rclone_preflight(bin:&Path,config:&Path)->Result<()>{
     if !bin.is_file(){bail!("backup-rclone-binary-missing")}
     if !config.is_file(){bail!("backup-rclone-config-missing")}
