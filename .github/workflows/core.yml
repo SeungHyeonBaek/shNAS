@@ -40,6 +40,8 @@ jobs:
         run: python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web web
       - name: Check storage-unavailable versus actual quota exhaustion
         run: python3 scripts/r205_quota_error_http.py --binary rust/target/debug/shnas --web web --output quota-http.json
+      - name: Check FTS freshness and independent legacy search behavior
+        run: python3 scripts/r205_fulltext_http.py --binary rust/target/debug/shnas --web web --output fulltext-http.json
       - name: Parse web assets and run UI contract checks
         run: |
           node --check web/app.js

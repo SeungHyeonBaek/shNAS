@@ -16,7 +16,11 @@ def main():
    for ident in ['qa6-owner','qa6-peer']:
     db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,1073741824,'active',?,0,0)",(ident,ident,fixture.verifier(),int(time.time())))
     (root/'homes'/ident).mkdir(parents=True,exist_ok=True)
-  source=root/'homes/qa6-owner/report.txt';source.write_text('originaltoken confidential fixture body',encoding='utf8')
+  # Larger than the maximum legacy catalog text budget (262144 bytes),
+  # smaller than the fulltext extractor budget. This isolates the FTS path.
+  padding=' neutralpadding'*22000
+  source=root/'homes/qa6-owner/report.txt';source.write_text('originaltoken confidential fixture body'+padding,encoding='utf8')
+  small=root/'homes/qa6-owner/small.txt';small.write_text('catalogtoken unchanged small fixture',encoding='utf8')
   env={k:v for k,v in os.environ.items() if not k.startswith(('NAS_','COMPOSE_'))}
   env.update(NAS_ROOT=str(root),NAS_DB=str(root/'.shnas.db'),NAS_STATIC=str(web),NAS_HOST='127.0.0.1',NAS_SECRET=fixture.SECRET,NAS_TOTAL_QUOTA_BYTES='0')
   def index():
@@ -24,6 +28,9 @@ def main():
    if result.returncode:raise RuntimeError('isolated catalog worker failed: '+result.stderr[-1000:])
    return json.loads(result.stdout)
   index()
+  with sqlite3.connect(root/'.shnas.db') as db:
+   legacy=db.execute("SELECT search_text FROM file_catalog WHERE namespace='home:qa6-owner' AND path='report.txt'").fetchone()
+   check('large-fixture-excludes-legacy-content-index',source.stat().st_size>262144 and legacy==('',))
   with fixture.server(binary,root,web,port) as anonymous:
    owner=fixture.Client(anonymous.base);owner.login('qa6-owner');peer=fixture.Client(anonymous.base);peer.login('qa6-peer')
    status,body=owner.request('GET','/api/v2/search?scope=home&q=originaltoken');items=(body or {}).get('items',[])
@@ -35,7 +42,14 @@ def main():
     affected=db.execute("UPDATE file_catalog SET modified_ns=modified_ns+1 WHERE namespace='home:qa6-owner' AND path='report.txt'").rowcount
     revisions=db.execute("SELECT f.namespace,f.path,f.modified_ns,d.modified_ns,f.search_text FROM file_catalog f LEFT JOIN fulltext_documents d ON f.namespace=d.namespace AND f.path=d.path WHERE f.path='report.txt'").fetchall()
    status,body=owner.request('GET','/api/v2/search?scope=home&q=originaltoken');check('http-hides-stale-body-before-reindex',status==200 and not (body or {}).get('items',[]),{'status':status,'updated_rows':affected,'revisions':revisions,'response':body})
-   source.write_text('replacementtoken newly indexed contents',encoding='utf8');index()
+   # A separate unchanged small file legitimately remains discoverable via
+   # the legacy index, but its stale FTS snippet must not be published.
+   with sqlite3.connect(root/'.shnas.db') as db:
+    db.execute("UPDATE file_catalog SET modified_ns=modified_ns+1 WHERE namespace='home:qa6-owner' AND path='small.txt'")
+   small_status,small_body=owner.request('GET','/api/v2/search?scope=home&q=catalogtoken')
+   small_items=(small_body or {}).get('items',[])
+   check('legacy-small-file-remains-searchable-without-stale-fts-snippet',small_status==200 and len(small_items)==1 and small_items[0].get('path')=='small.txt' and small_items[0].get('match_kind')=='metadata' and 'snippet' not in small_items[0])
+   source.write_text('replacementtoken newly indexed contents'+padding,encoding='utf8');index()
    status,body=owner.request('GET','/api/v2/search?scope=home&q=replacementtoken');check('modified-source-is-reindexed',status==200 and any(x.get('path')=='report.txt' for x in (body or {}).get('items',[])))
    status,body=owner.request('GET','/api/v2/search?scope=home&q=originaltoken');check('reindex-removes-previous-body-match',status==200 and not (body or {}).get('items',[]))
   with fixture.server(binary,root,web,port) as owner:
