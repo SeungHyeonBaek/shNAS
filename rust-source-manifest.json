@@ -18,7 +18,7 @@
   "rust/src/editors.rs": "32a77c181a52417a369440ea656db0c2766b0c12efa7dbc1d6b66f449a344ac7",
   "rust/src/federation.rs": "a41e3f120b34cd95755ee07cdfcba33b3c33f0594169238c24b7898b61385d4f",
   "rust/src/files.rs": "05e0f1350e938472f15b55991b4c435187a5dea869c5dd59edbde49991dd9881",
-  "rust/src/fulltext.rs": "9c36565eb121c306e077c5fac5035296c593fb147b4585a71a8ef6740ec87f62",
+  "rust/src/fulltext.rs": "f4f5f42211733e870527d9d033d66b84b01edea3c7d243d23ccecb32e3fba502",
   "rust/src/google_calendar.rs": "d66d39e3a175e8e1507f423f8aca3c5af271a9dfb3341eaa86208112d9861825",
   "rust/src/hardening_tests.rs": "445deba1ed762598a39c26201cb1159ac9f591cf92e68c0f0ada4b9cf1816e1a",
   "rust/src/http_clients.rs": "e51511e4e85a1c6f87c59b37e1f38179bda88286091b3a91931abdbccbc55907",
