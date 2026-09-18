@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install native build requirements
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography
       - name: Check architecture and the architecture counter itself
         run: |
           python3 scripts/rust_source.py
@@ -66,3 +66,8 @@ jobs:
           python3 -m py_compile scripts/r205_renderer_limits.py scripts/r205_renderer_package.py scripts/r205_renderer_resource_rollout.py
       - name: Validate resolved renderer byte-limit representation
         run: python3 scripts/test_renderer_resource_config.py
+      - name: Verify app permission lifecycle and signed extension plans
+        run: |
+          python3 scripts/test_extension_plan.py
+          node scripts/r205_apps_ui_race.js
+          python3 scripts/r205_apps_http.py --binary rust/target/debug/shnas --web web --output apps-http.json

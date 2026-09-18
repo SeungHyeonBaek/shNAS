@@ -1,8 +1,8 @@
-const VERSION='shnas-shell-v205-quality-qa7';
-const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20260918-r205-qa7';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
+const VERSION='shnas-shell-v205-quality-qa10';
+const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20260918-r205-qa10';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/persona4-theme.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/app.js?v='+APP_VERSION,'/assets/shnas-player.js?v='+ASSET_VERSION,'/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
-SHELL.push('/assets/operations-r203.js?v=20260917-r205-quality','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260917-r205-quality');
+SHELL.push('/assets/operations-r203.js?v=20260917-r205-quality','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260918-r205-qa10');
 SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-compact','/assets/shnas-mobile-r195.js?v=20260903-r195-mobile-upload-fab-compact');
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
