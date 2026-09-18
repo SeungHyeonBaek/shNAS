@@ -37,3 +37,10 @@ failed extracted documents were still 12 at the immediate read-only follow-up;
 full historical reindex completion is not claimed. Remote backup recovery remains
 separate. The current source compose is aligned to prevent reverting the renderer
 on a later normal compose invocation; historical rollback release files are intact.
+
+## Follow-up recovery observed
+At 2026-09-18 13:39:19 KST the production fulltext table contained 26 ready
+documents and zero failed documents, versus 14 ready and 12 failed before the
+renderer rollout. No manual production DB updates, source changes or forced
+catalog scan were used. Quick check remained ok and foreign-key violations zero.
+Historical failed-job rows are audit history and were not deleted.
