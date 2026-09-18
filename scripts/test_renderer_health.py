@@ -25,11 +25,22 @@ class Tests(unittest.TestCase):
         from pathlib import Path
         raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
         block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
-        self.assertIn('image: shnas-docrender-rust:r205-qa8-verified',block)
+        self.assertIn('image: shnas-docrender-rust:r205-qa9-verified',block)
     def test_current_compose_requires_extraction_readiness(self):
         from pathlib import Path
         raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
         block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
         self.assertIn('/usr/local/bin/shnas-renderer-health.py',block)
         self.assertNotIn('127.0.0.1:8090/health',block)
+    def test_current_compose_memory_limit_and_no_extra_swap(self):
+        from pathlib import Path
+        raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
+        block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
+        self.assertIn('    mem_limit: 2g',block)
+        self.assertIn('    memswap_limit: 2g',block)
+    def test_current_compose_cpu_pid_and_init_bounds(self):
+        from pathlib import Path
+        raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
+        block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
+        for expected in ['    cpus: 2.0','    pids_limit: 256','    init: true']:self.assertIn(expected,block)
 if __name__=='__main__':unittest.main()

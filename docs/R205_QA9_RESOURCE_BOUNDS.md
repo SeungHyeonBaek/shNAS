@@ -51,3 +51,21 @@ an unusually expensive conversion instead of allowing it to exhaust the host.
 ## Reference semantics
 Tokio 1.53.1 Command/Child documentation: kill_on_drop, process_group, wait.
 Docker resource constraints: memory-swap equal to memory prohibits extra swap.
+
+## Observed rollout outcome
+At 2026-09-18 16:47:14 KST the renderer-only update completed successfully.
+Image: shnas-docrender-rust:r205-qa9-verified. Memory and memory+swap both
+2147483648 bytes; NanoCpus=2000000000; PidsLimit=256; Init=true. Authenticated
+readiness healthy. All 20 other service identities/start/restart counts unchanged.
+Live web and catalog-worker TXT/RTF probes passed 4/4. Read-only DB check:
+26 ready fulltext documents, zero failed, quick_check ok, foreign-key violations0.
+Main/core services stay r202. Eight active backup schedules remain failed.
+No manual DB writes/migration, credential changes or user data cleanup was done.
+
+A deployment preflight initially rejected resolved memory values represented as
+digit strings. A strict nonnegative integer-byte normalizer plus six unit tests
+was added; the exact 2 GiB comparison and runtime cgroup checks remain required.
+Unknown units, floats, booleans, whitespace and non-ASCII digits are rejected.
+This was a deployment-check type mismatch, not a renderer application failure.
+Current source compose is aligned to the deployed tag and limits. Historical
+QA8 image and pre-rollout compose remain available for rollback.
