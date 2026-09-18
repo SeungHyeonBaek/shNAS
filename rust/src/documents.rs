@@ -29,10 +29,8 @@ fn suffix(path:&Path)->String{path.extension().and_then(|v|v.to_str()).unwrap_or
 // app when one is present, and otherwise from the legacy environment variables so
 // an appliance that predates the app store keeps working across the upgrade.
 fn docrender_base()->Option<String>{
-    if let Some(config)=crate::config::current(){
-        if let Some(endpoint)=crate::apps::endpoint_for(&config,"documents.preview"){return Some(format!("http://{endpoint}"))}
-    }
-    std::env::var("NAS_DOCRENDER_URL").ok().filter(|v|v.starts_with("http://")).map(|v|v.trim_end_matches('/').to_owned())
+    let config=crate::config::current();
+    crate::apps::service_url(config.as_ref(),"documents.preview","rhwp",&std::env::var("NAS_DOCRENDER_URL").unwrap_or_default())
 }
 fn docrender_enabled()->bool{docrender_base().is_some()&&std::env::var("NAS_DOCRENDER_SECRET").ok().is_some_and(|v|!v.is_empty())}
 

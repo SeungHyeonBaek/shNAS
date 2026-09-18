@@ -8,7 +8,9 @@
 //!
 //! That boundary is the whole point. A hostile or broken app can return bad data
 //! to a feature the operator explicitly enabled, but it cannot read the database,
-//! touch the filesystem, or widen its own permissions.
+//! touch the filesystem, or widen its own permissions through this registry.
+//! Container mounts, network egress and host isolation must separately enforce
+//! the deployment policy; an endpoint registry alone is not a container sandbox.
 use crate::{auth::{self, SessionUser}, config::Config, db, perf};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, OptionalExtension};
@@ -41,19 +43,20 @@ fn valid_id(id: &str) -> bool {
 /// contents, and refusing schemes keeps the value unambiguous for callers that
 /// build a socket address from it.
 fn valid_endpoint(endpoint: &str) -> bool {
-    if endpoint.is_empty() || endpoint.len() > 512 || endpoint.contains("://") || endpoint.contains('/') { return false }
-    let Some((host, port)) = endpoint.rsplit_once(':') else { return false };
-    if host.is_empty() || port.is_empty() || port.parse::<u16>().map(|v| v == 0).unwrap_or(true) { return false }
-    if host.eq_ignore_ascii_case("localhost") { return true }
-    if let Ok(address) = host.parse::<std::net::IpAddr>() {
-        return match address {
-            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
-        };
+    if endpoint.is_empty() || endpoint.len()>512 || endpoint.chars().any(|c|c.is_whitespace()||c.is_control()||"/@%?#\\".contains(c)) {return false}
+    let Some((host,port))=endpoint.rsplit_once(':') else{return false};
+    if port.is_empty()||port.len()>5||!port.bytes().all(|b|b.is_ascii_digit())||port.parse::<u16>().map(|v|v==0).unwrap_or(true){return false}
+    let private_v4=|v:std::net::Ipv4Addr|v.is_loopback()||v.is_private();
+    if let Some(raw)=host.strip_prefix('[').and_then(|x|x.strip_suffix(']')) {
+        let Ok(v)=raw.parse::<std::net::Ipv6Addr>()else{return false};
+        return v.is_loopback()||(v.segments()[0]&0xfe00)==0xfc00||v.to_ipv4().is_some_and(private_v4)
     }
-    // Container DNS names such as `shnas-clamav` are single labels on the
-    // appliance network; a dotted public name is not accepted.
-    !host.contains('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    if let Ok(v)=host.parse::<std::net::Ipv4Addr>() {return private_v4(v)}
+    // Only local single-label service aliases, never numeric/hex IP aliases,
+    // arbitrary public FQDNs, link-local metadata addresses or URL syntax.
+    (1..=63).contains(&host.len())&&host.as_bytes()[0].is_ascii_alphabetic()
+        &&host.as_bytes()[host.len()-1].is_ascii_alphanumeric()
+        &&host.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')
 }
 
 fn declared_capabilities(raw: &str) -> Result<BTreeSet<String>> {
@@ -111,85 +114,89 @@ pub fn catalog(config: &Config) -> Result<Value> {
 /// `granted` is the set of capabilities the operator agrees to. It must be a
 /// subset of what the app declares, so an install can narrow an app but never
 /// widen it beyond its own manifest.
-pub fn install(config: &Config, actor: &SessionUser, id: &str, endpoint: &str, granted: Option<&Value>, settings: Option<&Value>) -> Result<Value> {
-    if actor.role != "admin" { bail!("forbidden") }
-    if !valid_id(id) { bail!("invalid-app-id") }
-    let conn = db::open(&config.db)?;
-    let entry = conn.query_row(
-        "SELECT version,capabilities,kind,manifest FROM app_catalog WHERE id=?",
-        params![id],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
-    ).optional()?.context("app-not-found")?;
-    let declared = declared_capabilities(&entry.1)?;
-    if !KINDS.contains(&entry.2.as_str()) { bail!("invalid-app-kind") }
-    let manifest: Value = serde_json::from_str(&entry.3).unwrap_or_else(|_| json!({}));
-    let core = manifest.get("runtime").and_then(Value::as_str) == Some("core");
-    if !core && !valid_endpoint(endpoint) { bail!("invalid-app-endpoint") }
-    if core && !endpoint.trim().is_empty() { bail!("invalid-app-endpoint") }
-
-    let requested: BTreeSet<String> = match granted {
-        Some(value) => {
-            let list = value.as_array().context("invalid-app-grant")?;
-            let mut set = BTreeSet::new();
-            for item in list {
-                let name = item.as_str().context("invalid-app-grant")?;
-                if !declared.contains(name) { bail!("capability-not-declared:{name}") }
-                set.insert(name.to_owned());
-            }
-            set
-        }
-        None => declared.clone(),
+fn mark_managed(conn:&rusqlite::Connection,id:&str)->Result<()> {
+    conn.execute("INSERT INTO settings(name,value) VALUES(?,'1') ON CONFLICT(name) DO UPDATE SET value='1'",[format!("apps:managed:{id}")])?;Ok(())
+}
+fn app_audit(conn:&rusqlite::Connection,actor:&SessionUser,action:&str,id:&str,detail:Value)->Result<()> {
+    conn.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,?,?,?)",params![actor.id,action,id,detail.to_string(),auth::now()])?;Ok(())
+}
+fn prepare_install(conn:&rusqlite::Connection,actor:&SessionUser,id:&str,endpoint:&str,granted:Option<&Value>,settings:Option<&Value>)->Result<(Value,String)> {
+    if actor.role!="admin"{bail!("forbidden")}if !valid_id(id){bail!("invalid-app-id")}
+    let entry=conn.query_row("SELECT version,capabilities,kind,manifest FROM app_catalog WHERE id=?",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional()?.context("app-not-found")?;
+    let declared=declared_capabilities(&entry.1)?;
+    if !KINDS.contains(&entry.2.as_str()){bail!("invalid-app-kind")}
+    let manifest:Value=serde_json::from_str(&entry.3).context("invalid-app-manifest")?;
+    if !manifest.is_object(){bail!("invalid-app-manifest")}
+    let runtime=manifest.get("runtime").and_then(Value::as_str).unwrap_or("sidecar");
+    if !matches!(runtime,"core"|"sidecar"){bail!("invalid-app-runtime")}
+    if (runtime=="core"&&!endpoint.is_empty())||(runtime=="sidecar"&&!valid_endpoint(endpoint)){bail!("invalid-app-endpoint")}
+    let previous=conn.query_row("SELECT version,granted,settings,state,endpoint FROM app_installs WHERE app_id=?",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).optional()?;
+    let old_grants=match &previous{Some(v)=>declared_capabilities(&v.1)?,None=>BTreeSet::new()};
+    let requested:BTreeSet<String>=match granted {
+        Some(value)=>declared_capabilities(&serde_json::to_string(value)?).map_err(|_|anyhow::anyhow!("invalid-app-grant"))?,
+        None if previous.is_some()=>old_grants.intersection(&declared).cloned().collect(),
+        None=>declared.clone(),
     };
-    if requested.is_empty() { bail!("app-grant-required") }
-
-    let settings_text = match settings {
-        Some(value) => {
-            if !value.is_object() { bail!("invalid-app-settings") }
-            let text = serde_json::to_string(value)?;
-            if text.len() > 16384 { bail!("app-settings-too-large") }
-            text
-        }
-        None => "{}".to_owned(),
+    if requested.is_empty(){bail!("app-grant-required")}
+    if !requested.is_subset(&declared){bail!("capability-not-declared")}
+    let settings_text=match settings {
+        Some(v)=>{if !v.is_object(){bail!("invalid-app-settings")};serde_json::to_string(v)?},
+        None=>previous.as_ref().map(|v|v.2.clone()).unwrap_or_else(||"{}".into()),
     };
-    let granted_text = serde_json::to_string(&requested.iter().collect::<Vec<_>>())?;
-    let now = auth::now();
-    conn.execute(
-        "INSERT INTO app_installs(app_id,state,version,settings,granted,endpoint,health,health_checked,last_error,installed_by,installed,updated) VALUES(?,'installed',?,?,?,?,'unknown',0,'',?,?,?) ON CONFLICT(app_id) DO UPDATE SET state='installed',version=excluded.version,settings=excluded.settings,granted=excluded.granted,endpoint=excluded.endpoint,health='unknown',health_checked=0,last_error='',updated=excluded.updated",
-        params![id, entry.0, settings_text, granted_text, endpoint, actor.id, now, now],
-    )?;
-    drop(conn);
-    crate::mutations::audit_event(config, &actor.id, "app.installed", id, json!({"endpoint": endpoint, "granted": requested.iter().collect::<Vec<_>>()}))?;
-    invalidate();
-    perf::app_installed();
-    Ok(json!({"v": 1, "id": id, "state": "installed", "granted": requested.iter().collect::<Vec<_>>()}))
+    if settings_text.len()>16384{bail!("app-settings-too-large")}
+    let settings_value:Value=serde_json::from_str(&settings_text).context("invalid-app-settings")?;
+    if !settings_value.is_object(){bail!("invalid-app-settings")}
+    use sha2::{Digest,Sha256};
+    let mut plan=json!({"v":1,"dry_run":true,"id":id,"version":entry.0,"runtime":runtime,"endpoint":endpoint,
+        "action":if previous.is_some(){"update"}else{"install"},"granted":requested,
+        "added":requested.difference(&old_grants).collect::<Vec<_>>(),"removed":old_grants.difference(&requested).collect::<Vec<_>>(),
+        "declared":declared,"previous_version":previous.as_ref().map(|v|&v.0),
+        "previous_state":previous.as_ref().map(|v|&v.3),"previous_endpoint":previous.as_ref().map(|v|&v.4),
+        "previous_grants":old_grants,"settings_sha256":hex::encode(Sha256::digest(settings_text.as_bytes())),
+        "previous_settings_sha256":previous.as_ref().map(|v|hex::encode(Sha256::digest(v.2.as_bytes()))) });
+    plan["plan_id"]=json!(hex::encode(Sha256::digest(serde_json::to_vec(&plan)?)));
+    Ok((plan,settings_text))
+}
+/// Read-only change preview. The plan hash is an optimistic-concurrency token,
+/// not a signature or an authorization credential; admin/CSRF checks still apply.
+pub fn plan_install(config:&Config,actor:&SessionUser,id:&str,endpoint:&str,granted:Option<&Value>,settings:Option<&Value>)->Result<Value>{
+    if actor.role!="admin"{bail!("forbidden")}
+    let conn=db::open_readonly(&config.db)?;Ok(prepare_install(&conn,actor,id,endpoint,granted,settings)?.0)
+}
+pub fn install(config:&Config,actor:&SessionUser,id:&str,endpoint:&str,granted:Option<&Value>,settings:Option<&Value>)->Result<Value>{
+    install_reviewed(config,actor,id,endpoint,granted,settings,None)
+}
+pub fn install_reviewed(config:&Config,actor:&SessionUser,id:&str,endpoint:&str,granted:Option<&Value>,settings:Option<&Value>,expected_plan:Option<&str>)->Result<Value>{
+    if actor.role!="admin"{bail!("forbidden")}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let(plan,settings_text)=prepare_install(&tx,actor,id,endpoint,granted,settings)?;
+    if expected_plan.is_some_and(|v|plan["plan_id"].as_str()!=Some(v)){bail!("app-plan-changed")}
+    let version=plan["version"].as_str().context("invalid-app-version")?;let grants=plan["granted"].to_string();let now=auth::now();
+    tx.execute("INSERT INTO app_installs(app_id,state,version,settings,granted,endpoint,health,health_checked,last_error,installed_by,installed,updated) VALUES(?,'installed',?,?,?,?,'unknown',0,'',?,?,?) ON CONFLICT(app_id) DO UPDATE SET state='installed',version=excluded.version,settings=excluded.settings,granted=excluded.granted,endpoint=excluded.endpoint,health='unknown',health_checked=0,last_error='',updated=excluded.updated",params![id,version,settings_text,grants,endpoint,actor.id,now,now])?;
+    mark_managed(&tx,id)?;app_audit(&tx,actor,"app.installed",id,json!({"endpoint":endpoint,"granted":plan["granted"],"plan_id":plan["plan_id"]}))?;
+    tx.commit()?;invalidate();perf::app_installed();Ok(json!({"v":1,"id":id,"state":"installed","granted":plan["granted"]}))
 }
 
 /// Enable or disable an installed app without losing its configuration.
-pub fn set_state(config: &Config, actor: &SessionUser, id: &str, enabled: bool) -> Result<Value> {
-    if actor.role != "admin" { bail!("forbidden") }
-    if !valid_id(id) { bail!("invalid-app-id") }
-    let state = if enabled { "installed" } else { "disabled" };
-    let conn = db::open(&config.db)?;
-    let changed = conn.execute("UPDATE app_installs SET state=?,updated=? WHERE app_id=?", params![state, auth::now(), id])?;
-    if changed == 0 { bail!("app-not-installed") }
-    drop(conn);
-    invalidate();
-    crate::mutations::audit_event(config, &actor.id, if enabled { "app.enabled" } else { "app.disabled" }, id, json!({}))?;
-    Ok(json!({"v": 1, "id": id, "state": state}))
+pub fn set_state(config:&Config,actor:&SessionUser,id:&str,enabled:bool)->Result<Value>{
+    if actor.role!="admin"{bail!("forbidden")}if !valid_id(id){bail!("invalid-app-id")}
+    let state=if enabled{"installed"}else{"disabled"};let mut conn=db::open(&config.db)?;
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let changed=tx.execute("UPDATE app_installs SET state=?,updated=? WHERE app_id=?",params![state,auth::now(),id])?;
+    if changed==0{bail!("app-not-installed")}
+    mark_managed(&tx,id)?;app_audit(&tx,actor,if enabled{"app.enabled"}else{"app.disabled"},id,json!({}))?;
+    tx.commit()?;invalidate();Ok(json!({"v":1,"id":id,"state":state}))
 }
 
 /// Remove an install. The catalog entry stays so it can be reinstalled.
-pub fn uninstall(config: &Config, actor: &SessionUser, id: &str) -> Result<Value> {
-    if actor.role != "admin" { bail!("forbidden") }
-    if !valid_id(id) { bail!("invalid-app-id") }
-    if id == "google-calendar" { crate::google_calendar::purge_app_data(config)?; }
-    let conn = db::open(&config.db)?;
-    let changed = conn.execute("DELETE FROM app_installs WHERE app_id=?", params![id])?;
-    if changed == 0 { bail!("app-not-installed") }
-    drop(conn);
-    invalidate();
-    crate::mutations::audit_event(config, &actor.id, "app.uninstalled", id, json!({}))?;
-    Ok(json!({"v": 1, "id": id, "state": "available"}))
+pub fn uninstall(config:&Config,actor:&SessionUser,id:&str)->Result<Value>{
+    if actor.role!="admin"{bail!("forbidden")}if !valid_id(id){bail!("invalid-app-id")}
+    // The integration retains its existing explicit account purge semantics.
+    if id=="google-calendar"{crate::google_calendar::purge_app_data(config)?;}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if tx.execute("DELETE FROM app_installs WHERE app_id=?",[id])?==0{bail!("app-not-installed")}
+    mark_managed(&tx,id)?;app_audit(&tx,actor,"app.uninstalled",id,json!({}))?;
+    tx.commit()?;invalidate();Ok(json!({"v":1,"id":id,"state":"available"}))
 }
 
 /// Endpoint of the enabled app that provides `capability`, if any.
@@ -197,21 +204,37 @@ pub fn uninstall(config: &Config, actor: &SessionUser, id: &str) -> Result<Value
 /// This is the only way core code reaches an app. A disabled install, a missing
 /// grant, or an app that never declared the capability all return `None`, so a
 /// caller cannot accidentally use an app for something it was not approved for.
-pub fn active_endpoint(config: &Config, capability: &str) -> Result<Option<String>> {
-    if !CAPABILITIES.contains(&capability) { bail!("unknown-app-capability") }
-    let conn = db::open_readonly(&config.db)?;
-    let mut statement = conn.prepare(
-        "SELECT i.endpoint,i.granted FROM app_installs i JOIN app_catalog c ON c.id=i.app_id WHERE i.state='installed' AND i.endpoint<>'' ORDER BY i.app_id",
-    )?;
-    let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.filter_map(Result::ok).collect::<Vec<_>>();
-    drop(statement);
-    drop(conn);
-    for (endpoint, granted) in rows {
-        let parsed: Value = serde_json::from_str(&granted).unwrap_or_else(|_| json!([]));
-        let has = parsed.as_array().map(|list| list.iter().any(|v| v.as_str() == Some(capability))).unwrap_or(false);
-        if has && valid_endpoint(&endpoint) { return Ok(Some(endpoint)) }
+fn active_on(conn:&rusqlite::Connection,capability:&str)->Result<Option<String>>{
+    if !CAPABILITIES.contains(&capability){bail!("unknown-app-capability")}
+    let mut stmt=conn.prepare_cached("SELECT i.endpoint,i.granted,c.capabilities FROM app_installs i JOIN app_catalog c ON c.id=i.app_id WHERE i.state='installed' AND i.endpoint<>'' AND i.version=c.version ORDER BY i.app_id")?;
+    let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?;
+    for row in rows {let(endpoint,granted,declared)=row?;
+        let grants=declared_capabilities(&granted)?;let declares=declared_capabilities(&declared)?;
+        if grants.contains(capability)&&declares.contains(capability)&&valid_endpoint(&endpoint){return Ok(Some(endpoint))}
     }
     Ok(None)
+}
+pub fn active_endpoint(config:&Config,capability:&str)->Result<Option<String>>{
+    let conn=db::open_readonly(&config.db)?;active_on(&conn,capability)
+}
+/// A deliberate administrator decision overrides legacy environment wiring.
+/// Every call reads committed permissions on pooled, prepared SQLite connections;
+/// no authorization result is reused for a time-to-live interval.
+pub fn service_url(config:Option<&Config>,capability:&str,legacy_id:&str,raw:&str)->Option<String>{
+    if !CAPABILITIES.contains(&capability)||!valid_id(legacy_id){return None}
+    if let Some(config)=config {
+        let conn=db::open_readonly(&config.db).ok()?;
+        if let Some(endpoint)=active_on(&conn,capability).ok()?{return Some(format!("http://{endpoint}"))}
+        let managed:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM app_installs WHERE app_id=?) OR EXISTS(SELECT 1 FROM settings WHERE name=?)",params![legacy_id,format!("apps:managed:{legacy_id}")],|r|r.get(0)).ok()?;
+        if managed{return None}
+    }
+    authority_of(raw).map(|endpoint|format!("http://{endpoint}"))
+}
+/// Ordinary users do not receive internal service addresses or diagnostic text.
+pub fn catalog_for(config:&Config,actor:&SessionUser)->Result<Value>{
+    let mut value=catalog(config)?;
+    if actor.role!="admin"{if let Some(rows)=value["apps"].as_array_mut(){for row in rows{if let Some(object)=row.as_object_mut(){object.remove("endpoint");object.remove("last_error");}}}}
+    Ok(value)
 }
 
 /// Register sidecars that were configured by environment before the app store.
@@ -222,114 +245,31 @@ pub fn active_endpoint(config: &Config, capability: &str) -> Result<Option<Strin
 /// and an operator can disable or replace them from the UI instead of editing
 /// compose files. Adoption never overwrites a real install and never invents an
 /// endpoint: a variable that is absent or not an internal address is skipped.
-pub fn adopt_environment(config: &Config) -> Result<usize> {
-    let candidates = [
-        ("onlyoffice", std::env::var("NAS_OFFICE_INTERNAL_URL").unwrap_or_default()),
-        ("rhwp", std::env::var("NAS_DOCRENDER_URL").unwrap_or_default()),
-    ];
-    let mut adopted = 0usize;
-    for (id, raw) in candidates {
-        let Some(endpoint) = authority_of(&raw) else { continue };
-        if !valid_endpoint(&endpoint) { continue }
-        let conn = db::open(&config.db)?;
-        let already: i64 = conn.query_row("SELECT count(*) FROM app_installs WHERE app_id=?", params![id], |r| r.get(0))?;
-        if already > 0 { continue }
-        let entry = conn.query_row(
-            "SELECT version,capabilities FROM app_catalog WHERE id=?",
-            params![id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        ).optional()?;
-        let Some((version, capabilities)) = entry else { continue };
-        let now = auth::now();
-        conn.execute(
-            "INSERT INTO app_installs(app_id,state,version,settings,granted,endpoint,health,health_checked,last_error,installed_by,installed,updated) VALUES(?,'installed',?,'{}',?,?,'unknown',0,'',NULL,?,?)",
-            params![id, version, capabilities, endpoint, now, now],
-        )?;
-        adopted += 1;
-    }
-    if adopted > 0 { invalidate() }
+fn adopt_one(config:&Config,id:&str,raw:&str)->Result<bool>{
+    let Some(endpoint)=authority_of(raw)else{return Ok(false)};
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let managed:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM app_installs WHERE app_id=?) OR EXISTS(SELECT 1 FROM settings WHERE name=?)",params![id,format!("apps:managed:{id}")],|r|r.get(0))?;
+    if managed{return Ok(false)}
+    let entry=tx.query_row("SELECT version,capabilities FROM app_catalog WHERE id=?",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;
+    let Some((version,caps))=entry else{return Ok(false)};declared_capabilities(&caps)?;let now=auth::now();
+    tx.execute("INSERT INTO app_installs(app_id,state,version,settings,granted,endpoint,health,health_checked,last_error,installed_by,installed,updated) VALUES(?,'installed',?,'{}',?,?,'unknown',0,'',NULL,?,?)",params![id,version,caps,endpoint,now,now])?;
+    mark_managed(&tx,id)?;tx.commit()?;invalidate();Ok(true)
+}
+pub fn adopt_environment(config:&Config)->Result<usize>{
+    let mut adopted=0;for(id,key)in[("onlyoffice","NAS_OFFICE_INTERNAL_URL"),("rhwp","NAS_DOCRENDER_URL")]{if adopt_one(config,id,&std::env::var(key).unwrap_or_default())?{adopted+=1}}
     Ok(adopted)
 }
 
 /// `host:port` from a URL, or from a bare authority that is already in that form.
-fn authority_of(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() { return None }
-    if let Ok(parsed) = url::Url::parse(trimmed) {
-        let host = parsed.host_str()?;
-        let port = parsed.port_or_known_default()?;
-        return Some(format!("{host}:{port}"));
-    }
-    if trimmed.contains(':') && !trimmed.contains('/') { return Some(trimmed.to_owned()) }
-    None
+fn authority_of(raw:&str)->Option<String>{
+    if raw.is_empty()||raw.len()>512||raw.chars().any(|c|c.is_whitespace()||c.is_control()||"@%?#\\".contains(c)){return None}
+    let authority=if let Some(rest)=raw.strip_prefix("http://"){rest.strip_suffix('/').unwrap_or(rest)}else{raw};
+    if valid_endpoint(authority){Some(authority.to_owned())}else{None}
 }
-
-/// Cached view of which capabilities are currently served, and by whom.
-///
-/// Preview and edit gates are consulted on ordinary file listings, so they must
-/// not open the database. The snapshot is rebuilt at most every few seconds and
-/// invalidated immediately on any install change, which keeps the lean file path
-/// free of app bookkeeping while still reacting promptly to an operator action.
-// Keyed by database path: one process can hold configs for different databases
-// (notably the test binary, which runs many fixtures in parallel), and a
-// snapshot taken for one must never answer for another.
-type Snapshot = (i64, std::collections::BTreeMap<String, String>);
-static RESOLVED: once_cell::sync::Lazy<std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Snapshot>>> =
-    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::BTreeMap::new()));
-
-static SNAPSHOT_TTL: once_cell::sync::Lazy<i64> = once_cell::sync::Lazy::new(|| {
-    std::env::var("NAS_APP_CACHE_SECONDS").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(5).clamp(0, 300)
-});
-
-fn snapshot_ttl() -> i64 { *SNAPSHOT_TTL }
-
-/// Drop the cached snapshot so the next lookup reflects a just-changed install.
-pub fn invalidate() {
-    if let Ok(mut guard) = RESOLVED.lock() { guard.clear() }
-}
-
-fn resolve_all(config: &Config) -> std::collections::BTreeMap<String, String> {
-    let mut map = std::collections::BTreeMap::new();
-    let Ok(conn) = db::open_readonly(&config.db) else { return map };
-    let Ok(mut statement) = conn.prepare(
-        "SELECT endpoint,granted FROM app_installs WHERE state='installed' AND endpoint<>'' ORDER BY app_id",
-    ) else { return map };
-    let Ok(rows) = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else { return map };
-    for row in rows.filter_map(Result::ok) {
-        if !valid_endpoint(&row.0) { continue }
-        let parsed: Value = serde_json::from_str(&row.1).unwrap_or_else(|_| json!([]));
-        for capability in parsed.as_array().map(Vec::as_slice).unwrap_or_default() {
-            if let Some(name) = capability.as_str() {
-                if CAPABILITIES.contains(&name) { map.entry(name.to_owned()).or_insert_with(|| row.0.clone()); }
-            }
-        }
-    }
-    map
-}
-
-/// Endpoint for `capability`, served from the cached snapshot.
-///
-/// Returns `None` when no enabled install was granted that capability. Callers
-/// treat `None` as "this optional feature is not installed" rather than an error,
-/// which is what keeps a bare appliance working with no apps at all.
-pub fn endpoint_for(config: &Config, capability: &str) -> Option<String> {
-    if !CAPABILITIES.contains(&capability) { return None }
-    let now = auth::now();
-    let ttl = snapshot_ttl();
-    // A separate process (worker, WebDAV) keeps its own snapshot, so the TTL is
-    // what bounds how long it can miss an install made through the web API.
-    if ttl > 0 {
-        if let Ok(guard) = RESOLVED.lock() {
-            if let Some((taken, map)) = guard.get(&config.db) {
-                if *taken != 0 && now.saturating_sub(*taken) < ttl { return map.get(capability).cloned() }
-            }
-        }
-    }
-    let fresh = resolve_all(config);
-    let found = fresh.get(capability).cloned();
-    if let Ok(mut guard) = RESOLVED.lock() { guard.insert(config.db.clone(), (now, fresh)); }
-    found
-}
+/// Compatibility hook. Connection/statement pooling remains in db.rs; unlike a
+/// TTL cache it cannot keep a revoked app permission alive in another process.
+pub fn invalidate(){}
+pub fn endpoint_for(config:&Config,capability:&str)->Option<String>{active_endpoint(config,capability).ok().flatten()}
 
 /// True when some enabled app provides `capability`.
 pub fn provides(config: &Config, capability: &str) -> bool {
@@ -496,5 +436,113 @@ mod tests {
         assert!(install(&config, &admin, "not-a-real-app", "127.0.0.1:9000", None, None).is_err());
         assert!(install(&config, &admin, "BAD ID", "127.0.0.1:9000", None, None).is_err());
     }
-}
 
+    #[test]
+    fn qa10_omitted_update_grants_preserve_restriction() {
+        let (_d,c,a,_)=fixture();
+        install(&c,&a,"rhwp","renderer:8090",Some(&json!(["documents.preview"])),None).unwrap();
+        install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        assert_eq!(active_endpoint(&c,"documents.convert").unwrap(),None);
+    }
+    #[test]
+    fn qa10_current_catalog_declaration_is_enforced() {
+        let (_d,c,a,_)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        db::open(&c.db).unwrap().execute("UPDATE app_catalog SET capabilities='[\"scan.files\"]' WHERE id='rhwp'",[]).unwrap();
+        assert_eq!(active_endpoint(&c,"documents.preview").unwrap(),None);
+    }
+    #[test]
+    fn qa10_cross_connection_disable_is_visible_without_ttl() {
+        let (_d,c,a,_)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        assert!(endpoint_for(&c,"documents.preview").is_some());
+        db::open(&c.db).unwrap().execute("UPDATE app_installs SET state='disabled' WHERE app_id='rhwp'",[]).unwrap();
+        assert_eq!(endpoint_for(&c,"documents.preview"),None);
+    }
+    #[test]
+    fn qa10_metadata_and_numeric_alias_endpoints_are_rejected() {
+        for endpoint in ["169.254.169.254:80","2130706433:80","0x7f000001:80","127.1:80","localhost:+80","-bad:80"] {
+            assert!(!valid_endpoint(endpoint),"{endpoint}");
+        }
+    }
+    #[test]
+    fn qa10_version_drift_does_not_route_unreviewed_app() {
+        let (_d,c,a,_)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        db::open(&c.db).unwrap().execute("UPDATE app_catalog SET version='9.0.0' WHERE id='rhwp'",[]).unwrap();
+        assert_eq!(active_endpoint(&c,"documents.preview").unwrap(),None);
+    }
+    #[test]
+    fn qa10_invalid_manifest_does_not_silently_become_sidecar() {
+        let (_d,c,a,_)=fixture();
+        db::open(&c.db).unwrap().execute("UPDATE app_catalog SET manifest='not-json' WHERE id='rhwp'",[]).unwrap();
+        assert!(install(&c,&a,"rhwp","renderer:8090",None,None).is_err());
+    }
+    #[test]
+    fn qa10_install_and_audit_are_atomic() {
+        let (_d,c,a,_)=fixture();let conn=db::open(&c.db).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_app_audit BEFORE INSERT ON audit_log WHEN NEW.action='app.installed' BEGIN SELECT RAISE(ABORT,'fixture-audit-unavailable'); END;").unwrap();
+        assert!(install(&c,&a,"rhwp","renderer:8090",None,None).is_err());
+        let n:i64=conn.query_row("SELECT count(*) FROM app_installs WHERE app_id='rhwp'",[],|r|r.get(0)).unwrap();assert_eq!(n,0);
+    }
+    #[test]
+    fn qa10_uninstall_records_legacy_opt_out() {
+        let (_d,c,a,_)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();uninstall(&c,&a,"rhwp").unwrap();
+        let n:i64=db::open(&c.db).unwrap().query_row("SELECT count(*) FROM settings WHERE name='apps:managed:rhwp'",[],|r|r.get(0)).unwrap();assert_eq!(n,1);
+    }
+
+
+    #[test]
+    fn qa10_disable_and_uninstall_never_reenable_legacy() {
+        let(_d,c,a,_)=fixture();let old="http://renderer:8090";
+        assert_eq!(service_url(Some(&c),"documents.preview","rhwp",old).as_deref(),Some(old));
+        assert!(adopt_one(&c,"rhwp",old).unwrap());set_state(&c,&a,"rhwp",false).unwrap();
+        assert_eq!(service_url(Some(&c),"documents.preview","rhwp",old),None);
+        uninstall(&c,&a,"rhwp").unwrap();assert!(!adopt_one(&c,"rhwp",old).unwrap());
+        assert_eq!(service_url(Some(&c),"documents.preview","rhwp",old),None);
+        install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        assert_eq!(service_url(Some(&c),"documents.preview","rhwp",old).as_deref(),Some(old));
+    }
+    #[test]
+    fn qa10_plan_is_readonly_and_stale_plan_is_rejected() {
+        let(_d,c,a,_)=fixture();let grant=json!(["documents.preview"]);
+        let plan=plan_install(&c,&a,"rhwp","renderer:8090",Some(&grant),None).unwrap();
+        let conn=db::open(&c.db).unwrap();let count:i64=conn.query_row("SELECT count(*) FROM app_installs",[],|r|r.get(0)).unwrap();assert_eq!(count,0);
+        install_reviewed(&c,&a,"rhwp","renderer:8090",Some(&grant),None,plan["plan_id"].as_str()).unwrap();
+        let next=plan_install(&c,&a,"rhwp","renderer:8090",Some(&grant),None).unwrap();
+        set_state(&c,&a,"rhwp",false).unwrap();
+        assert!(install_reviewed(&c,&a,"rhwp","renderer:8090",Some(&grant),None,next["plan_id"].as_str()).is_err());
+        assert_eq!(active_endpoint(&c,"documents.preview").unwrap(),None);
+    }
+    #[test]
+    fn qa10_plan_and_settings_require_admin_and_do_not_expose_secrets() {
+        let(_d,c,a,u)=fixture();let settings=json!({"fixture_secret":"not-for-plan-output"});
+        assert!(plan_install(&c,&u,"rhwp","renderer:8090",None,None).is_err());
+        let plan=plan_install(&c,&a,"rhwp","renderer:8090",None,Some(&settings)).unwrap();
+        assert!(!plan.to_string().contains("not-for-plan-output"));
+        install(&c,&a,"rhwp","renderer:8090",None,Some(&settings)).unwrap();
+        install(&c,&a,"rhwp","renderer:8091",None,None).unwrap();
+        let stored:String=db::open(&c.db).unwrap().query_row("SELECT settings FROM app_installs WHERE app_id='rhwp'",[],|r|r.get(0)).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(),settings);
+    }
+    #[test]
+    fn qa10_user_catalog_redacts_internal_endpoints() {
+        let(_d,c,a,u)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        record_health(&c,"rhwp","down","internal diagnostic").unwrap();
+        let view=catalog_for(&c,&u).unwrap();assert!(!view.to_string().contains("renderer:8090"));assert!(!view.to_string().contains("internal diagnostic"));
+        assert!(catalog_for(&c,&a).unwrap().to_string().contains("renderer:8090"));
+    }
+    #[test]
+    fn qa10_authority_parser_never_downgrades_or_discards_url_parts() {
+        for bad in ["https://renderer:8090","http://user@renderer:8090","http://renderer:8090/path","http://renderer:8090?query","http://renderer:8090#fragment","http://127.1:80","http://[fe80::1]:80","http://[::ffff:169.254.169.254]:80"] {assert_eq!(authority_of(bad),None,"{bad}")}
+        for good in ["renderer:8090","http://renderer:8090/","http://[fd00::1]:8090","http://[::1]:8090"] {assert!(authority_of(good).is_some(),"{good}")}
+    }
+    #[test]
+    fn qa10_failed_disable_audit_leaves_install_unchanged() {
+        let(_d,c,a,_)=fixture();install(&c,&a,"rhwp","renderer:8090",None,None).unwrap();
+        db::open(&c.db).unwrap().execute_batch("CREATE TRIGGER reject_disable BEFORE INSERT ON audit_log WHEN NEW.action='app.disabled' BEGIN SELECT RAISE(ABORT,'fixture-audit-unavailable'); END;").unwrap();
+        assert!(set_state(&c,&a,"rhwp",false).is_err());assert!(active_endpoint(&c,"documents.preview").unwrap().is_some());
+    }
+    #[test]
+    fn qa10_registry_failure_cannot_fall_back_to_legacy() {
+        let d=tempfile::tempdir().unwrap();let c=Config::test(d.path());
+        assert_eq!(service_url(Some(&c),"documents.preview","rhwp","http://renderer:8090"),None);
+    }
+}

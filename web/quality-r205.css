@@ -104,3 +104,14 @@ html:not([data-custom-theme="persona4"]) .archive{border-color:var(--line)!impor
 html:not([data-custom-theme="persona4"]) .list-header{border-color:var(--line)!important;color:var(--muted)!important}
 html:not([data-custom-theme="persona4"]) .search{border-color:var(--line)!important;box-shadow:none!important;background:var(--paper)!important}
 html:not([data-custom-theme="persona4"]) .gate .panel{border-color:var(--line)!important;box-shadow:0 18px 56px #293b1712!important}
+
+/* Capability review: explicit selection, keyboard focus and responsive cards. */
+.app-permissions{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.app-permissions legend{padding:0 6px;font-weight:650}
+.app-permissions p{margin:0 0 8px;font-size:.85rem;line-height:1.5}
+.app-form .app-permission{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:6px 8px;border-radius:8px;cursor:pointer}
+.app-form .app-permission input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;min-height:18px;padding:0;margin:0}
+.app-permission span{overflow-wrap:anywhere}
+.app-permission:focus-within{outline:2px solid var(--q-accent,var(--ink));outline-offset:2px}
+.app-permission:hover{background:var(--q-hover,var(--line))}
+@media(max-width:600px){.app-permissions{padding:10px}.app-actions{display:flex;flex-wrap:wrap;gap:8px}}

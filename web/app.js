@@ -8661,56 +8661,82 @@ function capabilityChips(list){
  return '<div class="app-caps">'+list.map(cap=>'<span class="app-cap">'+esc(t('apps.cap.'+cap)||cap)+'</span>').join('')+'</div>';
 }
 
+Object.assign(STRINGS.ko,{
+ 'apps.grants':'허용할 기능','apps.grantsHint':'필요한 기능만 선택하세요. 업데이트할 때 기존 선택을 유지합니다.',
+ 'apps.grantRequired':'허용할 기능을 하나 이상 선택하세요.',
+ 'apps.review':(version,added,removed,endpoint)=>`앱 v${version}의 변경 내용을 확인하세요.\n대상: ${endpoint||'내장 연동'}\n적용 후 상태: 활성화\n\n추가 권한: ${added||'없음'}\n제거 권한: ${removed||'없음'}\n\n이 설정을 적용할까요?`,
+ 'error.app-plan-changed':'다른 곳에서 앱 설정이 변경됐습니다. 새로고침 후 다시 검토하세요.'
+});
+Object.assign(STRINGS.en,{
+ 'apps.grants':'Allowed capabilities','apps.grantsHint':'Select only what is needed. Updates preserve your existing selection.',
+ 'apps.grantRequired':'Select at least one capability.',
+ 'apps.review':(version,added,removed,endpoint)=>`Review app v${version}.\nTarget: ${endpoint||'Core integration'}\nState after applying: Enabled\n\nAdded permissions: ${added||'None'}\nRemoved permissions: ${removed||'None'}\n\nApply these settings?`,
+ 'error.app-plan-changed':'App settings changed elsewhere. Refresh and review the new plan.'
+});
+function appPermissionControls(app){
+ const selected=new Set(app.installed&&Array.isArray(app.granted)?app.granted:[]);
+ const caps=Array.isArray(app.capabilities)?app.capabilities:[];
+ return '<fieldset class="app-permissions"><legend>'+esc(t('apps.grants'))+'</legend><p class="muted">'+esc(t('apps.grantsHint'))+'</p>'+caps.map(cap=>'<label class="app-permission"><input type="checkbox" name="capability" value="'+esc(cap)+'"'+(selected.has(cap)?' checked':'')+'><span>'+esc(t('apps.cap.'+cap)||cap)+'</span></label>').join('')+'</fieldset>';
+}
+let appsLoadGeneration=0;
 async function loadApps(){
  if(!ensureAppsSection())return;
- const status=$('#appsStatus');
+ const status=$('#appsStatus'),account=me,generation=++appsLoadGeneration;
+ const current=()=>me===account&&me?.role==='admin'&&generation===appsLoadGeneration;
  try{
   const data=await json('/api/v2/apps');
+  if(!current())return;
   if(data?.v!==1||!Array.isArray(data.apps))throw Error(t('error.badResponse',t('apps.title')));
   status.textContent='';
   rowList('#appsList',data.apps,app=>{
-   const state=String(app.state||'available');
-   const installed=app.installed===true;
+   const state=String(app.state||'available'),installed=app.installed===true;
    const health=installed?' · '+esc(t('apps.health.'+(app.health||'unknown'))):'';
    return '<article class="app-card app-'+esc(state)+'">'+
-    '<header><div><b>'+esc(app.name)+'</b>'+
-    '<small>'+esc(t('apps.kind.'+app.kind)||app.kind)+' · v'+esc(app.version)+health+'</small></div>'+
-    '<span class="app-state">'+esc(t('apps.state.'+state))+'</span></header>'+
-    '<p class="muted">'+esc(app.summary||'')+'</p>'+
-    capabilityChips(app.capabilities)+
+    '<header><div><b>'+esc(app.name)+'</b><small>'+esc(t('apps.kind.'+app.kind)||app.kind)+' · v'+esc(app.version)+health+'</small></div><span class="app-state">'+esc(t('apps.state.'+state))+'</span></header>'+
+    '<p class="muted">'+esc(app.summary||'')+'</p>'+capabilityChips(app.capabilities)+
     (app.runtime==='core'?'<p class="muted">'+esc(t('apps.coreIntegration'))+'</p>':'')+
     (app.last_error?'<p class="error">'+esc(app.last_error)+'</p>':'')+
     '<form class="app-form" data-app-install="'+esc(app.id)+'" data-app-runtime="'+esc(app.runtime||'sidecar')+'">'+
     (app.runtime==='core'?'':'<label><span>'+esc(t('apps.endpoint'))+'</span><input name="endpoint" maxlength="512" placeholder="shnas-clamav:3310" value="'+esc(app.endpoint||'')+'" required></label>')+
+    appPermissionControls(app)+
     '<div class="app-actions">'+(!installed?'<button class="lime" type="submit">'+esc(t('apps.install'))+'</button>':(app.runtime==='core'?'':'<button class="lime" type="submit">'+esc(t('apps.update'))+'</button>'))+
-    (installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+
-    '</div></form></article>';
+    (installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+'</div></form></article>';
   });
   for(const form of $$('[data-app-install]'))form.onsubmit=async event=>{
-   event.preventDefault();
-   const submit=form.querySelector('button[type="submit"]');
-   submit.disabled=true;
+   event.preventDefault();if(!current())return;
+   const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
    try{
-    await post('/api/v2/admin/apps/install',{v:1,id:form.dataset.appInstall,endpoint:form.dataset.appRuntime==='core'?'':form.endpoint.value.trim()});
-    toast(t('apps.installed'));loadApps();loadAntivirus();
-   }catch(failure){status.textContent=failure.message;submit.disabled=false}
+    const granted=[...form.querySelectorAll('input[name="capability"]:checked')].map(input=>input.value);
+    if(!granted.length)throw Error(t('apps.grantRequired'));
+    const body={v:1,id:form.dataset.appInstall,endpoint:form.dataset.appRuntime==='core'?'':form.endpoint.value.trim(),granted};
+    const plan=await post('/api/v2/admin/apps/plan',body);
+    if(!current())return;
+    if(plan?.v!==1||typeof plan.plan_id!=='string'||!Array.isArray(plan.added)||!Array.isArray(plan.removed))throw Error(t('error.badResponse',t('apps.title')));
+    const names=list=>list.map(cap=>t('apps.cap.'+cap)||cap).join(', ');
+    if(!confirm(t('apps.review',plan.version,names(plan.added),names(plan.removed),plan.endpoint))||!current())return;
+    await post('/api/v2/admin/apps/install',{...body,expected_plan:plan.plan_id});
+    if(current()){toast(t('apps.installed'));loadApps();loadAntivirus();}
+   }catch(failure){if(current())status.textContent=failure.message}
+   finally{submit.disabled=false}
   };
   for(const button of $$('[data-app-state]'))button.onclick=async()=>{
-   button.disabled=true;
+   if(!current())return;button.disabled=true;
    try{
     await post('/api/v2/admin/apps/state',{v:1,id:button.dataset.appState,enabled:button.dataset.appEnable==='1'});
-    toast(t('apps.stateChanged'));loadApps();loadAntivirus();
-   }catch(failure){status.textContent=failure.message;button.disabled=false}
+    if(current()){toast(t('apps.stateChanged'));loadApps();loadAntivirus();}
+   }catch(failure){if(current())status.textContent=failure.message}
+   finally{button.disabled=false}
   };
   for(const button of $$('[data-app-remove]'))button.onclick=async()=>{
-   if(!confirm(t('apps.confirmUninstall',button.dataset.appName)))return;
+   if(!current()||!confirm(t('apps.confirmUninstall',button.dataset.appName))||!current())return;
    button.disabled=true;
    try{
     await post('/api/v2/admin/apps/uninstall',{v:1,id:button.dataset.appRemove});
-    toast(t('apps.uninstalled'));loadApps();loadAntivirus();
-   }catch(failure){status.textContent=failure.message;button.disabled=false}
+    if(current()){toast(t('apps.uninstalled'));loadApps();loadAntivirus();}
+   }catch(failure){if(current())status.textContent=failure.message}
+   finally{button.disabled=false}
   };
- }catch(failure){status.textContent=failure.message}
+ }catch(failure){if(current())status.textContent=failure.message}
 }
 
 async function loadAntivirus(){

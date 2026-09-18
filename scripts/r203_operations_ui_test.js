@@ -22,5 +22,5 @@ for(const name of ['operations-r203.js','operations-r203.css']){
  check(index.includes(url),'HTML must load '+name);
  check(sw.includes(url),'service worker must cache the identical URL for '+name);
 }
-check(sw.includes("const VERSION='shnas-shell-v205-quality-qa7'"),'a changed shell must invalidate the old cache');
+check(sw.includes("const VERSION='shnas-shell-v205-quality-qa10'"),'a changed shell must invalidate the old cache');
 console.log(`r203 operations UI: ${checks} checks passed`);
