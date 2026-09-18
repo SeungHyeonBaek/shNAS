@@ -58,11 +58,11 @@ pub fn version()->Value {
 
 pub fn readiness(config:&Config)->Result<Value>{
     let conn=db::open_readonly(&config.db)?;let now=auth::now();let mut warnings=Vec::<String>::new();
-    let active:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE enabled=1 AND deleted=0",[],|r|r.get(0))?;
-    let failed:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE enabled=1 AND deleted=0 AND last_state='failed'",[],|r|r.get(0))?;
-    let stale:i64=conn.query_row("SELECT count(*) FROM backup_schedules s WHERE enabled=1 AND deleted=0 AND COALESCE((SELECT max(finished) FROM backup_runs r WHERE r.schedule_id=s.id AND r.state='succeeded'),0)<?-max(interval_seconds*2,86400)",[now],|r|r.get(0))?;
-    let latest:Option<i64>=conn.query_row("SELECT max(finished) FROM backup_runs WHERE state='succeeded'",[],|r|r.get(0))?;
+    let recovery=crate::recovery_evidence::report(config)?;let summary=&recovery["summary"];
+    let active=summary["active"].as_i64().unwrap_or(0);let failed=summary["failed"].as_i64().unwrap_or(0);let stale=summary["stale"].as_i64().unwrap_or(0);let unverified=summary["unverified"].as_i64().unwrap_or(0);let latest=summary["last_success"].clone();
     if failed>0{warnings.push("backup-failed".into())}if stale>0{warnings.push("backup-recovery-point-stale".into())}
+    if unverified>0{warnings.push("backup-restore-not-tested".into())}
+    if recovery["truncated"]==true{warnings.push("recovery-evidence-incomplete".into())}
     let notification_failed:i64=conn.query_row("SELECT count(*) FROM notification_events WHERE state='failed' AND updated>?",[now-86400],|r|r.get(0))?;
     let configured_admins:i64=conn.query_row("SELECT count(*) FROM notification_config c JOIN users u ON u.id=c.user_id WHERE c.enabled=1 AND u.role='admin' AND u.state='active'",[],|r|r.get(0))?;
     if active>0&&configured_admins==0{warnings.push("operator-notifications-unconfigured".into())}
@@ -79,7 +79,7 @@ pub fn readiness(config:&Config)->Result<Value>{
         json!({"total_bytes":total,"available_bytes":free,"used_percent":percent})
     }else{warnings.push("disk-status-unavailable".into());Value::Null};
     Ok(json!({"v":1,"status":if warnings.is_empty(){"ready"}else{"degraded"},"warnings":warnings,"runtime":version(),"checked_at":now,
-        "backups":{"active":active,"failed":failed,"stale":stale,"last_success":latest},
+        "backups":{"active":active,"failed":failed,"stale":stale,"last_success":latest,"unverified":unverified},
         "notifications":{"configured_admins":configured_admins,"failed_last_day":notification_failed},"stale_jobs":stale_jobs,"disk":disk}))
 }
 

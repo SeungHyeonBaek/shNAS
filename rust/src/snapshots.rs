@@ -904,15 +904,31 @@ pub fn backup_list(config:&Config)->Result<Vec<Value>>{
     Ok(out)
 }
 pub fn restore_request(config:&Config,admin:&SessionUser,target:&str,snapshot:&str,mode:&str)->Result<Value>{
+    if admin.role!="admin"||admin.guest||admin.state!="active"{bail!("forbidden")}
     if !valid_target(target){bail!("invalid-backup-target")};let re=Regex::new(r"^[A-Za-z0-9._-]{1,128}$").unwrap();if !re.is_match(snapshot){bail!("invalid-snapshot-id")};if !matches!(mode,"restore"|"verify"){bail!("invalid-restore-mode")};let keyring=std::env::var("NAS_BACKUP_KEYRING_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEYRING".into());let kek=std::env::var("NAS_BACKUP_KEK_ENV").unwrap_or_else(|_|"NAS_BACKUP_KEK".into());let env_re=Regex::new(r"^[A-Z_][A-Z0-9_]{0,127}$").unwrap();if !env_re.is_match(&keyring)||!env_re.is_match(&kek){bail!("invalid-backup-secret-ref")}
-    let id=uuid::Uuid::new_v4().to_string();let now=auth::now();let conn=db::open(&config.db)?;let catalog=conn.query_row("SELECT repository_id,scope,source_owner_id FROM backup_runs WHERE target=? AND snapshot_id=? AND state='succeeded' AND pruned=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1",params![target,snapshot],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?))).optional()?.context("backup-snapshot-not-cataloged")?;let(repository_id,scope,source_owner_id)=catalog;
-    conn.execute("INSERT INTO restore_requests(id,target,snapshot_id,mode,keyring_env,kek_env,state,requested_by,created,updated,repository_id,scope,source_owner_id,finalized) VALUES(?,?,?,?,?,?,'queued',?,?,?,?,?,?,0)",params![id,target,snapshot,mode,keyring,kek,admin.id,now,now,repository_id,scope,source_owner_id])?;audit(&conn,&admin.id,&format!("backup.restore.{mode}"),target,json!({"request_id":id,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope}))?;
+    let id=uuid::Uuid::new_v4().to_string();let now=auth::now();let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let catalog=tx.query_row("SELECT repository_id,scope,source_owner_id FROM backup_runs WHERE target=? AND snapshot_id=? AND state='succeeded' AND pruned=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1",params![target,snapshot],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?))).optional()?.context("backup-snapshot-not-cataloged")?;let(repository_id,scope,source_owner_id)=catalog;
+    tx.execute("INSERT INTO restore_requests(id,target,snapshot_id,mode,keyring_env,kek_env,state,requested_by,created,updated,repository_id,scope,source_owner_id,finalized) VALUES(?,?,?,?,?,?,'queued',?,?,?,?,?,?,0)",params![id,target,snapshot,mode,keyring,kek,admin.id,now,now,repository_id,scope,source_owner_id])?;audit(&tx,&admin.id,&format!("backup.restore.{mode}"),target,json!({"request_id":id,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope}))?;
+    tx.commit()?;
     Ok(json!({"id":id,"target":target,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"mode":mode,"state":"queued","created":now}))
 }
 pub fn restore_list(config:&Config)->Result<Vec<Value>>{let conn=db::open(&config.db)?;let mut statement=conn.prepare("SELECT id,target,snapshot_id,mode,state,detail,created,started,finished,updated,repository_id,scope,source_owner_id,finalized FROM restore_requests ORDER BY created DESC,id DESC LIMIT 50")?;Ok(statement.query_map([],|row|Ok(json!({"id":row.get::<_,String>(0)?,"target":row.get::<_,String>(1)?,"snapshot_id":row.get::<_,String>(2)?,"mode":row.get::<_,String>(3)?,"state":row.get::<_,String>(4)?,"detail":row.get::<_,String>(5)?,"created":row.get::<_,i64>(6)?,"started":row.get::<_,Option<i64>>(7)?,"finished":row.get::<_,Option<i64>>(8)?,"updated":row.get::<_,i64>(9)?,"repository_id":row.get::<_,Option<String>>(10)?,"scope":row.get::<_,Option<String>>(11)?,"source_owner_id":row.get::<_,Option<String>>(12)?,"finalized":row.get::<_,i64>(13)?!=0})))?.filter_map(Result::ok).collect())}
 #[derive(Clone,Debug)]pub struct BackupRestoreDrill{pub id:String,pub schedule_id:Option<String>,pub repository_id:String,pub target:String,pub snapshot_id:String,pub scope:String,pub source_owner_id:String,pub backup_finished:i64}
 pub fn backup_drill_request(config:&Config,admin:&SessionUser,target:&str,snapshot:&str)->Result<Value>{
-    if !valid_target(target){bail!("invalid-backup-target")};let re=Regex::new(r"^[A-Za-z0-9._-]{1,128}$").unwrap();if !re.is_match(snapshot){bail!("invalid-snapshot-id")};let conn=db::open(&config.db)?;let catalog=conn.query_row("SELECT schedule_id,repository_id,scope,source_owner_id,finished FROM backup_runs WHERE target=? AND snapshot_id=? AND state='succeeded' AND pruned=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL AND finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1",params![target,snapshot],|row|Ok((row.get::<_,Option<String>>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?))).optional()?.context("backup-snapshot-not-cataloged")?;let(schedule_id,repository_id,scope,source_owner_id,backup_finished)=catalog;let id=uuid::Uuid::new_v4().to_string();let now=auth::now();conn.execute("INSERT INTO backup_restore_drills(id,schedule_id,repository_id,target,snapshot_id,scope,source_owner_id,backup_finished,requested_by,state,detail,created,updated) VALUES(?,?,?,?,?,?,?,?,?,'queued','',?,?)",params![id,schedule_id,repository_id,target,snapshot,scope,source_owner_id,backup_finished,admin.id,now,now])?;audit(&conn,&admin.id,"backup.drill.queued",target,json!({"drill_id":id,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"source_owner_id":source_owner_id}))?;Ok(json!({"id":id,"target":target,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"source_owner_id":source_owner_id,"state":"queued","created":now}))
+    if admin.role!="admin"||admin.guest||admin.state!="active"{bail!("forbidden")}
+    if !valid_target(target){bail!("invalid-backup-target")}
+    if snapshot=="."||snapshot==".."||!Regex::new(r"^[A-Za-z0-9._-]{1,128}$").unwrap().is_match(snapshot){bail!("invalid-snapshot-id")}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let catalog=tx.query_row("SELECT schedule_id,repository_id,scope,source_owner_id,finished FROM backup_runs WHERE target=? AND snapshot_id=? AND state='succeeded' AND pruned=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL AND finished IS NOT NULL ORDER BY finished DESC,id DESC LIMIT 1",params![target,snapshot],|row|Ok((row.get::<_,Option<String>>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?))).optional()?.context("backup-snapshot-not-cataloged")?;
+    let(schedule_id,repository_id,scope,source_owner_id,backup_finished)=catalog;
+    let existing=tx.query_row("SELECT id,state,created FROM backup_restore_drills WHERE repository_id=? AND target=? AND snapshot_id=? AND scope=? AND source_owner_id=? AND state IN ('queued','running') ORDER BY created,id LIMIT 1",params![repository_id,target,snapshot,scope,source_owner_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).optional()?;
+    if let Some((id,state,created))=existing {tx.commit()?;return Ok(json!({"id":id,"target":target,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"source_owner_id":source_owner_id,"state":state,"created":created,"reused":true}))}
+    let pending:i64=tx.query_row("SELECT count(*) FROM backup_restore_drills WHERE state IN ('queued','running')",[],|r|r.get(0))?;
+    if pending>=32{bail!("backup-drill-queue-full")}
+    let id=uuid::Uuid::new_v4().to_string();let now=auth::now();
+    tx.execute("INSERT INTO backup_restore_drills(id,schedule_id,repository_id,target,snapshot_id,scope,source_owner_id,backup_finished,requested_by,state,detail,created,updated) VALUES(?,?,?,?,?,?,?,?,?,'queued','',?,?)",params![id,schedule_id,repository_id,target,snapshot,scope,source_owner_id,backup_finished,admin.id,now,now])?;
+    audit(&tx,&admin.id,"backup.drill.queued",target,json!({"drill_id":id,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"source_owner_id":source_owner_id}))?;
+    tx.commit()?;
+    Ok(json!({"id":id,"target":target,"snapshot_id":snapshot,"repository_id":repository_id,"scope":scope,"source_owner_id":source_owner_id,"state":"queued","created":now,"reused":false}))
 }
 pub fn backup_drill_list(config:&Config)->Result<Vec<Value>>{let conn=db::open(&config.db)?;let mut statement=conn.prepare("SELECT id,target,snapshot_id,state,detail,created,started,finished,repository_id,scope,source_owner_id,files,logical_bytes,format_version,rpo_seconds,verify_ms,restore_ms,rto_ms FROM backup_restore_drills ORDER BY created DESC,id DESC LIMIT 50")?;Ok(statement.query_map([],|row|Ok(json!({"id":row.get::<_,String>(0)?,"target":row.get::<_,String>(1)?,"snapshot_id":row.get::<_,String>(2)?,"state":row.get::<_,String>(3)?,"detail":row.get::<_,String>(4)?,"created":row.get::<_,i64>(5)?,"started":row.get::<_,Option<i64>>(6)?,"finished":row.get::<_,Option<i64>>(7)?,"repository_id":row.get::<_,String>(8)?,"scope":row.get::<_,String>(9)?,"source_owner_id":row.get::<_,String>(10)?,"files":row.get::<_,Option<i64>>(11)?,"logical_bytes":row.get::<_,Option<i64>>(12)?,"format_version":row.get::<_,Option<i64>>(13)?,"rpo_seconds":row.get::<_,Option<i64>>(14)?,"verify_ms":row.get::<_,Option<i64>>(15)?,"restore_ms":row.get::<_,Option<i64>>(16)?,"rto_ms":row.get::<_,Option<i64>>(17)?})))?.filter_map(Result::ok).collect())}
 pub fn recover_backup_restore_drills(config:&Config,now:i64)->Result<usize>{let conn=db::open(&config.db)?;Ok(conn.execute("UPDATE backup_restore_drills SET state='queued',owner=NULL,started=NULL,updated=?,detail='drill-interrupted' WHERE state='running'",params![now])?)}
@@ -992,6 +1008,67 @@ pub fn recover_expired_backup_runs(config:&Config,now:i64)->Result<usize>{
 #[cfg(test)]
 mod backup_catalog_tests{
     use super::*;
+
+    #[test]
+    fn qa11_concurrent_drills_only_enqueue_once() {
+        let (_d,c,u,t,_,s)=qa11_seed();let barrier=std::sync::Arc::new(std::sync::Barrier::new(4));
+        let handles=(0..4).map(|_|{let c=c.clone();let u=u.clone();let t=t.clone();let s=s.clone();let barrier=barrier.clone();std::thread::spawn(move||{barrier.wait();backup_drill_request(&c,&u,&t,&s).unwrap()["id"].as_str().unwrap().to_owned()})}).collect::<Vec<_>>();
+        let ids=handles.into_iter().map(|h|h.join().unwrap()).collect::<std::collections::BTreeSet<_>>();assert_eq!(ids.len(),1);
+        let q=db::open(&c.db).unwrap();let n:i64=q.query_row("SELECT count(*) FROM audit_log WHERE action='backup.drill.queued'",[],|r|r.get(0)).unwrap();assert_eq!(n,1);
+    }
+    #[test]
+    fn qa11_pruned_snapshot_cannot_start_drill() {
+        let (_d,c,u,t,_,s)=qa11_seed();db::open(&c.db).unwrap().execute("UPDATE backup_runs SET pruned=1",[]).unwrap();assert!(backup_drill_request(&c,&u,&t,&s).is_err());assert!(backup_drill_list(&c).unwrap().is_empty());
+    }
+    #[test]
+    fn qa11_finished_drill_can_be_requested_again() {
+        let (_d,c,u,t,_,s)=qa11_seed();let first=backup_drill_request(&c,&u,&t,&s).unwrap();db::open(&c.db).unwrap().execute("UPDATE backup_restore_drills SET state='failed'",[]).unwrap();let second=backup_drill_request(&c,&u,&t,&s).unwrap();assert_ne!(first["id"],second["id"]);
+    }
+    fn qa11_seed() -> (tempfile::TempDir,Config,SessionUser,String,String,String) {
+        let (dir,config,user,target)=setup();
+        let schedule=backup_create(&config,&user,"home",&target,3600,2).unwrap();
+        let id=schedule["id"].as_str().unwrap().to_owned();
+        backup_run_now(&config,&user,&id).unwrap();let now=auth::now();
+        let due=due_backups(&config,now+1).unwrap().into_iter().find(|v|v.id==id).unwrap();
+        let run=claim_backup_run(&config,&due,"qa11",now+1,300).unwrap().unwrap();
+        finish_backup_run(&config,&run,"succeeded","",Some(1),Some(7),Some(3),now+2).unwrap();
+        let conn=db::open(&config.db).unwrap();conn.execute("UPDATE backup_runs SET started=?,finished=? WHERE id=?",params![now-20,now-10,run.run_id]).unwrap();drop(conn);
+        (dir,config,user,target,id,run.snapshot_id)
+    }
+    #[test]
+    fn qa11_repeated_drill_reuses_pending_request() {
+        let (_d,c,u,t,_,s)=qa11_seed();let a=backup_drill_request(&c,&u,&t,&s).unwrap();let b=backup_drill_request(&c,&u,&t,&s).unwrap();
+        assert_eq!(a["id"],b["id"]);assert_eq!(backup_drill_list(&c).unwrap().len(),1);
+    }
+    #[test]
+    fn qa11_failed_drill_audit_rolls_back_request() {
+        let (_d,c,u,t,_,s)=qa11_seed();let conn=db::open(&c.db).unwrap();conn.execute_batch("CREATE TRIGGER qa11_fail_audit BEFORE INSERT ON audit_log WHEN NEW.action='backup.drill.queued' BEGIN SELECT RAISE(ABORT,'synthetic-audit-unavailable'); END;").unwrap();drop(conn);
+        assert!(backup_drill_request(&c,&u,&t,&s).is_err());assert!(backup_drill_list(&c).unwrap().is_empty());
+    }
+    #[test]
+    fn qa11_failed_restore_audit_rolls_back_request() {
+        let (_d,c,u,t,_,s)=qa11_seed();let conn=db::open(&c.db).unwrap();conn.execute_batch("CREATE TRIGGER qa11_fail_audit BEFORE INSERT ON audit_log WHEN NEW.action='backup.restore.verify' BEGIN SELECT RAISE(ABORT,'synthetic-audit-unavailable'); END;").unwrap();drop(conn);
+        assert!(restore_request(&c,&u,&t,&s,"verify").is_err());assert!(restore_list(&c).unwrap().is_empty());
+    }
+    #[test]
+    fn qa11_nonadmin_cannot_queue_drill_from_domain_api() {
+        let (_d,c,mut u,t,_,s)=qa11_seed();u.role="user".into();assert!(backup_drill_request(&c,&u,&t,&s).is_err());
+    }
+    #[test]
+    fn qa11_readiness_excludes_pruned_backups() {
+        let (_d,c,_,_,_,_)=qa11_seed();db::open(&c.db).unwrap().execute("UPDATE backup_runs SET pruned=1",[]).unwrap();
+        let v=crate::operations::readiness(&c).unwrap();assert_eq!(v["backups"]["stale"],1);assert!(v["backups"]["last_success"].is_null());
+    }
+    #[test]
+    fn qa11_readiness_excludes_wrong_repository() {
+        let (_d,c,_,_,_,_)=qa11_seed();db::open(&c.db).unwrap().execute("UPDATE backup_runs SET repository_id='different-repository'",[]).unwrap();
+        let v=crate::operations::readiness(&c).unwrap();assert_eq!(v["backups"]["stale"],1);assert!(v["backups"]["last_success"].is_null());
+    }
+    #[test]
+    fn qa11_successful_backup_is_not_a_restore_drill() {
+        let (_d,c,_,_,_,_)=qa11_seed();let v=crate::operations::readiness(&c).unwrap();assert_eq!(v["backups"]["unverified"],1);
+    }
+
     use std::{net::IpAddr,sync::Arc};
 
     fn config(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"phase3-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None}}

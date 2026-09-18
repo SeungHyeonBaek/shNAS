@@ -115,3 +115,14 @@ html:not([data-custom-theme="persona4"]) .gate .panel{border-color:var(--line)!i
 .app-permission:focus-within{outline:2px solid var(--q-accent,var(--ink));outline-offset:2px}
 .app-permission:hover{background:var(--q-hover,var(--line))}
 @media(max-width:600px){.app-permissions{padding:10px}.app-actions{display:flex;flex-wrap:wrap;gap:8px}}
+
+/* Recovery evidence is intentionally explicit about missing and historic proof. */
+.recovery-evidence{margin:18px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink)}
+.recovery-evidence h4{margin:0;font-size:1.08rem}.recovery-evidence button{min-height:44px}
+.recovery-stats,.recovery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.recovery-stats>div{display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--paper);border-radius:10px;border:1px solid var(--line)}
+.recovery-stats strong{font-size:1.6rem}.recovery-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.recovery-card header{display:flex;gap:10px;justify-content:space-between;align-items:start}.recovery-state{font-size:.85rem;border:1px solid currentColor;border-radius:7px;padding:3px 7px}
+.recovery-card dl{margin:12px 0}.recovery-card dl>div{margin:7px 0;display:flex;gap:14px;justify-content:space-between}.recovery-card dt{color:var(--muted)}.recovery-card dd{margin:0;text-align:right;max-width:62%}
+.recovery-next{border-top:1px solid var(--line);padding-top:10px;font-size:.9rem;line-height:1.55}.recovery-error{font-weight:600}.recovery-disclaimer{line-height:1.65}
+@media(max-width:520px){.recovery-evidence{padding:12px}.recovery-card dl>div{display:block}.recovery-card dd{text-align:left;max-width:100%;margin-top:3px}}

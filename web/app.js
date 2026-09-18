@@ -6903,7 +6903,30 @@ function backupProgressModel(run){
 function backupProgressMarkup(run,compact=false){
  const model=backupProgressModel(run),value=model.percent===null?'':` value="${model.percent}"`;return `<div class="backup-progress${compact?' compact':''}" data-phase="${esc(run?.progress?.phase||'unknown')}"><div class="backup-progress-line"><span>${esc(model.label)}${model.percent===null?'':` · ${model.percent}%`}</span>${model.metrics?`<small>${esc(model.metrics)}</small>`:''}</div><progress max="100"${value} aria-label="${esc(model.label)}"></progress></div>`;
 }
+let recoveryLoadGeneration=0;
+async function loadRecoveryEvidence(){
+ if(me?.role!=='admin')return;
+ const account=me,generation=++recoveryLoadGeneration;
+ const current=()=>me===account&&me?.role==='admin'&&generation===recoveryLoadGeneration;
+ const list=$('#backupList');if(!list)return;
+ let panel=$('#recoveryEvidence');
+ if(!panel){
+  panel=document.createElement('section');panel.id='recoveryEvidence';panel.className='recovery-evidence';panel.setAttribute('aria-labelledby','recoveryEvidenceHeading');
+  const ko=document.documentElement.lang.startsWith('ko');
+  panel.innerHTML='<div class="admin-top"><h4 id="recoveryEvidenceHeading">'+(ko?'복구 검증 현황':'Recovery evidence')+'</h4><button type="button" id="refreshRecoveryEvidence">'+(ko?'새로 고침':'Refresh')+'</button></div><div id="recoveryEvidenceBody" aria-live="polite"></div>';
+  list.before(panel);$('#refreshRecoveryEvidence').onclick=()=>loadRecoveryEvidence();
+ }
+ const body=$('#recoveryEvidenceBody');body.setAttribute('aria-busy','true');
+ try{
+  const value=await json('/api/v2/admin/recovery-evidence');
+  if(!current())return;
+  body.innerHTML=ShNASRecovery.markup(value,document.documentElement.lang);
+ }catch(_){if(current())body.innerHTML=ShNASRecovery.markup(null,document.documentElement.lang);}
+ finally{if(current())body.removeAttribute('aria-busy');}
+}
+
 async function loadBackups(refreshTargets=true){
+ loadRecoveryEvidence();
  const status=$('#backupStatus');
  try{
   const [d,targetData]=await Promise.all([json('/api/v2/admin/backups'),refreshTargets?json('/api/v2/admin/backup-targets').catch(()=>({targets:backupTargets})):Promise.resolve({targets:backupTargets})]);
@@ -8784,3 +8807,6 @@ Object.assign(STRINGS.en,{
  'player.lockControls':'Lock screen controls','player.unlockControls':'Unlock screen controls',
  'player.lockRotation':'Lock screen rotation','player.unlockRotation':'Unlock screen rotation','player.rotationUnavailable':'This browser cannot lock rotation in full screen.'
 });
+
+// Clear privileged recovery evidence before a logout transition; late responses are account-fenced.
+document.addEventListener('click',event=>{if(event.target.closest?.('#accountSignOut,#logout,[data-action="logout"]')){recoveryLoadGeneration++;document.getElementById('recoveryEvidence')?.remove();}});

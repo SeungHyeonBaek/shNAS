@@ -71,3 +71,7 @@ jobs:
           python3 scripts/test_extension_plan.py
           node scripts/r205_apps_ui_race.js
           python3 scripts/r205_apps_http.py --binary rust/target/debug/shnas --web web --output apps-http.json
+      - name: Verify recovery evidence, concurrent drill requests and fail-closed presentation
+        run: |
+          node scripts/r205_recovery_ui_test.js
+          python3 scripts/r205_recovery_http.py --binary rust/target/debug/shnas --web web --output recovery-http.json

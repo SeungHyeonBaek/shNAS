@@ -38,7 +38,7 @@ async function main(){
   if(process.env.QA10_APP_HASH){
    await until('!!navigator.serviceWorker.controller');
    check('current-service-worker-controls-app-page',true);
-   const cached=await evaluate(`(async()=>{const cache=await caches.open('shnas-shell-v205-quality-qa10');const response=await cache.match('/assets/app.js?v=20260918-r205-qa10');if(!response)return {exists:false};const bytes=await response.arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return {exists:true,sha256:[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('')}})()`);
+   const cached=await evaluate(`(async()=>{const cache=await caches.open('shnas-shell-v205-quality-qa11');const response=await cache.match('/assets/app.js?v=20260918-r205-qa11');if(!response)return {exists:false};const bytes=await response.arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return {exists:true,sha256:[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('')}})()`);
    check('current-app-version-is-precached',cached.exists);
    check('cached-app-matches-tested-source',cached.sha256===process.env.QA10_APP_HASH);
   }

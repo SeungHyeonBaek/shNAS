@@ -2,6 +2,8 @@
 (function(root){
 'use strict';
 const labels={
+ 'backup-restore-not-tested':'최신 백업의 실제 복원 검증 기록이 없습니다.',
+ 'recovery-evidence-incomplete':'복구 검증 현황 일부만 확인했습니다.',
  'backup-failed':'최근 예약 백업이 실패했습니다.',
  'backup-recovery-point-stale':'최근 복구 지점이 오래되었습니다.',
  'operator-notifications-unconfigured':'관리자 알림 채널이 설정되지 않았습니다.',
