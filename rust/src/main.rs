@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod hardening_tests;
 mod operations;
+mod recovery_evidence;
 mod config;
 mod db;
 mod http_clients;
@@ -65,6 +66,7 @@ async fn main() -> Result<()> {
         "migrate" => {let config=config::Config::load()?;db::ensure_current_schema(&config)?;println!("{}",operations::version());Ok(())},
         "healthcheck" => operations::healthcheck(&args.next().ok_or_else(||anyhow::anyhow!("healthcheck-role-required"))?),
         "readiness" => {let config=config::Config::load()?;println!("{}",operations::readiness(&config)?);Ok(())},
+        "recovery-report" => {let config=config::Config::load()?;println!("{}",recovery_evidence::report(&config)?);Ok(())},
         "quota-check" => {let config=config::Config::load()?;println!("{}",operations::quota_check(&config)?);Ok(())},
         "server" => server::run().await,
         "webdav" => {operations::start_dav_pulse();webdav::run().await},

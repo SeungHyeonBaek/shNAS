@@ -149,6 +149,16 @@ async fn health(State(state):State<AppState>)->Response{
     response
 }
 
+async fn admin_recovery_evidence(State(state):State<AppState>,headers:HeaderMap)->Response{
+    if let Err(response)=require_admin(&state.config,&headers,false,"/api/v2/admin/recovery-evidence"){return response}
+    static SLOTS:std::sync::LazyLock<tokio::sync::Semaphore>=std::sync::LazyLock::new(||tokio::sync::Semaphore::new(2));
+    let Ok(permit)=SLOTS.try_acquire()else{return auth::v2_error("recovery-evidence-busy",StatusCode::SERVICE_UNAVAILABLE)};
+    let config=state.config.clone();
+    match tokio::task::spawn_blocking(move||{let _permit=permit;crate::recovery_evidence::report(&config)}).await{
+        Ok(Ok(value))=>auth::v2_ok(value),_=>auth::v2_error("recovery-evidence-unavailable",StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
 async fn admin_readiness(State(state):State<AppState>,headers:HeaderMap)->Response{
     if let Err(response)=require_admin(&state.config,&headers,false,"/api/v2/admin/readiness"){return response}
     let config=state.config.clone();
@@ -1286,6 +1296,7 @@ pub async fn run()->Result<()> {
         .route("/caldav/",any(pim_dav)).route("/caldav/{*path}",any(pim_dav)).route("/carddav/",any(pim_dav)).route("/carddav/{*path}",any(pim_dav)).route("/pim/principals/",any(pim_dav)).route("/pim/principals/{*path}",any(pim_dav))
         .route("/api/health",get(health))
         .route("/api/v2/admin/readiness",get(admin_readiness))
+        .route("/api/v2/admin/recovery-evidence",get(admin_recovery_evidence))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/oidc/config",get(oidc_config_handler)).route("/api/v2/oidc/start",get(oidc_start_handler)).route("/api/v2/oidc/callback",get(oidc_callback_handler))
         .route("/api/v2/oidc/link/start",post(oidc_link_start_handler)).route("/api/v2/oidc/status",get(oidc_status_handler))
