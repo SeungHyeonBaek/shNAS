@@ -61,3 +61,6 @@ jobs:
         run: |
           python3 scripts/test_renderer_health.py
           python3 -m py_compile scripts/r205_renderer_contract.py scripts/r205_renderer_package.py scripts/r205_renderer_rollout.py
+      - name: Verify renderer resource test syntax
+        run: |
+          python3 -m py_compile scripts/r205_renderer_limits.py scripts/r205_renderer_package.py scripts/r205_renderer_resource_rollout.py

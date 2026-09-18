@@ -51,6 +51,7 @@ mod sync_catalog;
 mod sync_enrollment;
 mod sync_tokens;
 mod docrender;
+mod render_process;
 mod apps;
 mod antivirus;
 
