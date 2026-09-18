@@ -3082,50 +3082,100 @@ async function loadLdapAdmin(){
 }
 function post(url,data,opt={}){return json(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),...opt})}
 function resetDirectUploadState({cooldown=0}={}){
- directUploadState.base='';directUploadState.token='';directUploadState.expires=0;directUploadState.checkedAt=cooldown?Date.now():0;directUploadState.disabledUntil=cooldown?Date.now()+cooldown:0;directUploadState.promise=null;
+ // Replace the state cell. Late cleanup may only touch its original cell.
+ const previous=directUploadState;
+ directUploadState={base:'',token:'',expires:0,checkedAt:cooldown?Date.now():0,
+  disabledUntil:cooldown?Date.now()+cooldown:0,promise:null,flight:null,
+  ownerId:String(me?.id||''),generation:sessionGeneration};
+ previous?.flight?.controller.abort();
+}
+function directUploadSnapshot(state){
+ return Object.freeze({base:state.base,token:state.token,expires:state.expires,
+  ownerId:state.ownerId,generation:state.generation});
+}
+function uploadTransportContext(opt={}){
+ const generation=opt.sessionGeneration??sessionGeneration,ownerId=String(me?.id||'');
+ return {generation,ownerId,check(){
+  if(!ownerId||generation!==sessionGeneration||ownerId!==String(me?.id||'')||opt.signal?.aborted)
+   throw new DOMException('Upload context is no longer active','AbortError');
+ }};
+}
+function waitUploadCapability(work,signal){
+ // Cancelling one waiter must not cancel the shared capability for others.
+ if(!signal)return work;
+ if(signal.aborted)return Promise.reject(new DOMException('Upload cancelled','AbortError'));
+ return new Promise((resolve,reject)=>{
+  const abort=()=>{signal.removeEventListener('abort',abort);reject(new DOMException('Upload cancelled','AbortError'))};
+  signal.addEventListener('abort',abort,{once:true});
+  Promise.resolve(work).then(value=>{signal.removeEventListener('abort',abort);resolve(value)},error=>{signal.removeEventListener('abort',abort);reject(error)});
+ });
 }
 async function ensureDirectUpload(force=false){
- const now=Date.now(),nowSeconds=Math.floor(now/1000),expired=!!directUploadState.token&&directUploadState.expires<=nowSeconds+45;
- if(directUploadState.token&&!expired)return directUploadState;
- if(expired){directUploadState.base='';directUploadState.token='';directUploadState.expires=0}
- if(!me||(!force&&now<directUploadState.disabledUntil))return null;
- if(directUploadState.promise)return directUploadState.promise;
- if(!force&&!expired&&now-directUploadState.checkedAt<300000)return null;
- directUploadState.promise=(async()=>{
-  directUploadState.checkedAt=Date.now();
+ const ownerId=String(me?.id||'');
+ if(directUploadState.ownerId!==ownerId||directUploadState.generation!==sessionGeneration)resetDirectUploadState();
+ if(!ownerId)return null;
+ const state=directUploadState,now=Date.now(),expired=!!state.token&&state.expires<=Math.floor(now/1000)+45;
+ if(state.token&&!expired)return directUploadSnapshot(state);
+ if(expired){state.base='';state.token='';state.expires=0}
+ if(!force&&now<state.disabledUntil)return null;
+ if(state.promise)return state.promise;
+ if(!force&&!expired&&now-state.checkedAt<300000)return null;
+ const flight={controller:new AbortController()};state.flight=flight;state.checkedAt=now;
+ const current=()=>directUploadState===state&&state.flight===flight&&state.generation===sessionGeneration&&state.ownerId===String(me?.id||'')&&!flight.controller.signal.aborted;
+ const work=(async()=>{
   try{
-   const result=await post('/api/v2/upload-token',{v:1,ttl:3600});
+   const result=await post('/api/v2/upload-token',{v:1,ttl:3600},{signal:flight.controller.signal,sessionGeneration:state.generation});
+   if(!current())return null;
    if(!result||result.v!==1||result.enabled!==true){resetDirectUploadState({cooldown:300000});return null}
-   const base=String(result.upload_base||'').replace(/\/+$/,''),token=String(result.token||''),expires=Number(result.expires)||0,url=new URL(base);
-   if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!token||expires<=Math.floor(Date.now()/1000)+45)throw Error('invalid-direct-upload-capability');
-   directUploadState.base=base;directUploadState.token=token;directUploadState.expires=expires;directUploadState.disabledUntil=0;return directUploadState;
+   const base=String(result.upload_base||'').replace(/\/+$/,''),token=String(result.token||''),expires=Number(result.expires),url=new URL(base);
+   if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!token||!Number.isFinite(expires)||expires<=Math.floor(Date.now()/1000)+45)throw Error('invalid-direct-upload-capability');
+   state.base=base;state.token=token;state.expires=expires;return directUploadSnapshot(state);
   }catch(error){
+   if(!current())return null;
+   resetDirectUploadState({cooldown:60000});
    if(error?.name==='AbortError')throw error;
-   resetDirectUploadState({cooldown:60000});return null;
+   return null;
   }
- })().finally(()=>{directUploadState.promise=null});
- return directUploadState.promise;
+ })().finally(()=>{
+  if(directUploadState===state&&state.flight===flight){state.promise=null;state.flight=null}
+ });
+ state.promise=work;return work;
 }
 function directUploadFallbackStatus(status){return status===401||status===404||status===405||status===408||status===425||status===429||status===499||status===500||status===502||status===503||status===504||(status>=520&&status<=524)}
 async function uploadRequest(url,opt={}){
+ const context=uploadTransportContext(opt);context.check();
  const {sessionGeneration:_,...options}=opt;
- const state=await ensureDirectUpload();
- if(!state||typeof url!=='string'||!url.startsWith('/api/v2/'))return request(url,opt);
- const run=async active=>{
-  let response;
-  try{response=await fetch(active.base+url,{credentials:'omit',cache:'no-store',mode:'cors',...options,headers:{...(options.headers||{}),Authorization:`Bearer ${active.token}`}})}
-  catch(failure){if(failure.name==='AbortError')throw failure;const error=Error(failure.message||'network-request-failed');error.code='network-request-failed';error.networkFailure=true;throw error}
-  if(!response.ok){const data=await response.json().catch(()=>null),info=errorInfo(data),error=Error(info.message);Object.assign(error,info,{status:response.status,responseEmpty:!data});throw error}
+ const fallback=async()=>{
+  context.check();
+  try{const response=await request(url,{...options,sessionGeneration:context.generation});context.check();return response}
+  catch(error){context.check();throw error}
+ };
+ const state=await waitUploadCapability(ensureDirectUpload(),options.signal);context.check();
+ if(!state||typeof url!=='string'||!url.startsWith('/api/v2/'))return fallback();
+ const run=async()=>{
+  context.check();let response;
+  try{response=await fetch(state.base+url,{...options,credentials:'omit',cache:'no-store',mode:'cors',headers:{...(options.headers||{}),Authorization:`Bearer ${state.token}`}})}
+  catch(failure){context.check();if(failure.name==='AbortError')throw failure;const error=Error(failure.message||'network-request-failed');error.code='network-request-failed';error.networkFailure=true;throw error}
+  context.check();
+  if(!response.ok){const data=await response.json().catch(()=>null);context.check();const info=errorInfo(data),error=Error(info.message);Object.assign(error,info,{status:response.status,responseEmpty:!data});throw error}
   return response;
  };
- try{return await run(state)}
+ try{return await run()}
  catch(error){
-  if(error?.name==='AbortError')throw error;
-  if(error?.networkFailure||directUploadFallbackStatus(Number(error?.status||0))){resetDirectUploadState({cooldown:60000});return request(url,opt)}
+  context.check();if(error?.name==='AbortError')throw error;
+  if(error?.networkFailure||directUploadFallbackStatus(Number(error?.status||0))){
+   // A failed old transfer must not invalidate a newly refreshed capability.
+   if(directUploadState.ownerId===state.ownerId&&directUploadState.generation===state.generation&&directUploadState.token===state.token)resetDirectUploadState({cooldown:60000});
+   return fallback();
+  }
   throw error;
  }
 }
-async function uploadJson(url,opt={}){return (await uploadRequest(url,opt)).json()}
+async function uploadJson(url,opt={}){
+ const context=uploadTransportContext(opt);context.check();
+ try{const response=await uploadRequest(url,{...opt,sessionGeneration:context.generation});context.check();const value=await response.json();context.check();return value}
+ catch(error){context.check();throw error}
+}
 function uploadPost(url,data,opt={}){return uploadJson(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),...opt})}
 function capabilityDto(value){const keys=['v','capabilities'],features=['media','resumable_upload','notifications','comments','mentions','totp','oidc','ldap','sync_tokens','fulltext_search','calendar','contacts','federation','document_preview','document_editing'];return !!value&&value.v===1&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))&&!!value.capabilities&&Object.keys(value.capabilities).length===features.length&&features.every(key=>typeof value.capabilities[key]==='boolean')}
 function applyCapabilities(value){if(!capabilityDto(value))throw Error(t('error.badResponse','capabilities'));capabilities=value.capabilities;$('#galleryToggle').classList.toggle('hidden',!capabilities.media||privacyMode);$('#fileInput').closest('label').classList.toggle('hidden',!capabilities.resumable_upload);$('#mediaInput').closest('label').classList.toggle('hidden',!capabilities.resumable_upload);$('#mobileUpload').classList.toggle('hidden',!capabilities.resumable_upload);if(!capabilities.resumable_upload){uploads.forEach(u=>u.controller?.abort());$('#uploadPanel').classList.add('hidden')}if((!capabilities.media||privacyMode)&&gallery){gallery=false;$('#galleryToggle').setAttribute('aria-pressed','false');$('#galleryToggle').textContent=t('tip.gallery');$('#fileList').className='file-list'}$('#notificationCard').classList.toggle('hidden',!capabilities.notifications);$('#totpEnroll').classList.toggle('hidden',!capabilities.totp);syncPimNavigation()}
@@ -6131,7 +6181,7 @@ async function startUpload(u){
     const start=u.offset,end=Math.min(start+CHUNK_BYTES,u.size);let slice;
     try{slice=await readSlice(u,u.file,start,end)}catch(readError){if(readError.name==='AbortError')throw readError;u.status='failed';u.error=readError instanceof SliceStalled?readError.message:t('upload.err.unreadable');return}
     try{
-     const chunkStarted=performance.now(),r=await uploadRequest(u.url,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}}),d=await r.json();
+     const chunkStarted=performance.now(),d=await uploadJson(u.url,{method:'PUT',body:slice,signal:u.controller.signal,sessionGeneration:u.generation,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}});
      if(!uploadStatusDto(d,u)||d.received_bytes<=start||d.state!=='uploading')throw Error(t('upload.err.badOffset'));
      const elapsed=Math.max(.05,(performance.now()-chunkStarted)/1000),confirmed=d.received_bytes-start,instantSpeed=confirmed/elapsed;u.speedBps=u.speedBps?u.speedBps*.65+instantSpeed*.35:instantSpeed;u.speedUpdatedAt=Date.now();u.expires=d.expires;u.offset=d.received_bytes;u.percent=u.size?Math.floor(u.offset/u.size*100):100;refreshUploadProgress(u);status=d;
      if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}if(status.state==='complete'){completeUpload(u);return}conflicts=0;

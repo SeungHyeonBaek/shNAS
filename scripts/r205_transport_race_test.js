@@ -2,7 +2,7 @@
 // Controlled races execute real application functions. All credentials are synthetic;
 // fetch/post/request are in-memory doubles and cannot contact an external server.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(require('node:path').join(__dirname,'../web/app.js'),'utf8');
+const source=fs.readFileSync(process.argv[2]||require('node:path').join(__dirname,'../web/app.js'),'utf8');
 const begin=source.indexOf('function resetDirectUploadState('),end=source.indexOf('\nfunction uploadPost(',begin);
 assert(begin>=0&&end>begin);const code=source.slice(begin,end);
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}};
@@ -11,7 +11,7 @@ const cap=(token='fixture-A')=>({v:1,enabled:true,upload_base:'https://upload.ex
 const response=()=>({ok:true,status:201,json:async()=>({ok:true})});
 function fixture(){const calls={post:[],fetch:[],fallback:[]};const ctx={console,URL,Date,Promise,Object,Number,String,DOMException,AbortController,sessionGeneration:7,me:{id:'account-A'},directUploadState:{base:'',token:'',expires:0,checkedAt:0,disabledUntil:0,promise:null},
  post:async(...args)=>{calls.post.push(args);return cap()},fetch:async(...args)=>{calls.fetch.push(args);return response()},request:async(...args)=>{calls.fallback.push(args);return response()},errorInfo:data=>({code:data?.error?.code||'http-error',message:'fixture-error'})};vm.createContext(ctx);vm.runInContext(code,ctx);return {ctx,calls}}
-const checks=[];async function test(name,fn){try{await fn();checks.push({name,passed:true})}catch(e){checks.push({name,passed:false,error:e.message})}}
+const checks=[];async function test(name,fn){let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('scenario-did-not-settle')),1000)})]);checks.push({name,passed:true})}catch(e){checks.push({name,passed:false,error:e.message})}finally{clearTimeout(timer)}}
 const abort=e=>e?.name==='AbortError';
 (async()=>{
 await test('same-session-eight-callers-share-one-capability-request',async()=>{const {ctx,calls}=fixture();const values=await Promise.all(Array.from({length:8},()=>ctx.ensureDirectUpload()));assert.equal(calls.post.length,1);assert(values.every(v=>v.token==='fixture-A'))});
@@ -36,5 +36,26 @@ await test('nonretryable-forbidden-is-not-retried',async()=>{const {ctx,calls}=f
 await test('same-generation-account-change-during-json-is-rejected',async()=>{const {ctx}=fixture(),d=deferred();ctx.fetch=async()=>({...response(),json:()=>d.promise});const pending=ctx.uploadJson('/api/v2/uploads');await tick();ctx.me={id:'account-B'};d.resolve({ok:true});await assert.rejects(pending,abort)});
 await test('logout-after-headers-before-error-json-never-falls-back',async()=>{const {ctx,calls}=fixture(),d=deferred();ctx.fetch=async()=>({ok:false,status:503,json:()=>d.promise});const pending=ctx.uploadRequest('/api/v2/uploads');await tick();ctx.sessionGeneration++;ctx.resetDirectUploadState();d.resolve({error:{code:'unavailable'}});await assert.rejects(pending,abort);assert.equal(calls.fallback.length,0)});
 await test('logout-during-same-origin-fallback-cannot-return-old-result',async()=>{const {ctx}=fixture(),d=deferred();ctx.post=async()=>({v:1,enabled:false});ctx.request=()=>d.promise;const pending=ctx.uploadRequest('/api/v2/uploads');await tick();ctx.sessionGeneration++;d.resolve(response());await assert.rejects(pending,abort)});
-const result={passed:checks.every(c=>c.passed),count:checks.length,checks,scope:'actual function bodies; controlled in-memory transport; no live credentials or network'};console.log(JSON.stringify(result,null,2));process.exitCode=result.passed?0:1;
+
+await test('one-cancelled-waiter-does-not-cancel-other-upload',async()=>{
+ const {ctx,calls}=fixture(),d=deferred(),controller=new AbortController();let signal;
+ ctx.post=(_u,_d,opt)=>{signal=opt.signal;return d.promise};
+ let cancelled=false;const a=ctx.uploadRequest('/api/v2/uploads',{signal:controller.signal}).catch(e=>{assert(abort(e));cancelled=true});
+ const b=ctx.uploadRequest('/api/v2/uploads');controller.abort();await tick();
+ assert(cancelled,'cancellation must settle without waiting for the token');assert.equal(signal.aborted,false);
+ d.resolve(cap());await a;await b;assert.equal(calls.fetch.length,1);
+});
+await test('expired-capability-refresh-is-singleflight',async()=>{const {ctx,calls}=fixture();await ctx.ensureDirectUpload();ctx.directUploadState.expires=1;const values=await Promise.all(Array.from({length:8},()=>ctx.ensureDirectUpload(true)));assert.equal(calls.post.length,2);assert(values.every(v=>v.token==='fixture-A'))});
+await test('old-transfer-failure-cannot-erase-new-token-same-account',async()=>{const {ctx,calls}=fixture(),d=deferred();ctx.fetch=()=>d.promise;const pending=ctx.uploadRequest('/api/v2/uploads');await tick();ctx.resetDirectUploadState();ctx.post=async()=>cap('renewed');await ctx.ensureDirectUpload();d.reject(Error('old failure'));await pending;assert.equal(ctx.directUploadState.token,'renewed');assert.equal(calls.fallback.length,1)});
+await test('cancel-after-error-headers-prevents-fallback',async()=>{const {ctx,calls}=fixture(),d=deferred(),controller=new AbortController();ctx.fetch=async()=>({ok:false,status:503,json:()=>d.promise});const pending=ctx.uploadRequest('/api/v2/uploads',{signal:controller.signal});await tick();controller.abort();d.resolve({error:{code:'unavailable'}});await assert.rejects(pending,abort);assert.equal(calls.fallback.length,0)});
+await test('old-fallback-failure-is-context-abort',async()=>{const {ctx}=fixture(),d=deferred();ctx.post=async()=>({v:1,enabled:false});ctx.request=()=>d.promise;const pending=ctx.uploadRequest('/api/v2/uploads');await tick();ctx.sessionGeneration++;d.reject(Error('old failed request'));await assert.rejects(pending,abort)});
+await test('old-body-decode-failure-is-context-abort',async()=>{const {ctx}=fixture(),d=deferred();ctx.fetch=async()=>({...response(),json:()=>d.promise});const pending=ctx.uploadJson('/api/v2/uploads');await tick();ctx.me={id:'account-B'};d.reject(new SyntaxError('old truncated JSON'));await assert.rejects(pending,abort)});
+await test('direct-cookie-and-cache-invariants-cannot-be-overridden',async()=>{const {ctx,calls}=fixture();await ctx.uploadRequest('/api/v2/uploads',{credentials:'include',mode:'no-cors',cache:'force-cache'});const options=calls.fetch[0][1];assert.equal(options.credentials,'omit');assert.equal(options.mode,'cors');assert.equal(options.cache,'no-store')});
+await test('nonfinite-capability-expiry-is-rejected',async()=>{const {ctx,calls}=fixture();ctx.post=async()=>({...cap(),expires:Infinity});await ctx.uploadRequest('/api/v2/uploads');assert.equal(calls.fetch.length,0);assert.equal(calls.fallback.length,1)});
+for(const [name,base] of [['userinfo','https://user:pass@upload.example.invalid'],['query','https://upload.example.invalid/?x=1'],['fragment','https://upload.example.invalid/#x'],['path','https://upload.example.invalid/not-root']]){
+ await test('invalid-capability-'+name+'-never-receives-bearer',async()=>{const {ctx,calls}=fixture();ctx.post=async()=>({...cap(),upload_base:base});await ctx.uploadRequest('/api/v2/uploads');assert.equal(calls.fetch.length,0);assert.equal(calls.fallback.length,1)});
+}
+await test('cancelled-waiter-releases-abort-listener',async()=>{const {ctx}=fixture(),d=deferred(),controller=new AbortController();let added=0,removed=0;const signal={get aborted(){return controller.signal.aborted},addEventListener(...a){added++;controller.signal.addEventListener(...a)},removeEventListener(...a){removed++;controller.signal.removeEventListener(...a)}};ctx.post=()=>d.promise;const pending=ctx.uploadRequest('/api/v2/uploads',{signal});controller.abort();await assert.rejects(pending,abort);assert.equal(added,removed);d.resolve(cap());await tick()});
+await test('successful-waiter-releases-abort-listener',async()=>{const {ctx}=fixture(),controller=new AbortController();let added=0,removed=0;const signal={get aborted(){return false},addEventListener(...a){added++;controller.signal.addEventListener(...a)},removeEventListener(...a){removed++;controller.signal.removeEventListener(...a)}};await ctx.uploadRequest('/api/v2/uploads',{signal});assert.equal(added,removed);assert.equal(added,1)});
+const result={passed:checks.every(c=>c.passed),count:checks.length,checks,source_sha256:require('node:crypto').createHash('sha256').update(source).digest('hex'),scope:'actual function bodies; controlled in-memory transport; no live credentials or network'};console.log(JSON.stringify(result,null,2));process.exitCode=result.passed?0:1;
 })().catch(e=>{console.error(e);process.exitCode=1});
