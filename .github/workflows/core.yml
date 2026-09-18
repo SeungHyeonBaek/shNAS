@@ -57,3 +57,7 @@ jobs:
 
       - name: Gate direct-upload transport on account and session isolation
         run: node scripts/r205_transport_race_test.js
+      - name: Verify renderer readiness rejects missing extraction capability
+        run: |
+          python3 scripts/test_renderer_health.py
+          python3 -m py_compile scripts/r205_renderer_contract.py scripts/r205_renderer_package.py scripts/r205_renderer_rollout.py
