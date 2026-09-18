@@ -114,7 +114,12 @@ services:
       - document-engine
 
   docrender:
-    image: shnas-docrender-rust:r205-qa8-verified
+    image: shnas-docrender-rust:r205-qa9-verified
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2.0
+    pids_limit: 256
+    init: true
     command: ["shnas", "docrender"]
     container_name: shnas-docrender
     restart: unless-stopped
