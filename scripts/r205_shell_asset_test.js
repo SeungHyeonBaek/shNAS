@@ -6,9 +6,9 @@ const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8'),html=fs.readFileSync(pa
 const end=sw.indexOf('const shellKey=');if(end<0)throw Error('worker declarations missing');
 const state=vm.runInNewContext(sw.slice(0,end)+';({version:VERSION,app:APP_VERSION,shell:SHELL})',{}, {timeout:1000});
 const checks=[];function check(name,passed,detail){checks.push({name,passed:!!passed,detail})}
-check('new-shell-cache-namespace',state.version==='shnas-shell-v205-quality-qa5');
+check('new-shell-cache-namespace',state.version==='shnas-shell-v205-quality-qa7');
 check('app-url-version-matches-worker',html.includes('/assets/app.js?v='+state.app));
-check('app-version-is-not-stale-r201',state.app==='20260918-r205-qa5');
+check('app-version-is-not-stale-r201',state.app==='20260918-r205-qa7');
 check('no-duplicate-shell-urls',new Set(state.shell).size===state.shell.length);
 const startup=[...html.matchAll(/(?:src|href)="(\/assets\/[^"\s]+)"/g)].map(m=>m[1]).filter(url=>/\.(js|css)(\?|$)/.test(url));
 for(const url of startup)check('startup-asset-precached:'+url,state.shell.includes(url));
