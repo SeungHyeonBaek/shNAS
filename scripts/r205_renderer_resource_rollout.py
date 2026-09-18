@@ -20,6 +20,17 @@ TAG='shnas-docrender-rust:r205-qa9-verified'
 OLD='shnas-docrender-rust:r205-qa8-verified'
 NAME='shnas-docrender'
 
+def resolved_bytes(value):
+    """Accept exact integer bytes from resolved JSON, including digit strings.
+    Reject booleans, decimals, units and unknown forms instead of guessing.
+    This normalizes representation only; callers still require exactly 2 GiB.
+    """
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value,str) and value and value.isascii() and value.isdecimal():
+        return int(value)
+    raise ValueError('resolved memory limit is not exact nonnegative integer bytes')
+
 def run(args, **kw):
     return subprocess.check_output(args, text=True, timeout=90, **kw).strip()
 
@@ -95,7 +106,7 @@ def main():
     assert {k:x for k,x in old_config['services'].items() if k!='docrender'}=={k:x for k,x in new_config['services'].items() if k!='docrender'}
     differences=[k for k in set(old_service)|set(new_service) if old_service.get(k)!=new_service.get(k)]
     assert set(differences)=={'image','mem_limit','memswap_limit','cpus','pids_limit','init'},differences
-    assert new_service['mem_limit']==2147483648 and new_service['memswap_limit']==2147483648
+    assert resolved_bytes(new_service['mem_limit'])==2147483648 and resolved_bytes(new_service['memswap_limit'])==2147483648
     assert float(new_service['cpus'])==2.0 and new_service['pids_limit']==256 and new_service['init'] is True
     live_env=dict(x.split('=',1) for x in v['Config']['Env'] if '=' in x)
     assert all(str(value)==live_env.get(key) for key,value in new_service.get('environment',{}).items()),'resolved renderer environment differs from live'
