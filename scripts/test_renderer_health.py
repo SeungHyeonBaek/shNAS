@@ -21,4 +21,15 @@ class Tests(unittest.TestCase):
             for port,secret in [(8090,''),(0,'x'),(65536,'x')]:self.assertFalse(ready(port,secret))
             factory.assert_not_called()
     def test_redirect_is_not_followed(self):self.assertIsNone(NoRedirect().redirect_request(None,None,302,'',{},'https://outside.invalid'))
+    def test_current_compose_uses_verified_renderer(self):
+        from pathlib import Path
+        raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
+        block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
+        self.assertIn('image: shnas-docrender-rust:r205-qa8-verified',block)
+    def test_current_compose_requires_extraction_readiness(self):
+        from pathlib import Path
+        raw=(Path(__file__).resolve().parents[1]/'compose.yaml').read_text()
+        block=raw.split('\n  docrender:\n',1)[1].split('\n  office:',1)[0]
+        self.assertIn('/usr/local/bin/shnas-renderer-health.py',block)
+        self.assertNotIn('127.0.0.1:8090/health',block)
 if __name__=='__main__':unittest.main()

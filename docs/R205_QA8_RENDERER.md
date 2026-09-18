@@ -25,3 +25,15 @@ not a new execution. Main app deployment, database migration and remote backup
 reauthorization are not part of this component operation. The deployment outcome
 is recorded only in the runtime receipt under shnas-validation-r205/qa8; this
 source checkpoint alone is not evidence that production was changed.
+
+## Runtime outcome
+Renderer-only rollout completed at 2026-09-18 13:34:56 KST. The deployed tag is
+`shnas-docrender-rust:r205-qa8-verified`; the main web and core workers stay r202.
+The renderer is healthy under the authenticated extraction check. All 20 other
+running service identities/start times/restart counts were preserved. Live web
+and catalog-worker network probes passed for TXT and RTF (four checks total).
+No production DB migration or manual repair statements were issued. Previously
+failed extracted documents were still 12 at the immediate read-only follow-up;
+full historical reindex completion is not claimed. Remote backup recovery remains
+separate. The current source compose is aligned to prevent reverting the renderer
+on a later normal compose invocation; historical rollback release files are intact.
