@@ -12,18 +12,21 @@ for file in ['pagination.json','persona-synchronized.json']:
  assert json.loads((O/file).read_text())['passed'],file
 assert json.loads((O/'comparison/integrated-browser.json').read_text())['passed']
 run(['python3',str(R/'scripts/r205_style_invariants.py')])
-context=O/'image-context'
-if context.exists():raise SystemExit('Do not overwrite existing image context')
-context.mkdir();shutil.copytree(R/'web',context/'web')
+context=Path(tempfile.mkdtemp(prefix='image-context-',dir=O))
+shutil.copytree(R/'web',context/'web')
 commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=R,text=True).strip()
 (context/'Dockerfile').write_text(f'FROM {BASE}\nCOPY --chown=10001:10001 web/ /app/web-qa14-style/\nENV NAS_STATIC=/app/web-qa14-style\nLABEL shnas.ui.commit="{commit}" shnas.ui.scope="style-preserving-behavior-only"\n')
 manifest={str(p.relative_to(context/'web')):sha(p) for p in (context/'web').rglob('*') if p.is_file()}
 with (O/'image-build.log').open('w') as log:run(['docker','build','--network=none','--pull=false','-t',TAG,str(context)],stdout=log,stderr=subprocess.STDOUT)
 image=subprocess.check_output(['docker','image','inspect','-f','{{.Id}}',TAG],text=True).strip()
 # Hash checks run with the image's ordinary user and no data or network access.
-script="import pathlib,hashlib,json; r=pathlib.Path('/app/web-qa14-style');print(json.dumps({'web':{str(p.relative_to(r)):hashlib.sha256(p.read_bytes()).hexdigest() for p in r.rglob('*') if p.is_file()},'binary':hashlib.sha256(pathlib.Path('/usr/local/bin/shnas').read_bytes()).hexdigest()}))"
-observed=json.loads(subprocess.check_output(['docker','run','--rm','--network=none','--read-only','--cap-drop=ALL',image,'python3','-c',script],text=True))
-assert observed['web']==manifest and observed['binary']==BINARY
+command="cd /app/web-qa14-style && find . -type f -exec sha256sum {} +"
+output=subprocess.check_output(['docker','run','--rm','--network=none','--read-only','--cap-drop=ALL',image,'sh','-c',command],text=True)
+observed={}
+for line in output.splitlines():
+ h,name=line.split('  ',1);assert name.startswith('./');observed[name[2:]]=h
+actual_binary=subprocess.check_output(['docker','run','--rm','--network=none','--read-only','--cap-drop=ALL',image,'sha256sum','/usr/local/bin/shnas'],text=True).split()[0]
+assert observed==manifest and actual_binary==BINARY
 receipt={'image':TAG,'image_id':image,'commit':commit,'binary_sha256':BINARY,'web_files_verified':len(manifest),'css_unchanged':18,'production_changed':False,'release_approved':False,'scope':'Candidate integration only; known recovery regressions and remote backup recovery remain outside this change.'}
 (O/'image-receipt.json').write_text(json.dumps(receipt,indent=2));print(json.dumps(receipt,indent=2))
 # Real browser exercises the packaged scripts, not a bind mount of source assets.
