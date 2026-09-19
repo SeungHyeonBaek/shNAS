@@ -859,38 +859,65 @@ function vaultThumbnailKind(file){
  if(type.startsWith('video/')||VAULT_THUMB_VIDEO_EXTENSIONS.has(suffix))return 'video';
  return '';
 }
-function vaultLoadedMedia(element,eventName){
+// Waiting for metadata is not waiting for a decoded video frame. Every wait is
+// cancellable and bounded so one corrupt/unsupported movie cannot hold the queue.
+function vaultLoadedMedia(element,eventName,{signal,timeout=15000}={}){
  return new Promise((resolve,reject)=>{
-  const done=()=>{element.removeEventListener(eventName,done);element.removeEventListener('error',fail);resolve()};
-  const fail=()=>{element.removeEventListener(eventName,done);element.removeEventListener('error',fail);reject(Error('vault-thumbnail-decode-failed'))};
-  element.addEventListener(eventName,done,{once:true});element.addEventListener('error',fail,{once:true});
-  if((eventName==='load'&&element.complete)||(eventName==='loadedmetadata'&&element.readyState>=1))done();
+  if(signal?.aborted){reject(new DOMException('Aborted','AbortError'));return}
+  let settled=false,timer=0;
+  const events=eventName==='seeked'?['seeked','loadeddata','canplay']:[eventName];
+  const cleanup=()=>{clearTimeout(timer);for(const name of events)element.removeEventListener(name,done);element.removeEventListener('error',fail);signal?.removeEventListener('abort',abort)};
+  const finish=error=>{if(settled)return;settled=true;cleanup();error?reject(error):resolve()};
+  const ready=()=>eventName==='load'?element.complete&&element.naturalWidth>0:eventName==='loadedmetadata'?element.readyState>=1:element.readyState>=2&&!element.seeking;
+  const done=()=>{if(ready())finish()};
+  const fail=()=>finish(Error('vault-thumbnail-decode-failed'));
+  const abort=()=>finish(new DOMException('Aborted','AbortError'));
+  for(const name of events)element.addEventListener(name,done);
+  element.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',abort,{once:true});
+  timer=setTimeout(()=>finish(Error('vault-thumbnail-timeout')),Math.max(1,timeout));
+  if(element.error)fail();else done();
  });
 }
-async function createVaultThumbnail(file){
- const kind=vaultThumbnailKind(file);if(!kind)return null;
- if(file.size>128*1024*1024)return null;
+async function vaultThumbnailFrame(video,signal){
+ await vaultLoadedMedia(video,'loadedmetadata',{signal});
+ const duration=Number(video.duration);
+ if(Number.isFinite(duration)&&duration>0){
+  const target=Math.min(3,duration/10);
+  if(Math.abs(video.currentTime-target)>.01)video.currentTime=target;
+ }
+ // A timeout must reject, never authorize drawImage on an undecoded black frame.
+ await vaultLoadedMedia(video,'seeked',{signal});
+}
+async function createVaultThumbnail(file,{signal}={}){
+ const kind=vaultThumbnailKind(file);if(!kind||signal?.aborted)return null;
+ // A local File URL can seek even a large video without copying it into memory.
+ if(kind==='image'&&file.size>128*1024*1024)return null;
  const sourceUrl=URL.createObjectURL(file);let source=null,closeSource=false;
  try{
   if(kind==='image'){
-   if(typeof createImageBitmap==='function'){
-    source=await createImageBitmap(file);closeSource=true;
-   }else{
-    source=new Image();source.decoding='async';source.src=sourceUrl;await vaultLoadedMedia(source,'load');
-   }
+   if(typeof createImageBitmap==='function'){source=await createImageBitmap(file);closeSource=true}
+   else{source=new Image();source.decoding='async';source.src=sourceUrl;await vaultLoadedMedia(source,'load',{signal})}
   }else{
-   source=document.createElement('video');source.preload='metadata';source.muted=true;source.playsInline=true;source.src=sourceUrl;await vaultLoadedMedia(source,'loadedmetadata');
-   if(Number.isFinite(source.duration)&&source.duration>0){source.currentTime=Math.min(1,Math.max(0,source.duration/4));await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});setTimeout(resolve,1500)})}
+   source=document.createElement('video');source.preload='auto';source.muted=true;source.playsInline=true;source.src=sourceUrl;
+   await vaultThumbnailFrame(source,signal);
   }
+  if(signal?.aborted)return null;
   const width=source.videoWidth||source.naturalWidth||source.width,height=source.videoHeight||source.naturalHeight||source.height;
   if(!width||!height)return null;
   const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
   const context=canvas.getContext('2d',{alpha:false});if(!context)return null;context.drawImage(source,0,0,canvas.width,canvas.height);
   return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
  }catch{return null}
- finally{if(closeSource)source?.close();URL.revokeObjectURL(sourceUrl)}
+ finally{if(closeSource)source?.close();if(kind==='video'&&source){try{source.pause();source.removeAttribute('src');source.load()}catch{}}URL.revokeObjectURL(sourceUrl)}
 }
-function clearVaultThumbnailUrls(){renderedListSignature='';vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear();vaultThumbnailLoads.clear();vaultThumbnailRepairCandidates.clear();vaultThumbnailRepairAttempted.clear()}
+const vaultThumbnailRetries=new Map(),vaultThumbnailLoadControllers=new Map();
+function vaultPlaybackBusy(){return !!vaultViewerEntry?.encrypted_vault_item&&['video','audio'].includes(mediaKind(vaultViewerEntry))&&!$('#viewer').classList.contains('hidden')}
+function vaultThumbnailCanRetry(item,meta){
+ if(!vaultThumbnailKind({name:meta?.name,type:meta?.type}))return false;
+ const attempt=vaultThumbnailRetries.get(item.id);
+ return !attempt||attempt.key!==vaultKey||(attempt.count<3&&Date.now()>=attempt.nextAt);
+}
+function clearVaultThumbnailUrls(){for(const controller of vaultThumbnailLoadControllers.values())controller.abort();vaultThumbnailLoadControllers.clear();vaultThumbnailRetries.clear();renderedListSignature='';vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear();vaultThumbnailLoads.clear();vaultThumbnailRepairCandidates.clear();vaultThumbnailRepairAttempted.clear()}
 // A mounted thumbnail is either the node itself, because the gallery replaces
 // its placeholder outright, or the node's only child, because a file row keeps
 // its icon frame. Both spellings have to count as shown, otherwise a rebuild
@@ -904,7 +931,7 @@ function vaultThumbnailHosts(id){return $$('.vault-file-thumb,[data-vault-list-t
 function mountVaultThumbnail(id,url){
  for(const host of vaultThumbnailHosts(id)){
   if(vaultThumbnailShown(host,url))continue;
-  const image=document.createElement('img');image.src=url;image.alt='';image.loading='eager';image.decoding='async';
+  const image=document.createElement('img');image.src=url;image.alt='';image.draggable=false;image.loading='eager';image.decoding='async';
   // A gallery card's slot is a centred status box with padding, so putting the
   // picture inside it would shrink the picture to a fraction of the card. The
   // slot is replaced there, matching how the server-backed gallery swaps its
@@ -936,7 +963,7 @@ function remountVaultThumbnails(){
   if(!id)continue;
   const url=vaultThumbnailUrls.get(id);
   if(!url||vaultThumbnailShown(host,url))continue;
-  const image=document.createElement('img');image.src=url;image.alt='';image.loading='eager';image.decoding='async';
+  const image=document.createElement('img');image.src=url;image.alt='';image.draggable=false;image.loading='eager';image.decoding='async';
   if(host.classList.contains('media-loading')||host.classList.contains('media-error')){
    image.dataset.vaultGalleryThumb=id;host.replaceWith(image);continue;
   }
@@ -1164,8 +1191,8 @@ async function loadVaultThumbnail(item,meta){
  if(!item.thumbnail||!vaultKey)return false;
  const cached=vaultThumbnailUrls.get(item.id);if(cached){mountVaultThumbnail(item.id,cached);return true}
  const ongoing=vaultThumbnailLoads.get(item.id);if(ongoing)return ongoing;
- const activeKey=vaultKey,promise=(async()=>{let fetched=false;try{
-  const fileKey=await vaultItemKey(item,meta),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`),payload=new Uint8Array(await response.arrayBuffer());fetched=true;
+ const activeKey=vaultKey,controller=new AbortController();vaultThumbnailLoadControllers.set(item.id,controller);const promise=(async()=>{let fetched=false;try{
+  const fileKey=await vaultItemKey(item,meta,activeKey),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{signal:controller.signal}),payload=new Uint8Array(await response.arrayBuffer());fetched=true;
   let plain,legacyKey=false;
   try{plain=await vaultDecrypt(fileKey,payload,`thumb:${item.id}`)}
   catch(primaryError){if(fileKey===activeKey)throw primaryError;plain=await vaultDecrypt(activeKey,payload,`thumb:${item.id}`);legacyKey=true}
@@ -1175,7 +1202,7 @@ async function loadVaultThumbnail(item,meta){
   // them immediately and migrate only the tiny thumbnail ciphertext in place.
   if(legacyKey)void vaultEncrypt(fileKey,plain,`thumb:${item.id}`).then(body=>request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body,headers:{'Content-Type':'application/octet-stream'}})).catch(()=>{});
   return true;
- }catch{if(fetched)vaultThumbnailRepairCandidates.add(item.id);return false}})();vaultThumbnailLoads.set(item.id,promise);try{return await promise}finally{if(vaultThumbnailLoads.get(item.id)===promise)vaultThumbnailLoads.delete(item.id)}
+ }catch{if(fetched)vaultThumbnailRepairCandidates.add(item.id);return false}})();vaultThumbnailLoads.set(item.id,promise);try{return await promise}finally{if(vaultThumbnailLoads.get(item.id)===promise)vaultThumbnailLoads.delete(item.id);if(vaultThumbnailLoadControllers.get(item.id)===controller)vaultThumbnailLoadControllers.delete(item.id)}
 }
 // Rebuilding the viewport observer throws away whatever it was about to
 // deliver. A secure folder republishes its listing every few frames while
@@ -1192,12 +1219,19 @@ function observeVaultThumbnailJobs(jobs,{root=null,allowBackfill=false,modalMode
   vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;
   const generation=vaultThumbnailObserverGeneration,activeSessionGeneration=sessionGeneration,observers=new Map();
   session={key,root,activeKey,modalMode,observers,jobMap:new Map(),hosts:new Map(),
-   normalQueue:[],backfillQueue:[],normalActive:0,backfillActive:0,fallbackLoaded:0,onLoaded};
+   normalQueue:[],backfillQueue:[],normalActive:0,backfillActive:0,fallbackLoaded:0,onLoaded,retryTimers:new Map()};
   session.isCurrent=()=>generation===vaultThumbnailObserverGeneration&&sessionGeneration===activeSessionGeneration&&vaultKey===activeKey&&
    (!activeVaultId||modalMode||vaultFolderId()===activeVaultId);
   session.pump=()=>{
+   if(!session.isCurrent()){session.normalQueue.length=0;session.backfillQueue.length=0;for(const timer of session.retryTimers.values())clearTimeout(timer);session.retryTimers.clear();return}
    while(session.normalActive<VAULT_THUMBNAIL_FETCH_PARALLEL&&session.normalQueue.length){const job=session.normalQueue.shift();session.normalActive++;Promise.resolve(loadVaultThumbnail(job.item,job.meta)).then(loaded=>{if(!loaded&&session.isCurrent()&&allowBackfill&&vaultThumbnailRepairCandidates.has(job.item.id)&&!vaultThumbnailRepairAttempted.has(job.item.id)){vaultThumbnailRepairAttempted.add(job.item.id);session.backfillQueue.push({...job,repair:true})}else if(session.isCurrent())session.onLoaded?.({...job,loaded:!!loaded})}).finally(()=>{session.normalActive--;session.pump()})}
-   while(session.backfillActive<VAULT_THUMBNAIL_BACKFILL_PARALLEL&&session.backfillQueue.length){const job=session.backfillQueue.shift();session.backfillActive++;Promise.resolve(backfillVaultThumbnail(job.item,job.meta,{repair:!!job.repair})).then(loaded=>{if(session.isCurrent())session.onLoaded?.({...job,loaded:!!loaded})}).finally(()=>{session.backfillActive--;session.pump()})}
+   while(!vaultPlaybackBusy()&&session.backfillActive<VAULT_THUMBNAIL_BACKFILL_PARALLEL&&session.backfillQueue.length){const job=session.backfillQueue.shift();session.backfillActive++;Promise.resolve(backfillVaultThumbnail(job.item,job.meta,{repair:!!job.repair})).then(loaded=>{
+    if(!session.isCurrent())return;session.onLoaded?.({...job,loaded:!!loaded});
+    const attempt=vaultThumbnailRetries.get(job.item.id);
+    if(!loaded&&!job.item.thumbnail&&attempt?.key===activeKey&&attempt.count<3&&!session.retryTimers.has(job.item.id)){
+     session.retryTimers.set(job.item.id,setTimeout(()=>{session.retryTimers.delete(job.item.id);if(!session.isCurrent())return;session.backfillQueue.push(job);session.pump()},Math.max(250,attempt.nextAt-Date.now())));
+    }
+   }).finally(()=>{session.backfillActive--;session.pump()})}
   };
   session.schedule=id=>{
    const job=session.jobMap.get(id);if(!job||!session.isCurrent())return;
@@ -1226,7 +1260,7 @@ function observeVaultThumbnailJobs(jobs,{root=null,allowBackfill=false,modalMode
    session.fallbackLoaded++;session.schedule(host.dataset.vaultThumb||host.dataset.vaultListThumb||host.dataset.vaultGalleryThumb);
   };
   vaultThumbnailSession=session;
-  vaultThumbnailObserver={disconnect:()=>{for(const observer of observers.values())observer?.disconnect();observers.clear();if(vaultThumbnailSession===session)vaultThumbnailSession=null}};
+  vaultThumbnailObserver={disconnect:()=>{session.normalQueue.length=0;session.backfillQueue.length=0;for(const timer of session.retryTimers.values())clearTimeout(timer);session.retryTimers.clear();for(const observer of observers.values())observer?.disconnect();observers.clear();if(vaultThumbnailSession===session)vaultThumbnailSession=null}};
  }
  if(onLoaded)session.onLoaded=onLoaded;
  if(!jobs.length)return;
@@ -1259,7 +1293,7 @@ async function loadVaultListThumbnails(){
  // The item metadata may describe hundreds of files, but thumbnail work is
  // scheduled only when a row enters the viewport (plus a small look-ahead).
  const jobs=vaultMeta.items.map(item=>({item,meta:vaultNames.get(item.id)})).filter(value=>value.meta&&
-  (value.item.thumbnail||(!value.item.thumbnail_attempted&&vaultThumbnailKind({name:value.meta.name,type:value.meta.type}))));
+  (value.item.thumbnail||vaultThumbnailCanRetry(value.item,value.meta)));
  observeVaultThumbnailJobs(jobs,{root:modalMode?$('#vaultFileList'):null,allowBackfill:!modalMode&&allowBackfill,modalMode,activeKey,activeVaultId});
 }
 async function resolveVaultNames(requestedItems=null){
@@ -1412,15 +1446,15 @@ function cancelVaultUploadThumbnailWork(vaultId=''){
  vaultUploadThumbnailQueue=vaultUploadThumbnailQueue.filter(task=>{const drop=!vaultId||task.vaultId===vaultId;if(drop){task.file=null;task.fileKey=null}return !drop});
 }
 function startVaultUploadThumbnailDrain(){
- if(vaultUploadThumbnailWorker||vaultUploadQueueBusy()||!vaultUploadThumbnailQueue.length)return;
+ if(vaultUploadThumbnailWorker||vaultUploadQueueBusy()||vaultPlaybackBusy()||!vaultUploadThumbnailQueue.length)return;
  vaultUploadThumbnailWorker=(async()=>{
-  while(vaultUploadThumbnailQueue.length&&!vaultUploadQueueBusy()){
+  while(vaultUploadThumbnailQueue.length&&!vaultUploadQueueBusy()&&!vaultPlaybackBusy()){
    const task=vaultUploadThumbnailQueue.shift(),controller=task.controller=new AbortController();vaultUploadThumbnailActive=task;
    try{
-    const thumbnail=task.file?.size<=128*1024*1024?await createVaultThumbnail(task.file):null;
+    const thumbnail=task.file?await createVaultThumbnail(task.file,{signal:controller.signal}):null;
     if(controller.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
     if(thumbnail){const payload=await vaultEncrypt(task.fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${task.itemId}`);await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(task.itemId)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}})}
-    else await claimVaultThumbnail({id:task.itemId,thumbnail:false,thumbnail_attempted:false},controller.signal);
+    // A failed or skipped thumbnail remains eligible for a bounded retry on browse.
    }catch(error){if(error?.name!=='AbortError')console.warn('vault thumbnail deferred',error?.message||error)}
    finally{task.file=null;task.fileKey=null;if(vaultUploadThumbnailActive===task)vaultUploadThumbnailActive=null}
   }
@@ -1709,7 +1743,7 @@ async function ensureVaultMoveMetadata(folder,key){
    if(vaultNames.has(item.id))continue;
    const cached=vaultMetadataCacheRecords.get(item.id);
    if(cached?.fingerprint===vaultMetadataItemFingerprint(item)&&cached.value){vaultNames.set(item.id,cached.value);continue}
-   const meta=await vaultItemMetadata(item,key);vaultNames.set(item.id,meta);
+   const meta=await vaultItemMetadata(item,key);if(vaultKey!==key)throw Error('vault-locked');vaultNames.set(item.id,meta);
   }
  }
  await Promise.all(Array.from({length:Math.min(8,Math.max(1,source.length))},()=>worker()));
@@ -1746,7 +1780,9 @@ async function moveVaultEntriesWithinFolder(entries,targetPath){
  if(!plan.moves.length)throw Error(t('vault.sameFolder'));
  const updates=[],cache=[];
  for(const move of plan.moves){const item=folder.items?.find(value=>value.id===move.id),meta=item&&vaultNames.get(item.id);if(!item||!meta)throw Error(t('error.vault-item-not-found'));const next={...meta,name:move.name},payload=await vaultEncrypt(key,vaultEncoder.encode(JSON.stringify(next)),'meta:'+item.id),nonce=bytesB64(payload.slice(0,12)),ciphertext=bytesB64(payload.slice(12));updates.push({id:item.id,name_nonce:nonce,name_ciphertext:ciphertext});cache.push({item,next,nonce,ciphertext})}
+ if(vaultKey!==key||vaultMeta?.id!==folder.id)throw Error('vault-locked');
  const saved=await post('/api/v2/vault/items/metadata-batch',{v:1,vault_id:folder.id,items:updates}),updated=Number(saved?.updated)||Math.floor(Date.now()/1000);
+ if(vaultKey!==key||vaultMeta?.id!==folder.id)return;
  for(const row of cache){row.item.name_nonce=row.nonce;row.item.name_ciphertext=row.ciphertext;row.item.modified=updated;vaultNames.set(row.item.id,row.next)}
  for(const entry of entries)selected.delete(entry.path);
  safeVaultMetadataCacheDelete(folder.id);vaultMetadataCacheRecords.clear();
@@ -2008,48 +2044,58 @@ function vaultSwStreamClose(token){
  if(!token)return;
  try{vaultSwController()?.postMessage({type:'vault-stream-close',token})}catch{}
 }
-async function vaultSwStreamOpen(item,meta,key,mime){
- const controller=vaultSwController();
- if(!controller)throw Error('vault-stream-unavailable');
- // The worker needs a usable CryptoKey. Re-import the raw file key as extractable=false
- // so it can cross the postMessage boundary without ever becoming raw bytes again.
+async function vaultSwStreamOpen(item,meta,key,mime,{signal}={}){
+ const controller=vaultSwController();if(!controller)throw Error('vault-stream-unavailable');
+ if(signal?.aborted)throw new DOMException('Aborted','AbortError');
  const wrapped=typeof meta.file_key==='string'&&meta.file_key
-  ?await crypto.subtle.importKey('raw',await vaultDecrypt(key,b64Bytes(meta.file_key),'filekey:'+item.id),{name:'AES-GCM',length:256},false,['decrypt'])
-  :key;
- const token='v'+(++vaultSwStreamToken)+'-'+item.id;
+  ?await crypto.subtle.importKey('raw',await vaultDecrypt(key,b64Bytes(meta.file_key),'filekey:'+item.id),{name:'AES-GCM',length:256},false,['decrypt']):key;
+ if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+ // A per-document counter collides when two tabs open the same vault item.
+ const token='v'+crypto.randomUUID();
  await new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>{cleanup();reject(Error('vault-stream-timeout'))},4000);
-  const onMessage=event=>{if(event.data?.type==='vault-stream-ready'&&event.data.token===token){cleanup();resolve()}};
-  const cleanup=()=>{clearTimeout(timer);navigator.serviceWorker.removeEventListener('message',onMessage)};
-  navigator.serviceWorker.addEventListener('message',onMessage);
-  try{controller.postMessage({
-   type:'vault-stream-open',token,id:item.id,key:wrapped,
-   chunkSize:Number(item.chunk_size),chunkCount:Number(item.chunk_count),
-   plaintextSize:Number(item.plaintext_size),mime
-  })}catch(error){cleanup();reject(error)}
+  let settled=false,timer=0;
+  const cleanup=()=>{clearTimeout(timer);navigator.serviceWorker.removeEventListener('message',onMessage);signal?.removeEventListener('abort',abort)};
+  const finish=error=>{if(settled)return;settled=true;cleanup();if(error){try{controller.postMessage({type:'vault-stream-close',token})}catch{}reject(error)}else resolve()};
+  const abort=()=>finish(new DOMException('Aborted','AbortError'));
+  const onMessage=event=>{if(event.source&&event.source!==controller)return;if(event.data?.type==='vault-stream-ready'&&event.data.token===token)finish()};
+  navigator.serviceWorker.addEventListener('message',onMessage);signal?.addEventListener('abort',abort,{once:true});
+  timer=setTimeout(()=>finish(Error('vault-stream-timeout')),4000);
+  try{controller.postMessage({type:'vault-stream-open',token,id:item.id,key:wrapped,chunkSize:Number(item.chunk_size),chunkCount:Number(item.chunk_count),plaintextSize:Number(item.plaintext_size),mime})}catch(error){finish(error)}
  });
  return {token,url:'/__shnas_vault_stream__/'+encodeURIComponent(token)};
 }
-async function streamVaultRange(item,meta){
- const id=item.id,existing=vaultViewerStreams.get(id);existing?.controller.abort();
- const mime=vaultMimeType(meta.name,meta.type);
- const state={id,key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:false,reader:null,media:null,swStream:true};
+async function streamVaultRange(item,meta,{recoveryCount=0,resume=null}={}){
+ const id=item.id,existing=vaultViewerStreams.get(id);stopVaultViewerStream(existing);
+ const mime=vaultMimeType(meta.name,meta.type),state={id,key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:false,reader:null,media:null,swStream:true};
  vaultViewerStreams.set(id,state);
  try{
-  const opened=await vaultSwStreamOpen(item,meta,state.key,mime);
+  const opened=await vaultSwStreamOpen(item,meta,state.key,mime,{signal:state.controller.signal});
   if(!vaultStreamIsCurrent(id,state)){vaultSwStreamClose(opened.token);return true}
   state.swToken=opened.token;
-  const old=vaultViewerUrls.get(id);if(old)URL.revokeObjectURL(old.url);
-  vaultViewerUrls.set(id,{url:opened.url,swToken:opened.token});
-  state.doneBytes=Number(item.plaintext_size)||0;
-  vaultViewerStreams.delete(id);
-  renderViewer();
-  return true;
+  const old=vaultViewerUrls.get(id);if(old)releaseVaultViewerUrl(old);
+  vaultViewerUrls.set(id,{url:opened.url,swToken:opened.token,range:true,recoveryCount,resume});
+  vaultViewerStreams.delete(id);renderViewer();return true;
  }catch(error){
+  if(vaultViewerStreams.get(id)===state)vaultViewerStreams.delete(id);
   if(error?.name==='AbortError'||state.controller.signal.aborted)return true;
-  vaultViewerStreams.delete(id);
   return false;
  }
+}
+async function recoverVaultRangePlayer(x,host,player,record){
+ const key=vaultKey;
+ const current=()=>!!key&&vaultKey===key&&vaultViewerEntry?.vault_item_id===x.vault_item_id&&vaultViewerUrls.get(x.vault_item_id)===record&&host.contains(player.media);
+ if(!current()||record.recovering)return;
+ const fail=()=>{if(current()){host.classList.add('viewer-media-error');player.fail(t('vault.mediaFailed'))}};
+ if((record.recoveryCount||0)>=1){fail();return}
+ record.recovering=true;player.status(t('vault.videoPreparing'),'',0,0);
+ const item=vaultMeta?.items?.find(value=>value.id===x.vault_item_id),meta=item&&vaultNames.get(item.id);
+ if(!item||!meta){fail();return}
+ const resume={time:Math.max(0,player.media.currentTime||0),playing:!!record.playing,muted:player.media.muted,volume:player.media.volume,rate:player.media.playbackRate};
+ try{
+  const ready=await vaultSwStreamReady(item,vaultMimeType(meta.name,meta.type));if(!current())return;
+  if(ready&&await streamVaultRange(item,meta,{recoveryCount:1,resume}))return;
+ }catch{}
+ fail();
 }
 async function streamVaultVideo(item,meta){
  const id=item.id,existing=vaultViewerStreams.get(id);existing?.controller.abort();const state={id,key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:false,reader:null,media:null,mediaSource:null};state.onCipherProgress=(done,total)=>{if(vaultStreamIsCurrent(id,state))vaultStreamStatus(id,t('vault.videoBuffering',done,total),done,total)};vaultViewerStreams.set(id,state);const activeKey=state.key;
@@ -2131,72 +2177,61 @@ async function extractVaultArchive(item,entry){
  }catch(error){toast(vaultArchiveError(error),true)}
 }
 async function vaultStreamThumbnail(item,meta,key,signal){
- // Grabbing a frame does not need the file, only a decodable moment in it. The
- // worker stream answers Range requests, so the element fetches a few chunks,
- // paints one frame and stops -- which is why a 2 GiB film can have a
- // thumbnail without ever being downloaded.
- const mime=vaultMimeType(meta.name,meta.type);
- if(!String(mime||'').toLowerCase().startsWith('video/'))return null;
- const fileKey=await vaultItemKey(item,meta,key);
+ const mime=vaultMimeType(meta.name,meta.type);if(!mime.startsWith('video/')||signal?.aborted)return null;
  let opened=null,video=null;
  try{
-  opened=await vaultSwStreamOpen(item,meta,key,mime);
+  const fileKey=await vaultItemKey(item,meta,key);
+  opened=await vaultSwStreamOpen(item,meta,key,mime,{signal});
   if(signal?.aborted)return null;
-  video=document.createElement('video');
-  video.preload='metadata';video.muted=true;video.playsInline=true;video.src=opened.url;
-  await vaultLoadedMedia(video,'loadedmetadata');
+  video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;video.src=opened.url;
+  await vaultThumbnailFrame(video,signal);
   if(signal?.aborted)return null;
-  const duration=Number(video.duration);
-  if(Number.isFinite(duration)&&duration>0){
-   video.currentTime=Math.min(3,Math.max(0,duration/10));
-   await new Promise(resolve=>{const done=()=>resolve();video.addEventListener('seeked',done,{once:true});setTimeout(done,4000)});
-  }
-  if(signal?.aborted)return null;
-  const width=video.videoWidth,height=video.videoHeight;
-  if(!width||!height)return null;
-  const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height);
-  const canvas=document.createElement('canvas');
+  const width=video.videoWidth,height=video.videoHeight;if(!width||!height)return null;
+  const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
-  const context=canvas.getContext('2d',{alpha:false});
-  if(!context)return null;
+  const context=canvas.getContext('2d',{alpha:false});if(!context)return null;
   context.drawImage(video,0,0,canvas.width,canvas.height);
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
-  return blob?{blob,fileKey}:null;
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));return blob?{blob,fileKey}:null;
  }catch{return null}
- finally{
-  if(video){try{video.removeAttribute('src');video.load()}catch{}}
-  if(opened)vaultSwStreamClose(opened.token);
- }
+ finally{if(video){try{video.pause();video.removeAttribute('src');video.load()}catch{}}if(opened)vaultSwStreamClose(opened.token)}
 }
 function backfillVaultThumbnail(item,meta,{repair=false}={}){
  const vaultId=item?.vault_id||vaultMeta?.id,size=Math.max(0,Number(item?.plaintext_size)||0);
- if(!vaultId||!vaultKey||(!repair&&(item.thumbnail||item.thumbnail_attempted))||!vaultThumbnailKind({name:meta.name,type:meta.type})||vaultUploadPending(vaultId))return Promise.resolve(false);
- const existing=vaultThumbnailBackfills.get(item.id);if(existing&&!existing.controller.signal.aborted)return existing.promise;if(existing)vaultThumbnailBackfills.delete(item.id);
+ if(!vaultId||!vaultKey||(!repair&&item.thumbnail)||!vaultThumbnailCanRetry(item,meta)||vaultUploadPending(vaultId)||vaultPlaybackBusy())return Promise.resolve(false);
+ const existing=vaultThumbnailBackfills.get(item.id);if(existing&&!existing.controller.signal.aborted)return existing.promise;
+ const activeKey=vaultKey,prior=vaultThumbnailRetries.get(item.id),attempt={key:activeKey,count:prior?.key===activeKey?prior.count+1:1,nextAt:0};
+ vaultThumbnailRetries.set(item.id,attempt);
  const controller=new AbortController(),entry={vaultId,controller,promise:null};
- entry.promise=(async()=>{const activeKey=vaultKey;try{
-  if(!repair&&!await claimVaultThumbnail(item,controller.signal))return false;
-  const streamable=await vaultSwStreamReady(item,vaultMimeType(meta.name,meta.type));
+ const current=()=>!controller.signal.aborted&&vaultKey===activeKey&&vaultMeta?.id===vaultId;
+ entry.promise=(async()=>{try{
+  const mime=vaultMimeType(meta.name,meta.type),streamable=await vaultSwStreamReady(item,mime);
+  if(!current())return false;
   if(size>VAULT_THUMBNAIL_BACKFILL_MAX&&!streamable)return false;
-  if(streamable&&size>VAULT_THUMBNAIL_BACKFILL_MAX){
+  // The durable claim is not a permanent failure flag. Old interrupted claims
+  // may retry three times per unlock, only while their row is visible.
+  if(!repair&&!item.thumbnail_attempted)await claimVaultThumbnail(item,controller.signal);
+  if(!current())return false;
+  let fileKey,thumbnail;
+  if(streamable&&mime.startsWith('video/')){
    const framed=await vaultStreamThumbnail(item,meta,activeKey,controller.signal);
-   if(!framed)return false;
-   if(controller.signal.aborted||vaultKey!==activeKey)return false;
-   const framedPayload=await vaultEncrypt(framed.fileKey,new Uint8Array(await framed.blob.arrayBuffer()),`thumb:${item.id}`);
-   await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body:framedPayload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}});
-   if(controller.signal.aborted||vaultKey!==activeKey)return false;
-   item.thumbnail=true;item.thumbnail_attempted=true;
-   const framedUrl=URL.createObjectURL(framed.blob),priorFramed=vaultThumbnailUrls.get(item.id);
-   if(priorFramed)URL.revokeObjectURL(priorFramed);
-   vaultThumbnailUrls.set(item.id,framedUrl);mountVaultThumbnail(item.id,framedUrl);
-   return true;
+   if(!framed)return false;fileKey=framed.fileKey;thumbnail=framed.blob;
+  }else{
+   const data=await readVaultPlainFile(item,meta,activeKey,{signal:controller.signal});if(!current())return false;
+   fileKey=data.fileKey;
+   thumbnail=await createVaultThumbnail(new File([data.blob],meta.name||'secure-file',{type:mime}),{signal:controller.signal});
   }
-  const {fileKey,blob}=await readVaultPlainFile(item,meta,activeKey,{signal:controller.signal});if(controller.signal.aborted||vaultKey!==activeKey||vaultUploadPending(vaultId))return false;
-  const source=new File([blob],meta.name||'secure-file',{type:vaultMimeType(meta.name,meta.type||blob.type)}),thumbnail=await createVaultThumbnail(source);
-  if(controller.signal.aborted||vaultKey!==activeKey||vaultUploadPending(vaultId))return false;
-  if(!thumbnail)return false
-  const thumbnailPayload=await vaultEncrypt(fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${item.id}`);await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body:thumbnailPayload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}});if(controller.signal.aborted||vaultKey!==activeKey)return false;
-  item.thumbnail=true;item.thumbnail_attempted=true;const url=URL.createObjectURL(thumbnail),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);mountVaultThumbnail(item.id,url);return true;
- }catch(error){if(error?.name==='AbortError')return false;return false}finally{if(vaultThumbnailBackfills.get(item.id)===entry)vaultThumbnailBackfills.delete(item.id)}})();
+  if(!thumbnail||!current()||vaultUploadPending(vaultId))return false;
+  const payload=await vaultEncrypt(fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${item.id}`);
+  if(!current())return false;
+  await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}});
+  if(!current())return false;
+  item.thumbnail=true;item.thumbnail_attempted=true;
+  const url=URL.createObjectURL(thumbnail),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);
+  vaultThumbnailUrls.set(item.id,url);vaultThumbnailRepairCandidates.delete(item.id);mountVaultThumbnail(item.id,url);return true;
+ }catch{return false}finally{
+  if(vaultThumbnailRetries.get(item.id)===attempt){if(controller.signal.aborted)attempt.count=Math.max(0,attempt.count-1);attempt.nextAt=Date.now()+(controller.signal.aborted?250:attempt.count*5000)}
+  if(vaultThumbnailBackfills.get(item.id)===entry)vaultThumbnailBackfills.delete(item.id);
+ }})();
  vaultThumbnailBackfills.set(item.id,entry);return entry.promise;
 }
 async function downloadVaultItem(item,{key=vaultKey,silent=false}={}){
@@ -2274,7 +2309,7 @@ async function deleteVaultItem(item){
   setVaultStatus(error.message,true);toast(error.message,true)
  }
 }
-function lockVault(showToast=false,{preserveUploads=false}={}){const activeVaultId=vaultMeta?.id||vaultSessionId||'';cancelVaultBrowse();cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';cancelVaultBrowse();cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
@@ -2682,7 +2717,21 @@ function syncPersona4Frame(){
  if(originalCrumbs&&consoleCrumbs){
   const sourceButtons=[...originalCrumbs.querySelectorAll('button')],showCrumbs=sourceButtons.length>1||!!path;
   consoleCrumbs.classList.toggle('hidden',!showCrumbs);
-  if(showCrumbs){consoleCrumbs.innerHTML=originalCrumbs.innerHTML;[...consoleCrumbs.querySelectorAll('button')].forEach((button,index)=>button.onclick=()=>sourceButtons[index]?.click())}else consoleCrumbs.replaceChildren();
+  if(showCrumbs){
+   // Preserve the active drop target while the original toolbar updates.
+   if(!draggedVaultPaths.length){
+    consoleCrumbs.innerHTML=originalCrumbs.innerHTML;
+    [...consoleCrumbs.querySelectorAll('button')].forEach((button,index)=>{
+     button.onclick=()=>sourceButtons[index]?.click();
+     for(const type of ['dragover','dragleave','drop'])button.addEventListener(type,event=>{
+      const original=sourceButtons[index];if(!original)return;
+      const forwarded=new DragEvent(type,{cancelable:true,dataTransfer:event.dataTransfer});
+      if(!original.dispatchEvent(forwarded)){event.preventDefault();event.stopPropagation()}
+      button.classList.toggle('drop-target',original.classList.contains('drop-target'));
+     });
+    });
+   }
+  }else consoleCrumbs.replaceChildren();
  }
  if($('#p4HomeValue'))$('#p4HomeValue').textContent=isShared?'SHARED ARCHIVE':'FOG ARCHIVE';
  if($('#p4HomeMeta'))$('#p4HomeMeta').textContent=`${count} / ${label}`;
@@ -2845,7 +2894,7 @@ let vaultViewerEntry=null;
 function stopVaultViewerStream(stream){if(!stream)return;stream.controller?.abort();if(stream.swToken)vaultSwStreamClose(stream.swToken);try{const cancelled=stream.reader?.cancel?.();cancelled?.catch?.(()=>{})}catch{}}
 function releaseVaultViewerUrl(entry){if(!entry)return;if(entry.swToken){vaultSwStreamClose(entry.swToken);return}URL.revokeObjectURL(entry.url)}
 function clearVaultViewerUrls(){for(const stream of vaultViewerStreams.values())stopVaultViewerStream(stream);vaultViewerStreams.clear();for(const entry of vaultViewerUrls.values())releaseVaultViewerUrl(entry);vaultViewerUrls.clear();vaultViewerEntry=null}
-function cancelVaultViewerStreamsExcept(keep=''){for(const [id,state] of vaultViewerStreams){if(id===keep)continue;stopVaultViewerStream(state);vaultViewerStreams.delete(id);const entry=vaultViewerUrls.get(id);if(entry){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}}
+function cancelVaultViewerStreamsExcept(keep=''){for(const [id,entry] of vaultViewerUrls){if(id!==keep&&entry.swToken){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}for(const [id,state] of vaultViewerStreams){if(id===keep)continue;stopVaultViewerStream(state);vaultViewerStreams.delete(id);const entry=vaultViewerUrls.get(id);if(entry){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}}
 function clearVaultGalleryVirtualizer(){
  const state=vaultGalleryVirtualState;
  if(state?.frame){clearTimeout(state.frame);state.frame=0}
@@ -3414,6 +3463,7 @@ function secureFileVirtualWindow(token,force=false){
  if(total&&!end)end=Math.min(total,Math.max(1,start+1));
  const sameRange=fileVirtualToken===token&&fileVirtualRange.start===start&&fileVirtualRange.end===end&&fileVirtualRange.total===total;
  if(!force&&sameRange)return;
+ if(draggedVaultPaths.length)return;
  // Rows already on screen are reused by path. A secure folder republishes its
  // listing while encrypted names are still being decrypted, and a freshly
  // discovered item sorts into the middle of the list, so comparing positions
@@ -3513,6 +3563,8 @@ function listSignature(){
  return [scope,path,gallery?'g':grid?'r':'l',sortKey,ascending?'a':'d',vaultFolderId()||''].join('\u0000');
 }
 function renderFiles(){
+ // Keep the live drag source mounted during metadata scan updates.
+ if(draggedVaultPaths.length&&vaultKey&&vaultDragBrowsePath===path){vaultDragRenderPending=true;return}
  const signature=listSignature(),incremental=signature===renderedListSignature&&secureFileVirtualMode();
  renderedListSignature=signature;
  clearVaultGalleryVirtualizer();
@@ -3613,10 +3665,10 @@ function vaultGalleryMetrics(host){
  return {width,gap,columns,cardWidth,cardHeight,rowHeight:cardHeight+gap,paddingTop:Number.parseFloat(style.paddingTop)||0};
 }
 function vaultGalleryCardHtml(entry){
- return `<button class="media-card" data-vault-gallery="${esc(entry.vault_item_id)}" aria-label="${esc(t('item.open',entry.name))}"><span class="media-loading" data-vault-gallery-thumb="${esc(entry.vault_item_id)}" role="status" aria-label="${esc(t('gallery.preparing'))}"></span></button>`;
+ return `<button class="media-card" draggable="true" data-vault-gallery="${esc(entry.vault_item_id)}" aria-label="${esc(t('item.open',entry.name))}"><span class="media-loading" data-vault-gallery-thumb="${esc(entry.vault_item_id)}" role="status" aria-label="${esc(t('gallery.preparing'))}"></span></button>`;
 }
 function renderVaultGalleryWindow(state,force=false){
- const host=$('#fileList');if(!host||vaultGalleryVirtualState!==state||!gallery)return;
+ const host=$('#fileList');if(!host||vaultGalleryVirtualState!==state||!gallery||draggedVaultPaths.length)return;
  const total=state.rows.length;if(!total){host.replaceChildren();if(secureBrowseScanPending())requestVaultBrowseMore();return}
  const metrics=vaultGalleryMetrics(host),totalRows=Math.ceil(total/metrics.columns),scrollY=window.scrollY||document.documentElement.scrollTop||0;
  const contentTop=host.getBoundingClientRect().top+scrollY+metrics.paddingTop,viewportTop=Math.max(0,scrollY-contentTop),viewportHeight=window.innerHeight||720;
@@ -3629,7 +3681,7 @@ function renderVaultGalleryWindow(state,force=false){
  const cards=[...template.content.querySelectorAll('.media-card')];cards.forEach((card,index)=>{
   const absolute=start+index,row=Math.floor(absolute/metrics.columns),column=absolute%metrics.columns;
   card.style.left=`${Math.round(column*(metrics.cardWidth+metrics.gap))}px`;card.style.top=`${Math.round(row*metrics.rowHeight)}px`;card.style.width=`${Math.floor(metrics.cardWidth)}px`;card.style.height=`${metrics.cardHeight}px`;
-  const entry=state.rows[absolute];card.onclick=()=>openVaultListItem(entry);fragment.append(card);
+  const entry=state.rows[absolute];card.onclick=()=>openVaultListItem(entry);bindVaultRowDrag(card,entry);fragment.append(card);
  });
  track.append(fragment);host.classList.add('media-gallery-virtual');host.replaceChildren(track);
  // Every card in the window was just built from markup, so any thumbnail this
@@ -3639,7 +3691,7 @@ function renderVaultGalleryWindow(state,force=false){
  remountVaultThumbnails();
  state.range={start,end,total,columns:metrics.columns,width:metrics.width};
  const jobs=state.rows.slice(start,end).map(entry=>({entry,item:state.itemMap.get(entry.vault_item_id),meta:vaultNames.get(entry.vault_item_id)})).filter(value=>value.item&&value.meta&&
-  (value.item.thumbnail||(!value.item.thumbnail_attempted&&vaultThumbnailKind({name:value.meta.name,type:value.meta.type}))));
+  (value.item.thumbnail||vaultThumbnailCanRetry(value.item,value.meta)));
  observeVaultThumbnailJobs(jobs.map(value=>({item:value.item,meta:value.meta})),{root:null,allowBackfill:!vaultUploadPending(state.activeVaultId),activeKey:state.activeKey,activeVaultId:state.activeVaultId,onLoaded:job=>{
   if(sessionGeneration!==state.generation||vaultKey!==state.activeKey||!gallery)return;
   const hostNode=[...host.querySelectorAll('[data-vault-gallery-thumb]')].find(node=>node.dataset.vaultGalleryThumb===job.item.id);
@@ -3943,12 +3995,16 @@ async function openVaultArchiveViewer(item,entry,meta,archiveBlob=null){
   };
  }catch(error){toast(vaultArchiveError(error),true)}
 }
+let vaultViewerOpenSequence=0;
 async function openVaultListItem(entry){
+ const opening=++vaultViewerOpenSequence,activeKey=vaultKey;
+ const stillOpening=()=>opening===vaultViewerOpenSequence&&activeKey===vaultKey;
  const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);
  if(!item||!vaultKey)return;
  try{
   cancelVaultViewerStreamsExcept(item.id);
-  const meta=vaultNames.get(item.id)||await vaultItemMetadata(item);
+  const meta=vaultNames.get(item.id)||await vaultItemMetadata(item,activeKey);
+  if(!stillOpening())return;
   if(typeof meta.name==='string')vaultNames.set(item.id,meta);
   const previewEntry={...entry,name:meta.name||entry.name,type:vaultMimeType(meta.name||entry.name,meta.type||entry.type),size:Number(item.plaintext_size)||entry.size};
   if(/\.zip$/i.test(previewEntry.name)){await openVaultArchiveViewer(item,previewEntry,meta);return}
@@ -3957,11 +4013,15 @@ async function openVaultListItem(entry){
    // audio still need a complete plaintext Blob for browser decoding, but the
    // user sees the decryption progress immediately instead of a silent wait.
    vaultViewerEntry=previewEntry;openViewer(previewEntry);
+   if(vaultPlaybackBusy()){cancelVaultThumbnailBackfills(vaultMeta.id);vaultUploadThumbnailActive?.controller?.abort()}
    const previewKind=mediaKind(previewEntry);
    if(previewKind==='video'||previewKind==='audio'){
     // Range streaming is the fast path; a browser without an active worker, or an
     // item whose layout does not match, still gets the previous behaviour.
-    if(await vaultSwStreamReady(item,previewEntry.type)&&await streamVaultRange(item,meta))return;
+    const ready=await vaultSwStreamReady(item,previewEntry.type);
+    if(!stillOpening()||$('#viewer').classList.contains('hidden')||vaultViewerEntry?.vault_item_id!==item.id)return;
+    if(ready&&await streamVaultRange(item,meta))return;
+    if(!stillOpening())return;
     if(previewKind==='video')streamVaultVideo(item,meta);else streamVaultMedia(item,meta);
    }
    else streamVaultMedia(item,meta);
@@ -4240,7 +4300,7 @@ function renderVaultMedia(x,host){
  host.style.backgroundImage='';
  host.classList.remove('viewer-media-loading');
  const poster=kind==='video'?vaultThumbnailUrls.get(x.vault_item_id)||'':'';
- const player=mountViewerPlayer(host,kind,url,x,{preload:ranged?'metadata':stream?'auto':'metadata',poster});
+ const player=mountViewerPlayer(host,kind,url,x,{preload:(ranged||stream)?'auto':'metadata',poster});
  if(kind==='audio')host.classList.remove('viewer-media-stage');
  if(stream){
   stream.media=player.media;
@@ -4248,10 +4308,23 @@ function renderVaultMedia(x,host){
   // The overlay describes decryption, not playback, so it retires as soon as the
   // element has enough data to play.
   player.media.addEventListener('canplay',()=>player.clearStatus(),{once:true});
- }else{
-  player.clearStatus();
- }
- player.media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('vault.mediaFailed'))},{once:true});
+ }else if(ranged){
+  const record=vaultViewerUrls.get(x.vault_item_id),media=player.media;
+  if(media.readyState<2)player.status(t(kind==='video'?'vault.videoPreparing':'vault.filePreparing'),'',0,0);else player.clearStatus();
+  if(!record.bound){
+   record.bound=true;
+   const ready=()=>{if(host.contains(media)&&media.readyState>=2)player.clearStatus()};
+   media.addEventListener('loadeddata',ready);media.addEventListener('canplay',ready);
+   media.addEventListener('play',()=>{record.playing=true});media.addEventListener('pause',()=>{record.playing=false});
+   if(record.resume){
+    const resume=record.resume;record.resume=null;
+    const restore=()=>{if(!host.contains(media))return;media.muted=resume.muted;media.volume=resume.volume;media.playbackRate=resume.rate;if(resume.time>0)media.currentTime=Number.isFinite(media.duration)?Math.min(resume.time,Math.max(0,media.duration-.05)):resume.time;if(resume.playing)media.play().catch(()=>{})};
+    if(media.readyState>=1)restore();else media.addEventListener('loadedmetadata',restore,{once:true});
+   }
+   media.addEventListener('error',()=>{void recoverVaultRangePlayer(x,host,player,record)},{once:true});
+  }
+ }else player.clearStatus();
+ if(!ranged)player.media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('vault.mediaFailed'))},{once:true});
 }
 function renderViewer(){
  const {rows,index}=viewerNeighbours();
@@ -4892,7 +4965,9 @@ function toggleViewerChrome(){
  }else showViewerChrome();
 }
 function closeViewer(){
- viewerCommentsToken++;
+ vaultViewerOpenSequence++;viewerCommentsToken++;
+ // Resume deferred thumbnail jobs after the synchronous close/lock has settled.
+ Promise.resolve().then(()=>{if(vaultKey&&!vaultPlaybackBusy()){vaultThumbnailSession?.pump();startVaultUploadThumbnailDrain()}});
  // A member returns to the archive listing it was opened from; only then does the
  // second close leave the viewer entirely.
  if(viewerMember&&viewerReturn?.container){
@@ -5094,7 +5169,7 @@ function modal(html){
 const modalDialog=$('#modal');
 modalDialog?.addEventListener('keydown',event=>{if(event.key==='Tab')trapFocus(modalDialog,event)});
 modalDialog?.addEventListener('close',()=>{if(modalDialog.open)return;const restore=modalReturnFocus;modalReturnFocus=null;queueMicrotask(()=>{if(!modalDialog.open&&modalReturnFocus===null)focusIfVisible(restore)})});
-let draggedPaths=[],draggedVaultPaths=[];
+let draggedPaths=[],draggedVaultPaths=[],vaultDragRenderPending=false,vaultDragBrowsePath="";
 // Internal drag and drop: move rows into a folder row, or up via the breadcrumb.
 function bindRowDrag(row,entry){
  row.addEventListener('dragstart',event=>{
@@ -5139,13 +5214,13 @@ function bindVaultRowDrag(row,entry){
  row.addEventListener('dragstart',event=>{
   const candidates=selected.has(entry.path)?[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean):[entry];
   if(!candidates.length||candidates.some(value=>!(value.encrypted_vault_item||value.encrypted_vault_folder)||value.vault_id!==entry.vault_id)){event.preventDefault();return}
-  draggedVaultPaths=candidates.map(value=>value.path);
+  draggedVaultPaths=candidates.map(value=>value.path);vaultDragBrowsePath=path;
   event.dataTransfer.effectAllowed='move';
   event.dataTransfer.setData('application/x-shnas-vault-entries',JSON.stringify(draggedVaultPaths));
   event.dataTransfer.setData('text/plain',entry.name);
   row.classList.add('dragging');
  });
- row.addEventListener('dragend',()=>{row.classList.remove('dragging');clearDropTargets();draggedVaultPaths=[]});
+ row.addEventListener('dragend',()=>{row.classList.remove('dragging');clearDropTargets();draggedVaultPaths=[];if(vaultDragRenderPending){vaultDragRenderPending=false;renderFiles()}else if(gallery&&vaultGalleryVirtualState)renderVaultGalleryWindow(vaultGalleryVirtualState,true);else if(secureFileVirtualMode())secureFileVirtualWindow(fileRenderToken,true)});
  if(!entry.encrypted_vault_folder)return;
  const destination=vaultFolderSubpath(entry.path);
  row.addEventListener('dragover',event=>{
@@ -8026,7 +8101,7 @@ $('#modal').addEventListener('close',()=>{if(vaultDialogSession){clearVaultModal
 // with its in-memory vault key and upload controllers, and the new shell is
 // picked up on the next deliberate navigation/reload.
 if('serviceWorker'in navigator){
- const serviceWorkerUrl='/assets/sw.js?v=20260905-r201-vault-gallery-shared-1';
+ const serviceWorkerUrl='/assets/sw.js?v=20260920-qa15-vault';
  navigator.serviceWorker.register(serviceWorkerUrl,{scope:'/',updateViaCache:'none'}).then(reg=>{
   const activateWaiting=worker=>{if(!worker)return;worker.postMessage({type:'SKIP_WAITING'});worker.postMessage('SKIP_WAITING');setTimeout(()=>{if(worker.state==='installed')worker.postMessage({type:'SKIP_WAITING'})},250)};
   activateWaiting(reg.waiting);
