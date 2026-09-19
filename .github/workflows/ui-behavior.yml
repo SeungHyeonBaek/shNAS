@@ -1,0 +1,26 @@
+name: Preserve existing shNAS appearance
+on:
+  push:
+    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/qa14_style_baseline.json', '.github/workflows/ui-behavior.yml']
+  pull_request:
+    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/qa14_style_baseline.json', '.github/workflows/ui-behavior.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  behavior:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve original styles, layout markup and stylesheet references
+        run: python3 scripts/r205_style_invariants.py
+      - name: Check behavior syntax and asynchronous pagination
+        run: |
+          node --check web/behavior-r205.js
+          node --check web/app.js
+          node scripts/r205_style_pagination_test.js
+          node scripts/r205_shell_asset_test.js
