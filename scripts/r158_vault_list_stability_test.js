@@ -140,6 +140,8 @@ function harness(){
   URL:{createObjectURL:()=>'blob:x',revokeObjectURL(){}}
  };
  const prelude=[
+  'let draggedVaultPaths=[];',
+  'function vaultPlaybackBusy(){return false}',
   "const $=selector=>selector==='#fileList'?state.host:null;",
   'const $$=selector=>state.host.querySelectorAll(selector);',
   'let fileRenderToken=1,fileVirtualToken=0,fileRenderCount=0;',

@@ -467,7 +467,7 @@ function create(host,options={}){
  });
 
  const onWaiting=()=>{root.classList.add('sp-loading')};
- const onReady=()=>{root.classList.remove('sp-loading','sp-failed');syncProgress()};
+ const onReady=()=>{if(media.readyState>=2)root.classList.remove('sp-loading','sp-failed');syncProgress()};
  media.addEventListener('loadstart',onWaiting);
  media.addEventListener('waiting',onWaiting);
  media.addEventListener('stalled',onWaiting);
@@ -475,7 +475,8 @@ function create(host,options={}){
  media.addEventListener('canplay',onReady);
  media.addEventListener('playing',onReady);
  media.addEventListener('seeked',onReady);
- media.addEventListener('loadedmetadata',()=>{onReady();syncProgress()});
+ media.addEventListener('loadedmetadata',syncProgress);
+ media.addEventListener('loadeddata',onReady);
  media.addEventListener('durationchange',syncProgress);
  media.addEventListener('timeupdate',syncProgress);
  media.addEventListener('progress',syncBuffered);
