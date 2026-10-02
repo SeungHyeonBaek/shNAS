@@ -20,3 +20,9 @@ host-sqlite
 
 web/**/*.gz
 web/**/*.br
+
+.env.*
+!.env.example
+dist
+artifacts
+$LOG

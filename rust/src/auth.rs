@@ -146,7 +146,15 @@ pub fn v2_json(status: StatusCode, mut value: Value) -> Response {
 }
 
 pub fn v2_ok(value: Value) -> Response { v2_json(StatusCode::OK,value) }
-pub fn v2_error(code: &str, status: StatusCode) -> Response { v2_json(status,json!({"error":{"code":code,"message":code}})) }
+pub fn v2_error(code: &str, status: StatusCode) -> Response {
+    // Only machine-readable public codes may cross the trust boundary. Never
+    // echo filesystem paths, SQL diagnostics, or deserializer internals.
+    let public = if !code.is_empty() && code.len() <= 80
+        && code.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
+        code
+    } else { "internal-error" };
+    v2_json(status,json!({"error":{"code":public,"message":public}}))
+}
 pub fn v2_error_details(code: &str, status: StatusCode, details: Value) -> Response { v2_json(status,json!({"error":{"code":code,"message":code,"details":details}})) }
 
 pub fn apply_common_headers(headers: &mut HeaderMap) {
@@ -308,6 +316,18 @@ pub fn remote_ip(peer: SocketAddr,headers:&HeaderMap,config:&Config)->IpAddr {
     peer.ip()
 }
 
+/// Durable admission limits shared by local and LDAP password logins.
+/// IP rotation does not reset an account budget; username rotation does not
+/// reset an IP budget. Existing sessions and passkeys are not locked out.
+pub(crate) fn password_login_allowed(config:&Config,peer:SocketAddr,headers:&HeaderMap,username:&str)->Result<bool>{
+    let account=username.trim().to_ascii_lowercase();
+    let ip=remote_ip(peer,headers,config).to_string();
+    if !security_budget(config,"login-peer",&ip,30,300)? { return Ok(false) }
+    if !security_budget(config,"login-account",&account,10,300)? { return Ok(false) }
+    if !security_budget(config,"login-account-hour",&account,60,3600)? { return Ok(false) }
+    Ok(true)
+}
+
 pub(crate) fn login_rate_key(config:&Config,peer:SocketAddr,headers:&HeaderMap,username:&str)->String{format!("{}\0{}",remote_ip(peer,headers,config),username.trim().to_ascii_lowercase())}
 pub(crate) fn throttled(key:&str,timestamp:i64)->bool {
     let mut map=FAILED.lock().unwrap(); map.retain(|_,v|{v.retain(|t|timestamp-*t<RATE_WINDOW);!v.is_empty()});
@@ -350,16 +370,20 @@ pub async fn login(config:Arc<Config>,ConnectInfo(peer):ConnectInfo<SocketAddr>,
 
 fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginRequest)->Result<Response> {
     let username=req.username.trim();let timestamp=now();let key=login_rate_key(config,peer,headers,username);
-    if throttled(&key,timestamp)
-        || !security_budget(config,"login-peer",&remote_ip(peer,headers,config).to_string(),30,300)?
-        || !security_budget(config,"login-account",&username.to_ascii_lowercase(),30,300)? {
+    if !password_login_allowed(config,peer,headers,username)? || throttled(&key,timestamp) {
         let mut response=v2_error("login-throttled",StatusCode::TOO_MANY_REQUESTS);
         response.headers_mut().insert("retry-after",HeaderValue::from_static("300"));
         return Ok(response)
     }
     let conn=db::open(&config.db)?;
     let user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username=? COLLATE NOCASE",params![username],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
-    let Some(user)=user else { failed(&key,timestamp); return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED)); };
+    let Some(user)=user else {
+        // Pay the same normal KDF cost as an existing account, not an early
+        // database-only return that discloses account existence by timing.
+        let _ = security::password_hash(&req.password);
+        failed(&key,timestamp);
+        return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED));
+    };
     let setup=user.username.eq_ignore_ascii_case("admin")&&(user.state=="password_change_required"||user.must_change_password);
     let capability=headers.get("x-nas-bootstrap-token").and_then(|v|v.to_str().ok()).filter(|v|!v.is_empty()).unwrap_or(&req.bootstrap_token);
     if setup && capability.is_empty(){return Ok(v2_error("bootstrap-token-required",StatusCode::UNAUTHORIZED))}
@@ -599,4 +623,35 @@ mod device_identity_tests {
 
     #[test]
     fn authenticated_binding_consolidates_duplicate_legacy_devices(){let(_tmp,config,user)=setup();let ua="Mozilla/5.0 Chrome/140 Linux";let old=ensure_device(&config,&user.id,"",ua,"").unwrap();let current=ensure_device(&config,&user.id,"",ua,"").unwrap();assert_ne!(old,current);let conn=db::open(&config.db).unwrap();let key=client_key(&config,&user.id,"client-installation-dddddddd").unwrap();conn.execute("UPDATE devices SET client_key=? WHERE id=?",params![key,old]).unwrap();drop(conn);let _=make_session(&config,&user,false,&old).unwrap();let _=make_session(&config,&user,false,&current).unwrap();assert!(bind_device_client_key(&config,&user.id,&current,ua,"client-installation-dddddddd").unwrap());let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT revoked FROM devices WHERE id=?",params![old],|r|r.get::<_,i64>(0)).unwrap(),1);assert_eq!(conn.query_row("SELECT revoked FROM devices WHERE id=?",params![current],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(conn.query_row("SELECT count(*) FROM sessions WHERE device_id=? AND revoked=0",params![old],|r|r.get::<_,i64>(0)).unwrap(),0)}
+    #[test]
+    fn password_admission_blocks_ip_and_account_rotation_and_persists(){
+        let (_tmp,config,_)=setup();let headers=HeaderMap::new();
+        for n in 1..=10 {
+            let peer=format!("198.51.100.{n}:4000").parse().unwrap();
+            assert!(password_login_allowed(&config,peer,&headers,"  TARGET  ").unwrap());
+        }
+        assert!(!password_login_allowed(&config,"203.0.113.77:4000".parse().unwrap(),&headers,"target").unwrap());
+        let peer="192.0.2.99:4000".parse().unwrap();
+        for n in 0..30 {assert!(password_login_allowed(&config,peer,&headers,&format!("different-{n}")).unwrap());}
+        assert!(!password_login_allowed(&config,peer,&headers,"one-more").unwrap());
+        let conn=db::open(&config.db).unwrap();
+        let count:i64=conn.query_row("SELECT count(*) FROM security_budgets",[],|r|r.get(0)).unwrap();
+        assert!(count>0);
+        let mut q=conn.prepare("SELECT bucket FROM security_budgets").unwrap();
+        for row in q.query_map([],|r|r.get::<_,String>(0)).unwrap(){
+            let key=row.unwrap();assert_eq!(key.len(),64);assert!(!key.contains("target"));
+        }
+    }
+
+    #[tokio::test]
+    async fn public_errors_do_not_echo_internal_diagnostics(){
+        for raw in ["No such file or directory (os error 2)","SELECT password_verifier FROM users","/data/private/file"] {
+            let response=v2_error(raw,StatusCode::NOT_FOUND);
+            let bytes=axum::body::to_bytes(response.into_body(),4096).await.unwrap();
+            let body:Value=serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["error"]["code"],"internal-error");
+            assert!(!String::from_utf8_lossy(&bytes).contains(raw));
+        }
+    }
+
 }

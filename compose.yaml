@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -16,6 +16,8 @@ services:
     ports:
       - "127.0.0.1:${NAS_WEB_PORT:-8080}:8080"
     environment:
+      NAS_PASSWORD_MIN_LENGTH: ${NAS_PASSWORD_MIN_LENGTH:-15}
+      NAS_TRUSTED_PROXIES: "${NAS_TRUSTED_PROXIES:-127.0.0.1,::1,172.19.0.1,172.21.0.1}"
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_DIRECT_DOWNLOAD: "1"
       # Identity the front end opens offloaded files as. shNAS probes it before
@@ -216,7 +218,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -253,7 +255,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # The published port is loopback-only and is consumed by the TLS-terminating host nginx.
   worker:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -284,7 +286,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -308,7 +310,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     container_name: shnas-maintenance-controller
     restart: unless-stopped
     command: ["shnas", "maintenance"]
@@ -363,7 +365,7 @@ services:
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
   catalog-worker:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     labels:
       com.shnas.writer: "true"
     container_name: shnas-catalog-worker
@@ -394,7 +396,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
 
   media-worker:
-    image: shnas-rust:all-features-20260905-r202-guest-download-ticket
+    image: shnas-rust:all-features-20261002-r206-security
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
