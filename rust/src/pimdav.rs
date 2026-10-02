@@ -413,3 +413,37 @@ mod tests{
         assert_eq!(handle(config,peer,report_method,collection_uri,infinite,Body::from(query.to_vec())).await.status(),StatusCode::BAD_REQUEST);
     }
 }
+
+#[cfg(test)]
+mod password_protocol_security_tests {
+    use super::*;
+    #[test]
+    fn valid_sync_is_not_charged_and_failed_passwords_share_the_web_budget(){
+        let temporary=tempfile::tempdir().unwrap();
+        let mut config=Config::test(temporary.path());
+        config.trusted_proxies=Arc::new(vec!["127.0.0.1".into()]);
+        db::initialize(&config).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        let verifier=security::password_hash("Synthetic-Protocol-Test!782");
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES('protocol-security-user','protocol-security-user','user',?,0,'active',0,0,1)",params![verifier]).unwrap();
+        conn.execute("UPDATE feature_flags SET enabled=1 WHERE name=?",params!["pim"]).unwrap();
+        drop(conn);
+        let mut headers=HeaderMap::new();
+        headers.insert("x-forwarded-proto",HeaderValue::from_static("https"));
+        headers.insert("cf-connecting-ip",HeaderValue::from_static("198.51.100.230"));
+        headers.insert("authorization",HeaderValue::from_str(&format!("Basic {}",B64.encode("protocol-security-user:Synthetic-Protocol-Test!782"))).unwrap());
+        let peer="127.0.0.1:4000".parse().unwrap();
+
+        for _ in 0..40 {assert!(basic_auth(&config,peer,&headers).is_ok());}
+        let mut bad=headers.clone();
+        bad.insert("authorization",HeaderValue::from_str(&format!("Basic {}",B64.encode("protocol-security-user:Synthetic-Wrong-Only!"))).unwrap());
+        for n in 1..=10 {
+            bad.insert("cf-connecting-ip",HeaderValue::from_str(&format!("203.0.113.{n}")).unwrap());
+            assert_eq!(basic_auth(&config,peer,&bad).unwrap_err().status(),StatusCode::UNAUTHORIZED);
+        }
+        bad.insert("cf-connecting-ip",HeaderValue::from_static("203.0.113.99"));
+        assert_eq!(basic_auth(&config,peer,&bad).unwrap_err().status(),StatusCode::TOO_MANY_REQUESTS);
+        assert!(!auth::password_login_allowed(&config,peer,&bad,"PROTOCOL-SECURITY-USER").unwrap());
+
+    }
+}
