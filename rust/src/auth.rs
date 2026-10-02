@@ -328,6 +328,45 @@ pub(crate) fn password_login_allowed(config:&Config,peer:SocketAddr,headers:&Hea
     Ok(true)
 }
 
+/// HTTP Basic clients authenticate every request. Reserve the same durable
+/// password budgets atomically, but refund only this request's reservations on
+/// success. Normal DAV traffic must not spend the failed-password budget.
+pub(crate) struct ProtocolPasswordBudget<'a> {
+    config: &'a Config,
+    debits: Vec<(String,i64)>,
+}
+impl ProtocolPasswordBudget<'_> {
+    pub(crate) fn success(self)->Result<()> {
+        let mut conn=db::open(&self.config.db)?;
+        let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (key,reset_at) in self.debits {
+            tx.execute("UPDATE security_budgets SET hits=hits-1 WHERE bucket=? AND reset_at=? AND hits>0",params![key,reset_at])?;
+        }
+        tx.commit()?;Ok(())
+    }
+}
+pub(crate) fn password_protocol_admission<'a>(config:&'a Config,peer:SocketAddr,headers:&HeaderMap,username:&str)->Result<Option<ProtocolPasswordBudget<'a>>> {
+    let ip=remote_ip(peer,headers,config).to_string();
+    let account=username.trim().to_ascii_lowercase();
+    let timestamp=now();let mut conn=db::open(&config.db)?;
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM security_budgets WHERE reset_at<=?",params![timestamp])?;
+    let count:i64=tx.query_row("SELECT count(*) FROM security_budgets",[],|r|r.get(0))?;
+    let mut missing=0i64;let mut debits=Vec::new();
+    for (purpose,subject,limit,window) in [("login-peer",ip,30,300),("login-account",account.clone(),10,300),("login-account-hour",account,60,3600)] {
+        let key=hex::encode(security::hmac_sha256(&config.secret,format!("shnas/security-budget/v1\0{purpose}\0{subject}").as_bytes()));
+        let row:Option<(i64,i64)>=tx.query_row("SELECT hits,reset_at FROM security_budgets WHERE bucket=?",params![key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        if row.is_some_and(|(hits,_)|hits>=limit){return Ok(None)}
+        if row.is_none(){missing+=1}
+        debits.push((key,row.map_or(timestamp+window,|(_,reset)|reset)));
+    }
+    if count+missing>20_000 {bail!("security-budget-capacity")}
+    for (key,reset_at) in &debits {
+        tx.execute("INSERT INTO security_budgets(bucket,hits,reset_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1",params![key,reset_at])?;
+    }
+    tx.commit()?;Ok(Some(ProtocolPasswordBudget{config,debits}))
+}
+
 pub(crate) fn login_rate_key(config:&Config,peer:SocketAddr,headers:&HeaderMap,username:&str)->String{format!("{}\0{}",remote_ip(peer,headers,config),username.trim().to_ascii_lowercase())}
 pub(crate) fn throttled(key:&str,timestamp:i64)->bool {
     let mut map=FAILED.lock().unwrap(); map.retain(|_,v|{v.retain(|t|timestamp-*t<RATE_WINDOW);!v.is_empty()});
@@ -652,6 +691,24 @@ mod device_identity_tests {
             assert_eq!(body["error"]["code"],"internal-error");
             assert!(!String::from_utf8_lossy(&bytes).contains(raw));
         }
+    }
+
+    #[test]
+    fn protocol_success_does_not_exhaust_shared_password_budgets(){
+        let (_tmp,config,_)=setup();let headers=HeaderMap::new();let peer="192.0.2.202:4100".parse().unwrap();
+        for _ in 0..100 {password_protocol_admission(&config,peer,&headers,"dav-user").unwrap().unwrap().success().unwrap();}
+        for _ in 0..10 {assert!(password_protocol_admission(&config,peer,&headers,"dav-user").unwrap().is_some());}
+        assert!(password_protocol_admission(&config,peer,&headers,"DAV-USER").unwrap().is_none());
+        assert!(!password_login_allowed(&config,"198.51.100.201:4100".parse().unwrap(),&headers,"dav-user").unwrap());
+    }
+
+    #[test]
+    fn protocol_refund_cannot_erase_a_new_window(){
+        let (_tmp,config,_)=setup();let headers=HeaderMap::new();let peer="192.0.2.203:4100".parse().unwrap();
+        let attempt=password_protocol_admission(&config,peer,&headers,"window-user").unwrap().unwrap();
+        let conn=db::open(&config.db).unwrap();conn.execute("UPDATE security_budgets SET reset_at=reset_at+3600,hits=7",[]).unwrap();
+        attempt.success().unwrap();
+        let min:i64=conn.query_row("SELECT min(hits) FROM security_budgets",[],|r|r.get(0)).unwrap();assert_eq!(min,7);
     }
 
 }

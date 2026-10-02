@@ -74,21 +74,23 @@ fn clear_failures(ip:IpAddr){AUTH_FAILURES.lock().unwrap().remove(&ip);}
 
 fn basic_auth(config:&Config,peer:SocketAddr,headers:&HeaderMap)->std::result::Result<SessionUser,Response>{
     if !trusted_https(config,peer,headers){return Err(empty(StatusCode::FORBIDDEN))}
-    let timestamp=now();if rate_limited(peer.ip(),timestamp){return Err(empty(StatusCode::TOO_MANY_REQUESTS))}
-    let fail=||{record_failure(peer.ip(),timestamp);challenge()};
+    let ip=auth::remote_ip(peer,headers,config);let timestamp=now();if rate_limited(ip,timestamp){return Err(empty(StatusCode::TOO_MANY_REQUESTS))}
+    let fail=||{record_failure(ip,timestamp);challenge()};
     let raw=headers.get("authorization").and_then(|value|value.to_str().ok()).unwrap_or("");
     let Some(encoded)=raw.strip_prefix("Basic ")else{return Err(fail())};
     let Some(decoded)=B64.decode(encoded).ok().and_then(|value|String::from_utf8(value).ok())else{return Err(fail())};
     let Some((username,password))=decoded.split_once(':')else{return Err(fail())};
     if username.is_empty()||username.len()>64||password.is_empty()||password.len()>4096{return Err(fail())}
+    let Some(budget)=auth::password_protocol_admission(config,peer,headers,username).map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))? else{return Err(empty(StatusCode::TOO_MANY_REQUESTS))};
     let conn=match db::open_readonly(&config.db){Ok(conn)=>conn,Err(_)=>return Err(empty(StatusCode::INTERNAL_SERVER_ERROR))};
     let row=conn.query_row("SELECT id,username,role,state,must_change_password,guest,COALESCE((SELECT enabled FROM feature_flags WHERE name='pim'),0),password_verifier FROM users WHERE username=? COLLATE NOCASE",params![username],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?))).optional().ok().flatten();
-    let Some((id,username,role,state,must_change,guest,enabled,primary))=row else{return Err(fail())};
+    let Some((id,username,role,state,must_change,guest,enabled,primary))=row else{let _=security::password_hash(password);return Err(fail())};
     if enabled==0||guest!=0||must_change!=0||state!="active"{return Err(fail())}
     let credentials=conn.prepare("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0").and_then(|mut statement|statement.query_map(params![id],|row|row.get::<_,String>(0)).and_then(|rows|rows.collect::<rusqlite::Result<Vec<_>>>())).unwrap_or_default();
     let accepted=security::verify_password(password,&primary)||credentials.iter().any(|verifier|security::verify_password(password,verifier));
     if !accepted{return Err(fail())}
-    clear_failures(peer.ip());
+    budget.success().map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))?;
+    clear_failures(ip);
     Ok(SessionUser{id,username,role,state,quota_bytes:0,must_change_password:false,session_epoch:0,guest:false,created:0,password_changed:0,privacy_mode:false,display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new(),csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})
 }
 

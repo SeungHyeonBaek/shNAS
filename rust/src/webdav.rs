@@ -67,19 +67,27 @@ fn authenticate(state:&DavState,peer:SocketAddr,headers:&HeaderMap,snapshot_fast
     let decoded=B64.decode(encoded).ok().and_then(|v|String::from_utf8(v).ok());
     let Some(decoded)=decoded else{return Err(challenge())};
     let Some((username,password))=decoded.split_once(':')else{return Err(challenge())};
+    if username.is_empty()||username.len()>64||password.is_empty()||password.len()>4096{return Err(challenge())}
     let key=auth_key(&state.config,username,password);let timestamp=now();
     let before_fingerprint=if snapshot_fast{auth_db_fingerprint(&state.config.db).ok()}else{None};
     if let Some(fingerprint)=before_fingerprint.as_ref(){if let Some(entry)=AUTH_CACHE.get(&key){if entry.expires>timestamp&&entry.db_fingerprint.as_ref()==Some(fingerprint){return Ok(entry.user.clone())}}}
     let conn=match db::open_readonly(&state.config.db){Ok(v)=>v,Err(_)=>return Err(empty(StatusCode::INTERNAL_SERVER_ERROR))};
-    let Some((dav,enabled))=load_dav_user(&conn,username).ok().flatten() else{return Err(challenge())};
+    let Some((dav,enabled))=load_dav_user(&conn,username).ok().flatten() else{
+        drop(conn);
+        let Some(_budget)=auth::password_protocol_admission(&state.config,peer,headers,username).map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))? else{return Err(empty(StatusCode::TOO_MANY_REQUESTS))};
+        let _=security::password_hash(password);
+        return Err(challenge())
+    };
     if !enabled{return Err(challenge())}
     if dav.user.guest||dav.user.must_change_password||dav.user.state!="active"{return Err(challenge())}
     if let Some(entry)=AUTH_CACHE.get(&key){if entry.expires>timestamp&&entry.uid==dav.user.id{let expires=entry.expires;drop(entry);if snapshot_fast{drop(conn);let fingerprint=stable_auth_fingerprint(before_fingerprint,auth_db_fingerprint(&state.config.db).ok());AUTH_CACHE.insert(key,AuthCacheEntry{expires,uid:dav.user.id.clone(),user:dav.user.clone(),db_fingerprint:fingerprint});}return Ok(dav.user)}}
     let primary=conn.query_row("SELECT password_verifier FROM users WHERE id=?",params![&dav.user.id],|r|r.get::<_,String>(0)).optional().ok().flatten();
     let credentials=conn.prepare("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0").and_then(|mut s|s.query_map(params![&dav.user.id],|r|r.get::<_,String>(0)).and_then(|rows|rows.collect::<rusqlite::Result<Vec<_>>>())).unwrap_or_default();
     drop(conn);
+    let Some(budget)=auth::password_protocol_admission(&state.config,peer,headers,username).map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))? else{return Err(empty(StatusCode::TOO_MANY_REQUESTS))};
     let accepted=primary.as_deref().is_some_and(|v|security::verify_password(password,v))||credentials.iter().any(|v|security::verify_password(password,v));
     if !accepted{return Err(challenge())}
+    budget.success().map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))?;
     let fingerprint=if snapshot_fast{stable_auth_fingerprint(before_fingerprint,auth_db_fingerprint(&state.config.db).ok())}else{None};
     if AUTH_CACHE.len()>=512{AUTH_CACHE.retain(|_,v|v.expires>timestamp);if AUTH_CACHE.len()>=512{AUTH_CACHE.clear()}}
     AUTH_CACHE.insert(key,AuthCacheEntry{expires:timestamp+state.auth_ttl,uid:dav.user.id.clone(),user:dav.user.clone(),db_fingerprint:fingerprint});
