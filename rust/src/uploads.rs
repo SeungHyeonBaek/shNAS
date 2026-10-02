@@ -177,13 +177,52 @@ pub fn resolve_conflicts(config:&Config,user:&SessionUser,body:&Value)->Result<V
     Ok(json!({"v":1,"resolved":resolved,"missing":missing}))
 }
 
-fn query_session(conn:&Connection,owner:&str,id:&str)->Result<Option<UploadSession>>{
-    Ok(conn.query_row("SELECT * FROM upload_sessions WHERE id=? AND owner_id=?",params![id,owner],session_from_row).optional()?)
+// Guest accounts may be shared by unrelated browsers. Bind opaque upload IDs
+// to the authenticated session, not merely the shared guest user ID. The HMAC
+// does not disclose the session cookie. No database schema change is required;
+// legacy unbound guest uploads fail closed and expire through normal cleanup.
+fn guest_upload_prefix(config:&Config,user:&SessionUser)->String{
+    let mut message=b"shnas/guest-upload-owner/v1\0".to_vec();
+    message.extend_from_slice(user.sid.as_bytes());
+    format!("g1_{}_",hex::encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&message)))
+}
+fn guest_owns_upload(config:&Config,user:&SessionUser,id:&str)->bool{
+    !user.guest||(!user.sid.is_empty()&&id.starts_with(&guest_upload_prefix(config,user)))
+}
+fn new_upload_id(config:&Config,user:&SessionUser)->Result<String>{
+    if user.guest&&user.sid.is_empty(){bail!("authentication-required")}
+    let random=security::random_token(24);
+    Ok(if user.guest{format!("{}{random}",guest_upload_prefix(config,user))}else{random})
+}
+fn scoped_upload_key(config:&Config,user:&SessionUser,key:&str)->String{
+    if !user.guest||key.is_empty(){return key.to_owned()}
+    let mut message=b"shnas/guest-upload-idempotency/v1\0".to_vec();
+    message.extend_from_slice(user.sid.as_bytes());message.push(0);message.extend_from_slice(key.as_bytes());
+    format!("g1:{}",hex::encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&message)))
+}
+fn query_session(config:&Config,conn:&Connection,user:&SessionUser,id:&str)->Result<Option<UploadSession>>{
+    if !guest_owns_upload(config,user,id){return Ok(None)}
+    Ok(conn.query_row("SELECT * FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],session_from_row).optional()?)
+}
+
+// Called inside the same IMMEDIATE transaction as the session INSERT. These
+// budgets survive restarts and cannot be multiplied by concurrent create calls.
+// Guest aggregate capacity is independent of new guest cookies or accounts.
+const UPLOAD_ACTIVE_GLOBAL:i64=256;
+const UPLOAD_ACTIVE_USER:i64=32;
+const UPLOAD_ACTIVE_GUEST_GLOBAL:i64=64;
+const UPLOAD_ACTIVE_GUEST_SESSION:i64=8;
+fn check_upload_capacity(config:&Config,conn:&Connection,user:&SessionUser,now:i64)->Result<()>{
+    let (all,own,guests,session):(i64,i64,i64,i64)=conn.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(s.owner_id=?1),0),COALESCE(SUM(u.guest!=0),0),COALESCE(SUM(s.owner_id=?1 AND substr(s.id,1,length(?2))=?2),0) FROM upload_sessions s JOIN users u ON u.id=s.owner_id WHERE s.state IN ('created','uploading') AND (s.expires>?3 OR s.finalizing!=0 OR s.lease_expires>?3)",
+        params![user.id,guest_upload_prefix(config,user),now],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    if all>=UPLOAD_ACTIVE_GLOBAL || (user.guest&&(guests>=UPLOAD_ACTIVE_GUEST_GLOBAL||session>=UPLOAD_ACTIVE_GUEST_SESSION)) || (!user.guest&&own>=UPLOAD_ACTIVE_USER){bail!("upload-capacity-exceeded")}
+    Ok(())
 }
 
 pub fn status(config:&Config,user:&SessionUser,id:&str,parts:bool)->Result<Value>{
     require_resumable(config)?;
-    let conn=db::open(&config.db)?;let row=query_session(&conn,&user.id,id)?.context("upload-session-not-found")?;
+    let conn=db::open(&config.db)?;let row=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;
     if parts{
         let root=auth::scope_root(config,user,&row.scope)?;
         let received=if row.part_size>0{parallel_received(config,&row,&root)?}else{Vec::new()};
@@ -200,8 +239,10 @@ pub fn status(config:&Config,user:&SessionUser,id:&str,parts:bool)->Result<Value
 pub fn lookup(config:&Config,user:&SessionUser,key:&str)->Result<Value>{
     require_resumable(config)?;
     if key.is_empty()||key.len()>128||key.contains('\0'){bail!("invalid-resumable-dto")}
+    let key=scoped_upload_key(config,user,key);
     let conn=db::open(&config.db)?;
     let row=conn.query_row("SELECT id,state,expires,total_bytes FROM upload_sessions WHERE owner_id=? AND idempotency_key=?",params![user.id,key],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?))).optional()?;
+    let row=row.filter(|(id,_,_,_)|guest_owns_upload(config,user,id));
     match row{
         Some((id,state,expires,total))=>Ok(json!({"v":1,"found":true,"id":id,"state":state,"expires":expires,"total_bytes":total.max(0) as u64,"upload_url":format!("/api/v2/uploads/resumable/{id}")})),
         None=>Ok(json!({"v":1,"found":false})),
@@ -268,16 +309,17 @@ fn ensure_destination(root:&Path,raw_path:&str)->Result<PathBuf>{
 // receives the response. Reclaim that exact, inactive destination before
 // reserving quota for the replacement. Otherwise the old reservation is still
 // counted and the replacement can fail with quota-exceeded forever.
-fn reclaim_stale_destination(config:&Config,root:&Path,owner:&str,scope:&str,raw_path:&str,name:&str,now:i64)->Result<()> {
+fn reclaim_stale_destination(config:&Config,root:&Path,user:&SessionUser,scope:&str,raw_path:&str,name:&str,now:i64)->Result<()> {
     let mut conn=db::open(&config.db)?;
     let stale={
         let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let row=tx.query_row(
             "SELECT id,received_bytes,expires,lease_expires,reservation_id,finalizing FROM upload_sessions WHERE owner_id=? AND scope=? AND path=? AND name=? AND state IN ('created','uploading') LIMIT 1",
-            params![owner,scope,raw_path,name],
+            params![user.id,scope,raw_path,name],
             |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,Option<String>>(4)?,r.get::<_,i64>(5)?)),
         ).optional()?;
         let Some((id,received,expires,lease_expires,reservation_id,finalizing))=row else{tx.commit()?;return Ok(())};
+        if !guest_owns_upload(config,user,&id)&&expires>now{bail!("upload-destination-busy")}
         if finalizing!=0 || !(expires<=now || (received==0 && lease_expires<=now)){tx.commit()?;return Ok(())}
         let changed=tx.execute(
             "UPDATE upload_sessions SET state='revoked',reservation_id=NULL,lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE id=? AND state IN ('created','uploading') AND finalizing=0",
@@ -304,7 +346,7 @@ fn clamp_shared_ttl(config:&Config,value:Option<i64>)->Result<u64>{
 fn duplicate_media_session(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,name:&str,total:u64,key:&str,sha256:&str,captured_at:Option<i64>,mime:&str)->Result<Option<Value>>{
     if !feature_enabled(config,"media")?{return Ok(None)}
     let Some(existing_path)=media::duplicate(config,user,scope,sha256,total)? else{return Ok(None)};
-    let ident=security::random_token(24);let now=auth::now();let expires=now+config.session_ttl.min(86_400);let key_value=if key.is_empty(){None}else{Some(key.to_owned())};let conn=db::open(&config.db)?;
+    let ident=new_upload_id(config,user)?;let now=auth::now();let expires=now+config.session_ttl.min(86_400);let key_value=if key.is_empty(){None}else{Some(key.to_owned())};let conn=db::open(&config.db)?;
     conn.execute("INSERT INTO upload_sessions(id,owner_id,scope,path,name,total_bytes,received_bytes,state,expires,created,updated,idempotency_key,final_path,artifact_sha256,artifact_bytes,media_sha256,media_captured_at,media_mime) VALUES(?,?,?,?,?,?,?,'complete',?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,raw_path,name,total as i64,total as i64,expires,now,now,key_value,existing_path,sha256,total as i64,sha256,captured_at,mime])?;
     Ok(Some(json!({"v":1,"id":ident,"expires":expires,"upload_url":format!("/api/v2/uploads/resumable/{ident}"),"state":"complete","path":existing_path,"duplicate":true})))
 }
@@ -322,32 +364,40 @@ pub fn create(config:&Config,user:&SessionUser,body:&Value)->Result<Value>{
     let mut part_size=object.get("part_size").and_then(Value::as_u64).unwrap_or(0);
     if part_size!=0&&!(UPLOAD_PART_MIN..=UPLOAD_PART_MAX).contains(&part_size){bail!("invalid-upload-part-size")}
     if total==0{part_size=0}
-    let key=object.get("idempotency_key").and_then(Value::as_str).unwrap_or("");if key.len()>128{bail!("invalid-resumable-dto")}
-    let root=auth::scope_root(config,user,scope)?;mutations::require_scope_write(config,user,scope)?;ensure_destination(&root,raw_path)?;
+    let key=object.get("idempotency_key").and_then(Value::as_str).unwrap_or("");if key.len()>128||key.contains('\0'){bail!("invalid-resumable-dto")}
+    if user.guest&&user.sid.is_empty(){bail!("authentication-required")}
+    let scoped_key=scoped_upload_key(config,user,key);let key=scoped_key.as_str();
+    let root=auth::scope_root(config,user,scope)?;mutations::require_scope_write(config,user,scope)?;
+    // Validate the path now, but do not create directories before quota/capacity admission.
+    paths::safe_path(&root,raw_path)?;
     let retain=if scope=="shared"{clamp_shared_ttl(config,object.get("retain_seconds").and_then(Value::as_i64))?}else{0};
     let conn=db::open(&config.db)?;
     if !key.is_empty(){
         if let Some(old)=conn.query_row("SELECT * FROM upload_sessions WHERE owner_id=? AND idempotency_key=?",params![user.id,key],session_from_row).optional()?{
+            if !guest_owns_upload(config,user,&old.id){bail!("idempotency-conflict")}
             if old.scope!=scope||old.path!=raw_path||old.name!=name||old.total_bytes!=total||old.guest_file_verifier!=guest_file_verifier||old.media_sha256!=media_sha256||old.media_captured_at!=media_captured_at||old.media_mime!=media_mime{bail!("idempotency-conflict")}
             return Ok(json!({"v":1,"id":old.id,"expires":old.expires,"upload_url":format!("/api/v2/uploads/resumable/{}",old.id)}))
         }
     }
     drop(conn);
     if let Some(sha256)=media_sha256.as_deref(){if let Some(response)=duplicate_media_session(config,user,scope,raw_path,name,total,key,sha256,media_captured_at,&media_mime)?{return Ok(response)}}
-    reclaim_stale_destination(config,&root,&user.id,scope,raw_path,name,auth::now())?;
+    reclaim_stale_destination(config,&root,user,scope,raw_path,name,auth::now())?;
     let quota_owner=mutations::quota_owner_id(user,scope).unwrap_or_else(||user.id.clone());
     let reservation=mutations::check_quota(config,Some(&quota_owner),&root,scope,total)?;
-    let ident=security::random_token(24);let now=auth::now();let expires=now+config.session_ttl.min(86_400);
+    let ident=new_upload_id(config,user)?;let now=auth::now();let expires=now+config.session_ttl.min(86_400);
     let inserted=(||->Result<()> {
         // Serialize session creation up front instead of letting concurrent
         // deferred transactions collide during their read-to-write upgrade.
         let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if let Some(stale)=tx.query_row("SELECT id,received_bytes,expires,lease_expires,finalizing,reservation_id FROM upload_sessions WHERE owner_id=? AND scope=? AND path=? AND name=? AND state IN ('created','uploading')",params![user.id,scope,raw_path,name],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,Option<String>>(5)?))).optional()?{
+            if !guest_owns_upload(config,user,&stale.0)&&stale.2>now{bail!("upload-destination-busy")}
             let reclaimable=stale.2<=now||(stale.1==0&&stale.3<=now);
             if stale.4!=0||!reclaimable{bail!("upload-destination-busy")}
             tx.execute("UPDATE upload_sessions SET state='revoked',reservation_id=NULL,lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE id=? AND finalizing=0",params![now,stale.0])?;
             if let Some(rid)=stale.5.as_deref(){tx.execute("DELETE FROM quota_reservations WHERE id=?",params![rid])?;}
         }
+        check_upload_capacity(config,&tx,user,now)?;
+        ensure_destination(&root,raw_path)?;
         let key_value:Option<String>=if key.is_empty(){None}else{Some(key.to_owned())};
         tx.execute("INSERT INTO upload_sessions(id,owner_id,scope,path,name,total_bytes,received_bytes,state,expires,created,updated,reservation_id,idempotency_key,quota_owner_id,retain_seconds,guest_file_verifier,part_size,media_sha256,media_captured_at,media_mime) VALUES(?,?,?,?,?,?,0,'created',?,?,?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,raw_path,name,total as i64,expires,now,now,reservation,key_value,quota_owner,retain as i64,guest_file_verifier,part_size as i64,media_sha256,media_captured_at,media_mime])?;
         if let Some(rid)=reservation.as_deref(){tx.execute("UPDATE quota_reservations SET expires=? WHERE id=?",params![expires,rid])?;}
@@ -442,7 +492,7 @@ pub async fn direct_upload(config:&Config,user:&SessionUser,headers:&HeaderMap,s
 pub async fn put_chunk(config:&Config,user:&SessionUser,headers:&HeaderMap,id:&str,part_index:Option<u64>,body:Body)->Result<Value>{
     require_resumable(config)?;let length=content_length(headers)?;if length>config.max_upload{bail!("invalid-content-range")};let(start,end,total)=content_range(headers)?;if end<start||end-start+1!=length{bail!("invalid-content-range")};let now=auth::now();
     if let Some(index)=part_index{
-        let conn=db::open(&config.db)?;let row=query_session(&conn,&user.id,id)?.context("upload-session-not-found")?;drop(conn);
+        let conn=db::open(&config.db)?;let row=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;drop(conn);
         if !row.approved||!matches!(row.state.as_str(),"created"|"uploading")||row.expires<=now{bail!("upload-session-not-ready")};if row.part_size==0{bail!("parallel-upload-disabled")};let(expected_start,expected_size)=parallel_expected(&row,index)?;if total!=row.total_bytes||start!=expected_start||end!=start+expected_size-1||length!=expected_size{bail!("content-range-conflict")};
         let root=auth::scope_root(config,user,&row.scope)?;let target=ensure_parallel_file(&root,&row)?;let parts=parallel_root(&root,id,true)?;let lock_path=parts.join(format!("{index}.lock"));let _lock=lock_file(&lock_path,true).map_err(|e|{let busy=e.downcast_ref::<io::Error>().and_then(|v|v.raw_os_error()).is_some_and(|code|code==libc::EWOULDBLOCK||code==libc::EAGAIN);if busy{anyhow::anyhow!("upload-part-busy")}else{e}})?;
         if parallel_part_durable(config,&row,index)?{drain_body(body,length).await?;return Ok(json!({"v":1,"id":id,"part":index,"size":expected_size,"already_present":true,"durability":"data-durable"}))}
@@ -450,7 +500,7 @@ pub async fn put_chunk(config:&Config,user:&SessionUser,headers:&HeaderMap,id:&s
         let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let fresh=tx.query_row("SELECT state,expires FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?.context("upload-session-not-ready")?;if !matches!(fresh.0.as_str(),"created"|"uploading")||fresh.1<=auth::now(){bail!("upload-session-not-ready")};let durable_bytes=record_parallel_part_tx(&tx,&row,index,expected_size,auth::now())?;let renewed=row.expires.max(auth::now()+config.session_ttl.min(86_400));tx.execute("UPDATE upload_sessions SET received_bytes=MAX(received_bytes,MIN(total_bytes,?)),state='uploading',updated=?,expires=? WHERE id=? AND owner_id=?",params![durable_bytes as i64,auth::now(),renewed,id,user.id])?;if let Some(rid)=row.reservation_id.as_deref(){tx.execute("UPDATE quota_reservations SET expires=? WHERE id=?",params![renewed,rid])?;}tx.commit()?;
         return Ok(json!({"v":1,"id":id,"part":index,"size":expected_size}));
     }
-    let lease=security::random_token(24);let (row,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let row=query_session(&tx,&user.id,id)?.context("upload-session-not-found")?;if !row.approved||!matches!(row.state.as_str(),"created"|"uploading")||row.expires<=now||total!=row.total_bytes||start!=row.received_bytes||end>=total{bail!("content-range-conflict")};let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1 WHERE id=? AND received_bytes=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,now+60,id,start as i64,now])?;if changed==0{bail!("upload-lease-conflict")};let fence:i64=tx.query_row("SELECT lease_fence FROM upload_sessions WHERE id=?",params![id],|r|r.get(0))?;tx.commit()?;(row,fence)};
+    let lease=security::random_token(24);let (row,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let row=query_session(config,&tx,user,id)?.context("upload-session-not-found")?;if !row.approved||!matches!(row.state.as_str(),"created"|"uploading")||row.expires<=now||total!=row.total_bytes||start!=row.received_bytes||end>=total{bail!("content-range-conflict")};let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1 WHERE id=? AND received_bytes=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,now+60,id,start as i64,now])?;if changed==0{bail!("upload-lease-conflict")};let fence:i64=tx.query_row("SELECT lease_fence FROM upload_sessions WHERE id=?",params![id],|r|r.get(0))?;tx.commit()?;(row,fence)};
     let result=async{
         let root=auth::scope_root(config,user,&row.scope)?;let part=uploads_root(&root)?.join(format!("{id}.part"));let std_file=open_nofollow(&part,true,true,true,false,0o660)?;let current=std_file.metadata()?.len();if current<start{bail!("upload-offset-conflict")};if current>start{std_file.set_len(start)?};let mut file=tokio::fs::File::from_std(std_file);file.seek(std::io::SeekFrom::Start(start)).await?;let mut writer=tokio::io::BufWriter::with_capacity(UPLOAD_WRITE_BUFFER_BYTES,file);let mut stream=body.into_data_stream();let mut written=0u64;let mut last_heartbeat=Instant::now();while let Some(chunk)=stream.next().await{let chunk=chunk?;written+=chunk.len() as u64;if written>length{bail!("upload-body-too-large")};writer.write_all(&chunk).await?;if last_heartbeat.elapsed()>=Duration::from_secs(20){if !heartbeat(config,id,&lease,fence)?{bail!("upload-lease-conflict")};last_heartbeat=Instant::now();}}if written!=length{bail!("upload-disconnected")};writer.flush().await?;let file=writer.into_inner();file.sync_data().await?;perf::upload_data_sync();
         let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let changed=tx.execute("UPDATE upload_sessions SET received_bytes=?,state='uploading',updated=?,lease_token=NULL,lease_expires=0 WHERE id=? AND received_bytes=? AND lease_token=? AND lease_fence=? AND lease_expires>?",params![(end+1) as i64,auth::now(),id,start as i64,lease,fence,auth::now()])?;if changed==0{bail!("upload-offset-conflict")};tx.commit()?;Ok::<_,anyhow::Error>(json!({"v":1,"id":id,"received_bytes":end+1,"total_bytes":total,"state":"uploading","expires":row.expires}))
@@ -484,11 +534,11 @@ fn register_shared_upload_metadata_tx(conn:&Connection,config:&Config,row:&Uploa
 fn enqueue_media_index_tx(conn:&Connection,row:&UploadSession,path:&str,now:i64)->Result<()> {let suffix=Path::new(path).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();if !MEDIA_SUFFIXES.contains(&suffix.as_str()){return Ok(())};let enabled=conn.query_row("SELECT enabled FROM feature_flags WHERE name='media'",[],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0)!=0;if !enabled{return Ok(())};conn.execute("INSERT INTO media_index_outbox(upload_id,owner_id,scope,path,state,attempts,retry_at,created,updated,content_sha256,captured_at,mime) VALUES(?,?,?,?,'queued',0,0,?,?,?,?,?) ON CONFLICT(upload_id) DO UPDATE SET path=excluded.path,content_sha256=excluded.content_sha256,captured_at=excluded.captured_at,mime=excluded.mime,state='queued',retry_at=0,last_error=NULL,updated=excluded.updated",params![row.id,row.owner_id,row.scope,path,now,now,row.artifact_sha256.as_deref().or(row.media_sha256.as_deref()),row.media_captured_at,row.media_mime])?;Ok(())}
 
 pub fn complete(config:&Config,user:&SessionUser,id:&str)->Result<(Value,bool)>{
-    require_resumable(config)?;let now=auth::now();let conn=db::open(&config.db)?;let mut row=query_session(&conn,&user.id,id)?.context("upload-session-not-found")?;drop(conn);if row.state=="complete"{return Ok((json!({"v":1,"id":id,"state":"complete","path":row.final_path.unwrap_or_default()}),false))};if !matches!(row.state.as_str(),"created"|"uploading")||row.finalizing||!row.approved||row.expires<=now{bail!("upload-session-not-ready")};if user.guest&&row.scope=="shared"&&row.guest_file_verifier.is_none(){bail!("guest-file-password-required")}
+    require_resumable(config)?;let now=auth::now();let conn=db::open(&config.db)?;let mut row=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;drop(conn);if row.state=="complete"{return Ok((json!({"v":1,"id":id,"state":"complete","path":row.final_path.unwrap_or_default()}),false))};if !matches!(row.state.as_str(),"created"|"uploading")||row.finalizing||!row.approved||row.expires<=now{bail!("upload-session-not-ready")};if user.guest&&row.scope=="shared"&&row.guest_file_verifier.is_none(){bail!("guest-file-password-required")}
     let root=auth::scope_root(config,user,&row.scope)?;let part=uploads_root(&root)?.join(format!("{id}.part"));if row.total_bytes==0&&fs::symlink_metadata(&part).is_err(){let file=open_nofollow(&part,true,true,false,true,0o660)?;file.sync_all()?;}
     if row.part_size>0{if !all_parts_ready(config,&row,&root)?{bail!("incomplete-upload")};let meta=fs::symlink_metadata(&part)?;if meta.file_type().is_symlink()||!meta.is_file()||meta.len()!=row.total_bytes{bail!("incomplete-upload")};row.received_bytes=row.total_bytes;}else{let meta=fs::symlink_metadata(&part)?;if row.received_bytes!=row.total_bytes||meta.file_type().is_symlink()||!meta.is_file()||meta.len()!=row.total_bytes{bail!("incomplete-upload")}}
     let retained=retain_upload_source(&part)?;if retained.size!=row.total_bytes{bail!("incomplete-upload")};if let Some(expected)=row.media_sha256.as_deref(){if !retained.digest.eq_ignore_ascii_case(expected){bail!("media-hash-mismatch")}}row.artifact_sha256=Some(retained.digest.clone());let requested=paths::safe_path(&root,&row.path)?.join(paths::valid_name(&row.name)?);let preclaimed=first_free_candidate(&requested)?;let preclaimed_rel=files::rel(&preclaimed,&root)?;let lease=security::random_token(24);
-    let (generation,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let fresh=query_session(&tx,&user.id,id)?.context("upload-session-not-found")?;if !matches!(fresh.state.as_str(),"created"|"uploading")||fresh.finalizing||!fresh.approved||fresh.expires<=auth::now(){bail!("upload-session-not-ready")};if fresh.part_size>0{tx.execute("UPDATE upload_sessions SET received_bytes=? WHERE id=?",params![fresh.total_bytes as i64,id])?;}let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1,finalizing=1,final_path=?,artifact_bytes=?,artifact_sha256=?,generation=generation+1 WHERE id=? AND owner_id=? AND generation=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,auth::now()+60,preclaimed_rel,retained.size as i64,retained.digest,id,user.id,fresh.generation,auth::now()])?;if changed==0{bail!("upload-lease-conflict")};let(generation,fence)=tx.query_row("SELECT generation,lease_fence FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;tx.execute("INSERT INTO upload_publications(upload_id,owner_id,scope,target_path,source_device,source_inode,artifact_bytes,artifact_sha256,state,created,updated) VALUES(?,?,?,?,?,?,?,?,'prepared',?,?) ON CONFLICT(upload_id) DO UPDATE SET target_path=excluded.target_path,source_device=excluded.source_device,source_inode=excluded.source_inode,artifact_bytes=excluded.artifact_bytes,artifact_sha256=excluded.artifact_sha256,state='prepared',updated=excluded.updated WHERE upload_publications.state='failed'",params![id,user.id,row.scope,preclaimed_rel,retained.device as i64,retained.inode as i64,retained.size as i64,retained.digest,auth::now(),auth::now()])?;tx.commit()?;(generation,fence)};
+    let (generation,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let fresh=query_session(config,&tx,user,id)?.context("upload-session-not-found")?;if !matches!(fresh.state.as_str(),"created"|"uploading")||fresh.finalizing||!fresh.approved||fresh.expires<=auth::now(){bail!("upload-session-not-ready")};if fresh.part_size>0{tx.execute("UPDATE upload_sessions SET received_bytes=? WHERE id=?",params![fresh.total_bytes as i64,id])?;}let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1,finalizing=1,final_path=?,artifact_bytes=?,artifact_sha256=?,generation=generation+1 WHERE id=? AND owner_id=? AND generation=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,auth::now()+60,preclaimed_rel,retained.size as i64,retained.digest,id,user.id,fresh.generation,auth::now()])?;if changed==0{bail!("upload-lease-conflict")};let(generation,fence)=tx.query_row("SELECT generation,lease_fence FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;tx.execute("INSERT INTO upload_publications(upload_id,owner_id,scope,target_path,source_device,source_inode,artifact_bytes,artifact_sha256,state,created,updated) VALUES(?,?,?,?,?,?,?,?,'prepared',?,?) ON CONFLICT(upload_id) DO UPDATE SET target_path=excluded.target_path,source_device=excluded.source_device,source_inode=excluded.source_inode,artifact_bytes=excluded.artifact_bytes,artifact_sha256=excluded.artifact_sha256,state='prepared',updated=excluded.updated WHERE upload_publications.state='failed'",params![id,user.id,row.scope,preclaimed_rel,retained.device as i64,retained.inode as i64,retained.size as i64,retained.digest,auth::now(),auth::now()])?;tx.commit()?;(generation,fence)};
     let published=match reclaim_destination(&retained,&requested,config.upload_publish_attempts as u64){Ok(path)=>path,Err(error)=>{let _=release_finalizer(config,id,&user.id,generation,&lease,fence);return Err(error)}};mutations::cooperative_permissions(&published)?;let published_path=files::rel(&published,&root)?;
     let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let completed=auth::now();let changed=tx.execute("UPDATE upload_sessions SET state='complete',finalizing=0,final_path=?,updated=?,lease_token=NULL,lease_expires=0 WHERE id=? AND owner_id=? AND generation=? AND lease_token=? AND lease_fence=? AND finalizing=1 AND lease_expires>? AND artifact_bytes=? AND artifact_sha256=?",params![published_path,completed,id,user.id,generation,lease,fence,completed,retained.size as i64,retained.digest])?;if changed==0{bail!("upload-state-conflict")};let changed=tx.execute("UPDATE upload_publications SET state='committed',target_path=?,updated=? WHERE upload_id=? AND state='prepared' AND source_device=? AND source_inode=?",params![published_path,completed,id,retained.device as i64,retained.inode as i64])?;if changed==0{bail!("upload-state-conflict")};register_shared_upload_metadata_tx(&tx,config,&row,&published_path,completed)?;enqueue_media_index_tx(&tx,&row,&published_path,completed)?;if let Some(rid)=row.reservation_id.as_deref(){tx.execute("DELETE FROM quota_reservations WHERE id=? AND user_id=?",params![rid,row.quota_owner_id.as_deref().unwrap_or(&row.owner_id)])?;}tx.commit()?;drop(conn);let namespace=content_identity::namespace(&user.id,&row.scope);let _=content_identity::seed(config,&namespace,&published_path,&published,&retained.digest);let _=catalog::mark_dirty(config,&namespace,&published_path,"file.uploaded",None);remove_parallel_state(&root,id);Ok((json!({"v":1,"id":id,"state":"complete","path":published_path}),true))
 }
@@ -498,7 +548,7 @@ fn sync_meta_stable(meta:&fs::Metadata,spec:&sync_catalog::UploadTargetSpec)->bo
 fn rename_exchange(left:&Path,right:&Path)->Result<()> {let l=CString::new(left.as_os_str().as_bytes())?;let r=CString::new(right.as_os_str().as_bytes())?;let rc=unsafe{libc::syscall(libc::SYS_renameat2,libc::AT_FDCWD,l.as_ptr(),libc::AT_FDCWD,r.as_ptr(),libc::RENAME_EXCHANGE)};if rc==0{Ok(())}else{Err(io::Error::last_os_error().into())}}
 
 pub fn complete_sync(config:&Config,user:&SessionUser,id:&str,expected_file_id:Option<&str>,expected_revision:i64)->Result<(Value,bool)>{
-    require_resumable(config)?;let now=auth::now();let conn=db::open(&config.db)?;let mut row=query_session(&conn,&user.id,id)?.context("upload-session-not-found")?;drop(conn);if row.scope!="home"{bail!("sync-home-only")};
+    require_resumable(config)?;let now=auth::now();let conn=db::open(&config.db)?;let mut row=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;drop(conn);if row.scope!="home"{bail!("sync-home-only")};
     if row.state=="complete"{let path=row.final_path.as_deref().context("upload-session-not-ready")?;let object=sync_catalog::object_by_path(config,user,path)?;return Ok((json!({"v":1,"id":id,"state":"complete","object":object}),false))}
     if !matches!(row.state.as_str(),"created"|"uploading")||row.finalizing||!row.approved||row.expires<=now{bail!("upload-session-not-ready")}
     let root=auth::scope_root(config,user,"home")?;let part=uploads_root(&root)?.join(format!("{id}.part"));if row.total_bytes==0&&fs::symlink_metadata(&part).is_err(){let file=open_nofollow(&part,true,true,false,true,0o660)?;file.sync_all()?;}
@@ -506,7 +556,7 @@ pub fn complete_sync(config:&Config,user:&SessionUser,id:&str,expected_file_id:O
     let requested=paths::safe_path(&root,&row.path)?.join(paths::valid_name(&row.name)?);let requested_rel=files::rel(&requested,&root)?;let spec=sync_catalog::upload_target_spec(config,user,&requested_rel,expected_file_id,expected_revision)?;
     let retained_target=if spec.file_id.is_some(){let file=open_nofollow(&spec.path,true,false,false,false,0)?;if !sync_meta_full(&file.metadata()?,&spec){bail!("sync-revision-conflict")}Some(file)}else{None};
     let(artifact_bytes,artifact_digest,source_device,source_inode)=artifact_identity(&part)?;if artifact_bytes!=row.total_bytes{bail!("incomplete-upload")};let lease=security::random_token(24);
-    let(generation,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let fresh=query_session(&tx,&user.id,id)?.context("upload-session-not-found")?;if !matches!(fresh.state.as_str(),"created"|"uploading")||fresh.finalizing||!fresh.approved||fresh.expires<=auth::now(){bail!("upload-session-not-ready")};if fresh.part_size>0{tx.execute("UPDATE upload_sessions SET received_bytes=? WHERE id=?",params![fresh.total_bytes as i64,id])?;}let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1,finalizing=1,final_path=?,artifact_bytes=?,artifact_sha256=?,generation=generation+1 WHERE id=? AND owner_id=? AND generation=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,auth::now()+60,requested_rel,artifact_bytes as i64,artifact_digest,id,user.id,fresh.generation,auth::now()])?;if changed==0{bail!("upload-lease-conflict")};let(generation,fence)=tx.query_row("SELECT generation,lease_fence FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;tx.execute("INSERT INTO upload_publications(upload_id,owner_id,scope,target_path,source_device,source_inode,artifact_bytes,artifact_sha256,state,created,updated) VALUES(?,?,?,?,?,?,?,?,'prepared',?,?) ON CONFLICT(upload_id) DO UPDATE SET target_path=excluded.target_path,source_device=excluded.source_device,source_inode=excluded.source_inode,artifact_bytes=excluded.artifact_bytes,artifact_sha256=excluded.artifact_sha256,state='prepared',updated=excluded.updated WHERE upload_publications.state='failed'",params![id,user.id,row.scope,requested_rel,source_device as i64,source_inode as i64,artifact_bytes as i64,artifact_digest,auth::now(),auth::now()])?;tx.commit()?;(generation,fence)};
+    let(generation,fence)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let fresh=query_session(config,&tx,user,id)?.context("upload-session-not-found")?;if !matches!(fresh.state.as_str(),"created"|"uploading")||fresh.finalizing||!fresh.approved||fresh.expires<=auth::now(){bail!("upload-session-not-ready")};if fresh.part_size>0{tx.execute("UPDATE upload_sessions SET received_bytes=? WHERE id=?",params![fresh.total_bytes as i64,id])?;}let changed=tx.execute("UPDATE upload_sessions SET lease_token=?,lease_expires=?,lease_fence=lease_fence+1,finalizing=1,final_path=?,artifact_bytes=?,artifact_sha256=?,generation=generation+1 WHERE id=? AND owner_id=? AND generation=? AND state IN ('created','uploading') AND finalizing=0 AND (lease_token IS NULL OR lease_expires<=?)",params![lease,auth::now()+60,requested_rel,artifact_bytes as i64,artifact_digest,id,user.id,fresh.generation,auth::now()])?;if changed==0{bail!("upload-lease-conflict")};let(generation,fence)=tx.query_row("SELECT generation,lease_fence FROM upload_sessions WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)))?;tx.execute("INSERT INTO upload_publications(upload_id,owner_id,scope,target_path,source_device,source_inode,artifact_bytes,artifact_sha256,state,created,updated) VALUES(?,?,?,?,?,?,?,?,'prepared',?,?) ON CONFLICT(upload_id) DO UPDATE SET target_path=excluded.target_path,source_device=excluded.source_device,source_inode=excluded.source_inode,artifact_bytes=excluded.artifact_bytes,artifact_sha256=excluded.artifact_sha256,state='prepared',updated=excluded.updated WHERE upload_publications.state='failed'",params![id,user.id,row.scope,requested_rel,source_device as i64,source_inode as i64,artifact_bytes as i64,artifact_digest,auth::now(),auth::now()])?;tx.commit()?;(generation,fence)};
     let publish_result:Result<()>=if let Some(target_file)=retained_target.as_ref(){let path_meta=fs::symlink_metadata(&spec.path).map_err(anyhow::Error::from)?;let fd_meta=target_file.metadata().map_err(anyhow::Error::from)?;if !sync_meta_full(&path_meta,&spec)||!sync_meta_full(&fd_meta,&spec){Err(anyhow::anyhow!("sync-revision-conflict"))}else{rename_exchange(&part,&spec.path)?;let displaced=fs::symlink_metadata(&part)?;if !sync_meta_stable(&displaced,&spec){let _=rename_exchange(&part,&spec.path);Err(anyhow::anyhow!("sync-revision-conflict"))}else{Ok(())}}}else{if fs::symlink_metadata(&spec.path).is_ok(){Err(anyhow::anyhow!("sync-revision-conflict"))}else{match mutations::rename_noreplace(&part,&spec.path){Ok(())=>Ok(()),Err(error) if mutations::is_exists_error(&error)=>Err(anyhow::anyhow!("sync-revision-conflict")),Err(error)=>Err(error)}}};
     if let Err(error)=publish_result{let _=release_finalizer(config,id,&user.id,generation,&lease,fence);return Err(error)}
     if let Err(error)=mutations::cooperative_permissions(&spec.path){return Err(error)}
@@ -515,7 +565,7 @@ pub fn complete_sync(config:&Config,user:&SessionUser,id:&str,expected_file_id:O
 
 fn release_finalizer(config:&Config,id:&str,owner:&str,generation:i64,token:&str,fence:i64)->Result<bool>{let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let now=auth::now();let changed=tx.execute("UPDATE upload_sessions SET finalizing=0,lease_token=NULL,lease_expires=0,generation=generation+1,lease_fence=lease_fence+1,updated=? WHERE id=? AND owner_id=? AND generation=? AND lease_token=? AND lease_fence=? AND finalizing=1",params![now,id,owner,generation,token,fence])?;if changed!=0{tx.execute("UPDATE upload_publications SET state='failed',updated=? WHERE upload_id=? AND state='prepared'",params![now,id])?;}tx.commit()?;Ok(changed!=0)}
 
-pub fn cancel(config:&Config,user:&SessionUser,id:&str)->Result<Value>{require_resumable(config)?;let now=auth::now();let(row,root)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let row=query_session(&tx,&user.id,id)?.filter(|r|matches!(r.state.as_str(),"created"|"uploading")).context("upload-session-not-found")?;if row.finalizing{bail!("upload-lease-conflict")};tx.execute("UPDATE upload_sessions SET state='revoked',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE id=?",params![now,id])?;if let Some(rid)=row.reservation_id.as_deref(){tx.execute("DELETE FROM quota_reservations WHERE id=? AND user_id=?",params![rid,row.quota_owner_id.as_deref().unwrap_or(&row.owner_id)])?;}tx.commit()?;let root=auth::scope_root(config,user,&row.scope)?;(row,root)};let _=fs::remove_file(uploads_root(&root)?.join(format!("{id}.part")));remove_parallel_state(&root,id);let _=row;Ok(json!({"v":1,"cancelled":true}))}
+pub fn cancel(config:&Config,user:&SessionUser,id:&str)->Result<Value>{require_resumable(config)?;let now=auth::now();let(row,root)={let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let row=query_session(config,&tx,user,id)?.filter(|r|matches!(r.state.as_str(),"created"|"uploading")).context("upload-session-not-found")?;if row.finalizing{bail!("upload-lease-conflict")};tx.execute("UPDATE upload_sessions SET state='revoked',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE id=?",params![now,id])?;if let Some(rid)=row.reservation_id.as_deref(){tx.execute("DELETE FROM quota_reservations WHERE id=? AND user_id=?",params![rid,row.quota_owner_id.as_deref().unwrap_or(&row.owner_id)])?;}tx.commit()?;let root=auth::scope_root(config,user,&row.scope)?;(row,root)};let _=fs::remove_file(uploads_root(&root)?.join(format!("{id}.part")));remove_parallel_state(&root,id);let _=row;Ok(json!({"v":1,"cancelled":true}))}
 
 fn artifact_identity(path:&Path)->Result<(u64,String,u64,u64)>{let file=open_nofollow(path,true,false,false,false,0)?;descriptor_identity(&file)}
 fn reconcile_scope_root(config:&Config,conn:&Connection,scope:&str,owner:&str)->Result<PathBuf>{if scope=="shared"{Ok(config.root.join("shared"))}else if let Some(folder)=scope.strip_prefix("team:"){let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder],|r|r.get(0))?;Ok(config.root.join("teams").join(storage))}else if let Some(uid)=scope.strip_prefix("home:"){Ok(config.root.join("homes").join(uid))}else{Ok(config.root.join("homes").join(owner))}}
@@ -577,6 +627,74 @@ mod crash_recovery_tests {
     }}
 
     fn user(owner:&str)->SessionUser{let now=auth::now();SessionUser{id:owner.into(),username:"syncupload".into(),role:"user".into(),state:"active".into(),quota_bytes:1024*1024*1024,must_change_password:false,session_epoch:0,guest:false,created:now,password_changed:now,privacy_mode:false,csrf:"csrf".into(),sid:"sid".into(),restricted:false,device_id:"device".into(),display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new()}}
+
+
+    fn r207_fixture()->(tempfile::TempDir,Config,SessionUser){
+        let t=tempdir().unwrap();let config=cfg(t.path());db::initialize(&config).unwrap();
+        let mut guest=user("r207-guest");guest.guest=true;guest.sid="r207-session-a".into();
+        let conn=db::open(&config.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,guest,created) VALUES(?,?,?,?,?,'active',0,0,1,?)",params![guest.id,guest.username,guest.role,"fixture-not-a-password",guest.quota_bytes,auth::now()]).unwrap();
+        conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'",[]).unwrap();
+        fs::create_dir_all(t.path().join("shared")).unwrap();(t,config,guest)
+    }
+    fn r207_request(name:&str,key:&str)->Value{
+        json!({"v":1,"scope":"shared","path":"r207","name":name,"total_bytes":4,"idempotency_key":key,"guest_file_password":"3141"})
+    }
+    #[tokio::test]
+    async fn r207_guest_sessions_cannot_read_write_complete_cancel_or_reclaim_each_other(){
+        let (_tmp,config,a)=r207_fixture();let mut b=a.clone();b.sid="r207-session-b".into();
+        let request=r207_request("a.txt","same-client-key");let created=create(&config,&a,&request).unwrap();let id=created["id"].as_str().unwrap();
+        assert!(id.len()<=128);assert!(!id.contains(&a.sid));
+        assert_eq!(lookup(&config,&a,"same-client-key").unwrap()["id"],id);
+        assert_eq!(lookup(&config,&b,"same-client-key").unwrap()["found"],false);
+        assert_eq!(status(&config,&b,id,true).unwrap_err().to_string(),"upload-session-not-found");
+        assert_eq!(complete(&config,&b,id).unwrap_err().to_string(),"upload-session-not-found");
+        assert_eq!(cancel(&config,&b,id).unwrap_err().to_string(),"upload-session-not-found");
+        assert_eq!(create(&config,&b,&request).unwrap_err().to_string(),"upload-destination-busy");
+        let mut headers=HeaderMap::new();headers.insert("content-length","4".parse().unwrap());headers.insert("content-range","bytes 0-3/4".parse().unwrap());
+        assert_eq!(put_chunk(&config,&b,&headers,id,None,Body::from("evil")).await.unwrap_err().to_string(),"upload-session-not-found");
+        assert_eq!(put_chunk(&config,&b,&headers,id,Some(0),Body::from("evil")).await.unwrap_err().to_string(),"upload-session-not-found");
+        put_chunk(&config,&a,&headers,id,None,Body::from("safe")).await.unwrap();
+        let (done,_)=complete(&config,&a,id).unwrap();assert_eq!(fs::read(config.root.join("shared").join(done["path"].as_str().unwrap())).unwrap(),b"safe");
+        let second=create(&config,&b,&r207_request("b.txt","same-client-key")).unwrap();assert_ne!(second["id"],created["id"]);
+        assert_eq!(create(&config,&a,&request).unwrap()["id"],created["id"]);
+        assert!(!guest_owns_upload(&config,&a,"legacy-unbound-upload-id"));
+        let mut registered=a.clone();registered.guest=false;assert!(guest_owns_upload(&config,&registered,"legacy-unbound-upload-id"));
+    }
+    #[test]
+    fn r207_capacity_is_persistent_and_rejected_create_has_no_directory_or_quota_leak(){
+        let (_tmp,config,guest)=r207_fixture();let mut ids=Vec::new();
+        for i in 0..UPLOAD_ACTIVE_GUEST_SESSION{ids.push(create(&config,&guest,&r207_request(&format!("{i}.txt"),&format!("key-{i}"))).unwrap()["id"].as_str().unwrap().to_owned())}
+        let conn=db::open(&config.db).unwrap();let before:i64=conn.query_row("SELECT COUNT(*) FROM quota_reservations",[],|r|r.get(0)).unwrap();drop(conn);
+        let mut rejected=r207_request("no.txt","rejected");rejected["path"]=json!("must-not-be-created/nested");
+        assert_eq!(create(&config,&guest,&rejected).unwrap_err().to_string(),"upload-capacity-exceeded");
+        assert!(!config.root.join("shared/must-not-be-created").exists());
+        let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT COUNT(*) FROM quota_reservations",[],|r|r.get::<_,i64>(0)).unwrap(),before);drop(conn);
+        assert_eq!(create(&config,&guest,&r207_request("0.txt","key-0")).unwrap()["id"],ids[0]);
+        let reopened=cfg(&config.root);assert_eq!(create(&reopened,&guest,&rejected).unwrap_err().to_string(),"upload-capacity-exceeded");
+        cancel(&config,&guest,&ids[0]).unwrap();assert!(create(&config,&guest,&rejected).is_ok());
+    }
+    #[test]
+    fn r207_guest_session_capacity_is_atomic_under_parallel_create(){
+        let (_tmp,config,guest)=r207_fixture();let barrier=Arc::new(std::sync::Barrier::new(12));
+        let mut handles=Vec::new();
+        for i in 0..12{let config=config.clone();let guest=guest.clone();let barrier=barrier.clone();handles.push(std::thread::spawn(move||{barrier.wait();create(&config,&guest,&r207_request(&format!("parallel-{i}.txt"),&format!("parallel-{i}")))}))}
+        let mut accepted=0;
+        for h in handles{match h.join().unwrap(){Ok(_)=>accepted+=1,Err(e)=>assert_eq!(e.to_string(),"upload-capacity-exceeded")}}
+        assert_eq!(accepted,UPLOAD_ACTIVE_GUEST_SESSION);
+        let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT COUNT(*) FROM upload_sessions WHERE owner_id=?",params![guest.id],|r|r.get::<_,i64>(0)).unwrap(),UPLOAD_ACTIVE_GUEST_SESSION);
+    }
+    #[test]
+    fn r207_capacity_counts_guest_accounts_globally_and_has_user_and_global_bounds(){
+        let (_tmp,config,guest)=r207_fixture();let mut conn=db::open(&config.db).unwrap();
+        let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        for i in 0..UPLOAD_ACTIVE_GUEST_GLOBAL{tx.execute("INSERT INTO upload_sessions(id,owner_id,scope,path,name,total_bytes,received_bytes,state,expires,created,updated) VALUES(?,?,'shared','r207',?,4,0,'created',?,?,?)",params![format!("other-session-{i}"),guest.id,format!("other-{i}"),auth::now()+3600,auth::now(),auth::now()]).unwrap();}
+        assert_eq!(check_upload_capacity(&config,&tx,&guest,auth::now()).unwrap_err().to_string(),"upload-capacity-exceeded");
+        let mut registered=guest.clone();registered.guest=false;
+        assert_eq!(check_upload_capacity(&config,&tx,&registered,auth::now()).unwrap_err().to_string(),"upload-capacity-exceeded");
+        tx.execute("UPDATE upload_sessions SET expires=0",[]).unwrap();assert!(check_upload_capacity(&config,&tx,&guest,auth::now()).is_ok());
+        tx.rollback().unwrap();
+    }
 
     #[test]
     fn guest_shared_upload_persists_password_for_the_actual_published_path(){

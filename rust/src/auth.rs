@@ -520,6 +520,7 @@ pub fn issue_upload_token(config:&Config,user:&SessionUser,requested_ttl:i64)->R
 fn bearer(headers:&HeaderMap)->Option<&str>{let raw=headers.get("authorization")?.to_str().ok()?;let(mut parts)=raw.splitn(2,' ');let scheme=parts.next()?;let token=parts.next()?.trim();if scheme.eq_ignore_ascii_case("bearer")&&!token.is_empty(){Some(token)}else{None}}
 
 fn authenticate_upload_token(config:&Config,headers:&HeaderMap,path:&str)->Result<SessionUser,Response>{
+    if config.upload_public_base.is_empty(){return Err(v2_error("direct-upload-disabled",StatusCode::UNAUTHORIZED))}
     let token=bearer(headers).ok_or_else(||v2_error("authentication-required",StatusCode::UNAUTHORIZED))?;let parts=token.split('.').collect::<Vec<_>>();if parts.len()!=3||parts[0]!="u1"{return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))}
     let mut signed=b"shnas/upload-token/v1\0".to_vec();signed.extend_from_slice(parts[1].as_bytes());let expected=URL_SAFE_NO_PAD.encode(security::hmac_sha256(config.secret.as_ref().as_slice(),&signed));
     if !bool::from(expected.as_bytes().ct_eq(parts[2].as_bytes())){return Err(v2_error("upload-token-invalid",StatusCode::UNAUTHORIZED))}
@@ -652,6 +653,9 @@ mod device_identity_tests {
         let denied=authenticate_upload(&config,&headers,false,"/api/v2/users").unwrap_err();
         assert_eq!(denied.status(),StatusCode::FORBIDDEN);
         assert!(!guest_may_call("/api/v2/upload-token/extra"));
+        config.upload_public_base=Arc::new(String::new());
+        assert_eq!(issue_upload_token(&config,&guest,900).unwrap()["enabled"],false);
+        assert_eq!(authenticate_upload(&config,&headers,false,"/api/v2/uploads/resumable").unwrap_err().status(),StatusCode::UNAUTHORIZED);
     }
 
     #[test]
