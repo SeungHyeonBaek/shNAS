@@ -1,0 +1,174 @@
+{
+  "release": "r206-security",
+  "image_id": "sha256:a8d0d627dcae8a6334ec6eb88db2083e07a6e053d442e6889ea97fef34bce5bc",
+  "binary_sha256": "394e0928bdfd3defe8e578e520df5b13df9612b6441535b08f06b10e56a4e4df",
+  "rust_tests": {
+    "passed": 579,
+    "failed": 0
+  },
+  "image_http_tests": {
+    "security-http": {
+      "passed": true,
+      "count": 9
+    },
+    "foundation-http": {
+      "passed": true,
+      "count": 8
+    },
+    "quota-http": {
+      "passed": true,
+      "count": 7
+    },
+    "fulltext-http": {
+      "passed": true,
+      "count": 11
+    },
+    "apps-http": {
+      "passed": true,
+      "count": 21
+    },
+    "recovery-http": {
+      "passed": true,
+      "count": 24
+    }
+  },
+  "image_http_total": 80,
+  "deployment": {
+    "release": "r206-security",
+    "image": "shnas-rust:all-features-20261002-r206-security",
+    "image_revision": "d7b6f282b584de79b391939f642c8880cd6dee58",
+    "tested_source_revision": "8f361474bd6ae4965278e8f00a50e9f7ce40e057",
+    "health": {
+      "recovery": {
+        "db_quick_check": "ok",
+        "filesystem_read_only": false,
+        "marker": null,
+        "read_only": false,
+        "v": 1
+      },
+      "release": "r206-security",
+      "sqlite": "3.53.2",
+      "status": "ok",
+      "version": "2.2.3"
+    },
+    "production_backup_created": false,
+    "data_mount_changed": false,
+    "services": {
+      "web": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "webdav": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "worker": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "media-worker": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "catalog-worker": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "archive-dedup-worker": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      },
+      "maintenance-controller": {
+        "image": "shnas-rust:all-features-20261002-r206-security",
+        "running": true,
+        "restarts": 0
+      }
+    }
+  },
+  "public_verification": {
+    "checked_at": "2026-10-02T09:36:31.241536+00:00",
+    "checks": {
+      "public_ui_200": true,
+      "anonymous_private_account_denied": true,
+      "new_service_worker_version_visible": true
+    },
+    "health": {
+      "recovery": {
+        "db_quick_check": "ok",
+        "filesystem_read_only": false,
+        "marker": null,
+        "read_only": false,
+        "v": 1
+      },
+      "release": "r206-security",
+      "sqlite": "3.53.2",
+      "status": "ok",
+      "version": "2.2.3"
+    },
+    "policy": {
+      "min_length": 15,
+      "classes": 2,
+      "guest_access": true
+    },
+    "services": {
+      "web": {
+        "running": true,
+        "restarts": 0,
+        "health": "healthy"
+      },
+      "webdav": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "worker": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "media-worker": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "catalog-worker": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "archive-dedup-worker": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "maintenance-controller": {
+        "running": true,
+        "restarts": 0,
+        "health": "not-configured"
+      },
+      "samba": {
+        "running": true,
+        "restarts": 0,
+        "health": "healthy"
+      },
+      "docrender": {
+        "running": true,
+        "restarts": 0,
+        "health": "healthy"
+      }
+    },
+    "passed": true
+  },
+  "limitations": [
+    "No production admin credential login or MFA enrollment inspection",
+    "No production repeated-login experiment",
+    "No new complete dependency CVE scan",
+    "Existing pentest pending requests and empty directories left unchanged"
+  ]
+}
