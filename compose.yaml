@@ -114,7 +114,12 @@ services:
       - document-engine
 
   docrender:
-    image: shnas-docrender-rust:cutover-a7740e4
+    image: shnas-docrender-rust:r205-qa9-verified
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2.0
+    pids_limit: 256
+    init: true
     command: ["shnas", "docrender"]
     container_name: shnas-docrender
     restart: unless-stopped
@@ -130,7 +135,7 @@ services:
     expose:
       - "8090"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/health"]
+      test: ["CMD", "python3", "/usr/local/bin/shnas-renderer-health.py"]
       interval: 30s
       timeout: 5s
       retries: 3
