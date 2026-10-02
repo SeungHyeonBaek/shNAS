@@ -29,3 +29,22 @@ These bounds reduce exposure but do not constitute volumetric DDoS immunity or a
 ## Verification and deployment evidence
 
 Evidence is recorded under artifacts/r207/ and completed deployment results are appended after validation. No production load test, password guessing, token signing-key search, user file deletion, or account-password change is part of this patch. Only configuration/source rollback copies are created; production data backups are not created by this task.
+
+
+## Completed deployment record (2026-10-03 KST)
+
+Deployment completed at 2026-10-03 00:51:10 KST (2026-10-02 15:51:10 UTC). Seven core containers run `shnas-rust:all-features-20261003-r207-upload-security`. Live HTTP health reports `r207-upload-security`, `status:ok`, and `db_quick_check:ok`; the service is not in recovery read-only mode. No database schema migration or user-file removal was performed.
+
+The optimized binary source revision is `578329b8da4112db36df8a87e9b23c23cd0d1c06`. Its SHA-256 is `431d9919ba4b6461556b38a30822fafe5809706a29b57049e4c08aadb35b29a4`; the production binary was checked against this exact tested value. The following test-only commit is `bf761b11d10159584058ddb60082559f266811d8`.
+
+All 583 Rust tests passed, as did 29 HTTP checks against the optimized binary in disposable loopback processes (12 upload security, 8 foundation, 9 prior security). Both plain and part uploads completed with verified bytes, and download-ticket body integrity passed. An initial test-fixture failure was caused by an omitted nginx X-Accel frontend; the final fixture explicitly selected application streaming with NAS_HTTP_OFFLOAD_FILES=0 and NAS_DIRECT_DOWNLOAD=1. Production download configuration was not changed.
+
+A separate disposable nginx/echo fixture verified 429 plus Retry-After, retired-token rejection, disabled capability advertisement, unrelated-route availability, and 413 before an oversized body was sent. This was not a production DoS/load test.
+
+External GET/HEAD checks after nginx containment but before the backend rollout confirmed the origin API returned 404, upload-token returned enabled:false, the public health endpoint was healthy, and the APK remained 200. Additional external checks after backend rollout were blocked by the tool; final post-rollout confirmation is the internal production health, all seven running containers, and matching binary hash. Do not describe an external production create/PUT/complete test as completed.
+
+Known cosmetic metadata mismatch: `shnas version-info` still reports the previous release label from `rust/src/operations.rs`. Its source revision and the actual binary hash identify the new build; HTTP health reports r207. This is a label mismatch, not a rollback to the old binary.
+
+Rollback copies are `/home/ubuntu/shnas-deploy-backups/r207-runtime-CeLHQaXb` (compose/runtime manifest) and `/home/ubuntu/shnas-deploy-backups/r207-origin-SFnFXY0F` (nginx configuration). These are configuration backups, not data backups. A rollback to pre-patch ingress would reopen the reported path; retain the disabled direct route and empty NAS_UPLOAD_PUBLIC_BASE during any application-only rollback.
+
+Evidence is retained in `artifacts/r207/deployment.json`, `verification-summary.json`, `package.json`, `rust-tests.log`, `upload-security-http.json`, `foundation-http.json`, `security-http.json`, and `ingress-fixture.json`.
