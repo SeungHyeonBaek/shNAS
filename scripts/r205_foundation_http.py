@@ -47,9 +47,10 @@ class Client:
         self.csrf=body['csrf']
 
 @contextlib.contextmanager
-def server(binary,root,web,port):
+def server(binary,root,web,port,*,extra_env=None):
     env={k:v for k,v in os.environ.items() if not k.startswith(('NAS_','COMPOSE_'))}
     env.update(NAS_ROOT=str(root),NAS_DB=str(root/'.shnas.db'),NAS_STATIC=str(web),NAS_HOST='127.0.0.1',NAS_PORT=str(port),NAS_SECRET=SECRET,NAS_BOOTSTRAP_TOKEN='r203-fixture-bootstrap-only',NAS_TOTAL_QUOTA_BYTES='0')
+    if extra_env:env.update(extra_env)
     with tempfile.TemporaryFile() as log:
         process=subprocess.Popen([str(binary),'server'],env=env,stdout=log,stderr=log,start_new_session=True)
         try:

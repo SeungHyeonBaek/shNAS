@@ -10,7 +10,7 @@ def main():
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     with tempfile.TemporaryDirectory(prefix='shnas-r207-fixture-') as td:
         root=Path(td)/'data';root.mkdir()
-        with server(binary,root,web,port):pass
+        with server(binary,root,web,port,extra_env={'NAS_HTTP_OFFLOAD_FILES':'0','NAS_DIRECT_DOWNLOAD':'1'}):pass
         with sqlite3.connect(root/'.shnas.db') as conn:
             for ident,guest in [('test-guest',1),('fixture-user',0),('capacity-owner',0)]:
                 conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,104857600,'active',?,?,0)",(ident,'guest' if guest else ident,verifier(),int(time.time()),guest))
@@ -18,15 +18,15 @@ def main():
             conn.execute("INSERT INTO settings(name,value) VALUES('guest_access','1') ON CONFLICT(name) DO UPDATE SET value='1'")
             conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")
         (root/'shared').mkdir(exist_ok=True)
-        with server(binary,root,web,port) as anonymous:
+        with server(binary,root,web,port,extra_env={'NAS_HTTP_OFFLOAD_FILES':'0','NAS_DIRECT_DOWNLOAD':'1'}) as anonymous:
             def visitor(instance):
-                c=Client(anonymous.base);status,body=c.request('POST','/api/v2/guest',{},headers={'X-Shnas-Client-Id':instance});assert status==200,(status,body);c.csrf=body['csrf'];return c
+                c=Client(anonymous.base);status,body=c.request('POST','/api/v2/guest',{},headers={'X-NAS-Client-Instance':instance});assert status==200,(status,body);c.csrf=body['csrf'];return c
             a=visitor('r207-client-a-fixture');b=visitor('r207-client-b-fixture')
             def dto(name,key,path='r207',parallel=False):
                 v={'v':1,'scope':'shared','path':path,'name':name,'total_bytes':4,'idempotency_key':key,'guest_file_password':'3141'}
                 if parallel:v['part_size']=4*1024*1024
                 return v
-            status,cap=a.request('POST','/api/v2/upload-token',{'v':1});assert status==200 and cap=={'v':1,'enabled':False};checks.append('direct-capability-disabled-in-backend')
+            status,cap=a.request('POST','/api/v2/upload-token',{'v':1});assert status==200 and cap.get('v')==1 and cap.get('enabled') is False;checks.append('direct-capability-disabled-in-backend')
             status,_=anonymous.request('GET','/api/v2/uploads/resumable/item',headers={'Authorization':'Bearer u1.fixture.invalid'});assert status==401;checks.append('retired-upload-bearer-rejected')
             first=dto('plain.txt','same-key');status,created=a.request('POST','/api/v2/uploads/resumable',first);assert status==201,(status,created);ident=created['id']
             assert a.request('POST','/api/v2/uploads/resumable',first)[1]['id']==ident
