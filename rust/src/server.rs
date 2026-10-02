@@ -44,6 +44,14 @@ fn guest_file_password_header(headers:&HeaderMap)->Result<Option<&str>>{
 }
 
 fn api_error(error:anyhow::Error)->Response{
+    if let Some(io)=error.downcast_ref::<std::io::Error>() {
+        return match io.kind() {
+            std::io::ErrorKind::NotFound=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
+            std::io::ErrorKind::AlreadyExists=>auth::v2_error("destination-exists",StatusCode::CONFLICT),
+            std::io::ErrorKind::PermissionDenied=>auth::v2_error("forbidden",StatusCode::FORBIDDEN),
+            _=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
     if mutations::is_exists_error(&error){return auth::v2_error("destination-exists",StatusCode::CONFLICT)}
     let code=error.to_string();
     let (status,public)=match code.as_str(){
@@ -144,7 +152,7 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r205-quality","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r206-security","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
@@ -169,8 +177,9 @@ async fn admin_readiness(State(state):State<AppState>,headers:HeaderMap)->Respon
 }
 
 async fn guest_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap)->Response{if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}auth::bounded_auth(move||auth::guest_login(&state.config,peer,&headers)).await}
-async fn login(State(state):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Json<auth::LoginRequest>)->Response{
+async fn login(State(state):State<AppState>,connect:ConnectInfo<SocketAddr>,headers:HeaderMap,body:Result<Json<auth::LoginRequest>,axum::extract::rejection::JsonRejection>)->Response{
     if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
+    let body=match body{Ok(value)=>value,Err(_)=>return auth::v2_error("invalid-login-request",StatusCode::BAD_REQUEST)};
     auth::login(state.config,connect,headers,body).await
 }
 
@@ -236,7 +245,9 @@ async fn oidc_admin_unlink_handler(State(state):State<AppState>,headers:HeaderMa
 }
 
 async fn ldap_config_handler(State(state):State<AppState>)->Response{auth::v2_ok(ldap::public_config(&state.config))}
-async fn ldap_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,Json(body):Json<ldap::LoginRequest>)->Response{
+async fn ldap_login_handler(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,body:Result<Json<ldap::LoginRequest>,axum::extract::rejection::JsonRejection>)->Response{
+    if state.config.ldap.is_none(){return auth::v2_error("ldap-disabled",StatusCode::FORBIDDEN)}
+    let Json(body)=match body{Ok(value)=>value,Err(_)=>return auth::v2_error("invalid-login-request",StatusCode::BAD_REQUEST)};
     if lifecycle::require_writable(&state.config).is_err(){return auth::v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}ldap::login(Arc::clone(&state.config),peer,headers,body).await
 }
 async fn ldap_link_handler(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -399,7 +410,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r205-quality","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r206-security","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -837,6 +848,9 @@ async fn control_get(State(state):State<AppState>,headers:HeaderMap,Query(query)
 }
 async fn control_post(State(state):State<AppState>,ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,uri:Uri,Json(body):Json<Value>)->Response{
     let config=Arc::clone(&state.config);let remote=auth::remote_ip(peer,&headers,&config);let path=uri.path().to_owned();
+    if path=="/api/v2/signup" {
+        return auth::bounded_auth(move||Ok(control::post(&config,&headers,&path,&body,remote))).await;
+    }
     match tokio::task::spawn_blocking(move||control::post(&config,&headers,&path,&body,remote)).await{
         Ok(response)=>response,
         Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR),

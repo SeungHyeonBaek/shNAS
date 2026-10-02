@@ -75,3 +75,9 @@ jobs:
         run: |
           node scripts/r205_recovery_ui_test.js
           python3 scripts/r205_recovery_http.py --binary rust/target/debug/shnas --web web --output recovery-http.json
+      - name: Test read-only catalog filesystem preflight
+        run: python3 scripts/test_catalog_access_preflight.py
+      - name: Gate authentication privacy and durable multi-dimensional throttling
+        run: |
+          python3 scripts/r206_security_http.py --binary rust/target/debug/shnas --web web --output security-http.json
+          node scripts/r206_recovery_ui_test.js

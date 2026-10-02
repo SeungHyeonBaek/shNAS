@@ -1,0 +1,19 @@
+diff --git a/rust/src/recovery_evidence.rs b/rust/src/recovery_evidence.rs
+index e98637f..538c443 100644
+--- a/rust/src/recovery_evidence.rs
++++ b/rust/src/recovery_evidence.rs
+@@ -97,4 +97,14 @@ mod tests {
+     #[test]fn deleted_schedules_are_not_reported(){let(_d,c)=fixture();db::open(&c.db).unwrap().execute("UPDATE backup_schedules SET deleted=1",[]).unwrap();assert!(report_at(&c,1000).unwrap()["schedules"].as_array().unwrap().is_empty());}
+     #[test]fn error_remediation_never_echoes_diagnostics(){assert_eq!(safe_error("backup-auth-required: token=secret"),"reauthorize-backup-target");assert_eq!(safe_error("<script>secret</script>"),"review-backup-settings");}
+     #[test]fn report_does_not_mutate_catalog(){let(_d,c)=fixture();backup(&c,"b",900);let q=db::open(&c.db).unwrap();let version:i64=q.query_row("PRAGMA data_version",[],|r|r.get(0)).unwrap();for _ in 0..3{report_at(&c,1000).unwrap();}let after:i64=q.query_row("PRAGMA data_version",[],|r|r.get(0)).unwrap();assert_eq!(version,after);}
++    fn qa12_attempt(c:&Config,id:&str,state:&str,finished:i64,backup_finished:i64){
++        db::open(&c.db).unwrap().execute("INSERT INTO backup_restore_drills(id,schedule_id,repository_id,target,snapshot_id,scope,source_owner_id,backup_finished,state,created,started,finished,updated,files,logical_bytes,format_version,verify_ms,restore_ms,rto_ms) VALUES(?,'s','r','file:///synthetic','b','home','u',?,?,930,931,?,?,2,20,3,1,2,3)",params![id,backup_finished,state,finished,finished]).unwrap();
++    }
++    #[test]fn qa12_new_failed_test_withdraws_old_assurance(){let(_d,c)=fixture();backup(&c,"b",900);drill(&c,"b",900);qa12_attempt(&c,"later","failed",950,900);let v=report_at(&c,1000).unwrap();assert_eq!(v["summary"]["latest_tested"],0);assert_eq!(one(&v)["latest_backup_tested"],false);assert!(one(&v)["restore_test"].is_object(),"keep historical proof, not current assurance");}
++    #[test]fn qa12_different_backup_finished_does_not_poison_current_test(){let(_d,c)=fixture();backup(&c,"b",900);drill(&c,"b",900);qa12_attempt(&c,"different-run","failed",950,899);let v=report_at(&c,1000).unwrap();assert_eq!(v["status"],"evidence-current");assert_eq!(v["summary"]["drill_failed"],0);}
++    #[test]fn qa12_new_incomplete_success_does_not_reuse_old_proof(){let(_d,c)=fixture();backup(&c,"b",900);drill(&c,"b",900);qa12_attempt(&c,"incomplete","succeeded",950,900);db::open(&c.db).unwrap().execute("UPDATE backup_restore_drills SET restore_ms=NULL WHERE id='incomplete'",[]).unwrap();let v=report_at(&c,1000).unwrap();assert_eq!(one(&v)["latest_backup_tested"],false);}
++    #[test]fn qa12_stale_untested_backup_requests_new_backup_first(){let(_d,c)=fixture();backup(&c,"b",100);let v=report_at(&c,100000).unwrap();assert_eq!(one(&v)["next_action"],"run-backup");}
++    #[test]fn qa12_integrity_failure_is_not_remote_reauthorization(){assert_eq!(safe_error("backup-authentication-failed"),"inspect-backup-integrity");assert_eq!(safe_error("backup-content-hash-mismatch"),"inspect-backup-integrity");assert_eq!(safe_error("backup-auth-required"),"reauthorize-backup-target");}
++    #[test]fn qa12_noninteger_drill_metric_does_not_abort_all_reports(){let(_d,c)=fixture();backup(&c,"b",900);drill(&c,"b",900);db::open(&c.db).unwrap().execute("UPDATE backup_restore_drills SET rto_ms='invalid-metric'",[]).unwrap();let v=report_at(&c,1000).expect("invalid proof is excluded, not accepted and not a global outage");assert_eq!(one(&v)["latest_backup_tested"],false);}
++
+ }

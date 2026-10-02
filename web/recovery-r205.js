@@ -5,6 +5,7 @@ const copy={
  ko:{title:'복구 검증 현황',hint:'백업 성공과 실제 복원 검증은 다릅니다. 로컬 기록이며 원격 저장소의 현재 연결 상태를 보증하지 않습니다.',active:'활성 예약',tested:'최신 백업 복원 검증',missing:'보존된 백업 없음',unverified:'복원 미검증',empty:'백업 예약이 없습니다.',failed:'복구 검증 기록을 확인하지 못했습니다. 정상 상태로 판단할 수 없습니다.',observed:'확인 시각',backup:'최신 보존 백업',proof:'마지막으로 복원한 보존 백업',never:'검증 기록 없음',snapshotAge:'백업 데이터 경과',testTime:'복원 검증 시각',rto:'측정 복원 시간',paused:'일시 중지',current:'검증 기록 최신',attention:'점검 필요',incomplete:'일부 보고서: 추가 예약은 평가되지 않았습니다.',noSnapshot:'보존 백업 없음',next:'다음 조치',hours:'시간',ms:'ms',readOnly:'읽기 전용 기록'}
 };
 const actions={
+ 'inspect-backup-integrity':['Check authenticated decryption and content integrity before trusting this backup. Do not treat this as an account reauthorization error.','이 백업을 신뢰하기 전에 인증된 복호화와 파일 무결성을 점검하세요. 원격 계정 재인증 오류와 구분해야 합니다.'],
  'reauthorize-backup-target':['Reauthorize the remote backup account, then run a backup and an isolated restore test.','원격 백업 계정을 다시 인증한 뒤 백업과 격리 복원 검증을 실행하세요.'],
  'check-backup-target':['Check target access and credentials; then verify a new backup by restoring it.','대상 접근 권한과 인증을 점검한 뒤 새 백업을 실제 복원하여 확인하세요.'],
  'check-backup-capacity':['Check free space at the backup destination.','백업 대상의 남은 용량을 점검하세요.'],

@@ -26,3 +26,9 @@ web/**/*.br
 /.release-target/
 
 
+
+# Local credential remnants and generated release packages are not source.
+.env.*
+!.env.example
+/$LOG
+/dist/

@@ -35,7 +35,6 @@ static USERNAME:Lazy<Regex>=Lazy::new(||Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.-]{
 static EMAIL:Lazy<Regex>=Lazy::new(||Regex::new(r"^[^@\s]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$").unwrap());
 static TIMEZONE:Lazy<Regex>=Lazy::new(||Regex::new(r"^[A-Za-z][A-Za-z0-9+_-]*(?:/[A-Za-z0-9+_.-]+){0,2}$").unwrap());
 static DEST_ENV:Lazy<Regex>=Lazy::new(||Regex::new(r"^[A-Z_][A-Z0-9_]{0,127}$").unwrap());
-static SIGNUP_ATTEMPTS:Lazy<Mutex<HashMap<IpAddr,Vec<i64>>>>=Lazy::new(||Mutex::new(HashMap::new()));
 // Reset requests and redemptions are both unauthenticated, so they get their own
 // budget rather than sharing the signup one: exhausting signups must not close the
 // recovery path, and hammering recovery must not close signups.
@@ -75,7 +74,7 @@ fn password_policy(config:&Config)->Value{
 }
 fn check_password(config:&Config,password:&str,username:&str)->Result<()> {
     let policy=password_policy(config);let min=policy["min_length"].as_u64().unwrap_or(8) as usize;let max=std::env::var("NAS_PASSWORD_MAX_LENGTH").ok().and_then(|v|v.parse().ok()).unwrap_or(256usize);let classes_needed=policy["classes"].as_u64().unwrap_or(2) as usize;
-    if password.len()<min||password.len()>max{bail!("password-too-short")};let lower=password.to_lowercase();if COMMON_PASSWORDS.contains(&lower.as_str()){bail!("password-too-common")};if !username.is_empty()&&(lower==username.to_lowercase()||lower.contains(&username.to_lowercase())){bail!("password-contains-username")};
+    if password.chars().count()<min||password.len()>max{bail!("password-too-short")};let lower=password.to_lowercase();if COMMON_PASSWORDS.contains(&lower.as_str()){bail!("password-too-common")};if !username.is_empty()&&(lower==username.to_lowercase()||lower.contains(&username.to_lowercase())){bail!("password-contains-username")};
     let classes=[password.chars().any(|c|c.is_lowercase()),password.chars().any(|c|c.is_uppercase()),password.chars().any(|c|c.is_ascii_digit()),password.chars().any(|c|!c.is_alphanumeric())].into_iter().filter(|v|*v).count();if classes<classes_needed||password.chars().collect::<BTreeSet<_>>().len()<4{bail!("password-too-simple")};Ok(())
 }
 fn profile_field(value:&Value,key:&str,limit:usize)->Result<String>{let text=value.get(key).and_then(Value::as_str).unwrap_or("").trim().to_owned();if text.chars().any(|c|(c as u32)<0x20||(c as u32)==0x7f){bail!("invalid-profile")};if text.len()>limit{bail!("profile-too-long")};Ok(text)}
@@ -1463,8 +1462,30 @@ fn create_folder(config:&Config,user:&auth::SessionUser,name:&str,pool:Option<&s
 fn set_folder_grant(config:&Config,user:&auth::SessionUser,body:&Value)->Result<Value>{let folder=body["folder_id"].as_str().unwrap_or("");let kind=body["subject_kind"].as_str().unwrap_or("");let subject=body["subject_id"].as_str().unwrap_or("");let access=body["access"].as_str().unwrap_or("");if !matches!(kind,"user"|"group")||!matches!(access,"read"|"write"|"manage"|"none"){bail!("invalid-grant")};require_folder_manage(config,user,folder)?;let conn=db::open(&config.db)?;if conn.query_row("SELECT count(*) FROM team_folders WHERE id=?",params![folder],|r|r.get::<_,i64>(0))?==0{bail!("folder-or-subject-not-found")};let exists=if kind=="user"{conn.query_row("SELECT count(*) FROM users WHERE id=?",params![subject],|r|r.get::<_,i64>(0))?}else{conn.query_row("SELECT count(*) FROM groups WHERE id=?",params![subject],|r|r.get::<_,i64>(0))?};if exists==0{bail!("folder-or-subject-not-found")};if access=="none"{conn.execute("DELETE FROM folder_grants WHERE folder_id=? AND subject_kind=? AND subject_id=?",params![folder,kind,subject])?}else{conn.execute("INSERT INTO folder_grants(folder_id,subject_kind,subject_id,access,granted) VALUES(?,?,?,?,?) ON CONFLICT(folder_id,subject_kind,subject_id) DO UPDATE SET access=excluded.access,granted=excluded.granted",params![folder,kind,subject,access,auth::now()])?};audit_tx(&conn,Some(&user.id),"folder.grant",folder,json!({"folder_id":folder,"subject_kind":kind,"subject_id":subject,"access":access}))?;Ok(json!({"v":1,"folder_id":folder,"access":access}))}
 fn set_folder_quota(config:&Config,user:&auth::SessionUser,body:&Value)->Result<Value>{let folder=body["folder_id"].as_str().unwrap_or("");let quota=body["quota_bytes"].as_i64().context("invalid-folder-quota")?;if quota<0||quota>(1i64<<50){bail!("invalid-folder-quota")};if user.role!="admin"{require_folder_manage(config,user,folder)?};let conn=db::open(&config.db)?;if conn.execute("UPDATE team_folders SET quota_bytes=? WHERE id=?",params![quota,folder])?==0{bail!("folder-not-found")};audit_tx(&conn,Some(&user.id),"folder.quota",folder,json!({"quota_bytes":quota}))?;Ok(json!({"v":1,"folder_id":folder,"quota_bytes":quota,"usage_bytes":team_usage(config,folder)?}))}
 
-fn signup_limited(remote:IpAddr,consume:bool)->bool{let now=auth::now();let limit=std::env::var("NAS_SIGNUP_RATE_LIMIT").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(10);let window=std::env::var("NAS_SIGNUP_RATE_WINDOW").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(3600);let mut map=SIGNUP_ATTEMPTS.lock().unwrap();map.retain(|_,v|{v.retain(|t|*t>now-window);!v.is_empty()});let list=map.entry(remote).or_default();if list.len()>=limit{return true};if consume{list.push(now)}false}
-fn request_signup(config:&Config,username:&str,password:&str)->Result<String>{if !USERNAME.is_match(username){bail!("invalid-username")};check_password(config,password,username)?;let id=security::random_token(24);let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let max=std::env::var("NAS_SIGNUP_MAX_PENDING").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(50);if tx.query_row("SELECT count(*) FROM signup_requests WHERE state='pending'",[],|r|r.get::<_,i64>(0))?>=max{bail!("signup-queue-full")};if tx.query_row("SELECT count(*) FROM users WHERE username=?",params![username],|r|r.get::<_,i64>(0))?>0{bail!("username-exists")};if tx.execute("INSERT INTO signup_requests(id,username,password_verifier,state,requested) VALUES(?,?,?,'pending',?)",params![id,username,security::password_hash(password),auth::now()]).is_err(){bail!("signup-already-requested")};audit_tx(&tx,None,"signup.requested",username,json!({"signup_id":id}))?;tx.commit()?;Ok(id)}
+fn signup_limited(config:&Config,remote:IpAddr)->Result<bool>{
+    let limit=std::env::var("NAS_SIGNUP_RATE_LIMIT").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(10).clamp(1,1000);
+    let window=std::env::var("NAS_SIGNUP_RATE_WINDOW").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(3600).clamp(1,86400);
+    Ok(!auth::security_budget(config,"signup-peer",&remote.to_string(),limit,window)?)
+}
+fn request_signup(config:&Config,username:&str,password:&str)->Result<String>{
+    if !USERNAME.is_match(username){bail!("invalid-username")}
+    check_password(config,password,username)?;
+    // Existing names and pending requests pay the same KDF cost and receive a
+    // fresh opaque receipt. Never replace an existing request's verifier.
+    let verifier=security::password_hash(password);
+    let id=security::random_token(24);
+    let mut conn=db::open(&config.db)?;
+    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let max=std::env::var("NAS_SIGNUP_MAX_PENDING").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(50).clamp(1,10000);
+    if tx.query_row("SELECT count(*) FROM signup_requests WHERE state='pending'",[],|r|r.get::<_,i64>(0))?>=max{bail!("signup-queue-full")}
+    let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE username=?1 COLLATE NOCASE) OR EXISTS(SELECT 1 FROM signup_requests WHERE username=?1 COLLATE NOCASE)",params![username],|r|r.get(0))?;
+    if !exists {
+        tx.execute("INSERT INTO signup_requests(id,username,password_verifier,state,requested) VALUES(?,?,?,'pending',?)",params![id,username,verifier,auth::now()])?;
+        audit_tx(&tx,None,"signup.requested",username,json!({"signup_id":id}))?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
 
 // Password recovery, gated on an administrator decision.
 //
@@ -1594,7 +1615,7 @@ fn post_requires_file_access(path:&str)->bool{
 
 pub fn post(config:&Config,headers:&HeaderMap,path:&str,body:&Value,remote:IpAddr)->Response{
     if lifecycle::require_writable(config).is_err(){return err("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
-    if path=="/api/v2/signup"{if body.get("v").and_then(Value::as_i64)!=Some(1)||body.get("username").and_then(Value::as_str).is_none()||body.get("password").and_then(Value::as_str).is_none(){return err("invalid-signup-dto",StatusCode::BAD_REQUEST)};if signup_limited(remote,false){return err("too-many-requests",StatusCode::TOO_MANY_REQUESTS)};if signup_limited(remote,true){return err("too-many-requests",StatusCode::TOO_MANY_REQUESTS)};return match request_signup(config,body["username"].as_str().unwrap(),body["password"].as_str().unwrap()){Ok(id)=>auth::v2_json(StatusCode::CREATED,json!({"v":1,"id":id,"state":"pending"})),Err(e)=>result_error(e)}}
+    if path=="/api/v2/signup"{if body.get("v").and_then(Value::as_i64)!=Some(1)||body.get("username").and_then(Value::as_str).is_none()||body.get("password").and_then(Value::as_str).is_none(){return err("invalid-signup-dto",StatusCode::BAD_REQUEST)};match signup_limited(config,remote){Ok(false)=>{},Ok(true)=>{let mut response=err("too-many-requests",StatusCode::TOO_MANY_REQUESTS);response.headers_mut().insert("retry-after",HeaderValue::from_static("3600"));return response},Err(_)=>return err("signup-unavailable",StatusCode::SERVICE_UNAVAILABLE)};return match request_signup(config,body["username"].as_str().unwrap(),body["password"].as_str().unwrap()){Ok(id)=>auth::v2_json(StatusCode::CREATED,json!({"v":1,"id":id,"state":"pending"})),Err(e)=>result_error(e)}}
     if path=="/api/v2/password-reset/requests"{
         // Locked-out users cannot authenticate, which is the whole point, so this and
         // the redemption below sit ahead of the session gate.
@@ -1717,4 +1738,25 @@ pub fn delete(config:&Config,headers:&HeaderMap,path:&str,query:&HashMap<String,
 pub fn patch_metadata(config:&Config,headers:&HeaderMap,raw_path:&str,body:&Value)->Response{
     if lifecycle::require_writable(config).is_err(){return err("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE)}
     let user=match auth::authenticate(config,headers,true,true,"/api/v2/files/metadata"){Ok(v)=>v,Err(r)=>return r};let result=(||->Result<Response>{let scope=body.get("scope").and_then(Value::as_str).unwrap_or("home");let root=auth::scope_root(config,&user,scope)?;let path=percent_encoding::percent_decode_str(raw_path).decode_utf8()?.trim_start_matches('/').to_owned();let target=paths::safe_path(&root,&path)?;if target.is_symlink()||!target.is_file(){bail!("file-not-found")};let tags=body.get("tags").and_then(Value::as_array).cloned().unwrap_or_default();if tags.len()>20||tags.iter().any(|v|v.as_str().is_none_or(|s|s.len()>64)){bail!("invalid-tags")};let tag_strings=tags.iter().filter_map(Value::as_str).collect::<Vec<_>>();let favorite=body.get("favorite").and_then(Value::as_bool).unwrap_or(false);let relative=files::rel(&target,&root)?;let conn=db::open(&config.db)?;conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET tags=excluded.tags,favorite=excluded.favorite,accessed=excluded.accessed",params![user.id,scope,relative,serde_json::to_string(&tag_strings)?,favorite as i64,auth::now()])?;audit_tx(&conn,Some(&user.id),"file.metadata",&relative,json!({}))?;Ok(auth::v2_ok(json!({"path":relative,"tags":tag_strings,"favorite":favorite})))})();match result{Ok(r)=>r,Err(e)=>result_error(e)}
+}
+
+#[cfg(test)]
+mod signup_privacy_tests {
+    use super::*;
+    #[test]
+    fn signup_receipts_hide_existing_and_pending_names_without_overwriting(){
+        let tmp=tempfile::tempdir().unwrap();let config=Config::test(tmp.path());db::initialize(&config).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES('privacy-user','existing','user','original-verifier',0,'active',0,0,1)",[]).unwrap();
+        let password="Long-Blue-River!875";
+        let a=request_signup(&config,"EXISTING",password).unwrap();
+        let b=request_signup(&config,"newperson",password).unwrap();
+        let c=request_signup(&config,"NEWPERSON","Different-Strong!903").unwrap();
+        assert_eq!(a.len(),32);assert_eq!(b.len(),32);assert_eq!(c.len(),32);
+        assert_ne!(a,b);assert_ne!(b,c);
+        let count:i64=conn.query_row("SELECT count(*) FROM signup_requests",[],|r|r.get(0)).unwrap();assert_eq!(count,1);
+        let verifier:String=conn.query_row("SELECT password_verifier FROM signup_requests WHERE username='newperson'",[],|r|r.get(0)).unwrap();
+        assert!(security::verify_password(password,&verifier));assert!(!security::verify_password("Different-Strong!903",&verifier));
+        let original:String=conn.query_row("SELECT password_verifier FROM users WHERE id='privacy-user'",[],|r|r.get(0)).unwrap();assert_eq!(original,"original-verifier");
+    }
 }
