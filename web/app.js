@@ -4060,6 +4060,19 @@ function archiveMemberUrl(container,memberPath,download=false){
 }
 // A full-bleed viewer with prev/next and a details tab, the way a drive behaves.
 let viewerPath='',viewerTab='preview';
+let viewerImage=null,viewerImagePath='';
+function releaseViewerImage(){
+ if(viewerImage)viewerImage.destroy();
+ viewerImage=null;viewerImagePath='';
+}
+function mountViewerImage(host,image){
+ if(!window.ShnasImageViewer)return;
+ if(viewerImage?.image===image&&viewerImage.viewport.isConnected){viewerImage.refresh();return}
+ releaseViewerImage();
+ viewerImage=window.ShnasImageViewer.create(host,image,{onChange:showViewerChrome,onTap:toggleViewerChrome});
+ viewerImagePath=viewerPath;
+}
+
 function viewerNeighbours(){
  // Secure files are decrypted into a short-lived blob URL for the current viewer.
  // Keep them out of the normal neighbour prefetch path, which only knows how to
@@ -4280,6 +4293,7 @@ function renderVaultMedia(x,host){
  }
  if(kind==='image'){
   releaseViewerPlayer();
+  if(viewerImage?.image.getAttribute('src')===url&&viewerImage.viewport.isConnected){mountViewerImage(host,viewerImage.image);return}
   const media=new Image();
   media.alt=x.name;
   media.className='viewer-image';
@@ -4291,6 +4305,7 @@ function renderVaultMedia(x,host){
   media.src=url;
   host.style.backgroundImage='';
   host.replaceChildren(media);
+  mountViewerImage(host,media);
   if(media.complete&&media.naturalWidth)ready();
   return;
  }
@@ -4337,6 +4352,7 @@ function renderViewer(){
  if(viewerTab==='comments'&&!commentsAvailable)viewerTab='details';
  $('#viewerTitle').textContent=x.name;
  const host=$('#viewerBody');
+ if(viewerImage&&(viewerTab!=='preview'||viewerImagePath!==x.path))releaseViewerImage();
  $('#viewer').classList.toggle('viewer-details',viewerTab==='details'||viewerTab==='comments');
  host.className='viewer-body'+(viewerTab==='details'?' viewer-body-details':viewerTab==='comments'?' viewer-body-comments':'');
  host.classList.remove('viewer-media-stage','viewer-media-loading','viewer-media-error','viewer-pptx-stage','viewer-player-stage');
@@ -4385,7 +4401,7 @@ function renderViewer(){
    },{once:true});
   }
   host.style.backgroundImage='';
-  if(host.firstElementChild!==image)host.replaceChildren(image);
+  if(viewerImage?.image!==image||!viewerImage.viewport.isConnected)host.replaceChildren(image);
  }else if(viewerTab!=='details'&&pdfViewable(x)){
   releaseHwpPreview();
   host.style.backgroundImage='';
@@ -4409,7 +4425,8 @@ function renderViewer(){
   releasePdf();
   releaseHwpPreview();
   host.style.backgroundImage='';
-  loadConvertedImage(x,host);
+  if(viewerImage&&viewerImagePath===x.path&&viewerImage.viewport.isConnected)mountViewerImage(host,viewerImage.image);
+  else loadConvertedImage(x,host);
  }else if(viewerTab!=='details'&&archiveListable(x)){
   releasePdf();
   releaseHwpPreview();
@@ -4433,6 +4450,7 @@ function renderViewer(){
   host.style.backgroundImage='';
   host.innerHTML=viewerTab==='details'?viewerDetails(x):viewerMedia(x);
  }
+ if(viewerTab==='preview'){const image=host.querySelector('img.viewer-image');if(image)mountViewerImage(host,image)}
  $('#viewerCount').textContent=rows.length>1&&index>=0?t('viewer.position',index+1,rows.length):'';
  for(const button of $$('.viewer-tab')){button.setAttribute('aria-selected',String(button.dataset.viewerTab===viewerTab));if(button.dataset.viewerTab==='comments')button.classList.toggle('hidden',!commentsAvailable)}
  // The media cap is the viewport minus the header and its padding.
@@ -4509,7 +4527,7 @@ async function loadConvertedImage(x,host){
   // Ask for the derivative first so a refusal renders as a sentence, and the
   // second request for the same URL is a cache hit.
   await request(documentUrl(x),{method:'GET'});
-  if(token!==convertedToken||generation!==sessionGeneration)return;
+  if(token!==convertedToken||generation!==sessionGeneration||viewerPath!==x.path||viewerTab!=='preview'||$('#viewer').classList.contains('hidden'))return;
   const image=new Image();
   image.className='viewer-image';
   image.alt=x.name;
@@ -4531,6 +4549,8 @@ async function loadConvertedImage(x,host){
   },{once:true});
   image.classList.add('viewer-loading');
   host.replaceChildren(image);
+  mountViewerImage(host,image);
+  if(image.complete&&image.naturalWidth){image.classList.remove('viewer-loading');host.classList.remove('viewer-media-loading')}
  }catch(error){
   if(token!==convertedToken)return;
   host.innerHTML=`<p class="viewer-text-status error">${esc(previewError(error))}</p>`;
@@ -4965,6 +4985,7 @@ function toggleViewerChrome(){
  }else showViewerChrome();
 }
 function closeViewer(){
+ releaseViewerImage();
  vaultViewerOpenSequence++;viewerCommentsToken++;
  // Resume deferred thumbnail jobs after the synchronous close/lock has settled.
  Promise.resolve().then(()=>{if(vaultKey&&!vaultPlaybackBusy()){vaultThumbnailSession?.pump();startVaultUploadThumbnailDrain()}});
@@ -5130,9 +5151,12 @@ $('#viewerDownload').onclick=()=>{
   showViewerChrome();
  },{passive:true});
  document.addEventListener('keydown',event=>{
-  if($('#viewer').classList.contains('hidden'))return;
+  if($('#viewer').classList.contains('hidden')||event.defaultPrevented||$('#modal')?.open)return;
   if(event.key==='Tab'){trapFocus(viewer,event);return}
   const target=event.target;if(target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target instanceof HTMLSelectElement||target?.isContentEditable){if(event.key!=='Escape')return}
+  if(event.ctrlKey||event.metaKey||event.altKey)return;
+  if(event.key===' '&&target?.closest?.('button,[role=button]'))return;
+  if(viewerImage?.handleKey(event))return;
   if(event.key==='Escape'){
    if(document.fullscreenElement&&document.exitFullscreen){event.preventDefault();document.exitFullscreen().catch(()=>{});return}
    if(document.webkitFullscreenElement&&document.webkitExitFullscreen){event.preventDefault();document.webkitExitFullscreen();return}
@@ -5144,7 +5168,9 @@ $('#viewerDownload').onclick=()=>{
   // With a player on stage the file-stepping shortcut moves to the bracket keys, so
   // scrubbing and browsing never compete for the same arrow.
   else if(event.key==='['||event.key==='PageUp'&&viewerPlayer){event.preventDefault();stepViewer(-1)}
-  else if(event.key===']'){event.preventDefault();stepViewer(1)}
+  else if(event.key===']'||event.key==='PageDown'&&viewerPlayer){event.preventDefault();stepViewer(1)}
+  else if(event.key==='>'&&viewerPlayer){event.preventDefault();viewerPlayer.cycleRate(1)}
+  else if(event.key==='<'&&viewerPlayer){event.preventDefault();viewerPlayer.cycleRate(-1)}
   else if(event.key.toLowerCase()==='k'&&viewerPlayer){event.preventDefault();viewerPlayer.toggle();viewerPlayer.showChrome()}
   else if(event.key.toLowerCase()==='m'&&viewerPlayer){event.preventDefault();viewerPlayer.media.muted=!viewerPlayer.media.muted;viewerPlayer.showChrome()}
   else if(event.key==='j'&&viewerPlayer){event.preventDefault();viewerPlayer.nudge(-10)}
