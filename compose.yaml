@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:all-features-20261003-r207-upload-security
+    image: shnas-rust:all-features-20261009-r208-media-viewer
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"

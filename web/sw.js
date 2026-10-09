@@ -1,10 +1,11 @@
-const VERSION='shnas-shell-v206-security-20261002';
-const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20260920-qa15-vault';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
+const VERSION='shnas-shell-v208-media-viewer-20261009';
+const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261009-r208-media-viewer';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/persona4-theme.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app.js?v='+APP_VERSION,'/assets/shnas-player.js?v='+APP_VERSION,'/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
 SHELL.push('/assets/operations-r203.js?v=20260918-r205-qa11','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260918-r205-qa11');
 SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-compact','/assets/shnas-mobile-r195.js?v=20260903-r195-mobile-upload-fab-compact');
 SHELL.push('/assets/behavior-r205.js?v=20260919-qa14-style-preserved');
+SHELL.push('/assets/shnas-image-viewer.js?v='+APP_VERSION,'/assets/shnas-image-viewer.css?v='+APP_VERSION);
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('shnas-shell-')&&key!==VERSION).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

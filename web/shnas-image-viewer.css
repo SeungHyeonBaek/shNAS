@@ -1,0 +1,30 @@
+/* r208: scoped transforms; never disable page zoom outside the image stage. */
+.viewer-body.viewer-image-stage{position:relative;overflow:hidden!important;padding:0!important;background:#0b0c09}
+.siv-viewport{position:absolute;inset:0 0 calc(78px + max(env(safe-area-inset-bottom,0px),var(--shnas-android-nav-bottom,0px)));overflow:hidden;touch-action:none;overscroll-behavior:contain;outline:none;user-select:none;-webkit-user-select:none}
+.viewer-image-stage .siv-viewport>img.viewer-image{position:absolute;left:0;top:0;max-width:none!important;max-height:none!important;min-width:0;min-height:0;object-fit:fill;transform-origin:0 0;transition:opacity .12s;pointer-events:none}
+.siv-viewport:focus-visible{outline:2px solid var(--lime,#c8f24a);outline-offset:-3px}
+.siv-viewport.siv-zoomed{cursor:grab}.siv-viewport.siv-zoomed.siv-dragging{cursor:grabbing}
+.siv-tools{position:absolute;z-index:6;inset:auto 0 0;display:grid;justify-items:center;gap:3px;padding:6px 8px calc(8px + max(env(safe-area-inset-bottom,0px),var(--shnas-android-nav-bottom,0px)));color:#f4f4ec;background:#0b0c09;border-top:1px solid #ffffff26}
+.siv-row{display:flex;align-items:center;gap:4px}.siv-btn{display:grid;place-items:center;min-width:44px;min-height:44px;padding:4px 8px;border:1px solid #ffffff40;border-radius:2px;background:#151710;color:inherit;font:inherit;font-size:16px;cursor:pointer}
+.siv-btn[data-image-action="in"],.siv-btn[data-image-action="out"]{font-size:24px}
+/* Existing mobile theme rules must not shrink the new controls. */
+.viewer-image-stage .siv-btn{min-width:44px!important;min-height:44px!important;height:44px!important;width:auto!important;flex:0 0 auto;white-space:nowrap}
+.siv-btn:hover:not(:disabled),.siv-btn[aria-pressed="true"]{color:var(--lime,#c8f24a);border-color:var(--lime,#c8f24a)}
+.siv-btn:focus-visible{outline:2px solid var(--lime,#c8f24a);outline-offset:2px}.siv-btn:disabled{opacity:.4;cursor:default}
+.siv-percent{min-width:62px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}.siv-help{font-size:11px;line-height:1.4;color:#c5c8bd;text-align:center}
+/* Invisible edge catchers must not swallow wheel/pinch/pan gestures. */
+.viewer-image-active .viewer-edge{display:none!important}
+.viewer-image-active.viewer-chrome-on .viewer-prev:not(:disabled),.viewer-image-active.viewer-chrome-on .viewer-next:not(:disabled){opacity:1;pointer-events:auto}
+.viewer-image-zoomed .viewer-prev,.viewer-image-zoomed .viewer-next{opacity:0!important;pointer-events:none!important;visibility:hidden}
+select.sp-rate{appearance:auto;min-width:64px;padding:0 4px;font:inherit;font-size:12px;cursor:pointer;color:inherit;background:#151710}
+select.sp-rate option{color:#f4f4ec;background:#151710}
+/* Do not let a nowrap header enlarge the mobile grid's intrinsic column. */
+.viewer.viewer-image-active,.viewer.viewer-player-active{grid-template-columns:minmax(0,1fr)}
+.viewer-image-active .viewer-shell,.viewer-player-active .viewer-shell{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+@media(max-width:520px){
+ .viewer-image-active .viewer-head,.viewer-player-active .viewer-head{min-width:0;max-width:100%;flex-wrap:wrap}
+ .viewer-image-active .viewer-title,.viewer-player-active .viewer-title{order:0;flex:1 1 calc(100% - 180px)}
+ .viewer-image-active .viewer-controls,.viewer-player-active .viewer-controls{order:1;margin-left:auto}
+ .viewer-image-active .viewer-tabs,.viewer-player-active .viewer-tabs{order:2;flex-basis:100%;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){.siv-viewport>img.viewer-image{transition:none}}

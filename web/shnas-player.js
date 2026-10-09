@@ -21,7 +21,7 @@ const ICONS={
  rotation:[{d:'M7.2 5.6A8.1 8.1 0 0 1 19 9.3M16.6 5.7L19 9.3l-4.2.8M16.8 18.4A8.1 8.1 0 0 1 5 14.7M7.4 18.3L5 14.7l4.2-.8',s:1}],
  rotationLock:[{d:'M7.2 5.6A8.1 8.1 0 0 1 19 9.3M16.6 5.7L19 9.3l-4.2.8M7.5 14.1h7v5.3h-7zM9 14.1v-1a2 2 0 0 1 4 0v1',s:1}]
 };
-const RATES=[0.5,0.75,1,1.25,1.5,2];
+const RATES=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
 const IDLE_MS=2600;
 const SKIP_SECONDS=10;
 function coarsePointer(){try{return matchMedia('(hover:none)').matches}catch{return false}}
@@ -117,8 +117,10 @@ function create(host,options={}){
  const timeTotal=document.createElement('span');timeTotal.className='sp-time-total';timeTotal.textContent='0:00';
  time.append(timeNow,timeSep,timeTotal);
  const spacer=document.createElement('span');spacer.className='sp-spacer';
- const rate=document.createElement('button');
- rate.type='button';rate.className='sp-btn sp-rate';rate.textContent='1x';
+ const rate=document.createElement('select');
+ rate.className='sp-btn sp-rate';
+ for(const value of RATES){const item=document.createElement('option');item.value=String(value);item.textContent=value+'×';rate.append(item)}
+ rate.value='1';
  rate.setAttribute('aria-label',say('speed'));rate.title=say('speed');
  const pip=iconButton('sp-pip','pip',say('pip'));
  const full=iconButton('sp-full','full',say('fullscreen'));
@@ -140,7 +142,7 @@ function create(host,options={}){
  if(kind==='video'&&touchMode)stage.append(controlsUnlock);
  root.append(stage,chrome);
 
- let idleTimer=0,scrubbing=false,pointerInChrome=false,destroyed=false,hintTimer=0,lastTap=0,lastTapSide='',controlsLocked=false,orientationLocked=false,wakeSentinel=null,wakeRequest=null,wakeEpoch=0;
+ let stageClickTimer=0,idleTimer=0,scrubbing=false,pointerInChrome=false,destroyed=false,hintTimer=0,lastTap=0,lastTapSide='',controlsLocked=false,orientationLocked=false,wakeSentinel=null,wakeRequest=null,wakeEpoch=0;
  const idleAllowed=()=>kind==='video'&&!media.paused&&!media.ended&&!scrubbing&&!pointerInChrome;
  function announceChrome(visible){try{options.onChromeChange?.(visible)}catch{}}
  function showChrome(){
@@ -311,7 +313,7 @@ function create(host,options={}){
   const index=RATES.indexOf(media.playbackRate);
   const next=RATES[((index<0?RATES.indexOf(1):index)+step+RATES.length)%RATES.length];
   media.playbackRate=next;
-  rate.textContent=(Number.isInteger(next)?next:next.toString())+'x';
+  rate.value=String(next);
   showChrome();
  }
  function fullscreenTarget(){return options.fullscreenTarget?.()||root}
@@ -386,7 +388,7 @@ function create(host,options={}){
  forward.onclick=()=>nudge(SKIP_SECONDS);
  mute.onclick=()=>{media.muted=!media.muted;if(!media.muted&&media.volume<=0)media.volume=0.5;showChrome()};
  volume.oninput=()=>{media.volume=Number(volume.value);media.muted=media.volume<=0;showChrome()};
- rate.onclick=()=>cycleRate(1);
+ rate.onchange=()=>{media.playbackRate=Number(rate.value);showChrome()};
  controlsLock.onclick=()=>setControlsLocked(true);
  controlsUnlock.onclick=event=>{event.stopPropagation();setControlsLocked(false)};
  rotation.onclick=()=>{void toggleOrientation()};
@@ -446,7 +448,7 @@ function create(host,options={}){
   const box=stage.getBoundingClientRect();
   if(box.width<=0)return;
   const offset=(event.clientX-box.left)/box.width;
-  const touchLike=coarsePointer();
+  const touchLike=event.sourceCapabilities?event.sourceCapabilities.firesTouchEvents:(event.pointerType?event.pointerType==='touch':coarsePointer());
   const side=offset<0.3?'left':offset>0.7?'right':'center';
   const now=Date.now();
   if(touchLike&&side!=='center'&&now-lastTap<380&&lastTapSide===side){
@@ -455,13 +457,19 @@ function create(host,options={}){
    return;
   }
   lastTap=now;lastTapSide=side;
-  if(!touchLike){toggle();showChrome();return}
+  if(!touchLike){
+   clearTimeout(stageClickTimer);stageClickTimer=0;
+   if(event.detail>1)return;
+   stageClickTimer=setTimeout(()=>{stageClickTimer=0;if(!destroyed){toggle();showChrome()}},300);
+   return;
+  }
   const hidden=root.classList.contains('sp-idle');
   if(hidden)showChrome();else hideChromeNow();
   try{options.onCenterTap?.(hidden)}catch{}
  });
  stage.addEventListener('dblclick',event=>{
-  if(kind!=='video'||coarsePointer()||controlsLocked)return;
+  if(kind!=='video'||event.sourceCapabilities?.firesTouchEvents||controlsLocked||event.target.closest('button,input,select'))return;
+  clearTimeout(stageClickTimer);stageClickTimer=0;
   event.preventDefault();
   toggleFullscreen();
  });
@@ -484,7 +492,7 @@ function create(host,options={}){
  media.addEventListener('pause',()=>{syncPlayIcons();releaseWakeLock()});
  media.addEventListener('ended',()=>{syncPlayIcons();showChrome();releaseWakeLock()});
  media.addEventListener('volumechange',syncVolumeIcons);
- media.addEventListener('ratechange',()=>{rate.textContent=media.playbackRate+'x'});
+ media.addEventListener('ratechange',()=>{rate.value=String(media.playbackRate)});
  media.addEventListener('error',()=>{root.classList.remove('sp-loading');root.classList.add('sp-failed')});
  media.addEventListener('enterpictureinpicture',()=>root.classList.add('sp-pip-on'));
  media.addEventListener('leavepictureinpicture',()=>root.classList.remove('sp-pip-on'));
@@ -500,7 +508,7 @@ function create(host,options={}){
   root,media,
   showChrome,hideChrome:hideChromeNow,
   syncFullscreen:syncFullscreenIcon,
-  toggle,nudge,toggleFullscreen,setControlsLocked,toggleOrientation,
+  toggle,nudge,cycleRate,toggleFullscreen,setControlsLocked,toggleOrientation,
   setSource(src){if(src){releasePreview();media.src=src}},
   status(headline,note,done,total){
    status.classList.remove('hidden');
@@ -514,6 +522,7 @@ function create(host,options={}){
   fail(message){root.classList.remove('sp-loading');root.classList.add('sp-failed');this.status(message,'',0,0);statusBar.classList.add('hidden')},
   destroy(){
    destroyed=true;
+   if(stageClickTimer)clearTimeout(stageClickTimer);
    if(idleTimer)clearTimeout(idleTimer);
    if(hintTimer)clearTimeout(hintTimer);
    releaseWakeLock();releaseOrientation();
