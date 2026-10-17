@@ -1,0 +1,951 @@
+{
+  "model": "local exact bulk main catalog/terms INSERT subset, not shNAS or Oracle benchmark",
+  "sqlite_version": "3.53.1",
+  "python_version": "3.12.14",
+  "architecture": "x86_64",
+  "kernel": "6.18.55",
+  "case_order_main_cache_kib": [
+    2048,
+    16384,
+    16384,
+    2048
+  ],
+  "corpus": "12000 deterministic shuffled flat metadata rows, zero-byte sizes, five ASCII tokens per row; no real source files",
+  "source_row_order": "identical deterministic shuffled TEMP table insertion order; the production SQL chooses its own main SELECT plan/order",
+  "measured_sql": "BEGIN IMMEDIATE; exact production bulk file_catalog INSERT SELECT; exact production catalog_terms INSERT SELECT; COMMIT",
+  "limitations": [
+    "Four separate fresh processes, fixed ABBA order; compilation may run concurrently, so elapsed times are descriptive and not comparative performance evidence.",
+    "Python SQLite 3.53.1 x86_64 differs from candidate bundled SQLite 3.53.2 ARM and the Rust debug application.",
+    "Only directly needed tables, all their current indexes, file_catalog column migrations and all three catalog-to-dirty triggers are extracted. Unrelated tables and schema migration/bootstrap work are omitted.",
+    "All target rows are initially new; sync_objects is empty. No prior 100K rows, rename/tombstone workload, filesystem walk, root/sequence/lease checks, fulltext scheduling, directory aggregation, quota or sync projection is modeled.",
+    "The actual SQL still calls SQLite randomblob for new file IDs. Metadata and order are identical, but ID values and B-tree page layout vary across cases.",
+    "TEMP input preparation and the empty-main WAL checkpoint occur before measurement; only main.cache_size differs. TEMP cache, cache_spill, secure_delete, foreign keys and WAL durability are unchanged.",
+    "The page-cache size is an advisory target and does not bound total RSS. Process high-water RSS includes identical input preparation; before/after RSS are snapshots.",
+    "Linux rchar/wchar are process logical I/O and include both main and TEMP SQL work; write_bytes and cancelled_write_bytes are reported separately, without claims about actual media or net writes.",
+    "Final file sizes are snapshots, not write volumes. Close I/O is measured separately after read-only count and foreign-key verification.",
+    "No cache flush, VFS trace, per-page cache-hit/spill counters or million-row extrapolation; any result only supports testing a bounded cache setting in the real application."
+  ],
+  "cases": [
+    {
+      "main_cache_requested_kib": 2048,
+      "settings": {
+        "main.cache_size": -2048,
+        "temp.cache_size": 0,
+        "main.cache_spill": 495,
+        "temp.cache_spill": 483,
+        "main.synchronous": 2,
+        "temp.synchronous": 0,
+        "page_size": 4096,
+        "temp_store": 1,
+        "journal_mode": "wal",
+        "secure_delete": 1,
+        "foreign_keys": 1,
+        "wal_autocheckpoint": 1000
+      },
+      "rows": 12000,
+      "terms": 60000,
+      "corpus_sha256": "a4ee998cdbe3e29dd5fb3b2cdc0e0c8184e3f5d25e440ac3c5cecc82bf5bb3fb",
+      "source_sha256": {
+        "rust/src/db.rs": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+        "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+        "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+        "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+        "rust/src/catalog.rs": "59d26e7cda5bbcfe2d0e6cba8f93f91165e0f953bf1f6d738bbcd7c6463a1a6e"
+      },
+      "extracted_ddl_sha256": "80bbce8a1af844f98d42874f48cc15f8f438883d5a9d7470c52c4731043341df",
+      "exact_catalog_insert_sha256": "45012522c5e0337dfc510754483f7ae753e8a59e9f2a5135dd0c1afbdeb5e5b0",
+      "exact_terms_insert_sha256": "eaffc16ac42297718d0d3892a5c3fc82f3712ac1c32c2605bb3b7cc4aa8a659f",
+      "index_list": {
+        "file_catalog": [
+          [
+            0,
+            "file_catalog_file_id_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "file_catalog_seek_kind",
+            0,
+            "c",
+            1
+          ],
+          [
+            2,
+            "file_catalog_seek_modified",
+            0,
+            "c",
+            1
+          ],
+          [
+            3,
+            "file_catalog_seek_size",
+            0,
+            "c",
+            1
+          ],
+          [
+            4,
+            "file_catalog_seek_name",
+            0,
+            "c",
+            1
+          ],
+          [
+            5,
+            "file_catalog_inode_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            6,
+            "file_catalog_size_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            7,
+            "file_catalog_name_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            8,
+            "file_catalog_parent_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            9,
+            "sqlite_autoindex_file_catalog_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "catalog_terms": [
+          [
+            0,
+            "catalog_terms_path_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "catalog_terms_lookup_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            2,
+            "sqlite_autoindex_catalog_terms_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_objects": [
+          [
+            0,
+            "sync_objects_identity_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "sync_objects_active_path_idx",
+            1,
+            "c",
+            1
+          ],
+          [
+            2,
+            "sqlite_autoindex_sync_objects_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_projection_dirty": [
+          [
+            0,
+            "sqlite_autoindex_sync_projection_dirty_1",
+            1,
+            "u",
+            0
+          ]
+        ]
+      },
+      "verified_counts": {
+        "file_catalog": 12000,
+        "catalog_terms": 60000,
+        "sync_projection_dirty": 12000
+      },
+      "elapsed_seconds_not_comparative": 1.062905911996495,
+      "cpu_user_seconds": 0.444774,
+      "cpu_system_seconds": 0.595657,
+      "main_transaction_io_delta": {
+        "rchar": 1106024458,
+        "wchar": 1036201460,
+        "syscr": 269971,
+        "syscw": 272996,
+        "read_bytes": 0,
+        "write_bytes": 84512768,
+        "cancelled_write_bytes": 3174400
+      },
+      "close_after_verification_io_delta": {
+        "rchar": 134,
+        "wchar": 0,
+        "syscr": 2,
+        "syscw": 0,
+        "read_bytes": 0,
+        "write_bytes": 0,
+        "cancelled_write_bytes": 11358208
+      },
+      "rss_before_main_transaction": {
+        "VmRSS_bytes": 24760320,
+        "VmHWM_bytes": 30355456
+      },
+      "rss_after_main_transaction": {
+        "VmRSS_bytes": 29646848,
+        "VmHWM_bytes": 30355456
+      },
+      "sizes_before_main_transaction": {
+        "database": {
+          "apparent_bytes": 114688,
+          "allocated_bytes": 114688
+        },
+        "wal": {
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        },
+        "shm": {
+          "apparent_bytes": 32768,
+          "allocated_bytes": 32768
+        }
+      },
+      "sizes_after_main_transaction": {
+        "database": {
+          "apparent_bytes": 40550400,
+          "allocated_bytes": 40550400
+        },
+        "wal": {
+          "apparent_bytes": 40750952,
+          "allocated_bytes": 40751104
+        },
+        "shm": {
+          "apparent_bytes": 98304,
+          "allocated_bytes": 98304
+        }
+      },
+      "sizes_after_close": {
+        "database": {
+          "apparent_bytes": 40550400,
+          "allocated_bytes": 40550400
+        },
+        "wal": null,
+        "shm": null
+      },
+      "process_peak_rss_bytes_including_setup": 30355456
+    },
+    {
+      "main_cache_requested_kib": 16384,
+      "settings": {
+        "main.cache_size": -16384,
+        "temp.cache_size": 0,
+        "main.cache_spill": 3964,
+        "temp.cache_spill": 483,
+        "main.synchronous": 2,
+        "temp.synchronous": 0,
+        "page_size": 4096,
+        "temp_store": 1,
+        "journal_mode": "wal",
+        "secure_delete": 1,
+        "foreign_keys": 1,
+        "wal_autocheckpoint": 1000
+      },
+      "rows": 12000,
+      "terms": 60000,
+      "corpus_sha256": "a4ee998cdbe3e29dd5fb3b2cdc0e0c8184e3f5d25e440ac3c5cecc82bf5bb3fb",
+      "source_sha256": {
+        "rust/src/db.rs": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+        "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+        "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+        "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+        "rust/src/catalog.rs": "59d26e7cda5bbcfe2d0e6cba8f93f91165e0f953bf1f6d738bbcd7c6463a1a6e"
+      },
+      "extracted_ddl_sha256": "80bbce8a1af844f98d42874f48cc15f8f438883d5a9d7470c52c4731043341df",
+      "exact_catalog_insert_sha256": "45012522c5e0337dfc510754483f7ae753e8a59e9f2a5135dd0c1afbdeb5e5b0",
+      "exact_terms_insert_sha256": "eaffc16ac42297718d0d3892a5c3fc82f3712ac1c32c2605bb3b7cc4aa8a659f",
+      "index_list": {
+        "file_catalog": [
+          [
+            0,
+            "file_catalog_file_id_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "file_catalog_seek_kind",
+            0,
+            "c",
+            1
+          ],
+          [
+            2,
+            "file_catalog_seek_modified",
+            0,
+            "c",
+            1
+          ],
+          [
+            3,
+            "file_catalog_seek_size",
+            0,
+            "c",
+            1
+          ],
+          [
+            4,
+            "file_catalog_seek_name",
+            0,
+            "c",
+            1
+          ],
+          [
+            5,
+            "file_catalog_inode_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            6,
+            "file_catalog_size_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            7,
+            "file_catalog_name_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            8,
+            "file_catalog_parent_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            9,
+            "sqlite_autoindex_file_catalog_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "catalog_terms": [
+          [
+            0,
+            "catalog_terms_path_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "catalog_terms_lookup_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            2,
+            "sqlite_autoindex_catalog_terms_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_objects": [
+          [
+            0,
+            "sync_objects_identity_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "sync_objects_active_path_idx",
+            1,
+            "c",
+            1
+          ],
+          [
+            2,
+            "sqlite_autoindex_sync_objects_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_projection_dirty": [
+          [
+            0,
+            "sqlite_autoindex_sync_projection_dirty_1",
+            1,
+            "u",
+            0
+          ]
+        ]
+      },
+      "verified_counts": {
+        "file_catalog": 12000,
+        "catalog_terms": 60000,
+        "sync_projection_dirty": 12000
+      },
+      "elapsed_seconds_not_comparative": 0.7249057770022773,
+      "cpu_user_seconds": 0.61158,
+      "cpu_system_seconds": 0.09086,
+      "main_transaction_io_delta": {
+        "rchar": 87749466,
+        "wchar": 100960544,
+        "syscr": 21372,
+        "syscw": 47192,
+        "read_bytes": 0,
+        "write_bytes": 97148928,
+        "cancelled_write_bytes": 15855616
+      },
+      "close_after_verification_io_delta": {
+        "rchar": 131,
+        "wchar": 0,
+        "syscr": 2,
+        "syscw": 0,
+        "read_bytes": 0,
+        "write_bytes": 0,
+        "cancelled_write_bytes": 11358208
+      },
+      "rss_before_main_transaction": {
+        "VmRSS_bytes": 24756224,
+        "VmHWM_bytes": 30351360
+      },
+      "rss_after_main_transaction": {
+        "VmRSS_bytes": 45936640,
+        "VmHWM_bytes": 45936640
+      },
+      "sizes_before_main_transaction": {
+        "database": {
+          "apparent_bytes": 114688,
+          "allocated_bytes": 114688
+        },
+        "wal": {
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        },
+        "shm": {
+          "apparent_bytes": 32768,
+          "allocated_bytes": 32768
+        }
+      },
+      "sizes_after_main_transaction": {
+        "database": {
+          "apparent_bytes": 40529920,
+          "allocated_bytes": 40529920
+        },
+        "wal": {
+          "apparent_bytes": 40730352,
+          "allocated_bytes": 40730624
+        },
+        "shm": {
+          "apparent_bytes": 98304,
+          "allocated_bytes": 98304
+        }
+      },
+      "sizes_after_close": {
+        "database": {
+          "apparent_bytes": 40529920,
+          "allocated_bytes": 40529920
+        },
+        "wal": null,
+        "shm": null
+      },
+      "process_peak_rss_bytes_including_setup": 45699072
+    },
+    {
+      "main_cache_requested_kib": 16384,
+      "settings": {
+        "main.cache_size": -16384,
+        "temp.cache_size": 0,
+        "main.cache_spill": 3964,
+        "temp.cache_spill": 483,
+        "main.synchronous": 2,
+        "temp.synchronous": 0,
+        "page_size": 4096,
+        "temp_store": 1,
+        "journal_mode": "wal",
+        "secure_delete": 1,
+        "foreign_keys": 1,
+        "wal_autocheckpoint": 1000
+      },
+      "rows": 12000,
+      "terms": 60000,
+      "corpus_sha256": "a4ee998cdbe3e29dd5fb3b2cdc0e0c8184e3f5d25e440ac3c5cecc82bf5bb3fb",
+      "source_sha256": {
+        "rust/src/db.rs": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+        "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+        "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+        "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+        "rust/src/catalog.rs": "59d26e7cda5bbcfe2d0e6cba8f93f91165e0f953bf1f6d738bbcd7c6463a1a6e"
+      },
+      "extracted_ddl_sha256": "80bbce8a1af844f98d42874f48cc15f8f438883d5a9d7470c52c4731043341df",
+      "exact_catalog_insert_sha256": "45012522c5e0337dfc510754483f7ae753e8a59e9f2a5135dd0c1afbdeb5e5b0",
+      "exact_terms_insert_sha256": "eaffc16ac42297718d0d3892a5c3fc82f3712ac1c32c2605bb3b7cc4aa8a659f",
+      "index_list": {
+        "file_catalog": [
+          [
+            0,
+            "file_catalog_file_id_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "file_catalog_seek_kind",
+            0,
+            "c",
+            1
+          ],
+          [
+            2,
+            "file_catalog_seek_modified",
+            0,
+            "c",
+            1
+          ],
+          [
+            3,
+            "file_catalog_seek_size",
+            0,
+            "c",
+            1
+          ],
+          [
+            4,
+            "file_catalog_seek_name",
+            0,
+            "c",
+            1
+          ],
+          [
+            5,
+            "file_catalog_inode_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            6,
+            "file_catalog_size_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            7,
+            "file_catalog_name_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            8,
+            "file_catalog_parent_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            9,
+            "sqlite_autoindex_file_catalog_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "catalog_terms": [
+          [
+            0,
+            "catalog_terms_path_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "catalog_terms_lookup_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            2,
+            "sqlite_autoindex_catalog_terms_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_objects": [
+          [
+            0,
+            "sync_objects_identity_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "sync_objects_active_path_idx",
+            1,
+            "c",
+            1
+          ],
+          [
+            2,
+            "sqlite_autoindex_sync_objects_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_projection_dirty": [
+          [
+            0,
+            "sqlite_autoindex_sync_projection_dirty_1",
+            1,
+            "u",
+            0
+          ]
+        ]
+      },
+      "verified_counts": {
+        "file_catalog": 12000,
+        "catalog_terms": 60000,
+        "sync_projection_dirty": 12000
+      },
+      "elapsed_seconds_not_comparative": 0.6420465019982657,
+      "cpu_user_seconds": 0.538485,
+      "cpu_system_seconds": 0.077761,
+      "main_transaction_io_delta": {
+        "rchar": 87819290,
+        "wchar": 101063360,
+        "syscr": 21389,
+        "syscw": 47241,
+        "read_bytes": 0,
+        "write_bytes": 97251328,
+        "cancelled_write_bytes": 15888384
+      },
+      "close_after_verification_io_delta": {
+        "rchar": 131,
+        "wchar": 0,
+        "syscr": 2,
+        "syscw": 0,
+        "read_bytes": 0,
+        "write_bytes": 0,
+        "cancelled_write_bytes": 11358208
+      },
+      "rss_before_main_transaction": {
+        "VmRSS_bytes": 24756224,
+        "VmHWM_bytes": 30355456
+      },
+      "rss_after_main_transaction": {
+        "VmRSS_bytes": 45920256,
+        "VmHWM_bytes": 45920256
+      },
+      "sizes_before_main_transaction": {
+        "database": {
+          "apparent_bytes": 114688,
+          "allocated_bytes": 114688
+        },
+        "wal": {
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        },
+        "shm": {
+          "apparent_bytes": 32768,
+          "allocated_bytes": 32768
+        }
+      },
+      "sizes_after_main_transaction": {
+        "database": {
+          "apparent_bytes": 40562688,
+          "allocated_bytes": 40562688
+        },
+        "wal": {
+          "apparent_bytes": 40763312,
+          "allocated_bytes": 40763392
+        },
+        "shm": {
+          "apparent_bytes": 98304,
+          "allocated_bytes": 98304
+        }
+      },
+      "sizes_after_close": {
+        "database": {
+          "apparent_bytes": 40562688,
+          "allocated_bytes": 40562688
+        },
+        "wal": null,
+        "shm": null
+      },
+      "process_peak_rss_bytes_including_setup": 45797376
+    },
+    {
+      "main_cache_requested_kib": 2048,
+      "settings": {
+        "main.cache_size": -2048,
+        "temp.cache_size": 0,
+        "main.cache_spill": 495,
+        "temp.cache_spill": 483,
+        "main.synchronous": 2,
+        "temp.synchronous": 0,
+        "page_size": 4096,
+        "temp_store": 1,
+        "journal_mode": "wal",
+        "secure_delete": 1,
+        "foreign_keys": 1,
+        "wal_autocheckpoint": 1000
+      },
+      "rows": 12000,
+      "terms": 60000,
+      "corpus_sha256": "a4ee998cdbe3e29dd5fb3b2cdc0e0c8184e3f5d25e440ac3c5cecc82bf5bb3fb",
+      "source_sha256": {
+        "rust/src/db.rs": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+        "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+        "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+        "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+        "rust/src/catalog.rs": "59d26e7cda5bbcfe2d0e6cba8f93f91165e0f953bf1f6d738bbcd7c6463a1a6e"
+      },
+      "extracted_ddl_sha256": "80bbce8a1af844f98d42874f48cc15f8f438883d5a9d7470c52c4731043341df",
+      "exact_catalog_insert_sha256": "45012522c5e0337dfc510754483f7ae753e8a59e9f2a5135dd0c1afbdeb5e5b0",
+      "exact_terms_insert_sha256": "eaffc16ac42297718d0d3892a5c3fc82f3712ac1c32c2605bb3b7cc4aa8a659f",
+      "index_list": {
+        "file_catalog": [
+          [
+            0,
+            "file_catalog_file_id_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "file_catalog_seek_kind",
+            0,
+            "c",
+            1
+          ],
+          [
+            2,
+            "file_catalog_seek_modified",
+            0,
+            "c",
+            1
+          ],
+          [
+            3,
+            "file_catalog_seek_size",
+            0,
+            "c",
+            1
+          ],
+          [
+            4,
+            "file_catalog_seek_name",
+            0,
+            "c",
+            1
+          ],
+          [
+            5,
+            "file_catalog_inode_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            6,
+            "file_catalog_size_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            7,
+            "file_catalog_name_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            8,
+            "file_catalog_parent_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            9,
+            "sqlite_autoindex_file_catalog_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "catalog_terms": [
+          [
+            0,
+            "catalog_terms_path_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "catalog_terms_lookup_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            2,
+            "sqlite_autoindex_catalog_terms_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_objects": [
+          [
+            0,
+            "sync_objects_identity_idx",
+            0,
+            "c",
+            0
+          ],
+          [
+            1,
+            "sync_objects_active_path_idx",
+            1,
+            "c",
+            1
+          ],
+          [
+            2,
+            "sqlite_autoindex_sync_objects_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "sync_projection_dirty": [
+          [
+            0,
+            "sqlite_autoindex_sync_projection_dirty_1",
+            1,
+            "u",
+            0
+          ]
+        ]
+      },
+      "verified_counts": {
+        "file_catalog": 12000,
+        "catalog_terms": 60000,
+        "sync_projection_dirty": 12000
+      },
+      "elapsed_seconds_not_comparative": 1.3180737479997333,
+      "cpu_user_seconds": 0.6900169999999999,
+      "cpu_system_seconds": 0.601677,
+      "main_transaction_io_delta": {
+        "rchar": 1105754290,
+        "wchar": 1035775812,
+        "syscr": 269905,
+        "syscw": 272906,
+        "read_bytes": 0,
+        "write_bytes": 84570112,
+        "cancelled_write_bytes": 3174400
+      },
+      "close_after_verification_io_delta": {
+        "rchar": 134,
+        "wchar": 0,
+        "syscr": 2,
+        "syscw": 0,
+        "read_bytes": 0,
+        "write_bytes": 0,
+        "cancelled_write_bytes": 11358208
+      },
+      "rss_before_main_transaction": {
+        "VmRSS_bytes": 24756224,
+        "VmHWM_bytes": 30351360
+      },
+      "rss_after_main_transaction": {
+        "VmRSS_bytes": 29638656,
+        "VmHWM_bytes": 30351360
+      },
+      "sizes_before_main_transaction": {
+        "database": {
+          "apparent_bytes": 114688,
+          "allocated_bytes": 114688
+        },
+        "wal": {
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        },
+        "shm": {
+          "apparent_bytes": 32768,
+          "allocated_bytes": 32768
+        }
+      },
+      "sizes_after_main_transaction": {
+        "database": {
+          "apparent_bytes": 40579072,
+          "allocated_bytes": 40579072
+        },
+        "wal": {
+          "apparent_bytes": 40779792,
+          "allocated_bytes": 40783872
+        },
+        "shm": {
+          "apparent_bytes": 98304,
+          "allocated_bytes": 98304
+        }
+      },
+      "sizes_after_close": {
+        "database": {
+          "apparent_bytes": 40579072,
+          "allocated_bytes": 40579072
+        },
+        "wal": null,
+        "shm": null
+      },
+      "process_peak_rss_bytes_including_setup": 30351360
+    }
+  ],
+  "probe_script_sha256": "3a7ee5c5cc053dddbbfd37293ce7012ab4361c5432881542e2b722632ca110e6"
+}

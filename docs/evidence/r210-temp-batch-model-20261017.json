@@ -1,0 +1,228 @@
+{
+  "v": 1,
+  "scope": "Supporting local SQLite model only; not a product or Oracle performance result",
+  "batch_unit": "1024 metadata files, up to 6144 INSERT statements; the product follow-up separately limits batches to 1024 SQL statements",
+  "source_snapshot": "r210-temp-batch-model-20261017.py",
+  "source_sha256": "13a29580d1604e4af8c47a9fce3a20250fb591d8c7c1549652dd442f4409b39a",
+  "result": {
+    "model": "local SQLite TEMP stage/terms model, not shNAS HTTP or Oracle",
+    "sqlite_version": "3.53.1",
+    "python_version": "3.12.14",
+    "architecture": "x86_64",
+    "kernel": "6.18.55",
+    "corpus_order": "12000 flat synthetic metadata rows, deterministic shuffled order, 5 unique tokens per row",
+    "cases": [
+      {
+        "mode": "autocommit",
+        "temp_cache_requested_kib": null,
+        "settings": {
+          "main.cache_size": -2000,
+          "temp.cache_size": 0,
+          "main.cache_spill": 483,
+          "temp.cache_spill": 483,
+          "main.synchronous": 2,
+          "temp.synchronous": 0,
+          "page_size": 4096,
+          "temp_store": 1,
+          "journal_mode": "wal",
+          "secure_delete": 1,
+          "foreign_keys": 1
+        },
+        "rows": 12000,
+        "terms": 60000,
+        "write_statements": 72000,
+        "explicit_transactions": 0,
+        "elapsed_seconds": 0.39087216700136196,
+        "cpu_user_seconds": 0.36628499999999997,
+        "cpu_system_seconds": 0.024576999999999998,
+        "io_delta": {
+          "rchar": 27983977,
+          "wchar": 137441280,
+          "syscr": 6834,
+          "syscw": 33555,
+          "read_bytes": 0,
+          "write_bytes": 10035200,
+          "cancelled_write_bytes": 0
+        },
+        "temp_current_before_close": {
+          "open_files": 1,
+          "apparent_bytes": 10035200,
+          "allocated_bytes": 10035200
+        },
+        "verified_rows": 12000,
+        "verified_terms": 60000,
+        "temp_current_after_close": {
+          "open_files": 0,
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        }
+      },
+      {
+        "mode": "deferred-batch-1024",
+        "temp_cache_requested_kib": null,
+        "settings": {
+          "main.cache_size": -2000,
+          "temp.cache_size": 0,
+          "main.cache_spill": 483,
+          "temp.cache_spill": 483,
+          "main.synchronous": 2,
+          "temp.synchronous": 0,
+          "page_size": 4096,
+          "temp_store": 1,
+          "journal_mode": "wal",
+          "secure_delete": 1,
+          "foreign_keys": 1
+        },
+        "rows": 12000,
+        "terms": 60000,
+        "write_statements": 72000,
+        "explicit_transactions": 12,
+        "elapsed_seconds": 0.2191247540031327,
+        "cpu_user_seconds": 0.17123699999999997,
+        "cpu_system_seconds": 0.047889999999999995,
+        "io_delta": {
+          "rchar": 31867006,
+          "wchar": 75033784,
+          "syscr": 7782,
+          "syscw": 29965,
+          "read_bytes": 0,
+          "write_bytes": 34062336,
+          "cancelled_write_bytes": 24023040
+        },
+        "temp_current_before_close": {
+          "open_files": 2,
+          "apparent_bytes": 10035200,
+          "allocated_bytes": 10035200
+        },
+        "verified_rows": 12000,
+        "verified_terms": 60000,
+        "temp_current_after_close": {
+          "open_files": 0,
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        }
+      },
+      {
+        "mode": "deferred-batch-1024",
+        "temp_cache_requested_kib": 2048,
+        "settings": {
+          "main.cache_size": -2000,
+          "temp.cache_size": -2048,
+          "main.cache_spill": 483,
+          "temp.cache_spill": 495,
+          "main.synchronous": 2,
+          "temp.synchronous": 0,
+          "page_size": 4096,
+          "temp_store": 1,
+          "journal_mode": "wal",
+          "secure_delete": 1,
+          "foreign_keys": 1
+        },
+        "rows": 12000,
+        "terms": 60000,
+        "write_statements": 72000,
+        "explicit_transactions": 12,
+        "elapsed_seconds": 0.23239568099961616,
+        "cpu_user_seconds": 0.17549199999999998,
+        "cpu_system_seconds": 0.056906,
+        "io_delta": {
+          "rchar": 30449791,
+          "wchar": 73923768,
+          "syscr": 7436,
+          "syscw": 29694,
+          "read_bytes": 0,
+          "write_bytes": 34058240,
+          "cancelled_write_bytes": 24023040
+        },
+        "temp_current_before_close": {
+          "open_files": 2,
+          "apparent_bytes": 10035200,
+          "allocated_bytes": 10035200
+        },
+        "verified_rows": 12000,
+        "verified_terms": 60000,
+        "temp_current_after_close": {
+          "open_files": 0,
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        }
+      },
+      {
+        "mode": "deferred-batch-1024",
+        "temp_cache_requested_kib": 16384,
+        "settings": {
+          "main.cache_size": -2000,
+          "temp.cache_size": -16384,
+          "main.cache_spill": 483,
+          "temp.cache_spill": 3964,
+          "main.synchronous": 2,
+          "temp.synchronous": 0,
+          "page_size": 4096,
+          "temp_store": 1,
+          "journal_mode": "wal",
+          "secure_delete": 1,
+          "foreign_keys": 1
+        },
+        "rows": 12000,
+        "terms": 60000,
+        "write_statements": 72000,
+        "explicit_transactions": 12,
+        "elapsed_seconds": 0.18952073599939467,
+        "cpu_user_seconds": 0.16495300000000002,
+        "cpu_system_seconds": 0.024566000000000004,
+        "io_delta": {
+          "rchar": 128,
+          "wchar": 24001720,
+          "syscr": 2,
+          "syscw": 17506,
+          "read_bytes": 0,
+          "write_bytes": 24023040,
+          "cancelled_write_bytes": 24023040
+        },
+        "temp_current_before_close": {
+          "open_files": 1,
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        },
+        "verified_rows": 12000,
+        "verified_terms": 60000,
+        "temp_current_after_close": {
+          "open_files": 0,
+          "apparent_bytes": 0,
+          "allocated_bytes": 0
+        }
+      }
+    ],
+    "limitations": [
+      "One run per setting, fixed order; no confidence interval or cache flush.",
+      "Python SQLite 3.53.1 differs from bundled ARM SQLite 3.53.2 and Rust debug runtime.",
+      "No filesystem enumeration, body extraction, main catalog multi-index merge, watcher, lease callback or sync projection is modeled.",
+      "The auxiliary cache comparison changes only this connection TEMP cache; main cache and cache_spill/durability settings stay unchanged.",
+      "The small working set can fit in 16MiB; results cannot be extrapolated to one million files.",
+      "Linux process rchar/wchar are logical IO, and write_bytes is process-attributed IO; neither identifies a specific SQLite file.",
+      "TEMP values are end-of-loop snapshots, not sampled or true peaks.",
+      "The main writer proof tests SQLite locking plus sequence visibility, not the actual Rust root/lease rejection implementation."
+    ],
+    "writer_boundary": {
+      "temp_only_deferred_allows_main_insert_commit": true,
+      "main_commit_seconds": 0.0006743649937561713,
+      "disk_temp_while_batch_open": {
+        "open_files": 1,
+        "apparent_bytes": 9465856,
+        "allocated_bytes": 9465856
+      },
+      "concurrent_main_change_visible_after_temp_commit": true,
+      "pre_observation_sequence": 0,
+      "post_batch_sequence": 1,
+      "main_immediate_positive_control_blocked": true,
+      "positive_control_sqlite_error_code": 5,
+      "positive_control_wait_seconds": 0.10100858900113963,
+      "temp_current_after_close": {
+        "open_files": 0,
+        "apparent_bytes": 0,
+        "allocated_bytes": 0
+      }
+    },
+    "probe_script_sha256": "13a29580d1604e4af8c47a9fce3a20250fb591d8c7c1549652dd442f4409b39a"
+  }
+}

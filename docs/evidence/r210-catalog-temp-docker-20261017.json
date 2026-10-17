@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "passed": true,
+  "returncode": 0,
+  "seconds": 4.194,
+  "runtime_filesystem_image": "shnas-rust:all-features-20261012-r209-clean-ui",
+  "candidate_binary_mount": true,
+  "written_bytes": 41943040,
+  "nas_data_mounted": false,
+  "production_deployed": false,
+  "scope": "ephemeral private Docker volume, UID1000, readonly root and 32MiB tmpfs; old runtime and exact new binary use the same image filesystem",
+  "stdout": "0 0 1777 directory\nFilesystem           Type       1K-blocks      Used Available Use% Mounted on\n/dev/sda1            ext4       202051056 168157788  33876884  83% /data\n{\"release\":\"r206-security\",\"schema\":73,\"source_revision\":\"578329b8da4112db36df8a87e9b23c23cd0d1c06\",\"sqlite\":\"3.53.2\",\"version\":\"2.2.3\"}\n{\"release\":\"r210-integration\",\"schema\":83,\"source_revision\":\"candidate-dcdaa60e-deltaf89b7d4b\",\"sqlite\":\"3.53.2\",\"version\":\"2.2.3\"}\n1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067  /fixture/shnas\n",
+  "stderr": "40+0 records in\n40+0 records out\n41943040 bytes (40.0MB) copied, 0.013612 seconds, 2.9GB/s\n",
+  "owned_volume_removed": true,
+  "integration_commit": "082fc41ea6ae06bfaacf4684c516bc079a8fd959",
+  "job_id": "job-20261018-004609-6e3033e3"
+}

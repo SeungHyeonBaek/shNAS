@@ -5,7 +5,10 @@ gate, authenticated content verification, and a durable namespace-root switch.
 It preserves the original tree. It does **not** establish the full STOR03
 cross-pool acceptance goal: cross-filesystem encryption equivalence, shared
 SMB remapping, ZFS execution, power-loss recovery on changed mounts, and native
-kernel acceptance still require the evidence described below.
+kernel acceptance for a successful relocation still require the evidence
+described below. The recorded Oracle Btrfs kernel does not deny writes through
+an already-open FD after `ro=true`; cutover is unavailable on that kernel.
+Its actual refusal and explicit-cancellation path have been verified.
 
 ## Availability and current limits
 
@@ -290,14 +293,56 @@ pending writer admission, signed locations, incomplete manifests, tampered
 verification, and retained-source deletion guards. Their synthetic native
 observations test API/record validation, **not** Btrfs or ZFS behavior.
 
-The local x86_64 candidate passed all 31 tests selected by `catalog::` (24
-catalog and 7 sync-catalog tests) and all 27 selected by `namespace_move` on
-2026-10-17. These include a completed old-root walk, a retry after the new root
-was already reconciled, a late exact-path observation, and a missing-directory
-tombstone paused just before its publishing transaction. Two additional
-connection-lifecycle tests reuse the exact same SQLite connection after
-success, a reported error, and stack unwinding. These checks do not substitute
-for the production server/CLI fixture or the native-kernel checks below.
+The local x86_64 candidate before the subsequent TEMP batching changes passed all **36** tests selected by
+`catalog::` (29 catalog and 7 sync-catalog tests), all **27** selected by
+`namespace_move`, and the separate SQLite TEMP connection-lifetime test:
+**64 passed, 0 failed**. All 895 tests compiled; this targeted run is not a
+claim that the complete 895-test suite executed. The exact candidate, source
+hashes, commands and outputs are in
+[`evidence/r210-move-temp-local-20261017.json`](evidence/r210-move-temp-local-20261017.json).
+
+Separately, GitHub executed the full 895-test Rust suite at integration commit
+`a8b078db6e759ececc0b9447a93417c37555302e`: **893 passed, 0 failed, 2 ignored**
+in 207.61 seconds. The separate privileged ownership-restore stage also passed
+its two tests, and the **complete core workflow succeeded**. Those restore
+tests differ from the two ignored cases: actual FFmpeg conversion and Linux
+Landlock enforcement require their dedicated environment gates.
+The exact commit, step results and log summaries are in
+[`evidence/r210-github-success-a8b078d-20261017.json`](evidence/r210-github-success-a8b078d-20261017.json).
+This source has the same Rust tree as the preceding integration commit; the
+earlier cancelled workflow remains separate historical evidence in
+[`evidence/r210-github-initial-ci-20261017.json`](evidence/r210-github-initial-ci-20261017.json).
+The later local TEMP staging batch change is outside these CI results.
+
+The subsequent TEMP-only batching source ran the complete local 899-test suite:
+**897 passed, 0 failed, 2 environment-only ignored**, in 145.39 seconds. The
+later scoped main-cache candidate then compiled all 900 tests and passed
+**42 selected tests**: 40 catalog tests and 2 real SQLite connection/cache
+tests. Its ordinary server build and the same 1,200-file, 192-request HTTP
+smoke also passed, retaining the originally issued cursors across restarts.
+That later source's full 900-test suite was not repeated locally. Exact inputs
+and the two validation scopes are preserved in
+[`evidence/r210-catalog-batch-local-20261017.json`](evidence/r210-catalog-batch-local-20261017.json)
+and [`evidence/r210-catalog-cache-local-20261017.json`](evidence/r210-catalog-cache-local-20261017.json).
+The four changed source hashes match pushed commit
+`fb749d93f6ce810ee097488b5516aed5b04dc713`. Its final GitHub core workflow
+completed successfully: **898 passed, 0 failed, 2 environment-only ignored**
+out of all 900 tests, in 209.84 seconds. The separate privileged backup tests
+passed once each, the official CLI passed 71/71, and every subsequent workflow
+step passed. The exact result is retained in
+[`evidence/r210-github-success-fb749d9-20261017.json`](evidence/r210-github-success-fb749d9-20261017.json).
+This full CI execution remains separate from the local gates and from the
+native-kernel movement result below.
+
+The tests include a completed old-root walk, a retry after the new root was
+already reconciled, a late exact-path observation, and a missing-directory
+tombstone paused just before its publishing transaction. The catalog selection
+includes the two same-connection staging regressions after success, a reported
+error and stack unwinding. The separate TEMP test checks real SQLite connection
+destruction after full-scan retirement. HTTP tests also verify 409 for changed
+or reused move requests, 202 for the original valid request, and unchanged
+durable jobs/moves/proof state after rejected requests. These checks do not
+substitute for the production server/CLI fixture or the native-kernel checks.
 
 `scripts/native_storage_contract.py` creates a new regular-file Btrfs image in
 a private mount namespace. Its `namespace_cutover_readonly_prerequisite` result
@@ -306,10 +351,46 @@ snapshot/clone/send/receive contract. A false result means namespace cutover
 is unavailable on that tested kernel. The fixture never takes an existing
 device, pool, mount, database, server, or policy as an input.
 
+### Executed Oracle refusal and cancellation, 2026-10-17
+
+The actual same-filesystem Btrfs HTTP fixture completed in **23.58 seconds** on
+Linux `6.17.0-1019-oracle`, aarch64, using its own fresh 1 GiB file-backed
+filesystem in a private mount namespace. The candidate used for that test reports
+`r210-integration`, schema 83, source revision
+`candidate-dcdaa60e-deltaf89b7d4b`; its SHA-256 is
+`1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067`.
+The `namespace_move` fixture in
+[`evidence/r210-native-move-final-20261017.json`](evidence/r210-native-move-final-20261017.json)
+records five completed boundary checks:
+
+| Check | Actual result |
+| --- | --- |
+| Isolated source, target and kernel probe | A new regular-file filesystem, private mount namespace and unnamed probe inode were used. No production pool or data was used. |
+| Native metadata admission | Source/target identities and matching native quota properties were observed; the ready preflight still reported content and write denial as unverified. |
+| HTTP authorization | Current-administrator, CSRF and closed-DTO boundaries were enforced. |
+| Private live copy | `copy` succeeded with phase `copied`; the destination remained private and later source writes were preserved. |
+| Unsupported cutover and explicit cancellation | `quiesce` failed with phase `frozen` and `namespace-move-existing-fd-write-not-denied`. A separately approved `cancel` succeeded with phase `cancelled`, preserving the source and private staged tree. |
+
+The native property read back `ro=true`. The pre-dirtied shared mmap was denied,
+but the already-open FD could still write. The fixture consequently reports
+**`admission_guard_verified: true`, `move_verified: false`, `passed: false` and
+exit status 2**. The five checked boundaries verify refusal and safe
+cancellation; they do not turn the failed write-barrier prerequisite into a
+successful relocation. The fixture unmounted and removed only its own data.
+
+This execution did not reach successful final content verification, mapping
+publication/activation, post-publication process restart or remount. ZFS,
+cross-pool relocation, reboot/power-loss recovery and SMB remapping remain
+unverified. The companion native-storage fixture passed 15/15 independently;
+its snapshot/clone/quota/send/receive results do not establish move acceptance.
+
+### Remaining acceptance
+
 Still required before broad STOR03 acceptance:
 
-- Actual native HTTP copy/quiesce/commit/cancel and worker-restart fixtures on
-  each supported kernel/backend, including failure while the mapping activates.
+- Successful full native HTTP relocation on a kernel/backend that denies both
+  existing writer types, followed by worker-restart and activation-failure
+  recovery fixtures. Keep unsupported-kernel refusal/cancellation in the suite.
 - Power-loss recovery with changed mount identities and proof-preserving
   recovery for an unfinished commit.
 - Cross-pool encryption/key/outer-block-device equivalence and capacity

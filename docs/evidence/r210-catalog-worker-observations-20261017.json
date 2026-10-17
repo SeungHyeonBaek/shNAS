@@ -1,0 +1,386 @@
+{
+  "kind": "read-only observations alongside an isolated benchmark",
+  "binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+  "source_revision": "candidate-dcdaa60e-deltaf89b7d4b",
+  "benchmark_job_id": "job-20261018-004820-a6382de6",
+  "scope_notes": [
+    "These are additional observations, not the benchmark's per-phase resource samples or final pass/fail result.",
+    "Every observed process was checked against the private benchmark's binary path, working directory and parent command line. No production database was read.",
+    "/proc io rchar/wchar are logical byte counters; write_bytes and cancelled_write_bytes remain separate and are not represented as physical media write totals.",
+    "A still-unpublished reader state does not distinguish TEMP staging from an in-progress main transaction.",
+    "The initial startup full catalog scan uses lease=None. The separate queued full-reconcile 120-second lease risk must not be used to explain that initial scan. Later queued work is a distinct path, and this early observation does not rule it out during the rest of the run.",
+    "At 16:21 UTC, committed full-reconcile events and namespace states confirmed main catalog publication. The observed 256 sync objects, 999744 dirty sync IDs and running quota observation show that the full preparation phase was still incomplete. The live catalog COUNT was interrupted at a two-second read-only progress budget and is not treated as a cardinality result.",
+    "At 16:25 UTC, the blocking worker thread was observed in D state at __wait_on_buffer. The quota job showed no update since its initial 16:17 claim, and its 300-second lease timestamp had passed. This observation does not identify a Rust call stack, prove a specific filesystem/device fault, or establish a CPU-only bottleneck. Benchmark priority and deadlines were not changed."
+  ],
+  "observations": [
+    {
+      "job_id": "job-20261018-005910-9225b929",
+      "started_at": "2026-10-17T15:59:10.899034+00:00",
+      "ended_at": "2026-10-17T15:59:11.101320+00:00",
+      "data": {
+        "phase": "production-worker-initial-scan-and-full-projection",
+        "error": null,
+        "owned_observations": [
+          {
+            "role": "server",
+            "cpu_seconds": 97.7,
+            "threads": 5,
+            "io": {
+              "rchar": 19762541545,
+              "wchar": 30847833056,
+              "syscr": 4824492,
+              "syscw": 11768170,
+              "read_bytes": 25378816,
+              "write_bytes": 7048990720,
+              "cancelled_write_bytes": 57344
+            },
+            "sqlite_temp": [],
+            "error_log_lines": [
+              "upload reconciliation failed: database is locked: Error code 5: database is locked"
+            ]
+          },
+          {
+            "role": "catalog-worker",
+            "cpu_seconds": 505.51,
+            "threads": 6,
+            "io": {
+              "rchar": 1100031014,
+              "wchar": 103260354144,
+              "syscr": 268583,
+              "syscw": 77608771,
+              "read_bytes": 3944448,
+              "write_bytes": 128142139392,
+              "cancelled_write_bytes": 126330277888
+            },
+            "sqlite_temp": [
+              {
+                "apparent": 1763704832,
+                "allocated": 1763704832,
+                "deleted": true
+              },
+              {
+                "apparent": 0,
+                "allocated": 0,
+                "deleted": true
+              }
+            ],
+            "error_log_lines": []
+          }
+        ]
+      }
+    },
+    {
+      "job_id": "job-20261018-010546-49d29b12",
+      "started_at": "2026-10-17T16:05:46.922648+00:00",
+      "ended_at": "2026-10-17T16:05:47.160865+00:00",
+      "data": {
+        "private_benchmark_observations": [
+          {
+            "epoch": 1792253147,
+            "worker_cpu_seconds": 841.02,
+            "jobs": [
+              {
+                "kind": "quota.observe",
+                "state": "queued",
+                "attempts": 0,
+                "max_attempts": 3,
+                "lease_fence": 0,
+                "lease_expires": 0,
+                "updated": 1792252143,
+                "last_error": null
+              }
+            ],
+            "sqlite_temp_apparent_bytes": [
+              33066500,
+              2058252288,
+              21032
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "job_id": "job-20261018-011608-3dac9e39",
+      "started_at": "2026-10-17T16:16:08.337497+00:00",
+      "ended_at": "2026-10-17T16:16:08.557192+00:00",
+      "data": {
+        "observed_at": "2026-10-17T16:16:09.828349+00:00",
+        "processes": [
+          {
+            "pid": 3073113,
+            "role": "server",
+            "state": "S",
+            "cpu_seconds": 97.8,
+            "threads": 5,
+            "io": {
+              "rchar": 19762643945,
+              "wchar": 30847834386,
+              "syscr": 4824517,
+              "syscw": 11768303,
+              "read_bytes": 25403392,
+              "write_bytes": 7049048064,
+              "cancelled_write_bytes": 57344
+            },
+            "files": [
+              {
+                "name": ".shnas.db-shm",
+                "apparent_bytes": 11436032,
+                "allocated_bytes": 11440128
+              },
+              {
+                "name": ".shnas.db.work-budget",
+                "apparent_bytes": 4096,
+                "allocated_bytes": 4096
+              },
+              {
+                "name": ".shnas.db.migration.lock",
+                "apparent_bytes": 0,
+                "allocated_bytes": 0
+              },
+              {
+                "name": ".shnas.db.work-wake",
+                "apparent_bytes": 1,
+                "allocated_bytes": 4096
+              },
+              {
+                "name": ".shnas.db",
+                "apparent_bytes": 6128476160,
+                "allocated_bytes": 6128529408
+              },
+              {
+                "name": ".shnas.db-wal",
+                "apparent_bytes": 5875783352,
+                "allocated_bytes": 5875810304
+              }
+            ],
+            "temp": []
+          },
+          {
+            "pid": 3076054,
+            "role": "catalog-worker",
+            "state": "S",
+            "cpu_seconds": 1164.93,
+            "threads": 6,
+            "io": {
+              "rchar": 53177580090,
+              "wchar": 151719255060,
+              "syscr": 12974474,
+              "syscw": 97040025,
+              "read_bytes": 11987550208,
+              "write_bytes": 168993505280,
+              "cancelled_write_bytes": 137785753600
+            },
+            "files": [
+              {
+                "name": ".shnas.db-shm",
+                "apparent_bytes": 11436032,
+                "allocated_bytes": 11440128
+              },
+              {
+                "name": ".shnas.db.work-budget",
+                "apparent_bytes": 4096,
+                "allocated_bytes": 4096
+              },
+              {
+                "name": ".shnas.db.migration.lock",
+                "apparent_bytes": 0,
+                "allocated_bytes": 0
+              },
+              {
+                "name": ".shnas.db.work-wake",
+                "apparent_bytes": 1,
+                "allocated_bytes": 4096
+              },
+              {
+                "name": ".shnas.db",
+                "apparent_bytes": 6128476160,
+                "allocated_bytes": 6128529408
+              },
+              {
+                "name": ".shnas.db-wal",
+                "apparent_bytes": 5875783352,
+                "allocated_bytes": 5875810304
+              }
+            ],
+            "temp": [
+              {
+                "apparent_bytes": 2059767808,
+                "allocated_bytes": 2059767808,
+                "unlinked": true
+              },
+              {
+                "apparent_bytes": 328832,
+                "allocated_bytes": 331776,
+                "unlinked": true
+              }
+            ]
+          }
+        ],
+        "free_bytes": 20304306176
+      }
+    },
+    {
+      "job_id": "job-20261018-012104-e2853a1a",
+      "started_at": "2026-10-17T16:21:04.484197+00:00",
+      "ended_at": "2026-10-17T16:21:06.683227+00:00",
+      "data": {
+        "private_benchmark_observations": [
+          {
+            "observed_at": "2026-10-17T16:21:05.237355+00:00",
+            "queries": [
+              {
+                "name": "state",
+                "rows": [
+                  [
+                    "home:catalog-benchmark",
+                    1,
+                    0,
+                    0,
+                    0,
+                    1792252793
+                  ],
+                  [
+                    "shared",
+                    1,
+                    0,
+                    0,
+                    0,
+                    1792253817
+                  ]
+                ],
+                "seconds": 0.002771305851638317
+              },
+              {
+                "name": "full_reconcile_event",
+                "rows": [
+                  [
+                    "home:catalog-benchmark",
+                    "{\"changed\":901859,\"entries\":1001859,\"observed_seq\":0}",
+                    1792252793
+                  ],
+                  [
+                    "shared",
+                    "{\"changed\":0,\"entries\":0,\"observed_seq\":0}",
+                    1792253817
+                  ]
+                ],
+                "seconds": 0.0007952079176902771
+              },
+              {
+                "name": "live_catalog_files",
+                "error": "interrupted",
+                "seconds": 2.0559246819466352
+              },
+              {
+                "name": "sync_dirty",
+                "rows": [
+                  [
+                    999744
+                  ]
+                ],
+                "seconds": 0.08981943596154451
+              },
+              {
+                "name": "projected_objects",
+                "rows": [
+                  [
+                    256
+                  ]
+                ],
+                "seconds": 0.00010384153574705124
+              },
+              {
+                "name": "jobs",
+                "rows": [
+                  [
+                    "quota.observe",
+                    "running",
+                    1
+                  ]
+                ],
+                "seconds": 5.43203204870224e-05
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "job_id": "job-20261018-012525-bb14b506",
+      "started_at": "2026-10-17T16:25:25.249799+00:00",
+      "ended_at": "2026-10-17T16:25:25.451321+00:00",
+      "data": {
+        "private_benchmark_observations": [
+          {
+            "observed_at": "2026-10-17T16:25:25.423835+00:00",
+            "jobs": [
+              [
+                "quota.observe",
+                "running",
+                1,
+                1792254120,
+                1792253820,
+                null,
+                "home:catalog-benchmark",
+                "scope-v1"
+              ]
+            ],
+            "tasks": [
+              {
+                "tid": 3076054,
+                "state": "S",
+                "cpu_seconds": 0.02,
+                "wait": "futex_do_wait"
+              },
+              {
+                "tid": 3076056,
+                "state": "S",
+                "cpu_seconds": 0,
+                "wait": "futex_do_wait"
+              },
+              {
+                "tid": 3076057,
+                "state": "S",
+                "cpu_seconds": 0,
+                "wait": "futex_do_wait"
+              },
+              {
+                "tid": 3076058,
+                "state": "S",
+                "cpu_seconds": 0.04,
+                "wait": "futex_do_wait"
+              },
+              {
+                "tid": 3076059,
+                "state": "S",
+                "cpu_seconds": 0,
+                "wait": "ep_poll"
+              },
+              {
+                "tid": 3076060,
+                "state": "D",
+                "cpu_seconds": 1304.82,
+                "wait": "__wait_on_buffer"
+              },
+              {
+                "tid": 3133581,
+                "state": "S",
+                "cpu_seconds": 0,
+                "wait": "hrtimer_nanosleep"
+              }
+            ],
+            "io": {
+              "rchar": 70305242043,
+              "wchar": 160392093513,
+              "syscr": 17156043,
+              "syscw": 99596861,
+              "read_bytes": 17013215232,
+              "write_bytes": 172807073792,
+              "cancelled_write_bytes": 137800708096
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

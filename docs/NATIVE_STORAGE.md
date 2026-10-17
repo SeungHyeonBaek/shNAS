@@ -248,16 +248,29 @@ The presence of `/dev/zfs` alone is not verification.
 
 ### Executed Oracle Btrfs contract, 2026-10-17
 
-The isolated ARM candidate completed **15/15 checks in 69.104 seconds** on
+The ARM candidate used for this isolated Btrfs contract completed **15/15 checks in 70.906 seconds**
+with exit status 0 on
 Linux `6.17.0-1019-oracle` with `btrfs-progs v6.6.3`. The complete operation
 results, negative cases, host observations, raw diagnostic commands and cleanup
-result are retained in
-[`evidence/r210-native-storage-20261017.json`](evidence/r210-native-storage-20261017.json).
+result are retained in the `native_storage` fixture of
+[`evidence/r210-native-move-final-20261017.json`](evidence/r210-native-move-final-20261017.json).
 The tested server reports `r210-integration`, schema 83, and source revision
-`candidate-dcdaa60e-delta21a9fb29`; its SHA-256 is
-`728b921e9c9801c0e5cfbd03c8d9127a84bfe4b41b5ac9dc01f9402b87534989`.
-[`evidence/r210-arm-build-20261017.json`](evidence/r210-arm-build-20261017.json)
-records the corresponding candidate build evidence.
+`candidate-dcdaa60e-deltaf89b7d4b`; its SHA-256 is
+`1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067`.
+The same evidence records its successful 98.803-second ARM build, source delta
+and integration commit `082fc41ea6ae06bfaacf4684c516bc079a8fd959`.
+It explicitly records `production_deployed: false`. The earlier 69.104-second
+run remains in
+[`evidence/r210-native-storage-20261017.json`](evidence/r210-native-storage-20261017.json)
+with its own previous candidate identity.
+
+A later ARM binary was built from source commit
+`fb749d93f6ce810ee097488b5516aed5b04dc713` and passed a small catalog HTTP smoke;
+its identity and scope are recorded in
+[`evidence/r210-arm-fb749d9-build-20261017.json`](evidence/r210-arm-fb749d9-build-20261017.json)
+and [`R210_INTEGRATION.md`](R210_INTEGRATION.md).
+The native and movement checks below remain attributed to the earlier
+`1324c9dd…` executable. They were not rerun on that later ARM binary.
 
 | Executed boundary | Observed result |
 | --- | --- |
@@ -269,12 +282,23 @@ records the corresponding candidate build evidence.
 | Scope and inventory | A nested subvolume was rejected, scrub completed without a repair claim, and failed or filesystem-only recovery points were labelled accordingly. |
 | Cleanup | The private filesystem was unmounted and only the owned fixture was removed. No production devices, data, service or policy were used. |
 
-This run verifies that Btrfs adapter and fixture on the recorded candidate and
+This run verifies the Btrfs adapter and fixture on the recorded candidate and
 kernel. It does not establish ZFS support, application-database recovery,
 independent backup, redundant self-healing or online namespace cutover. The
 separate cutover probe observed `ro=true` and denied a pre-dirtied shared mmap,
 but an already-open file descriptor could still write. Its result remains
 `verified: false`, `existing-writer-barrier-incomplete`.
+
+The same candidate also executed the separate namespace-move HTTP fixture in
+23.58 seconds. Its five recorded checks verified private live copying, current
+administrator/CSRF/DTO boundaries and the unsupported-kernel refusal followed
+by explicit cancellation that preserved both trees. `quiesce` failed with
+`namespace-move-existing-fd-write-not-denied`; `cancel` succeeded and left the
+move `cancelled`. The result is deliberately `admission_guard_verified: true`,
+`move_verified: false`, `passed: false`, exit status **2**. It is evidence that
+the guard and cancellation work on this kernel, not a successful relocation.
+[NAMESPACE_MOVES.md](NAMESPACE_MOVES.md) records the exact stages and remaining
+commit, activation, restart and native-backend acceptance.
 
 Btrfs quota readback accepts the legacy `qgroupid / max_rfer / max_excl`
 headings and the observed 6.6.3 `Qgroupid / Max referenced / Max exclusive`

@@ -1,0 +1,399 @@
+{
+  "observed_at": "2026-10-17T16:15:19.055843+00:00",
+  "runs": [
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-17T15:50:48Z",
+      "databaseId": 39046838217,
+      "headSha": "a8b078db6e759ececc0b9447a93417c37555302e",
+      "jobs": [
+        {
+          "completedAt": "2026-10-17T16:13:06Z",
+          "conclusion": "success",
+          "databaseId": 117437242164,
+          "name": "core",
+          "startedAt": "2026-10-17T15:51:22Z",
+          "status": "completed",
+          "steps": [
+            {
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/checkout@v4",
+              "number": 2,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run dtolnay/rust-toolchain@1.88.0",
+              "number": 3,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/setup-node@v4",
+              "number": 4,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Install native build requirements",
+              "number": 5,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Check architecture and the architecture counter itself",
+              "number": 6,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Test the core, concurrent security boundaries and backup recovery",
+              "number": 7,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify restoration of distinct filesystem owners",
+              "number": 8,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Build the exact locked dependency graph",
+              "number": 9,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Build and verify public compression artifacts",
+              "number": 10,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run HTTP behavior against a disposable server",
+              "number": 11,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Check storage-unavailable versus actual quota exhaustion",
+              "number": 12,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Check FTS freshness and independent legacy search behavior",
+              "number": 13,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Parse web assets and run UI contract checks",
+              "number": 14,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify vault and administrator UI race boundaries",
+              "number": 15,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Gate uploads on preserved destinations and session isolation",
+              "number": 16,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Gate direct-upload transport on account and session isolation",
+              "number": 17,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify renderer readiness rejects missing extraction capability",
+              "number": 18,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify renderer resource test syntax",
+              "number": 19,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Validate resolved renderer byte-limit representation",
+              "number": 20,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify app permission lifecycle and signed extension plans",
+              "number": 21,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify recovery evidence, concurrent drill requests and fail-closed presentation",
+              "number": 22,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Test read-only catalog filesystem preflight",
+              "number": 23,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Compile the isolated LibreOfficeKit adapter",
+              "number": 24,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Gate step-up, scoped sync and native storage UI boundaries",
+              "number": 25,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify fresh authentication and passkey admission over HTTP",
+              "number": 26,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Test and build the official sync client",
+              "number": 27,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Exercise the real server and official client together",
+              "number": 28,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Gate authentication privacy and durable multi-dimensional throttling",
+              "number": 29,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/setup-node@v4",
+              "number": 57,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v4",
+              "number": 58,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 59,
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39046838217/job/117437242164"
+        }
+      ],
+      "status": "completed",
+      "updatedAt": "2026-10-17T16:13:07Z",
+      "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39046838217"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-17T15:50:48Z",
+      "databaseId": 39046838239,
+      "headSha": "a8b078db6e759ececc0b9447a93417c37555302e",
+      "jobs": [
+        {
+          "completedAt": "2026-10-17T15:50:59Z",
+          "conclusion": "success",
+          "databaseId": 117437134889,
+          "name": "behavior",
+          "startedAt": "2026-10-17T15:50:51Z",
+          "status": "completed",
+          "steps": [
+            {
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/checkout@v4",
+              "number": 2,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/setup-node@v4",
+              "number": 3,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Verify appearance invariants reject unreviewed changes",
+              "number": 4,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Preserve baseline appearance and exact reviewed component additions",
+              "number": 5,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Check behavior syntax and asynchronous pagination",
+              "number": 6,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/setup-node@v4",
+              "number": 11,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v4",
+              "number": 12,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39046838239/job/117437134889"
+        }
+      ],
+      "status": "completed",
+      "updatedAt": "2026-10-17T15:51:00Z",
+      "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39046838239"
+    },
+    {
+      "conclusion": "success",
+      "createdAt": "2026-10-17T15:38:27Z",
+      "databaseId": 39045935370,
+      "headSha": "082fc41ea6ae06bfaacf4684c516bc079a8fd959",
+      "jobs": [
+        {
+          "completedAt": "2026-10-17T15:40:11Z",
+          "conclusion": "success",
+          "databaseId": 117434540049,
+          "name": "android",
+          "startedAt": "2026-10-17T15:38:30Z",
+          "status": "completed",
+          "steps": [
+            {
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/checkout@v4",
+              "number": 2,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Run actions/setup-java@v4",
+              "number": 3,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Ensure SDK 36 and Build Tools 36.0.0",
+              "number": 4,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Compile Java and run existing unit tests",
+              "number": 5,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/setup-java@v4",
+              "number": 9,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v4",
+              "number": 10,
+              "status": "completed"
+            },
+            {
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39045935370/job/117434540049"
+        }
+      ],
+      "status": "completed",
+      "updatedAt": "2026-10-17T15:40:12Z",
+      "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39045935370"
+    }
+  ],
+  "core_log_sha256": "9642f8e70816b274b01178290f997984d4ad5e8f4043aa0599181bc1db858d8c",
+  "core_log_bytes": 959268,
+  "core_summary_lines": [
+    "core\tCheck architecture and the architecture counter itself\t2026-10-17T15:51:48.5803990Z Ran 4 tests in 0.001s",
+    "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:02:36.7772373Z test result: ok. 893 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 207.61s",
+    "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:02:37.1156943Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 894 filtered out; finished in 0.01s",
+    "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:02:37.1349256Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 894 filtered out; finished in 0.01s",
+    "core\tBuild and verify public compression artifacts\t2026-10-17T16:05:51.9460695Z Ran 9 tests in 0.009s",
+    "core\tVerify renderer readiness rejects missing extraction capability\t2026-10-17T16:06:32.6821664Z Ran 23 tests in 5.233s",
+    "core\tValidate resolved renderer byte-limit representation\t2026-10-17T16:06:32.8767792Z Ran 6 tests in 0.001s",
+    "core\tVerify app permission lifecycle and signed extension plans\t2026-10-17T16:06:33.1535346Z Ran 25 tests in 0.115s",
+    "core\tTest read-only catalog filesystem preflight\t2026-10-17T16:07:11.2198519Z Ran 15 tests in 0.050s",
+    "core\tTest read-only catalog filesystem preflight\t2026-10-17T16:07:11.2860265Z Ran 4 tests in 0.003s",
+    "core\tTest read-only catalog filesystem preflight\t2026-10-17T16:07:11.4241157Z Ran 3 tests in 0.007s",
+    "core\tTest and build the official sync client\t2026-10-17T16:10:20.3915564Z test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s"
+  ],
+  "scope_notes": [
+    "Core and appearance verify a8b078db6e759ececc0b9447a93417c37555302e. Android verifies 082fc41ea6ae06bfaacf4684c516bc079a8fd959; its Android source tree is unchanged in a8b078d.",
+    "The later local TEMP batching source is not covered by these runs.",
+    "GitHub source verification is separate from production deployment.",
+    "The two ignored cases are the real FFmpeg and Landlock kernel tests. The separately repeated privileged backup restoration tests are not those ignored cases; they also run in the ordinary suite with its available privileges."
+  ],
+  "ignored_and_privileged_source_log": {
+    "observed_at": "2026-10-17T16:28:18.196358+00:00",
+    "core_run": 39046838217,
+    "lines": [
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T15:59:32.2675166Z test backup::tests::format_v2_fixture_remains_verifiable_and_restorable ... ok",
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T15:59:32.3049009Z test backup::tests::format_v3_restores_empty_directories_and_authenticated_metadata ... ok",
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:01:11.2993297Z test media::converter_tests::real_ffmpeg_still_and_short_video_preserve_the_thumbnail_contract ... ignored, requires actual ffmpeg and ffprobe; run explicitly in the media fixture environment",
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:01:39.3586266Z test renderer_sandbox::tests::kernel_blocks_input_mutation_other_files_network_and_process_group_escape ... ignored, requires Linux Landlock ABI 6; mandatory in the native renderer gate",
+      "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:02:37.1154807Z test backup::tests::format_v2_fixture_remains_verifiable_and_restorable ... ok",
+      "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:02:37.1346493Z test backup::tests::format_v3_restores_empty_directories_and_authenticated_metadata ... ok"
+    ]
+  }
+}

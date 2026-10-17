@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "runs": [
+    {
+      "run": "39045935232",
+      "head": "082fc41ea6ae06bfaacf4684c516bc079a8fd959",
+      "conclusion": "cancelled",
+      "steps": [
+        {
+          "name": "Test the core, concurrent security boundaries and backup recovery",
+          "conclusion": "success"
+        },
+        {
+          "name": "Verify restoration of distinct filesystem owners",
+          "conclusion": "success"
+        },
+        {
+          "name": "Build the exact locked dependency graph",
+          "conclusion": "cancelled"
+        }
+      ],
+      "log_lines": [
+        "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T15:48:53.1626489Z test result: ok. 893 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 254.45s",
+        "core\tVerify restoration of distinct filesystem owners\t2026-10-17T15:48:53.4659281Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 894 filtered out; finished in 0.01s",
+        "core\tVerify restoration of distinct filesystem owners\t2026-10-17T15:48:53.4821967Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 894 filtered out; finished in 0.01s"
+      ]
+    },
+    {
+      "run": "39045935370",
+      "head": "082fc41ea6ae06bfaacf4684c516bc079a8fd959",
+      "conclusion": "success",
+      "steps": [
+        {
+          "name": "Post Run actions/setup-java@v4",
+          "conclusion": "success"
+        }
+      ],
+      "log_lines": [
+        "android\tCompile Java and run existing unit tests\t2026-10-17T15:40:04.8347220Z > Task :app:testDebugUnitTest",
+        "android\tCompile Java and run existing unit tests\t2026-10-17T15:40:04.8424794Z BUILD SUCCESSFUL in 1m 26s"
+      ]
+    }
+  ],
+  "note": "The first core workflow was superseded by the additive appearance-fix commit. Its complete Rust suite and privileged restore step succeeded; the later build was cancelled by concurrency. This is not a claim that that workflow passed.",
+  "style_commit": "a8b078db6e759ececc0b9447a93417c37555302e",
+  "rust_source_unchanged_by_style_fix": true
+}
