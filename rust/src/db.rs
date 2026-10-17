@@ -73,6 +73,13 @@ pub struct DbConnection{conn:Option<Connection>,path:PathBuf,read_only:bool,pool
 impl DbConnection{
     /// Close this handle on drop instead of retaining its TEMP database in the pool.
     pub(crate) fn retire(&mut self){self.poolable=false;}
+    /// Keep the observation's larger main-page cache out of the ordinary pool.
+    /// This is an advisory 16 MiB page-cache target, not a total memory limit.
+    pub(crate) fn prepare_catalog_observation(&mut self) -> Result<()> {
+        self.retire();
+        self.pragma_update(Some("main"), "cache_size", -16_384_i64)?;
+        Ok(())
+    }
 }
 impl Deref for DbConnection{type Target=Connection;fn deref(&self)->&Connection{self.conn.as_ref().expect("db connection present")}}
 impl DerefMut for DbConnection{fn deref_mut(&mut self)->&mut Connection{self.conn.as_mut().expect("db connection present")}}

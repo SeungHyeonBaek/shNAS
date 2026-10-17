@@ -243,11 +243,100 @@ pub fn reconcile_namespace(config:&Config,namespace:&str,root:&Path)->Result<usi
 }
 pub(crate) fn reconcile_namespace_observed(config:&Config,namespace:&str,root:&Path,lease:Option<(&jobs::Job,&str)>,observed:impl FnMut()->Result<()>)->Result<usize>{
     let mut conn=db::open(&config.db)?;
-    conn.retire();
+    conn.prepare_catalog_observation()?;
     reconcile_namespace_reusing(&mut conn,config,namespace,root,lease,observed)
 }
 
 const CATALOG_STAGE_CLEAR:&str="DROP TABLE IF EXISTS temp.catalog_stage;DROP TABLE IF EXISTS temp.catalog_term_stage;DROP TABLE IF EXISTS temp.catalog_dir_stage;DROP TABLE IF EXISTS temp.catalog_changed;DROP TABLE IF EXISTS temp.catalog_affected;";
+const CATALOG_STAGE_CREATE:&str="CREATE TEMP TABLE catalog_stage(path TEXT PRIMARY KEY,parent TEXT NOT NULL,name TEXT NOT NULL,name_fold TEXT NOT NULL,directory INTEGER NOT NULL,size INTEGER NOT NULL,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,mime TEXT NOT NULL,search_text TEXT NOT NULL,text_state TEXT NOT NULL);CREATE INDEX temp.catalog_stage_parent_idx ON catalog_stage(parent);CREATE TEMP TABLE catalog_term_stage(token TEXT NOT NULL,path TEXT NOT NULL,PRIMARY KEY(path,token));CREATE TEMP TABLE catalog_dir_stage(path TEXT PRIMARY KEY,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL);CREATE TEMP TABLE catalog_changed(path TEXT PRIMARY KEY);CREATE TEMP TABLE catalog_affected(path TEXT PRIMARY KEY);";
+const CATALOG_STAGE_BATCH_STATEMENTS: usize = 1024;
+const CATALOG_STAGE_BATCH_BYTES: usize = 4 * 1024 * 1024;
+const CATALOG_STAGE_BATCH_AGE: std::time::Duration = std::time::Duration::from_millis(250);
+
+enum CatalogStageInsert {
+    Directory,
+    Entry,
+    Term,
+}
+impl CatalogStageInsert {
+    fn sql(&self) -> &'static str {
+        match self {
+            Self::Directory => "INSERT INTO temp.catalog_dir_stage VALUES(?,?,?,?,?)",
+            Self::Entry => "INSERT INTO temp.catalog_stage VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            Self::Term => "INSERT OR IGNORE INTO temp.catalog_term_stage VALUES(?,?)",
+        }
+    }
+}
+
+// Only these TEMP statements can run through the batch. BEGIN IMMEDIATE would
+// also reserve the main writer; DEFERRED leaves it free during the filesystem
+// walk. The borrowed connection cannot be used for main queries until finish
+// and drop, and Transaction's default drop rolls back errors and unwinds.
+struct CatalogStageBatch<'a> {
+    conn: &'a rusqlite::Connection,
+    transaction: Option<rusqlite::Transaction<'a>>,
+    statements: usize,
+    input_bytes: usize,
+    started: std::time::Instant,
+}
+impl<'a> CatalogStageBatch<'a> {
+    fn new(conn: &'a mut rusqlite::Connection) -> Result<Self> {
+        if !conn.is_autocommit() {
+            bail!("catalog-stage-transaction-active")
+        }
+        Ok(Self {
+            conn,
+            transaction: None,
+            statements: 0,
+            input_bytes: 0,
+            started: std::time::Instant::now(),
+        })
+    }
+    fn insert(
+        &mut self,
+        kind: CatalogStageInsert,
+        parameters: impl rusqlite::Params,
+        input_bytes: usize,
+    ) -> Result<()> {
+        if self.transaction.is_some()
+            && (self.input_bytes.saturating_add(input_bytes) > CATALOG_STAGE_BATCH_BYTES
+                || self.started.elapsed() >= CATALOG_STAGE_BATCH_AGE)
+        {
+            self.finish()?;
+        }
+        if self.transaction.is_none() {
+            self.transaction = Some(rusqlite::Transaction::new_unchecked(
+                self.conn,
+                rusqlite::TransactionBehavior::Deferred,
+            )?);
+            self.started = std::time::Instant::now();
+        }
+        self.transaction
+            .as_ref()
+            .unwrap()
+            .prepare_cached(kind.sql())?
+            .execute(parameters)?;
+        self.statements += 1;
+        self.input_bytes = self.input_bytes.saturating_add(input_bytes);
+        // Count every term insert, not just files. Input/time limits are
+        // cooperative; a single already-bounded source value stays intact.
+        if self.statements >= CATALOG_STAGE_BATCH_STATEMENTS
+            || self.input_bytes >= CATALOG_STAGE_BATCH_BYTES
+        {
+            self.finish()?;
+        }
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<()> {
+        if let Some(transaction) = self.transaction.take() {
+            transaction.commit()?;
+        }
+        self.statements = 0;
+        self.input_bytes = 0;
+        Ok(())
+    }
+}
+
 struct CatalogStage<'a>{conn:&'a mut rusqlite::Connection,clean:bool}
 impl CatalogStage<'_>{
     fn clear(&mut self)->Result<()>{self.conn.execute_batch(CATALOG_STAGE_CLEAR)?;self.clean=true;Ok(())}
@@ -277,18 +366,95 @@ fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,name
     // Recovery is deliberately separate from normal dirty-directory work. The
     // on-disk shadow tables bound RAM and cannot expose a half-scanned namespace.
     conn.pragma_update(None,"temp_store","FILE")?;
-    conn.execute_batch("CREATE TEMP TABLE catalog_stage(path TEXT PRIMARY KEY,parent TEXT NOT NULL,name TEXT NOT NULL,name_fold TEXT NOT NULL,directory INTEGER NOT NULL,size INTEGER NOT NULL,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,mime TEXT NOT NULL,search_text TEXT NOT NULL,text_state TEXT NOT NULL);CREATE INDEX temp.catalog_stage_parent_idx ON catalog_stage(parent);CREATE TEMP TABLE catalog_term_stage(token TEXT NOT NULL,path TEXT NOT NULL,PRIMARY KEY(path,token));CREATE TEMP TABLE catalog_dir_stage(path TEXT PRIMARY KEY,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL);CREATE TEMP TABLE catalog_changed(path TEXT PRIMARY KEY);CREATE TEMP TABLE catalog_affected(path TEXT PRIMARY KEY);")?;
+    conn.execute_batch(CATALOG_STAGE_CREATE)?;
     let mut count=0usize;let mut text_budget=std::env::var("NAS_CATALOG_RECOVERY_TEXT_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(64*1024*1024).min(256*1024*1024);
     let mut heartbeat=std::time::Instant::now();
-    for item in walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|item|item.depth()==0||item.path().strip_prefix(root).is_ok_and(visible_path)){
-        let item=item?;if item.file_type().is_symlink()||(!item.file_type().is_file()&&!item.file_type().is_dir()){continue}
-        if item.file_type().is_dir(){let metadata=fs::symlink_metadata(item.path())?;conn.execute("INSERT INTO temp.catalog_dir_stage VALUES(?,?,?,?,?)",params![files::rel(item.path(),root)?,ns_time(metadata.mtime(),metadata.mtime_nsec()),ns_time(metadata.ctime(),metadata.ctime_nsec()),metadata.dev() as i64,metadata.ino() as i64])?;}
-        if item.depth()==0{continue}
-        let row=entry(item.path(),root,text_budget>=text_limit())?;text_budget=text_budget.saturating_sub(row.search_text.len() as u64);
-        conn.prepare_cached("INSERT INTO temp.catalog_stage VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")?.execute(params![row.path,row.parent,row.name,row.name_fold,row.directory as i64,i64::try_from(row.size)?,row.modified_ns,row.ctime_ns,i64::try_from(row.device)?,i64::try_from(row.inode)?,row.mime,row.search_text,row.text_state])?;
-        if !row.directory{for token in terms(&row){conn.prepare_cached("INSERT OR IGNORE INTO temp.catalog_term_stage VALUES(?,?)")?.execute(params![token,row.path])?;}}
-        count=count.saturating_add(1);
-        if heartbeat.elapsed().as_secs()>=1{if let Some((job,owner))=lease{if !jobs::heartbeat(config,job,owner,120)?{bail!("catalog-job-lease-lost")}}heartbeat=std::time::Instant::now();}
+    {
+        let mut batch = CatalogStageBatch::new(conn)?;
+        for item in walkdir::WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|item| {
+                item.depth() == 0 || item.path().strip_prefix(root).is_ok_and(visible_path)
+            })
+        {
+            let item = item?;
+            if item.file_type().is_symlink()
+                || (!item.file_type().is_file() && !item.file_type().is_dir())
+            {
+                continue;
+            }
+            if item.file_type().is_dir() {
+                let metadata = fs::symlink_metadata(item.path())?;
+                let path = files::rel(item.path(), root)?;
+                batch.insert(
+                    CatalogStageInsert::Directory,
+                    params![
+                        path,
+                        ns_time(metadata.mtime(), metadata.mtime_nsec()),
+                        ns_time(metadata.ctime(), metadata.ctime_nsec()),
+                        metadata.dev() as i64,
+                        metadata.ino() as i64
+                    ],
+                    path.len().saturating_add(32),
+                )?;
+            }
+            if item.depth() == 0 {
+                continue;
+            }
+            let row = entry(item.path(), root, text_budget >= text_limit())?;
+            text_budget = text_budget.saturating_sub(row.search_text.len() as u64);
+            let input_bytes = [
+                row.path.len(),
+                row.parent.len(),
+                row.name.len(),
+                row.name_fold.len(),
+                row.mime.len(),
+                row.search_text.len(),
+                row.text_state.len(),
+            ]
+            .into_iter()
+            .fold(48usize, usize::saturating_add);
+            batch.insert(
+                CatalogStageInsert::Entry,
+                params![
+                    row.path,
+                    row.parent,
+                    row.name,
+                    row.name_fold,
+                    row.directory as i64,
+                    i64::try_from(row.size)?,
+                    row.modified_ns,
+                    row.ctime_ns,
+                    i64::try_from(row.device)?,
+                    i64::try_from(row.inode)?,
+                    row.mime,
+                    row.search_text,
+                    row.text_state
+                ],
+                input_bytes,
+            )?;
+            if !row.directory {
+                for token in terms(&row) {
+                    batch.insert(
+                        CatalogStageInsert::Term,
+                        params![token, row.path],
+                        token.len().saturating_add(row.path.len()),
+                    )?;
+                }
+            }
+            count = count.saturating_add(1);
+            if heartbeat.elapsed().as_secs() >= 1 {
+                batch.finish()?;
+                if let Some((job, owner)) = lease {
+                    if !jobs::heartbeat(config, job, owner, 120)? {
+                        bail!("catalog-job-lease-lost")
+                    }
+                }
+                heartbeat = std::time::Instant::now();
+            }
+        }
+        batch.finish()?;
     }
     // A lost watcher event during enumeration still cannot silently publish a
     // structurally torn snapshot. In-place writes remain observed versions and
