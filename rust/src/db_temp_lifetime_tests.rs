@@ -89,7 +89,7 @@ fn retired_temp_connections_close_after_success_error_and_unwind() {
         let closed = Arc::new(AtomicBool::new(false));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
             let mut conn = temp_connection(&path, closed.clone());
-            conn.retire();
+            conn.prepare_catalog_observation()?;
             match outcome {
                 "error" => bail!("synthetic-observation-error"),
                 "unwind" => panic!("synthetic-observation-unwind"),
@@ -108,4 +108,76 @@ fn retired_temp_connections_close_after_success_error_and_unwind() {
             "{outcome} retained the SQLite TEMP connection"
         );
     }
+}
+
+#[test]
+fn catalog_observation_cache_is_private_and_preserves_temp_and_durability() {
+    let temporary = tempfile::tempdir().unwrap();
+    let path = temporary.path().join("private-cache.sqlite");
+    let closed = Arc::new(AtomicBool::new(false));
+    let mut observation = temp_connection(&path, closed.clone());
+    let existing = open(&path).unwrap();
+    let default_cache: i64 = existing
+        .query_row("PRAGMA main.cache_size", [], |row| row.get(0))
+        .unwrap();
+    assert_ne!(default_cache, -16_384);
+    let unchanged_settings = |conn: &Connection| {
+        [
+            "temp.cache_size",
+            "temp_store",
+            "temp.cache_spill",
+            "main.synchronous",
+            "temp.synchronous",
+            "secure_delete",
+            "foreign_keys",
+            "wal_autocheckpoint",
+        ]
+        .map(|name| {
+            conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        })
+    };
+    let before = unchanged_settings(&observation);
+    assert_eq!(before[0], 8, "retain the fixture's explicit TEMP cache");
+    assert_eq!(before[1], 1, "TEMP must remain FILE");
+    assert!(before[2] > 0, "TEMP cache spilling must remain enabled");
+    assert_eq!(before[3], 2, "WAL writes retain synchronous FULL");
+    assert_eq!(before[5], 1, "secure deletion remains enabled");
+    assert_eq!(before[6], 1, "foreign keys remain enabled");
+    observation.prepare_catalog_observation().unwrap();
+    assert_eq!(
+        observation
+            .query_row("PRAGMA main.cache_size", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        -16_384
+    );
+    assert_eq!(unchanged_settings(&observation), before);
+    assert!(
+        observation
+            .query_row("PRAGMA main.cache_spill", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+            > 0,
+        "the main spill threshold may follow cache size, but spilling stays enabled"
+    );
+    assert_eq!(
+        observation
+            .query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "wal"
+    );
+    let newly_opened = open(&path).unwrap();
+    for conn in [&existing, &newly_opened] {
+        assert_eq!(
+            conn.query_row("PRAGMA main.cache_size", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            default_cache,
+            "existing and newly opened ordinary connections keep their default cache"
+        );
+    }
+    drop(observation);
+    assert!(
+        closed.load(Ordering::SeqCst),
+        "the enlarged cache must close with its SQLite handle, not enter the pool"
+    );
+    assert!(!CONNECTION_POOL.lock().unwrap().contains_key(&(path, false)));
 }
