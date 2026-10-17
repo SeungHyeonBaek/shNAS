@@ -1,9 +1,9 @@
 name: Preserve existing shNAS appearance
 on:
   push:
-    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/qa14_style_baseline.json', '.github/workflows/ui-behavior.yml']
+    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/r209_style_baseline.json', '.github/workflows/ui-behavior.yml']
   pull_request:
-    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/qa14_style_baseline.json', '.github/workflows/ui-behavior.yml']
+    paths: ['web/**', 'scripts/r205_style*', 'scripts/fixtures/r209_style_baseline.json', '.github/workflows/ui-behavior.yml']
   workflow_dispatch:
 permissions:
   contents: read
