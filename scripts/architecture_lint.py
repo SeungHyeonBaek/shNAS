@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from rust_source import direct_open_count
+from rust_source import direct_open_count, without_test_items
 
 
 def read(path: Path) -> str:
@@ -54,7 +54,9 @@ def main() -> None:
 
     hot_tree_offenders = []
     for name in ("server.rs", "control.rs"):
-        text = read(src / name)
+        # Fixtures must seed a catalog to test read behavior; inspect production
+        # items using the same tested lexer as the direct-open ratchet.
+        text = without_test_items(read(src / name))
         if "WalkDir" in text or "walkdir::WalkDir" in text:
             hot_tree_offenders.append(name)
         if "reconcile_namespace(" in text:
@@ -163,28 +165,72 @@ def main() -> None:
     legacy_auth_cache = "DashMap<[u8;32],(i64,String)>" in webdav
     snapshot_auth_cache = "DashMap<[u8;32],AuthCacheEntry>" in webdav
     check("webdav-auth-cache-sharded", legacy_auth_cache or snapshot_auth_cache, {"legacy_uid_cache": legacy_auth_cache, "snapshot_cache": snapshot_auth_cache})
-    auth_match = re.search(r"fn authenticate\(.*?\n\nfn dav_scope_root", webdav, re.DOTALL)
-    auth_text = auth_match.group(0) if auth_match else ""
+    def dav_production_function(text: str, name: str) -> tuple[str, str]:
+        # The lexer preserves offsets while masking comments, literals and test
+        # items. Balance the production function rather than matching through
+        # the next helper or accepting security-shaped text in a test fixture.
+        code = without_test_items(text)
+        match = re.search(r"\bfn\s+" + re.escape(name) + r"\s*\(", code)
+        if not match:
+            return "", ""
+        start = code.find("{", match.end())
+        if start < 0:
+            return "", ""
+        end, depth = start + 1, 1
+        while end < len(code) and depth:
+            depth += (code[end] == "{") - (code[end] == "}")
+            end += 1
+        return (text[match.start():end], re.sub(r"\s+", "", code[match.start():end])) if depth == 0 else ("", "")
+
+    auth_text, auth_code = dav_production_function(webdav, "authenticate")
     check("webdav-auth-single-readonly-db-checkout", bool(auth_text) and auth_text.count("db::open") == 1 and "db::open_readonly" in auth_text and "load_dav_user(&conn" in auth_text, {"db_open_count": auth_text.count("db::open"), "read_only": "db::open_readonly" in auth_text, "shared_connection": "load_dav_user(&conn" in auth_text})
-    dav_user_match = re.search(r"fn load_dav_user\(.*?\nfn trusted_https", webdav, re.DOTALL)
-    dav_user_text = dav_user_match.group(0) if dav_user_match else ""
+    dav_user_text, dav_user_code = dav_production_function(webdav, "load_dav_user")
     projection_match = re.search(r'query_row\("SELECT (.*?) FROM users WHERE username=\? COLLATE NOCASE"', dav_user_text, re.DOTALL)
     projection = re.sub(r"\s+", "", projection_match.group(1)).lower() if projection_match else ""
-    expected_projection = "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0)"
-    neutral_profile = all(token in dav_user_text for token in ("quota_bytes:0", "session_epoch:0", "created:0", "password_changed:0", "privacy_mode:false", "display_name:String::new()", "email:String::new()", "timezone:String::new()", "locale:String::new()"))
-    check("webdav-auth-minimal-profile-projection", bool(dav_user_text) and projection == expected_projection and neutral_profile, {"projection": projection, "neutral_unused_profile": neutral_profile})
-    cache_hit_pos = auth_text.find("AUTH_CACHE.get")
-    primary_verifier_pos = auth_text.find("SELECT password_verifier FROM users WHERE id=?")
-    dav_verifier_pos = auth_text.find("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0")
-    check("webdav-auth-cache-hit-skips-password-verifiers", cache_hit_pos >= 0 and primary_verifier_pos > cache_hit_pos and dav_verifier_pos > cache_hit_pos and "password_verifier" not in projection, {"cache_hit_pos": cache_hit_pos, "primary_verifier_pos": primary_verifier_pos, "dav_verifier_pos": dav_verifier_pos, "verifier_in_hot_projection": "password_verifier" in projection})
-    scope_match = re.search(r"fn dav_scope_root\(.*?\n\nfn resource", webdav, re.DOTALL)
-    scope_text = scope_match.group(0) if scope_match else ""
-    resource_match = re.search(r"fn resource\(.*?\nfn normalized_authority", webdav, re.DOTALL)
-    resource_text = resource_match.group(0) if resource_match else ""
-    scope_db_pos = scope_text.find("db::open_readonly")
-    scope_home_pos = scope_text.find('if scope=="home"{return Ok')
-    scope_shared_pos = scope_text.find('if scope=="shared"{return Ok')
-    check("webdav-scope-resolution-avoids-redundant-rw-db", bool(scope_text) and bool(resource_text) and "auth::scope_root" not in resource_text and "dav_scope_root(config,user,&scope)" in resource_text and scope_text.count("db::open") == 1 and "db::open_readonly" in scope_text and scope_home_pos >= 0 and scope_shared_pos >= 0 and scope_db_pos > scope_home_pos and scope_db_pos > scope_shared_pos, {"resource_uses_dav_scope_root": "dav_scope_root(config,user,&scope)" in resource_text, "legacy_scope_root": "auth::scope_root" in resource_text, "db_open_count": scope_text.count("db::open"), "read_only": "db::open_readonly" in scope_text, "home_before_db": scope_home_pos >= 0 and scope_db_pos > scope_home_pos, "shared_before_db": scope_shared_pos >= 0 and scope_db_pos > scope_shared_pos})
+    expected_projection = "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0),session_epoch"
+    neutral_profile = all(token in dav_user_code for token in ("quota_bytes:0", "created:0", "password_changed:0", "privacy_mode:false", "display_name:String::new()", "email:String::new()", "timezone:String::new()", "locale:String::new()"))
+    current_epoch = "session_epoch:r.get(7)?" in dav_user_code
+    check("webdav-auth-minimal-profile-projection", bool(dav_user_text) and projection == expected_projection and neutral_profile and current_epoch, {"projection": projection, "neutral_unused_profile": neutral_profile, "current_session_epoch": current_epoch})
+    credential_text, credential_code = dav_production_function(webdav, "dav_credentials")
+    credential_call_pos = auth_code.find("dav_credentials(&state.config,&conn,&dav.user)")
+    cache_hit_pos = auth_code.find("AUTH_CACHE.get", max(0, credential_call_pos))
+    verified_pos = auth_code.find("security::verify_password")
+    cache_return_pos = auth_code.find("returnOk(dav.user)", max(0, cache_hit_pos))
+    current_credentials = all(query in credential_text for query in (
+        "SELECT password_verifier FROM users WHERE id=?",
+        "SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0 ORDER BY id"))
+    stamp_bound = all(token in credential_code for token in (
+        "serde_json::to_vec(&(user.session_epoch,&primary,&credentials))?",
+        "security::hmac_sha256(&config.secret,&payload)"))
+    cache_guard = all(token in auth_code[cache_hit_pos:cache_return_pos] for token in (
+        "entry.expires>timestamp", "entry.uid==dav.user.id", "entry.credential_stamp==credential_stamp",
+        "entry.user.session_epoch==dav.user.session_epoch")) if 0 <= cache_hit_pos < cache_return_pos else False
+    # The optional snapshot fast path may return before a DB checkout only
+    # while the same recorded DB/WAL fingerprint still matches.
+    _, stable_code = dav_production_function(webdav, "stable_auth_fingerprint")
+    fast_return_pos = auth_code.find("returnOk(entry.user.clone())")
+    snapshot_bound = fast_return_pos < 0 or (all(token in auth_code[:fast_return_pos] for token in (
+        "auth_db_fingerprint(&state.config.db)", "entry.expires>timestamp",
+        "entry.db_fingerprint.as_ref()==Some(fingerprint)")) and "ifa==b=>Some(b)" in stable_code)
+    check("webdav-auth-cache-hit-skips-password-verification", 0 <= credential_call_pos < cache_hit_pos < cache_return_pos < verified_pos and current_credentials and stamp_bound and cache_guard and snapshot_bound and "password_verifier" not in projection, {"current_credential_queries": current_credentials, "epoch_and_credential_hmac": stamp_bound, "cache_epoch_and_stamp_guard": cache_guard, "snapshot_db_binding": snapshot_bound, "expensive_verification_after_cache_hit": cache_return_pos >= 0 and verified_pos > cache_return_pos})
+    _, scope_code = dav_production_function(webdav, "dav_scope_root")
+    _, resource_code = dav_production_function(webdav, "resource")
+    common_auth = read(src / "auth.rs")
+    _, common_scope_code = dav_production_function(common_auth, "scope_root")
+    _, checked_scope_code = dav_production_function(common_auth, "scope_root_checked")
+    authorized_text, authorized_code = dav_production_function(common_auth, "scope_root_authorized")
+    scope_chain = all(("dav_scope_root(config,user,&scope)" in resource_code,
+                       scope_code[scope_code.find("{"):] == "{auth::scope_root(config,user,scope)}",
+                       "scope_root_checked(&conn,config,user,scope,false)" in common_scope_code,
+                       "scope_root_authorized(conn,config,user,scope,write)?" in checked_scope_code,
+                       "namespace_move::resolve_root(conn,config," in checked_scope_code))
+    single_readonly = common_scope_code.count("db::open") == 1 and "db::open_readonly(&config.db)?" in common_scope_code and not any("db::open" in code for code in (scope_code, resource_code, checked_scope_code, authorized_code))
+    live_acl = all(token in re.sub(r"\s+", "", authorized_text) for token in (
+        "WHEREid=?ANDstate='active'ANDmust_change_password=0ANDsession_epoch=?",
+        "params![user.id,user.session_epoch]", "FROMfolder_grants", "FROMgroup_members"))
+    live_acl = live_acl and "current.context(" in authorized_code and "ifguest!=user.guest" in authorized_code
+    live_acl = live_acl and 'if!matches!(access.as_deref(),Some("read"|"write"|"manage"))||(write&&!matches!(access.as_deref(),Some("write"|"manage"))){bail!("forbidden")}' in re.sub(r"\s+", "", authorized_text)
+    check("webdav-scope-resolution-avoids-redundant-rw-db", scope_chain and single_readonly and live_acl, {"current_authorizer_chain": scope_chain, "single_readonly_checkout": single_readonly, "current_principal_epoch_and_grants": live_acl})
     check("webdav-propfind-overlap-singleflight", "PROPFIND_FLIGHTS" in webdav and "OnceCell<Bytes>" in webdav and "propfind_singleflight" in webdav and "PROPFIND_FLIGHTS.remove(&key)" in webdav, {"flight_map": "PROPFIND_FLIGHTS" in webdav, "shared_bytes": "OnceCell<Bytes>" in webdav, "remove_after_flight": "PROPFIND_FLIGHTS.remove(&key)" in webdav})
     gateway = read(root / "deploy" / "nginx" / "shnas-gateway.conf")
     dav_location = re.search(r"(?ms)^\s*location \^~ /dav/ \{(.*?)^\s*\}", gateway)

@@ -1,0 +1,67 @@
+name: shNAS Android Java regression
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shnas-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x64
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle
+            android/gradle.properties
+            android/app/*.gradle
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Ensure SDK 36 and Build Tools 36.0.0
+        run: |
+          android_sdk_ci="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$android_sdk_ci" || ! -d "$android_sdk_ci" ]]; then
+            echo '::error::The Ubuntu runner must provide an Android SDK through ANDROID_HOME or ANDROID_SDK_ROOT.'
+            exit 1
+          fi
+          missing_sdk_packages=()
+          [[ -f "$android_sdk_ci/platforms/android-36/android.jar" ]] || missing_sdk_packages+=('platforms;android-36')
+          [[ -x "$android_sdk_ci/build-tools/36.0.0/aapt2" ]] || missing_sdk_packages+=('build-tools;36.0.0')
+          if (( ${#missing_sdk_packages[@]} )); then
+            android_sdkmanager_ci="$android_sdk_ci/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$android_sdkmanager_ci" ]]; then
+              echo '::error::The runner is missing both a required SDK package and its Android SDK command-line tools.'
+              exit 1
+            fi
+            # Reuse licenses supplied by the runner. EOF cannot accept a new
+            # agreement, and only the two explicit build packages are eligible.
+            if ! "$android_sdkmanager_ci" "--sdk_root=$android_sdk_ci" "${missing_sdk_packages[@]}" < /dev/null; then
+              echo '::error::Required SDK packages could not be installed with the runner existing licenses. Check the SDK diagnostic; this workflow does not accept license agreements.'
+              exit 1
+            fi
+          fi
+          if [[ ! -f "$android_sdk_ci/platforms/android-36/android.jar" || ! -x "$android_sdk_ci/build-tools/36.0.0/aapt2" ]]; then
+            echo '::error::SDK platform 36 or Build Tools 36.0.0 remains unavailable. The runner must supply these packages and their existing licenses.'
+            exit 1
+          fi
+          echo "ANDROID_HOME=$android_sdk_ci" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$android_sdk_ci" >> "$GITHUB_ENV"
+          "$android_sdk_ci/build-tools/36.0.0/aapt2" version
+      - name: Compile Java and run existing unit tests
+        run: ./gradlew --no-daemon --max-workers=2 :app:compileDebugJavaWithJavac :app:testDebugUnitTest

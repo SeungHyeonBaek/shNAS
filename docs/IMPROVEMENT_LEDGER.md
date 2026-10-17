@@ -16,33 +16,33 @@
 
 ## 전체 작업 목록
 
-초기 상태는 현재 작업 브랜치의 재확인 전이다. 이전 감사 기록은 구현 시작점으로만 사용한다.
+다음 표는 2026-10-17 통합 작업의 현재 상태다. `부분`은 아래에 적힌 실제 구현이 있다는 뜻이며, 과제 전체의 수용 기준을 통과했다는 뜻은 아니다. 최신 통합 결과와 정확한 시험 환경은 [R210_INTEGRATION.md](R210_INTEGRATION.md)에 기록한다.
 
-| ID | 과제 | 선행 과제 | 핵심 시험 | 초기 판정 |
+| ID | 과제 | 구현한 범위 | 남은 핵심 합격 조건 | 현재 판정 |
 | --- | --- | --- | --- | --- |
-| FND01 | 측정 기준과 구현 상태 확정 | 없음 | T14 | 대기 |
-| SEC01 | 인증수단 변경 재인증 | 없음 | T01 | 대기 |
-| SEC04 | 인증 시작 요청 수용량 제한 | 없음 | T04 | 대기 |
-| SEC02 | 파일 버전에 결합한 백신 판정 | 파일 버전 계약 | T02 | 대기 |
-| SEC03 | 외부 공유와 업로드 검사 정책 | SEC02 | T03 | 대기 |
-| SEC05 | 변환기 실행과 접근 범위 통일 | 없음 | T05 | 대기 |
-| SRCH01 | 검색 필터와 본문 버전 정확성 | 독립 수정 후 PERF01 연결 | T08 | 대기 |
-| PERF04 | 조건부 전송과 재개 정합성 | 독립 수정 후 SEC03 연결 | T03 | 대기 |
-| STOR01 | 실제 기능과 보장 수준 표시 | FND01 | T10 | 대기 |
-| PERF01 | 변경 로그와 증분 카탈로그 | FND01, SEC02 파일 버전 계약 | T06 | 대기 |
-| AUTH01 | 프로토콜 권한 계약과 철회 | FND01 | T07, T09 | 대기 |
-| PERF02 | 용량 원장과 쓰기 예약 | PERF01, AUTH01, 검증된 quota 강제 경로 | T07 | 대기 |
-| PERF03 | 작업 알림과 공통 자원 예산 | SEC05, 파일 버전 작업 계약 | T05, T14 | 대기 |
-| SYNC01 | 팀 변경 피드와 증분 동기화 | PERF01, AUTH01 | T09 | 대기 |
-| STOR02 | 첫 네이티브 저장소 통합 | STOR01, PERF01, AUTH01 | T10 | 대기 |
-| STOR03 | 풀 구성과 데이터 이동 | STOR01, STOR02, AUTH01 | T10 | 대기 |
-| STOR04 | 독립 복제와 보존 보호 | STOR02, 별도 저장 대상 | T10 | 대기 |
-| CLNT01 | Windows와 macOS 정식 클라이언트 | SYNC01, AUTH01, FND01 배포물 확인 | T11 | 대기 |
-| MOB01 | 모바일 사진 백업 완성 | FND01 현재 앱 확인, SEC03, SYNC01 | T12 | 대기 |
-| PHOTO01 | 사진 탐색과 선택적 인식 | MOB01, PERF03, AUTH01 | T12 | 대기 |
-| SRCH02 | 한국어 문서 추출과 OCR | SRCH01, SEC05, PERF03, AUTH01 | T08 | 대기 |
-| UX01 | 공유와 복원 중심 사용자 흐름 | SEC03, STOR02, SYNC01, SRCH01 | T13 | 대기 |
-| QA01 | 통합 검증과 경쟁 제품 비교 | 각 작업의 모듈 시험 | T01–T14 | 대기 |
+| FND01 | 측정 기준과 구현 상태 확정 | 실제 소스·schema·이미지 기준, 재현 가능한 시험과 상태 기록 | 동일 장비 반복 부하·경쟁 제품 비교 T14 | 부분 |
+| SEC01 | 인증수단 변경 재인증 | 세션·목적·대상·인증 세대에 결합한 일회용 재인증, MFA·패스키·앱 자격 API/UI | 신뢰한 IdP의 외부 재인증, 지원 OS의 패스키 실기 T01 | 부분 |
+| SEC04 | 인증 시작 요청 수용량 제한 | 계정/IP/전역 시작 예산, 유한 challenge·기록, 실제 HTTP 제한 | 혼합 NAT·다중 인스턴스·RSS 부하 기준 T04 | 부분 |
+| SEC02 | 파일 버전에 결합한 백신 판정 | 세대·lease·digest·검사 사본, 늦은 완료와 재등록 fencing | 실제 검사 엔진·서명 갱신과 혼합 writer 부하 T02 | 부분 |
+| SEC03 | 외부 공유와 업로드 검사 정책 | 격리 유입, 고정 검사 사본 공개, d2 ticket·공유 철회 | 실제 nginx/검사기 장애·기존 공유 전환 전체 T03 | 부분 |
+| SEC05 | 변환기 실행과 접근 범위 통일 | 공통 제한기, Landlock/seccomp, LibreOfficeKit C 변환기·시작 검사, 실제 ARM 변환9개·커널/FFmpeg2개 통과 | 혼합 작업 부하·지원 환경별 변환 품질과 취소 자원 T05 | 부분 |
+| SRCH01 | 검색 필터와 본문 버전 정확성 | ACL·태그·즐겨찾기 선필터, 순위 병합, 본문 세대·늦은 게시 거절 | 외부 writer 대규모 수렴 시간과 한글 relevance T08 | 부분 |
+| PERF04 | 조건부 전송과 재개 정합성 | 열린 FD 기준 GET/HEAD/Range·사전조건, 고정 공개 바이트 | 실제 nginx와 DAV 전체 전송 경로 T03 | 부분 |
+| STOR01 | 실제 기능과 보장 수준 표시 | API·UI의 지원/설정/활성/검증 분리, 대상 identity·유효기간 | 설치 환경별 실제 도구·권한·기능 확인 T10 | 부분 |
+| PERF01 | 변경 로그와 증분 카탈로그 | 관리 변경의 경로 관측, 폴더 세대, writer 밖 스캔, root 전환 fence | 10만 폴더·100만 실제 파일·watcher 오류 부하 T06 | 부분 |
+| AUTH01 | 프로토콜 권한 계약과 철회 | 웹/DAV/sync 현재 권한·epoch 재검사, SMB 공유 루트 축소·예약 경로 차단 | SMB 사용자별 OS ACL, 실제 지속 연결 철회 T07/T09 | 부분 |
+| PERF02 | 용량 원장과 쓰기 예약 | 업로드 예약·복구, 현재 root 기준 사용량·quota, 네이티브 quota 연결 | 모든 외부 writer의 커널 강제와 shadow 대조 T07 | 부분 |
+| PERF03 | 작업 알림과 공통 자원 예산 | 내구 큐 알림·fallback, 프로세스 간 예산 admission·잠금, 파생 캐시 | 시작 p95 1초·혼합 부하 공정성·실제 총 RSS 강제 T05/T14 | 부분 |
+| SYNC01 | 팀 변경 피드와 증분 동기화 | home/shared/team v2 피드·자격·CLI, bootstrap lease, 멱등 receipt·이전 inode 보존, 실제 서버/CLI22개 통과 | OS watcher·대규모 다중 writer·지원 OS 실기 T09 | 부분 |
+| STOR02 | 첫 네이티브 저장소 통합 | ZFS/Btrfs 구조화 adapter·root 정책·작업·snapshot/clone/quota/send/receive, 새 loop Btrfs15개 통과 | ZFS·손상 장치·전원 차단·키 복구·앱 복구 시점 T10 | 부분 |
+| STOR03 | 풀 구성과 데이터 이동 | 같은 FS/풀의 이동 job·복사 검증·쓰기 장벽·참조 전환·재개 API/UI | 실제 커널 장벽·재부팅·다른 풀 암호화·SMB remap T10 | 부분 |
+| STOR04 | 독립 복제와 보존 보호 | 로컬 native stream primitive와 보장 한계 표시 | 독립 대상·계정/삭제권한 분리·원본 없는 복원 T10 | 대기 |
+| CLNT01 | Windows와 macOS 정식 클라이언트 | 공통 정식 CLI v2·계정 binding·충돌/삭제 복구·Linux 시험 | Cloud Files/File Provider, 설치·서명·업데이트·실기 T11 | 부분 |
+| MOB01 | 모바일 사진 백업 완성 | 기존 Android의 재인증·패스키 bridge 호환 보완, 실제 Java 컴파일·JVM15개와 CI 연결 | Android/iOS 원본 백그라운드 업로더·1만 corpus T12 | 대기 |
+| PHOTO01 | 사진 탐색과 선택적 인식 | 기존 미디어 조회의 현재 권한·root 계약 보완 | 앨범/시간선/공유 권한·인식 동의/삭제 전체 T12 | 대기 |
+| SRCH02 | 한국어 문서 추출과 OCR | HWP5/HWPX 추출, 선택 OCR, 페이지/구역 출처와 세대·ACL fence | 한글 정답 corpus recall@20·실제 OCR 품질 T08 | 부분 |
+| UX01 | 공유와 복원 중심 사용자 흐름 | 재인증·동기화 상태·검색 출처·native/move 관리 UI | 버전 복원 핵심 흐름·키보드/스크린리더·사용성 T13 | 부분 |
+| QA01 | 통합 검증과 경쟁 제품 비교 | core·정식 CLI·HTTP·UI·커널/native fixture와 CI 연결 | 교차 기능 최종 gate·실제 OS·공정한 경쟁 비교 T01–T14 | 부분 |
 
 STOR02의 native quota 하위 기능은 PERF02 전환의 선행 조건이 될 수 있다. 전체 저장소 작업이 끝날 때까지 관련 없는 데이터 기반 개발을 중단하지 않는다. 독립 P0 수정은 통합 릴리스와 별도로 검증·반영할 수 있다.
 
@@ -138,14 +138,14 @@ DB 전환은 확장·backfill·shadow 비교·범위별 전환·호환 종료의
 - 새 구현과 회귀 시험은 분리된 작업본과 disposable 데이터로 진행한다. GitHub CI는 서버의 로컬 시험과 구분해 기록한다.
 - 판정: FND01 부분. 반복 성능 baseline 및 실제 클라이언트/저장소별 지원 확인은 후속 작업이다.
 
-### SEC01, SEC04 — 진행
+### SEC01, SEC04 — 구현 범위 통합, 실제 환경 잔여
 
-세션·목적·대상·인증수단 세대에 결합된 일회용 재인증, 등록 pending의 세션 결합, 인증 시작 예산과 challenge 상한을 구현 중이다. schema74는 기존 pending을 폐기하고 새 증명 테이블을 확장한다. 아직 완료로 판정하지 않는다.
+세션·목적·대상·인증수단 세대에 결합된 일회용 재인증, 등록 pending의 세션 결합, 인증 시작 예산과 challenge 상한을 구현했다. schema74는 기존 pending을 폐기하고 새 증명 테이블을 확장한다. 웹·Android 호출과 실제 HTTP 회귀를 연결했으며 지원 OS의 패스키·신뢰한 IdP의 외부 재인증·부하 수용 기준은 남아 있다. 정확한 통합 시험 결과는 [r210 기록](R210_INTEGRATION.md)을 따른다.
 
-### SEC02, SEC03 — 진행
+### SEC02, SEC03 — 버전별 검사와 공개 경계 통합
 
-검사 큐 세대·lease fencing, private 검사 사본과 고정 descriptor 공개를 구현 중이다. schema75는 이전 clean을 strict 공개 근거로 재사용하지 않는다. mutable 원본 제거 대신 감염 증거 사본을 보존하는 정책으로 경합에 의한 다른 파일 삭제를 방지한다.
+검사 큐 세대·lease fencing, private 검사 사본과 고정 descriptor 공개를 구현했다. schema75는 이전 clean을 strict 공개 근거로 재사용하지 않는다. mutable 원본 제거 대신 감염 증거 사본을 보존하는 정책으로 경합에 의한 다른 파일 삭제를 방지한다. 실제 worker와 격리된 INSTREAM 프로토콜 fixture로 공개 흐름을 검증하며, mock의 성공을 실제 악성코드 탐지 품질로 표시하지 않는다. 압축·편집·미디어 후속 요청도 현재 scope와 예약 경로 규칙을 재검사한다.
 
-### SEC05, PERF04 — 진행
+### SEC05, PERF04 — 제한 실행기와 파일 전송 판정 통합
 
-공통 파서 실행 제한과 descriptor 기반 HTTP 조건·Range 판정을 구현 중이다. 조건부 요청은 동일 앱 판정기를 사용하고 일반 전체 GET의 offload 경로를 유지한다. 실제 nginx 통합과 회귀 시험 전에는 완료 처리하지 않는다.
+공통 파서 실행 제한과 descriptor 기반 HTTP 조건·Range 판정을 구현했다. 변환 서비스는 LibreOfficeKit C adapter와 같은 sandbox의 시작 검사를 사용한다. Oracle ARM의 실제 Landlock/seccomp·FFmpeg·문서 변환 결과는 [r210 기록](R210_INTEGRATION.md)에 바이너리 해시와 함께 남긴다. 조건부 요청은 동일 앱 판정기를 사용하며 실제 nginx를 포함한 모든 경로의 수용 기준은 별도로 남아 있다.

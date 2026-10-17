@@ -1,0 +1,409 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-file-backed-btrfs-contract",
+  "date_utc": "2026-10-17",
+  "base_commit": "73ac455b53e271475992346743c1b03e7f2542b4",
+  "candidate_source_revision": "candidate-dcdaa60e-delta21a9fb29",
+  "fixture_sha256": "d88f2455729b6211a3eacd3f1ef1b103866206abea8813890683bbe7baf531f4",
+  "production_data_or_devices_used": false,
+  "production_deployed": false,
+  "fixture": {
+    "fixture": "native_storage",
+    "returncode": 0,
+    "seconds": 69.104,
+    "result": {
+      "v": 1,
+      "passed": true,
+      "host": {
+        "environment": "current-host",
+        "kernel": "6.17.0-1019-oracle",
+        "architecture": "aarch64",
+        "uid": 0,
+        "cap_sys_admin": true,
+        "btrfs_registered": true,
+        "tools": {
+          "btrfs": "/usr/bin/btrfs",
+          "mkfs.btrfs": "/usr/sbin/mkfs.btrfs",
+          "mount": "/usr/bin/mount",
+          "umount": "/usr/bin/umount",
+          "unshare": "/usr/bin/unshare",
+          "losetup": "/usr/sbin/losetup"
+        },
+        "available": true,
+        "zfs": {
+          "tools_present": false,
+          "module_loaded": false,
+          "tested": false,
+          "reason": "this-fixture-tests-btrfs-only"
+        }
+      },
+      "scope": "disposable-file-backed-btrfs-only",
+      "checks": [
+        "fresh-regular-file-formatted-and-mounted-only-in-private-namespace",
+        "actual-subvolume-id-uuid-mount-and-root-policy-observed",
+        "http-admin-csrf-and-closed-operation-boundaries-enforced",
+        "configured-filesystem-is-not-reported-as-verified",
+        "single-use-review-bound-approval-and-lost-ack-lookup",
+        "native-snapshot-hash-mode-and-readonly-postconditions",
+        "current-admin-revocation-stops-queued-privileged-execution",
+        "clone-and-restore-create-new-readonly-copies-and-preserve-live-data",
+        "kernel-edquot-observed-without-promoting-property-only-api-evidence",
+        "bounded-full-send-receive-preserves-hash-mode-native-origin-and-readonly-state",
+        "native-scrub-finishes-without-claiming-redundant-repair",
+        "nested-subvolume-scope-is-rejected-before-snapshot-creation",
+        "same-size-private-stream-corruption-is-rejected-before-receive",
+        "root-policy-change-invalidates-queued-action-before-mutation",
+        "inventory-does-not-mislabel-filesystem-only-or-failed-recovery-points"
+      ],
+      "operations": [
+        {
+          "operation": "snapshot",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "application_recovery_point": false,
+            "consistency": "filesystem-only",
+            "db_barrier": "not-captured",
+            "independent_backup": false,
+            "native_id": "b76e7475-6cdc-834b-9209-99229d332c90",
+            "native_ref": "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/private/snapshots/shnas-a1a82bea-3228-414d-a5e1-ceb2b1b3a6e3",
+            "nested_filesystems": "rejected-at-pre-and-post-check",
+            "readonly": true,
+            "snapshot_id": "a1a82bea-3228-414d-a5e1-ceb2b1b3a6e3"
+          },
+          "error": null
+        },
+        {
+          "operation": "clone",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "application_recovery_point": false,
+            "live_replaced": false,
+            "native_id": "07a7b20c-a8d1-ab42-bcb1-4cf944466cfe",
+            "readonly": true,
+            "resource_id": "97fdcac0-00d2-4829-8671-e3b2aef31f21",
+            "restore_mode": "new-private-clone",
+            "target": "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/private/clones/shnas-97fdcac0-00d2-4829-8671-e3b2aef31f21"
+          },
+          "error": null
+        },
+        {
+          "operation": "restore-clone",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "application_recovery_point": false,
+            "live_replaced": false,
+            "native_id": "69875ffc-35e1-ad41-b02f-fcdf5b6142ab",
+            "readonly": true,
+            "resource_id": "6d50bd07-e996-4609-8d8e-2c1846c54f9c",
+            "restore_mode": "new-private-clone",
+            "target": "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/private/clones/shnas-6d50bd07-e996-4609-8d8e-2c1846c54f9c"
+          },
+          "error": null
+        },
+        {
+          "operation": "quota",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "enforcement": "kernel-native",
+            "native_property_applied": true,
+            "quota_bytes": 4194304,
+            "write_limit_tested": false
+          },
+          "error": null
+        },
+        {
+          "operation": "quota",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "enforcement": "kernel-native",
+            "native_property_applied": true,
+            "quota_bytes": 67108864,
+            "write_limit_tested": false
+          },
+          "error": null
+        },
+        {
+          "operation": "send",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "bytes": 66125,
+            "encoding": "btrfs-full",
+            "independent_backup": false,
+            "location": "root-private-local-stream",
+            "sha256": "c9f55ecc4512761be44c05b7b5e181ee978b78239a671ba757d6573a97d3aeb0",
+            "snapshot_id": "a1a82bea-3228-414d-a5e1-ceb2b1b3a6e3",
+            "stream_id": "163c51f3-6012-4dbc-911b-27d460270f16"
+          },
+          "error": null
+        },
+        {
+          "operation": "receive",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "application_recovery_point": false,
+            "independent_backup": false,
+            "readonly": true,
+            "receive_id": "d38aae6f-d913-4477-b1d1-88cb8e8e89bd",
+            "received_uuid": "b76e7475-6cdc-834b-9209-99229d332c90",
+            "resume_supported": false,
+            "target": "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/private/receives/shnas-d38aae6f-d913-4477-b1d1-88cb8e8e89bd/shnas-a1a82bea-3228-414d-a5e1-ceb2b1b3a6e3"
+          },
+          "error": null
+        },
+        {
+          "operation": "scrub",
+          "expected_state": "succeeded",
+          "state": "succeeded",
+          "result": {
+            "completed": true,
+            "reported_uncorrectable_errors": 0,
+            "scope": "filesystem",
+            "self_healing_verified": false
+          },
+          "error": null
+        },
+        {
+          "operation": "snapshot",
+          "expected_state": "failed",
+          "state": "failed",
+          "result": {
+            "error": "storage-nested-subvolume-not-covered",
+            "inspect_before_retry": true,
+            "kernel_operation_may_continue": false
+          },
+          "error": "storage-nested-subvolume-not-covered"
+        },
+        {
+          "operation": "receive",
+          "expected_state": "failed",
+          "state": "failed",
+          "result": {
+            "error": "storage-stream-integrity-mismatch",
+            "inspect_before_retry": true,
+            "kernel_operation_may_continue": true
+          },
+          "error": "storage-stream-integrity-mismatch"
+        },
+        {
+          "operation": "snapshot",
+          "expected_state": "failed",
+          "state": "failed",
+          "result": null,
+          "error": "storage-policy-generation-changed"
+        }
+      ],
+      "private_mount_namespace": true,
+      "application_recovery_point": false,
+      "independent_backup": false,
+      "self_healing_tested": false,
+      "zfs_tested": false,
+      "binary_sha256": "728b921e9c9801c0e5cfbd03c8d9127a84bfe4b41b5ac9dc01f9402b87534989",
+      "runtime": {
+        "release": "r210-integration",
+        "schema": 83,
+        "source_revision": "candidate-dcdaa60e-delta21a9fb29",
+        "sqlite": "3.53.2",
+        "version": "2.2.3"
+      },
+      "inspect_command_diagnostics": {
+        "available": true,
+        "read_only": true,
+        "commands": [
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "subvolume",
+              "show",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": false,
+            "returncode": 0,
+            "stdout_tail": "data/shared\n\tName: \t\t\tshared\n\tUUID: \t\t\t62a24ae0-5990-1b44-b256-eba91eb276a3\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tCreation time: \t\t2026-10-17 23:27:24 +0900\n\tSubvolume ID: \t\t256\n\tGeneration: \t\t9\n\tGen at creation: \t9\n\tParent ID: \t\t5\n\tTop level ID: \t\t5\n\tFlags: \t\t\t-\n\tSend transid: \t\t0\n\tSend time: \t\t2026-10-17 23:27:24 +0900\n\tReceive transid: \t0\n\tReceive time: \t\t-\n\tSnapshot(s):\n\tQuota group:\t\t0/256\n\t  Limit referenced:\t-\n\t  Limit exclusive:\t-\n\t  Usage referenced:\t80.00KiB\n\t  Usage exclusive:\t80.00KiB\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "subvolume",
+              "show",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": true,
+            "returncode": 0,
+            "stdout_tail": "data/shared\n\tName: \t\t\tshared\n\tUUID: \t\t\t62a24ae0-5990-1b44-b256-eba91eb276a3\n\tParent UUID: \t\t-\n\tReceived UUID: \t\t-\n\tCreation time: \t\t2026-10-17 23:27:24 +0900\n\tSubvolume ID: \t\t256\n\tGeneration: \t\t9\n\tGen at creation: \t9\n\tParent ID: \t\t5\n\tTop level ID: \t\t5\n\tFlags: \t\t\t-\n\tSend transid: \t\t0\n\tSend time: \t\t2026-10-17 23:27:24 +0900\n\tReceive transid: \t0\n\tReceive time: \t\t-\n\tSnapshot(s):\n\tQuota group:\t\t0/256\n\t  Limit referenced:\t-\n\t  Limit exclusive:\t-\n\t  Usage referenced:\t80.00KiB\n\t  Usage exclusive:\t80.00KiB\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "filesystem",
+              "show",
+              "--raw",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": false,
+            "returncode": 1,
+            "stdout_tail": "",
+            "stderr_tail": "ERROR: not a valid btrfs filesystem: /var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared\n",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "filesystem",
+              "show",
+              "--raw",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": true,
+            "returncode": 1,
+            "stdout_tail": "",
+            "stderr_tail": "ERROR: not a valid btrfs filesystem: /var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared\n",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "filesystem",
+              "show",
+              "--raw",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem"
+            ],
+            "default_resource_limits": false,
+            "returncode": 0,
+            "stdout_tail": "Label: none  uuid: e5696cd1-f67b-4095-99c1-83ea464a3bee\n\tTotal devices 1 FS bytes used 3186688\n\tdevid    1 size 1073741824 used 249954304 path /dev/loop6\n\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "filesystem",
+              "show",
+              "--raw",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem"
+            ],
+            "default_resource_limits": true,
+            "returncode": 0,
+            "stdout_tail": "Label: none  uuid: e5696cd1-f67b-4095-99c1-83ea464a3bee\n\tTotal devices 1 FS bytes used 3186688\n\tdevid    1 size 1073741824 used 249954304 path /dev/loop6\n\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "qgroup",
+              "show",
+              "--raw",
+              "-r",
+              "-e",
+              "--sync",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": false,
+            "returncode": 0,
+            "stdout_tail": "Qgroupid    Referenced    Exclusive  Max referenced  Max exclusive   Path \n--------    ----------    ---------  --------------  -------------   ---- \n0/5            1859584      1859584            none           none   <toplevel>\n0/256            81920        81920            none           none   data/shared\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "qgroup",
+              "show",
+              "--raw",
+              "-r",
+              "-e",
+              "--sync",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": true,
+            "returncode": 0,
+            "stdout_tail": "Qgroupid    Referenced    Exclusive  Max referenced  Max exclusive   Path \n--------    ----------    ---------  --------------  -------------   ---- \n0/5            1859584      1859584            none           none   <toplevel>\n0/256            81920        81920            none           none   data/shared\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "qgroup",
+              "show",
+              "--raw",
+              "-r",
+              "-e",
+              "-p",
+              "--sync",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": false,
+            "returncode": 0,
+            "stdout_tail": "Qgroupid    Referenced    Exclusive  Max referenced  Max exclusive Parent     Path \n--------    ----------    ---------  --------------  ------------- ------     ---- \n0/5            1859584      1859584            none           none -          <toplevel>\n0/256            81920        81920            none           none -          data/shared\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          },
+          {
+            "argv": [
+              "/usr/bin/btrfs",
+              "qgroup",
+              "show",
+              "--raw",
+              "-r",
+              "-e",
+              "-p",
+              "--sync",
+              "/var/tmp/shnas-native-btrfs-ishx106p/filesystem/data/shared"
+            ],
+            "default_resource_limits": true,
+            "returncode": 0,
+            "stdout_tail": "Qgroupid    Referenced    Exclusive  Max referenced  Max exclusive Parent     Path \n--------    ----------    ---------  --------------  ------------- ------     ---- \n0/5            1859584      1859584            none           none -          <toplevel>\n0/256            81920        81920            none           none -          data/shared\n",
+            "stderr_tail": "",
+            "output_truncated": false
+          }
+        ],
+        "production_result_is_authoritative": true,
+        "no_new_privs_or_private_runner_workspace_reproduction": false
+      },
+      "filesystem_id": "e5696cd1-f67b-4095-99c1-83ea464a3bee",
+      "backend_version": "btrfs-progs v6.6.3",
+      "host_observation": {
+        "bindings": [
+          {
+            "namespace": "shared",
+            "reason": "host-identity-observed",
+            "state": "configured"
+          }
+        ],
+        "v": 1
+      },
+      "quota_write_probe": {
+        "refused_errno": "EDQUOT",
+        "bytes_written_before_refusal": 4161536,
+        "write_limit_tested": true
+      },
+      "native_snapshot_count": 4,
+      "namespace_cutover_readonly_prerequisite": {
+        "existing_fd_denied": false,
+        "existing_dirty_shared_mapping_denied": true,
+        "source_root_owned_by_root": true,
+        "unnamed_inode": true,
+        "kernel_release": "6.17.0-1019-oracle",
+        "verified": false,
+        "reason": "existing-writer-barrier-incomplete",
+        "property_readback": "ro=true",
+        "already_open_writer_errno": null
+      },
+      "cleanup": "private-filesystem-unmounted-and-owned-fixture-removed",
+      "count": 15
+    },
+    "log": "/home/ubuntu/shnas-candidate-build-20261017/r210-native_storage-diagnostic1413bb23.log"
+  }
+}

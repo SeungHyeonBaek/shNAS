@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "count": 16,
+  "checks": [
+    "reserved-root-paths-encoded-paths-and-aliases-cannot-leak-through-download-or-archives",
+    "reserved-archive-extraction-and-editor-grants-are-denied-without-mutating-private-state",
+    "reserved-media-paths-cannot-be-indexed-or-queued-for-derivatives",
+    "ordinary-dot-and-nested-uploads-images-support-real-index-read-and-queue-admission",
+    "ordinary-user-dot-files-and-nested-uploads-directories-remain-readable-and-editable",
+    "recursive-archive-selection-filters-management-state-and-preserves-user-dot-files",
+    "recent-successful-login-does-not-authorize-sensitive-changes",
+    "step-up-is-session-purpose-and-single-use-bound",
+    "pending-secret-confirm-and-cancel-are-bound-to-starting-session",
+    "superseded-enrollment-cannot-overwrite-current-generation",
+    "factor-change-revokes-other-sessions-app-keys-and-device-trust-but-preserves-current-session",
+    "password-or-recovery-code-alone-cannot-replace-an-existing-factor",
+    "old-totp-remains-active-until-atomic-confirmation-and-old-recovery-codes-are-replaced",
+    "previously-trusted-device-cookie-cannot-bypass-new-mfa",
+    "administrator-proof-is-bound-to-target-user",
+    "successful-passkey-starts-are-bounded-without-locking-out-unrelated-users"
+  ],
+  "scope": "disposable-fixture-only",
+  "server_sha256": "7aee75fe19cca763266be15cf03ad1834403cb1685f630f77216a295a3fb115b"
+}

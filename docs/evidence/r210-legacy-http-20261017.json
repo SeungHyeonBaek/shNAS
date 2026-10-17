@@ -1,0 +1,302 @@
+{
+  "v": 1,
+  "kind": "shnas-legacy-http-regressions-on-r210-candidate",
+  "date": "2026-10-17",
+  "passed": true,
+  "count": 60,
+  "server_sha256": "7aee75fe19cca763266be15cf03ad1834403cb1685f630f77216a295a3fb115b",
+  "runtime": {
+    "release": "r210-integration",
+    "schema": 83,
+    "version": "2.2.3"
+  },
+  "scope": "five independent disposable loopback fixtures using one immutable private executable copy; no production data or services",
+  "retained_fields": "original check names and pass states; excludes HTTP bodies, fixture filesystem paths, environment variables and credentials",
+  "suites": [
+    {
+      "name": "foundation",
+      "script": "scripts/r205_foundation_http.py",
+      "passed": true,
+      "count": 8,
+      "checks": [
+        {
+          "name": "anonymous-readiness-denied",
+          "passed": true
+        },
+        {
+          "name": "runtime-version-consistent",
+          "passed": true
+        },
+        {
+          "name": "user-readiness-denied",
+          "passed": true
+        },
+        {
+          "name": "admin-readiness-available",
+          "passed": true
+        },
+        {
+          "name": "http-quota-admission-does-not-overshoot",
+          "passed": true
+        },
+        {
+          "name": "csrf-enforced",
+          "passed": true
+        },
+        {
+          "name": "http-guest-pin-throttled",
+          "passed": true
+        },
+        {
+          "name": "denied-requests-preserve-file",
+          "passed": true
+        }
+      ],
+      "source_result_sha256": "d0ed699b95511ad16034e2d13a52a4530f62cf71c0882b88b18839f246753eb4"
+    },
+    {
+      "name": "fulltext",
+      "script": "scripts/r205_fulltext_http.py",
+      "passed": true,
+      "count": 12,
+      "checks": [
+        {
+          "name": "large-fixture-excludes-legacy-content-index",
+          "passed": true
+        },
+        {
+          "name": "body-search-returns-file-and-snippet",
+          "passed": true
+        },
+        {
+          "name": "anonymous-fulltext-query-denied",
+          "passed": true
+        },
+        {
+          "name": "peer-cannot-search-owner-body",
+          "passed": true
+        },
+        {
+          "name": "http-hides-stale-body-before-reindex",
+          "passed": true
+        },
+        {
+          "name": "legacy-small-file-remains-searchable-without-stale-fts-snippet",
+          "passed": true
+        },
+        {
+          "name": "mismatched-catalog-identity-does-not-publish-a-legacy-result",
+          "passed": true
+        },
+        {
+          "name": "modified-source-is-reindexed",
+          "passed": true
+        },
+        {
+          "name": "reindex-removes-previous-body-match",
+          "passed": true
+        },
+        {
+          "name": "index-survives-restart",
+          "passed": true
+        },
+        {
+          "name": "removed-file-has-no-search-result",
+          "passed": true
+        },
+        {
+          "name": "database-integrity-clean",
+          "passed": true
+        }
+      ],
+      "source_result_sha256": "654b2377194446a62020bc21ed473e1f584828f54b176b7df1fb8a2a45a7e4f1"
+    },
+    {
+      "name": "quota",
+      "script": "scripts/r205_quota_error_http.py",
+      "passed": true,
+      "count": 7,
+      "checks": [
+        {
+          "name": "initial-valid-write",
+          "passed": true
+        },
+        {
+          "name": "unavailable-source-is-503-not-quota-exhausted",
+          "passed": true
+        },
+        {
+          "name": "unavailable-source-does-not-publish-file",
+          "passed": true
+        },
+        {
+          "name": "valid-source-recovers-without-restart",
+          "passed": true
+        },
+        {
+          "name": "real-quota-excess-still-507",
+          "passed": true
+        },
+        {
+          "name": "refused-overquota-preserves-existing-bytes",
+          "passed": true
+        },
+        {
+          "name": "no-reservation-leaks",
+          "passed": true
+        }
+      ],
+      "source_result_sha256": "67e4dc2d297aeb16b3bd945b14794d3902954b459ef997222618a133012caaea"
+    },
+    {
+      "name": "recovery",
+      "script": "scripts/r205_recovery_http.py",
+      "passed": true,
+      "count": 24,
+      "checks": [
+        {
+          "name": "anonymous-report-denied",
+          "passed": true
+        },
+        {
+          "name": "nonadmin-report-denied",
+          "passed": true
+        },
+        {
+          "name": "no-schedules-is-not-configured",
+          "passed": true
+        },
+        {
+          "name": "report-is-read-only",
+          "passed": true
+        },
+        {
+          "name": "report-disclaims-remote-verification",
+          "passed": true
+        },
+        {
+          "name": "backup-only-is-not-restore-tested",
+          "passed": true
+        },
+        {
+          "name": "drill-csrf-required",
+          "passed": true
+        },
+        {
+          "name": "nonadmin-drill-denied",
+          "passed": true
+        },
+        {
+          "name": "four-concurrent-drills-share-one-job",
+          "passed": true
+        },
+        {
+          "name": "deduplicated-drill-has-one-audit",
+          "passed": true
+        },
+        {
+          "name": "only-one-active-drill",
+          "passed": true
+        },
+        {
+          "name": "exact-restore-evidence-counted",
+          "passed": true
+        },
+        {
+          "name": "wrong-repository-proof-rejected",
+          "passed": true
+        },
+        {
+          "name": "incomplete-success-not-proof",
+          "passed": true
+        },
+        {
+          "name": "pruned-backup-and-proof-excluded",
+          "passed": true
+        },
+        {
+          "name": "readiness-uses-retained-recovery-points",
+          "passed": true
+        },
+        {
+          "name": "pruned-snapshot-drill-rejected",
+          "passed": true
+        },
+        {
+          "name": "audit-failure-leaves-no-new-drill",
+          "passed": true
+        },
+        {
+          "name": "audit-failure-leaves-no-restore-request",
+          "passed": true
+        },
+        {
+          "name": "remediation-is-safe-and-actionable",
+          "passed": true
+        },
+        {
+          "name": "full-drill-queue-rejected",
+          "passed": true
+        },
+        {
+          "name": "queue-rejection-has-no-write-side-effects",
+          "passed": true
+        },
+        {
+          "name": "repeated-read-only-report-succeeds",
+          "passed": true
+        },
+        {
+          "name": "fixture-db-integrity",
+          "passed": true
+        }
+      ],
+      "source_result_sha256": "24da2727fe6955e2fc21dbd598cb9e33e09df2adbe9c3e847b478d96dd7465c9"
+    },
+    {
+      "name": "authentication-privacy",
+      "script": "scripts/r206_security_http.py",
+      "passed": true,
+      "count": 9,
+      "checks": [
+        {
+          "name": "signup-existing-new-and-pending-have-identical-public-shape",
+          "passed": true
+        },
+        {
+          "name": "signup-case-variants-do-not-create-duplicates",
+          "passed": true
+        },
+        {
+          "name": "disabled-ldap-never-exposes-deserializer-schema",
+          "passed": true
+        },
+        {
+          "name": "malformed-login-has-generic-json-error",
+          "passed": true
+        },
+        {
+          "name": "normal-password-login-and-session-still-work",
+          "passed": true
+        },
+        {
+          "name": "filesystem-errors-do-not-disclose-native-diagnostics",
+          "passed": true
+        },
+        {
+          "name": "account-budget-cannot-be-reset-by-ip-or-case-rotation",
+          "passed": true
+        },
+        {
+          "name": "ip-budget-cannot-be-reset-by-username-rotation",
+          "passed": true
+        },
+        {
+          "name": "account-and-ip-budgets-survive-server-restart",
+          "passed": true
+        }
+      ],
+      "source_result_sha256": "c614a20fc0cf4eacd8ac2f4cf10ddec2b23b0e73a3781ad7ea0bf6406fdd0047"
+    }
+  ]
+}

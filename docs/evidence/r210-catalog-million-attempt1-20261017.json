@@ -1,0 +1,207 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-catalog-benchmark",
+  "passed": false,
+  "phase": "failed",
+  "label": "oracle-r210-debug-candidate",
+  "parameters": {
+    "files": 1000000,
+    "flat_files": 100000,
+    "repetitions": 5,
+    "requests_per_case": 200,
+    "concurrency": 8,
+    "page_size": 100,
+    "seed": 20261017,
+    "sample_interval_seconds": 0.1
+  },
+  "phases": [
+    {
+      "name": "file-creation",
+      "resources": {
+        "elapsed_seconds": 39.357489933259785,
+        "rss_samples": 390,
+        "tick_hz": 100,
+        "processes": {
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 29052928,
+            "rss_bytes_after": 143253504,
+            "sampled_peak_rss_bytes": 143253504,
+            "lifetime_peak_rss_bytes_after": 143253504,
+            "cpu_seconds": 34.669999999999995,
+            "minor_faults": 34990,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 88.08996726872428,
+            "io_delta": {
+              "rchar": 10691801,
+              "wchar": 1843383,
+              "syscr": 5748,
+              "syscw": 453,
+              "read_bytes": 5136384,
+              "write_bytes": 1843200,
+              "cancelled_write_bytes": 32768
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "first-unindexed-folder-request",
+      "resources": {
+        "elapsed_seconds": 120.10046138148755,
+        "rss_samples": 1195,
+        "tick_hz": 100,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 34807808,
+            "rss_bytes_after": 80695296,
+            "sampled_peak_rss_bytes": 83709952,
+            "lifetime_peak_rss_bytes_after": 83132416,
+            "cpu_seconds": 119.9,
+            "minor_faults": 32564,
+            "major_faults": 24,
+            "cpu_percent_of_one_core": 99.83308858335623,
+            "io_delta": {
+              "rchar": 6117314560,
+              "wchar": 11006241503,
+              "syscr": 1493485,
+              "syscw": 4175489,
+              "read_bytes": 13410304,
+              "write_bytes": 338726912,
+              "cancelled_write_bytes": 0
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 143364096,
+            "rss_bytes_after": 143368192,
+            "sampled_peak_rss_bytes": 143372288,
+            "lifetime_peak_rss_bytes_after": 143368192,
+            "cpu_seconds": 0.5399999999999991,
+            "minor_faults": 2,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.44962358494589055,
+            "io_delta": {
+              "rchar": 3940621,
+              "wchar": 0,
+              "syscr": 14352,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "workloads": [],
+  "first_after_restart": [],
+  "conditions": {
+    "dataset": "real, distinct, zero-byte synthetic regular files",
+    "transport": "loopback HTTP/1.1 keepalive; complete response body latency",
+    "load": "closed loop; bounded clients; no automatic request retries",
+    "cache": "OS caches are uncontrolled and heated by creation/indexing; no disk-cold claim",
+    "warm": "one warm-up per workload; normal directory TTL remains enabled",
+    "durability": "candidate SQLite and filesystem durability settings unchanged",
+    "worker": "continuous production catalog-worker; remains running during requests",
+    "environment": "constructed allowlist; no inherited NAS, SHNAS, proxy, or credential variables",
+    "affinity": "observed only; unchanged",
+    "data_creation_fsync": false,
+    "excluded": [
+      "file contents and transfer throughput",
+      "WAN/TLS/SMB",
+      "media/OCR/AV/mixed writes",
+      "encrypted pool comparison",
+      "competitor comparison",
+      "isolated hardware or production SLA"
+    ],
+    "rss": "sampled process RSS, not PSS; sums may count shared pages twice",
+    "cpu": "Linux /proc tick accounting; short cases are quantized; multiple threads may exceed one core",
+    "statistics": "repeated rounds on one corpus; no confidence interval or independent-host claim"
+  },
+  "host": {
+    "system": "Linux",
+    "release": "6.17.0-1019-oracle",
+    "machine": "aarch64",
+    "python": "3.12.3",
+    "logical_cpus": 4,
+    "affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "load_average_before": [
+      0.31103515625,
+      1.11083984375,
+      1.32763671875
+    ],
+    "load_average_after": [
+      1.2099609375,
+      1.2734375,
+      1.35546875
+    ]
+  },
+  "binary_sha256": "728b921e9c9801c0e5cfbd03c8d9127a84bfe4b41b5ac9dc01f9402b87534989",
+  "environment_keys": [
+    "LANG",
+    "LC_ALL",
+    "NAS_BOOTSTRAP_TOKEN",
+    "NAS_CONTROL_CACHE_TTL",
+    "NAS_DB",
+    "NAS_HOST",
+    "NAS_PORT",
+    "NAS_ROOT",
+    "NAS_SECRET",
+    "NAS_STATIC",
+    "NAS_TOTAL_QUOTA_BYTES",
+    "PATH",
+    "TMPDIR",
+    "TZ"
+  ],
+  "explicit_overrides": {
+    "NAS_TOTAL_QUOTA_BYTES": "0 (private read-only workload; no quota-admission claim)",
+    "NAS_CONTROL_CACHE_TTL": "1 (telemetry cache only; probes wait beyond its TTL)"
+  },
+  "runtime": {
+    "release": "r210-integration",
+    "schema": 83,
+    "source_revision": "candidate-dcdaa60e-delta21a9fb29",
+    "sqlite": "3.53.2",
+    "version": "2.2.3"
+  },
+  "filesystem_before": {
+    "free_bytes": 36709871616,
+    "free_inodes": 25186223,
+    "device": 2049,
+    "filesystem_type": "ext4",
+    "mount_options": "rw,relatime"
+  },
+  "dataset_headroom_estimate_bytes": 4096000000,
+  "dataset": {
+    "files_created": 1000000,
+    "flat_files": 100000,
+    "distributed_files": 900000,
+    "leaf_directories": 1801,
+    "bytes_per_file": 0,
+    "logical_content_bytes": 0,
+    "name_and_path_sha256": "1bc3fb02974c96b8ec2fce2b8b1dbd950443fad7883c4f32a6ba8185a1830de9",
+    "name_seed": 20261017,
+    "creation_order": "ascending stable index",
+    "files_per_distributed_leaf": 500,
+    "unicode_names": true,
+    "long_names": true,
+    "creation_seconds": 39.35400566086173
+  },
+  "error": "timed out",
+  "failed_phase": "first-unindexed-folder-request",
+  "candidate_log_tails": {
+    "01-server.log": "upload reconciliation failed: database is locked: Error code 5: database is locked\n"
+  },
+  "cleanup": {
+    "owned_processes_stopped": true,
+    "workspace_removed": true
+  }
+}

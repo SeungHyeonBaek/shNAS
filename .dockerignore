@@ -5,6 +5,9 @@ data
 rust/target
 clients/sync-cli/target
 clients/sync-desktop/target
+**/__pycache__
+**/*.pyc
+**/*.pyo
 secrets
 .design-backups
 .hotfix-evidence

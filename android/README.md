@@ -24,7 +24,59 @@ Set `ANDROID_SDK_ROOT` (or add `local.properties` with `sdk.dir=...`) and run:
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+### Compile the Java sources without packaging
+
+Use an isolated checkout or a copy of this `android` directory and the existing
+JDK 17 and SDK platform 36. With the wrapper and dependencies already cached:
+
+```sh
+JAVA_HOME=/path/to/existing/jdk-17 \
+ANDROID_SDK_ROOT=/path/to/existing/android-sdk \
+./gradlew --offline --no-daemon --max-workers=2 :app:compileDebugJavaWithJavac
+```
+
+This task compiles the current main Java sources and their generated resource
+classes without signing or installing an APK. The checked-in wrapper pins
+Gradle 9.5.0; `build.gradle` pins Android Gradle Plugin 9.3.0. An offline cache
+miss needs the corresponding existing dependency cache before this command can
+run. Resource tasks still need an AAPT2 executable compatible with the build
+host; an x86-64 SDK executable cannot run directly on an ARM host. The repository
+does not include a Docker Android builder definition.
+
+### Continuous compilation
+
+The [Android workflow](../.github/workflows/android.yml) runs on changes to
+`android/**` or the workflow itself, and can also be started manually. It uses
+Ubuntu 24.04, Temurin JDK 17 and the checked-in Gradle wrapper to run
+`:app:compileDebugJavaWithJavac` and `:app:testDebugUnitTest`.
+
+The runner's SDK inventory can change. The workflow checks for platform 36 and
+Build Tools 36.0.0, which match the current project's
+[AGP 9.3 requirements](https://developer.android.com/build/releases/agp-9-3-0-release-notes).
+It installs only missing versions of these two packages through the runner's
+existing SDK manager. It does not accept new license agreements. If a required
+package cannot be installed with the available tools and the runner's existing
+licenses, the workflow fails explicitly. It has read-only repository permissions
+and does not sign, publish or install an APK.
+See the official [Ubuntu runner inventory](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
+and [Gradle workflow guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/java-with-gradle).
+
+On 2026-10-17, the current Java sources compiled successfully in an isolated
+Oracle checkout using the existing JDK 17, SDK 36 and Gradle 9.5.0 dependency
+cache. All 15 existing JVM unit tests passed without failures, errors or skips.
+The ARM host used its existing x86 AAPT2 helper with networking disabled. This
+is compile and JVM test evidence; it does not establish physical-device
+Credential Manager or biometric behavior. The source hashes and test result
+are recorded in [r210-android-20261017.json](../docs/evidence/r210-android-20261017.json).
+
 ## Security model
+
+Passkey enrollment uses the shell's common fresh-authentication flow. The legacy
+native login screen opens the authenticated security settings, where a current
+password, TOTP or existing passkey is selected according to the server's methods
+contract. A successful login alone does not start enrollment. Registration start
+requires a purpose-bound proof in `X-Shnas-Step-Up`; the native API has no
+no-argument registration method.
 
 The Android app never sends shNAS login cookies to the direct upload host. The main origin mints a short-lived upload-only Bearer token, and nginx exposes only resumable/Vault upload endpoints on `upload.shnas.cloud`.
 
