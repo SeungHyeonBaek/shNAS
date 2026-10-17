@@ -211,7 +211,7 @@ fn device_cutoff(config:&Config,timestamp:i64)->i64 { timestamp.saturating_sub(c
 fn registered_device(config:&Config,user_id:&str, supplied:&str)->Result<Option<String>> {
     if supplied.len()<20 || supplied.len()>128 {return Ok(None)}
     let conn=db::open(&config.db)?;let timestamp=now();
-    conn.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0 AND last_seen>?",params![supplied,user_id,device_cutoff(config,timestamp)],|r|r.get(0)).optional().map_err(Into::into)
+    conn.query_row("SELECT d.id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.id=? AND d.user_id=? AND d.revoked=0 AND d.last_seen>? AND d.trusted_epoch=u.session_epoch",params![supplied,user_id,device_cutoff(config,timestamp)],|r|r.get(0)).optional().map_err(Into::into)
 }
 
 pub fn reconcile_access_state(config:&Config,user:&SessionUser)->Result<()> {
@@ -232,16 +232,16 @@ pub(crate) fn ensure_device(config:&Config,user_id:&str,supplied:&str,user_agent
                 tx.execute("UPDATE devices SET revoked=1 WHERE id=? AND user_id=? AND revoked=0",params![supplied,user_id])?;
                 tx.execute("UPDATE sessions SET revoked=1 WHERE device_id=? AND user_id=?",params![supplied,user_id])?;
             }
-            tx.execute("UPDATE devices SET last_seen=?,label=? WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),id,user_id])?;tx.commit()?;return Ok(id)
+            tx.execute("UPDATE devices SET last_seen=?,label=?,trusted_epoch=(SELECT session_epoch FROM users WHERE id=devices.user_id) WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),id,user_id])?;tx.commit()?;return Ok(id)
         }
     }
     if supplied.len()>=20 && supplied.len()<=128 {
         if let Some(id)=tx.query_row("SELECT id FROM devices WHERE id=? AND user_id=? AND revoked=0 AND last_seen>?",params![supplied,user_id,cutoff],|r|r.get::<_,String>(0)).optional()? {
-            tx.execute("UPDATE devices SET last_seen=?,label=?,client_key=COALESCE(?,client_key) WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),key,id,user_id])?;tx.commit()?;return Ok(id)
+            tx.execute("UPDATE devices SET last_seen=?,label=?,client_key=COALESCE(?,client_key),trusted_epoch=(SELECT session_epoch FROM users WHERE id=devices.user_id) WHERE id=? AND user_id=?",params![timestamp,device_label(user_agent),key,id,user_id])?;tx.commit()?;return Ok(id)
         }
     }
     let id=security::random_token(24);
-    tx.execute("INSERT INTO devices(id,user_id,label,created,last_seen,revoked,client_key) VALUES(?,?,?,?,?,0,?)",params![id,user_id,device_label(user_agent),timestamp,timestamp,key])?;tx.commit()?;Ok(id)
+    tx.execute("INSERT INTO devices(id,user_id,label,created,last_seen,revoked,client_key,trusted_epoch) VALUES(?,?,?,?,?,0,?,(SELECT session_epoch FROM users WHERE id=?))",params![id,user_id,device_label(user_agent),timestamp,timestamp,key,user_id])?;tx.commit()?;Ok(id)
 }
 
 fn bind_device_client_key(config:&Config,user_id:&str,device_id:&str,user_agent:&str,instance:&str)->Result<bool> {
@@ -543,11 +543,39 @@ fn guest_may_call(path:&str)->bool{
 }
 
 pub fn scope_root(config:&Config,user:&SessionUser,scope:&str)->Result<std::path::PathBuf>{
-    if user.guest&&scope!="shared"{bail!("guest-scope-forbidden")}
-    let conn=db::open(&config.db)?;
-    let root=if scope=="home"{config.root.join("homes").join(&user.id)}else if scope=="shared"{config.root.join("shared")}else if let Some(uid)=scope.strip_prefix("home:"){if user.role!="admin"{bail!("forbidden")};let exists:i64=conn.query_row("SELECT count(*) FROM users WHERE id=?",params![uid],|r|r.get(0))?;if exists==0{bail!("user-not-found")};config.root.join("homes").join(uid)}else if let Some(folder)=scope.strip_prefix("team:"){
+    let conn=db::open_readonly(&config.db)?;
+    scope_root_checked(&conn,config,user,scope,false)
+}
+
+pub fn scope_write_root(config:&Config,user:&SessionUser,scope:&str)->Result<std::path::PathBuf>{
+    let conn=db::open_readonly(&config.db)?;
+    scope_root_checked(&conn,config,user,scope,true)
+}
+
+/// A single current-principal and current-grant decision shared by web, DAV,
+/// sync, and delegated links. It does not create or upgrade a login session.
+pub fn scope_root_checked(conn:&rusqlite::Connection,config:&Config,user:&SessionUser,scope:&str,write:bool)->Result<std::path::PathBuf>{
+    let root=scope_root_authorized(conn,config,user,scope,write)?;
+    crate::namespace_move::resolve_root(conn,config,&crate::content_identity::namespace(&user.id,scope),&root,write)
+}
+
+/// Current principal/ACL decision without applying a namespace's I/O barrier.
+/// Only privileged migration recovery uses this independently: it must validate
+/// its own signed policy, generation and target identity before storage access.
+/// Ordinary file APIs must use scope_root_checked/scope_root/scope_write_root.
+pub fn scope_root_authorized(conn:&rusqlite::Connection,config:&Config,user:&SessionUser,scope:&str,write:bool)->Result<std::path::PathBuf>{
+    let current:Option<(String,bool)>=conn.query_row("SELECT role,guest FROM users WHERE id=? AND state='active' AND must_change_password=0 AND session_epoch=?",
+        params![user.id,user.session_epoch],|r|Ok((r.get(0)?,r.get::<_,i64>(1)?!=0))).optional()?;
+    let(role,guest)=current.context("forbidden")?;
+    if guest!=user.guest { bail!("forbidden") }
+    if guest {
+        if scope!="shared" {bail!("guest-scope-forbidden")}
+        let enabled:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE name='guest_access' AND value='1')",[],|r|r.get(0))?;
+        if !enabled { bail!("guest-access-disabled") }
+    }
+    let root=if scope=="home"{config.root.join("homes").join(&user.id)}else if scope=="shared"{config.root.join("shared")}else if let Some(uid)=scope.strip_prefix("home:"){if role!="admin"{bail!("forbidden")};let exists:i64=conn.query_row("SELECT count(*) FROM users WHERE id=?",params![uid],|r|r.get(0))?;if exists==0{bail!("user-not-found")};config.root.join("homes").join(uid)}else if let Some(folder)=scope.strip_prefix("team:"){
         let access:Option<String>=conn.query_row("SELECT CASE WHEN f.created_by=? THEN 'manage' ELSE (SELECT access FROM folder_grants g WHERE g.folder_id=f.id AND ((g.subject_kind='user' AND g.subject_id=?) OR (g.subject_kind='group' AND g.subject_id IN (SELECT group_id FROM group_members WHERE user_id=?))) ORDER BY CASE access WHEN 'manage' THEN 3 WHEN 'write' THEN 2 ELSE 1 END DESC LIMIT 1) END FROM team_folders f WHERE f.id=?",params![user.id,user.id,user.id,folder],|r|r.get(0)).optional()?.flatten();
-        if access.is_none(){bail!("forbidden")};let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder],|r|r.get(0))?;config.root.join("teams").join(storage)
+        if !matches!(access.as_deref(),Some("read"|"write"|"manage")) || (write&&!matches!(access.as_deref(),Some("write"|"manage"))){bail!("forbidden")};let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder],|r|r.get(0))?;config.root.join("teams").join(storage)
     }else{bail!("forbidden")};
     let homes=config.root.join("homes");if root.starts_with(&homes){let exists:i64=conn.query_row("SELECT count(*) FROM users WHERE id=?",params![root.file_name().and_then(|v|v.to_str()).unwrap_or("")],|r|r.get(0))?;if exists==0{bail!("user-not-found")}}
     Ok(root)

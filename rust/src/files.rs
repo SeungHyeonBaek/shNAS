@@ -192,7 +192,7 @@ fn list_names(directory:&Path)->Result<(Vec<String>,usize)>{
 
 
 pub fn list_directory(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,cursor:&str,limit:usize,sort:&str,ascending:bool,paged:bool)->Result<Value>{
-    let root=auth::scope_root(config,user,scope)?;fs::create_dir_all(&root).ok();let directory=paths::safe_path(&root,raw_path)?;let meta=fs::symlink_metadata(&directory)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("not-directory")};
+    let root=auth::scope_root(config,user,scope)?;fs::create_dir_all(&root).ok();let directory=paths::user_path(&root,raw_path)?;let meta=fs::symlink_metadata(&directory)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("not-directory")};
     if paged{return catalog::list_page(config,&catalog::namespace(user,scope),&root,&directory,cursor,limit.clamp(50,500),sort,ascending)}
     let legacy_limit=std::env::var("NAS_LIST_LEGACY_MAX_ENTRIES").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(2000).clamp(100,20_000);let mut visible=0usize;for child in fs::read_dir(&directory)?{let child=child?;if child.file_name().to_string_lossy().starts_with('.')||child.file_type()?.is_symlink(){continue}visible+=1;if visible>legacy_limit{bail!("pagination-required")}}
     let(names,_)=list_names(&directory)?;let rows=names.into_iter().filter_map(|n|item(&directory.join(n),&root).ok()).collect::<Vec<_>>();Ok(json!({"path":rel(&directory,&root)?,"items":rows}))
@@ -214,12 +214,13 @@ pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){
 
 pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str)->Result<(PathBuf,String)>{
     let root=auth::scope_root(config,user,scope)?;
-    let target=paths::safe_path(&root,raw_path)?;
+    let target=paths::user_path(&root,raw_path)?;
     let meta=fs::symlink_metadata(&target)?;
     if meta.file_type().is_symlink()||!meta.is_file(){bail!("not-found")};
     let resolved=fs::canonicalize(&target)?;
     let canonical_root=fs::canonicalize(&root)?;
     if resolved!=canonical_root&&!resolved.starts_with(&canonical_root){bail!("path-outside-root")};
+    if paths::reserved_scope_path(resolved.strip_prefix(&canonical_root)?){bail!("reserved-path")};
     let name=resolved.file_name().and_then(|v|v.to_str()).unwrap_or("file").to_owned();
     Ok((resolved,name))
 }
@@ -293,7 +294,8 @@ pub fn capabilities_me(config:&Config,user:&SessionUser)->Result<Value>{
     // subsequent scope guard corrected it, and exposed an unnecessary
     // capability to API consumers.
     let resources=if user.guest{json!(["shared"])}else{json!(["home","shared"])};
-    Ok(json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":cached_quota_usage(&config.root.join("homes").join(&user.id))+cached_vault_usage(config,&user.id),"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":resources,"capabilities":auth::capabilities(config)?}))
+    let usage=if user.guest{json!({"bytes":null,"observation":{"state":"not-applicable"}})}else{display_namespace_usage(config,&format!("home:{}",user.id))};
+    Ok(json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":usage["bytes"],"usage_observation":usage["observation"],"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":resources,"capabilities":auth::capabilities(config)?}))
 }
 
 pub fn total_usage_with_connection(config:&Config,conn:&Connection)->Result<u64>{
@@ -337,51 +339,95 @@ fn home_quota(config:&Config,user:&SessionUser,scope:&str)->Result<(String,u64)>
     Ok((owner.to_owned(),quota.max(0) as u64))
 }
 
-pub fn storage_summary(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
-    let root=auth::scope_root(config,user,scope)?;
-    let stat=statvfs(&root)?;
-    let physical_total=stat.0;
-    let physical_free=stat.1;
-    let physical_used=physical_total.saturating_sub(physical_free);
-    let appliance_total=if config.total_quota_bytes>0{physical_total.min(config.total_quota_bytes)}else{physical_total};
-    let appliance_used=if config.total_quota_bytes>0{total_usage(config)?}else{physical_used};
-    let appliance_free=appliance_total.saturating_sub(appliance_used).min(physical_free);
-    let appliance_policy=if config.total_quota_bytes>0{"global-quota"}else{"physical"};
-    let conn=db::open(&config.db)?;
-    let reservation_owner=if scope=="home"{Some(user.id.as_str())}else{scope.strip_prefix("home:")};
-    let reserved_bytes=if scope=="shared"{
-        conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope='shared' AND (expires=0 OR expires>?)",params![auth::now()],|r|r.get::<_,i64>(0)).unwrap_or(0).max(0) as u64
-    }else if let Some(owner)=reservation_owner{
-        conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner],|r|r.get::<_,i64>(0)).unwrap_or(0).max(0) as u64
-    }else{0};
-
-    let (used,total,free,quota_bytes,quota_free,policy)=if scope=="shared"{
-        let used=cached_logical_scope_usage(&root);
-        let quota=shared_quota_limit_with_connection(&conn)?;
-        let quota_free=if quota>0{Some(quota.saturating_sub(used))}else{None};
-        let total=if quota>0{quota}else{appliance_total};
-        let free=quota_free.map(|v|v.min(appliance_free)).unwrap_or(appliance_free);
-        (used,total,free,quota,quota_free,if quota>0{"shared-quota"}else{"shared-unmetered"})
-    }else if scope.starts_with("team:"){
-        let used=cached_usage(&root);
-        let quota=team_folder_quota(config,scope)?;
-        let quota_free=if quota>0{Some(quota.saturating_sub(used))}else{None};
-        let total=if quota>0{quota}else{appliance_total};
-        let free=quota_free.map(|v|v.min(appliance_free)).unwrap_or(appliance_free);
-        (used,total,free,quota,quota_free,if quota>0{"team-quota"}else{"team-unmetered"})
-    }else{
-        let (owner,quota)=home_quota(config,user,scope)?;
-        let used=cached_quota_usage(&root)+cached_vault_usage(config,&owner);
-        let quota_free=if quota>0{Some(quota.saturating_sub(used))}else{None};
-        let total=if quota>0{quota}else{appliance_total};
-        let free=quota_free.map(|v|v.min(appliance_free)).unwrap_or(appliance_free);
-        (used,total,free,quota,quota_free,if quota>0{"per-user-quota"}else{"home-unmetered"})
+#[derive(Clone,Debug)]
+struct UsageObservation{bytes:Option<u64>,state:String,checked_at:i64,sequence:i64,policy:String}
+impl UsageObservation{fn value(&self)->Value{json!({"state":self.state,"as_of":self.checked_at,"observed_seq":self.sequence,"policy":self.policy,"admission":"fresh-scan","native_enforcement":false})}}
+fn usage_policy(namespace:&str)->Result<&'static str>{if namespace=="appliance"{Ok("appliance-v1")}else if namespace=="shared"{Ok("shared-v1")}else if namespace.starts_with("home:")||namespace.starts_with("team:"){Ok("scope-v1")}else{bail!("invalid-quota-namespace")}}
+fn usage_root_in(conn:&Connection,config:&Config,namespace:&str)->Result<PathBuf>{if namespace=="appliance"{Ok(config.root.clone())}else{crate::namespace_move::namespace_root_in(conn,config,namespace,false)}}
+fn usage_root(config:&Config,namespace:&str)->Result<PathBuf>{let conn=db::open_readonly(&config.db)?;usage_root_in(&conn,config,namespace)}
+/// Display estimates may be unavailable while a root activates. Never fall
+/// back to the retained source or turn an unavailable observation into zero.
+/// Namespace authorization remains the calling endpoint's responsibility.
+pub fn display_namespace_usage(config:&Config,namespace:&str)->Value{
+    match usage_observation(config,namespace){
+        Ok(observed)=>json!({"bytes":observed.bytes,"observation":observed.value()}),
+        Err(_)=>json!({"bytes":null,"observation":{"state":"unavailable","as_of":null,"admission":"fresh-scan","native_enforcement":false}}),
+    }
+}
+fn usage_sequence(conn:&Connection,namespace:&str)->Result<i64>{Ok(if namespace=="appliance"{conn.query_row("SELECT COALESCE(MAX(seq),0) FROM core_events",[],|row|row.get(0))?}else{conn.query_row("SELECT change_seq FROM catalog_state WHERE namespace=?",params![namespace],|row|row.get(0)).optional()?.unwrap_or(0)})}
+fn usage_age()->i64{std::env::var("NAS_USAGE_OBSERVATION_SECONDS").ok().and_then(|value|value.parse().ok()).unwrap_or(60).clamp(10,3600)}
+fn usage_observation(config:&Config,namespace:&str)->Result<UsageObservation>{
+    let policy=usage_policy(namespace)?;let root=usage_root(config,namespace)?;let metadata=fs::symlink_metadata(&root)?;if !metadata.is_dir()||metadata.file_type().is_symlink(){bail!("quota-source-unavailable")}
+    let now=auth::now();let conn=db::open_readonly(&config.db)?;let sequence=usage_sequence(&conn,namespace)?;
+    let row=conn.query_row("SELECT used_bytes,state,checked_at,observed_seq,root_device,root_inode,attempted_at FROM quota_shadow WHERE namespace=? AND kind=? AND policy_version=1",params![namespace,policy],|row|Ok((row.get::<_,i64>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,i64>(6)?))).optional()?;drop(conn);
+    let same_root=row.as_ref().is_some_and(|row|row.4==metadata.dev() as i64&&row.5==metadata.ino() as i64);
+    let mut result=UsageObservation{bytes:None,state:"unknown".into(),checked_at:0,sequence:0,policy:policy.into()};
+    if let Some(row)=row.as_ref().filter(|_|same_root){result.checked_at=row.2;result.sequence=row.3;if row.2>0{result.bytes=Some(row.0.max(0) as u64);}result.state=if row.1=="fresh"&&(row.3!=sequence||row.2<now-usage_age()){"stale".into()}else{row.1.clone()};}
+    if !same_root&&row.as_ref().is_some_and(|row|row.1=="error"){result.state="error".into();}
+    let should_queue=result.state!="fresh"&&!row.as_ref().is_some_and(|row|row.1=="error"&&row.6>now-usage_age());
+    if should_queue{
+        let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute("INSERT INTO quota_shadow(namespace,kind,state) VALUES(?,?,'unknown') ON CONFLICT(namespace,kind) DO NOTHING",params![namespace,policy])?;
+        let key=format!("{namespace}:{policy}");let queued=crate::jobs::enqueue_in(&tx,"quota.observe",Some(&key),&json!({"v":1,"namespace":namespace,"policy":policy}),3)?;tx.commit()?;if queued{perf::job_enqueued();crate::jobs::wake(config);}
+    }Ok(result)
+}
+fn usage_lease(tx:&rusqlite::Transaction<'_>,job:&crate::jobs::Job,owner:&str)->Result<()>{let owns:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>MAX(?,CAST(strftime('%s','now') AS INTEGER)))",params![job.id,owner,job.fence,auth::now()],|row|row.get(0))?;if !owns{bail!("quota-observation-lease-lost")}Ok(())}
+fn observe_usage(config:&Config,namespace:&str,policy:&str,job:&crate::jobs::Job,owner:&str,mut observed:impl FnMut()->Result<()>)->Result<u64>{
+    if usage_policy(namespace)?!=policy{bail!("invalid-quota-job")}
+    let (root,before,sequence,root_revision)={
+        let conn=db::open_readonly(&config.db)?;let tx=conn.unchecked_transaction()?;
+        let root=usage_root_in(&tx,config,namespace)?;let before=fs::symlink_metadata(&root)?;
+        let sequence=usage_sequence(&tx,namespace)?;
+        let revision=if namespace=="appliance"{None}else{Some(crate::namespace_move::root_observation_token(&tx,config,namespace)?)};
+        tx.commit()?;(root,before,sequence,revision)
     };
-    let upload_free=quota_free.map(|value|value.saturating_sub(reserved_bytes).min(appliance_free)).unwrap_or(appliance_free);
-    Ok(json!({"v":1,"scope":scope,"total":total,"used":used,"free":free,"upload_free_bytes":upload_free,"reserved_bytes":reserved_bytes,
-        "quota_bytes":quota_bytes,"quota_free_bytes":quota_free,"over_quota":quota_bytes>0&&used>quota_bytes,"policy":policy,
-        "physical_total":physical_total,"physical_used":physical_used,"physical_free":physical_free,
-        "appliance":{"total":appliance_total,"used":appliance_used,"free":appliance_free,"policy":appliance_policy}}))
+    let tree=match policy{"appliance-v1"=>QuotaTree::Appliance,"shared-v1"=>QuotaTree::Shared,"scope-v1"=>QuotaTree::Scope,_=>bail!("invalid-quota-job")};
+    let mut heartbeat=Instant::now();let mut lease_lost=false;
+    let mut tick=|_:&Path|{if heartbeat.elapsed().as_secs()>=1{if crate::jobs::heartbeat(config,job,owner,300).ok()!=Some(true){lease_lost=true;}heartbeat=Instant::now();}};
+    // This reuses the admission accounting rules, but never the admission
+    // decision. No DB transaction or reservation lock is held during the walk.
+    let mut bytes=checked_usage_tree_observed(&root,tree,&mut tick)?;
+    if let Some(user)=namespace.strip_prefix("home:"){let vault=config.root.join(".vaults").join(user);match fs::symlink_metadata(&vault){Ok(metadata) if metadata.is_dir()&&!metadata.file_type().is_symlink()=>{bytes=bytes.checked_add(checked_usage_tree_observed(&vault,QuotaTree::VaultOwner,&mut tick)?).context("quota-size-overflow")?;},Err(error) if error.kind()==std::io::ErrorKind::NotFound=>{},_=>bail!("quota-source-unavailable")}}
+    if lease_lost{bail!("quota-observation-lease-lost")};observed()?;
+    let after=fs::symlink_metadata(&root)?;if !crate::content_identity::same_metadata(&before,&after){bail!("quota-observation-changed")}
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;usage_lease(&tx,job,owner)?;
+    if usage_sequence(&tx,namespace)?!=sequence{bail!("quota-observation-changed")}
+    if let Some(before)=root_revision{if crate::namespace_move::root_observation_token(&tx,config,namespace)?!=before{bail!("quota-observation-changed")}}
+    tx.execute("INSERT INTO quota_shadow(namespace,kind,root_device,root_inode,used_bytes,observed_seq,state,policy_version,checked_at,error_code) VALUES(?,?,?,?,?,?,'fresh',1,?,'') ON CONFLICT(namespace,kind) DO UPDATE SET root_device=excluded.root_device,root_inode=excluded.root_inode,used_bytes=excluded.used_bytes,observed_seq=excluded.observed_seq,state='fresh',policy_version=1,checked_at=excluded.checked_at,attempted_at=excluded.checked_at,error_code=''",params![namespace,policy,before.dev() as i64,before.ino() as i64,i64::try_from(bytes)?,sequence,auth::now()])?;
+    tx.commit()?;Ok(bytes)
+}
+/// Durable display observations. Every writer still uses checked fresh scans
+/// for quota admission until a verified kernel quota covers that whole scope.
+pub fn process_usage_observations(config:&Config,owner:&str,limit:usize)->Result<usize>{
+    let _=crate::jobs::recover(config)?;let mut processed=0;
+    for _ in 0..limit{let Some(job)=crate::jobs::claim(config,"quota.observe",owner,300)? else{break};
+        let namespace=job.payload.get("namespace").and_then(Value::as_str).unwrap_or("");let policy=job.payload.get("policy").and_then(Value::as_str).unwrap_or("");
+        let valid=job.payload.as_object().is_some_and(|object|object.len()==3&&object.get("v").and_then(Value::as_i64)==Some(1));
+        let result=if valid{observe_usage(config,namespace,policy,&job,owner,||Ok(()))}else{Err(anyhow::anyhow!("invalid-quota-job"))};
+        match result{Ok(bytes)=>{let _=crate::jobs::succeed_with_result(config,&job,owner,Some(&json!({"bytes":bytes,"admission":"fresh-scan"})))?;},Err(error)=>{
+            let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if usage_lease(&tx,&job,owner).is_ok(){let changed=error.to_string()=="quota-observation-changed";tx.execute("UPDATE quota_shadow SET state=?,attempted_at=?,error_code=? WHERE namespace=? AND kind=?",params![if changed{"dirty"}else{"error"},auth::now(),if changed{"observation-changed"}else{"source-unavailable"},namespace,policy])?;tx.commit()?;}else{drop(tx);}drop(conn);
+            let _=crate::jobs::fail(config,&job,owner,&error.to_string())?;
+        }}processed+=1;
+    }Ok(processed)
+}
+
+pub fn storage_summary(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
+    let root=auth::scope_root(config,user,scope)?;let(physical_total,physical_free)=statvfs(&root)?;let physical_used=physical_total.saturating_sub(physical_free);
+    let namespace=catalog::namespace(user,scope);let observation=usage_observation(config,&namespace)?;
+    let appliance_observation=if config.total_quota_bytes>0{Some(usage_observation(config,"appliance")?)}else{None};
+    let conn=db::open_readonly(&config.db)?;let now=auth::now();
+    let all_reserved=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE expires=0 OR expires>?",params![now],|row|row.get::<_,i64>(0))?.max(0) as u64;
+    let reservation_owner=if scope=="home"{Some(user.id.as_str())}else{scope.strip_prefix("home:")};
+    let reserved_bytes=if scope=="shared"||scope.starts_with("team:"){conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=? AND (expires=0 OR expires>?)",params![scope,now],|row|row.get::<_,i64>(0))?.max(0) as u64}else if let Some(owner)=reservation_owner{conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=? AND (expires=0 OR expires>?)",params![owner,now],|row|row.get::<_,i64>(0))?.max(0) as u64}else{0};
+    let appliance_total=if config.total_quota_bytes>0{physical_total.min(config.total_quota_bytes)}else{physical_total};
+    let appliance_used=if let Some(observation)=&appliance_observation{observation.bytes.map(|bytes|bytes.saturating_add(all_reserved))}else{Some(physical_used)};
+    let appliance_free=appliance_used.map(|used|appliance_total.saturating_sub(used).min(physical_free));
+    let (quota_bytes,metered,policy)=if scope=="shared"{let quota=shared_quota_limit_with_connection(&conn)?;(quota,quota>0,if quota>0{"shared-quota"}else{"shared-unmetered"})}else if scope.starts_with("team:"){let quota=team_folder_quota(config,scope)?;(quota,quota>0,if quota>0{"team-quota"}else{"team-unmetered"})}else{let(_,quota)=home_quota(config,user,scope)?;(quota,true,"per-user-quota")};
+    let used=observation.bytes;let quota_free=if metered{used.map(|used|quota_bytes.saturating_sub(used))}else{None};let total=if metered{quota_bytes}else{appliance_total};
+    let free=if metered{quota_free.zip(appliance_free).map(|(quota,appliance)|quota.min(appliance))}else{appliance_free};
+    let upload_free=if metered{quota_free.zip(appliance_free).map(|(quota,appliance)|quota.saturating_sub(reserved_bytes).min(appliance))}else{appliance_free};
+    Ok(json!({"v":1,"scope":scope,"total":total,"used":used,"free":free,"upload_free_bytes":upload_free.unwrap_or(0),"reserved_bytes":reserved_bytes,"quota_bytes":quota_bytes,"quota_metered":metered,"quota_free_bytes":quota_free,"over_quota":used.map(|used|metered&&used>quota_bytes),"policy":policy,"usage_observation":observation.value(),"physical_total":physical_total,"physical_used":physical_used,"physical_free":physical_free,"appliance":{"total":appliance_total,"used":appliance_used,"free":appliance_free,"policy":if config.total_quota_bytes>0{"global-quota"}else{"physical"},"usage_observation":appliance_observation.map(|observation|observation.value()),"reserved_bytes":all_reserved}}))
 }
 
 fn statvfs(path:&Path)->Result<(u64,u64)>{use std::ffi::CString;use std::os::unix::ffi::OsStrExt;let c=CString::new(path.as_os_str().as_bytes())?;let mut s=std::mem::MaybeUninit::<libc::statvfs>::uninit();let rc=unsafe{libc::statvfs(c.as_ptr(),s.as_mut_ptr())};if rc!=0{return Err(std::io::Error::last_os_error().into())};let s=unsafe{s.assume_init()};Ok(((s.f_blocks as u64)*(s.f_frsize as u64),(s.f_bavail as u64)*(s.f_frsize as u64)))}
@@ -637,5 +683,31 @@ mod quota_publish_race_tests {
         assert_eq!(checked_enforcement_vault_usage(&config,"owner").unwrap(),0);
         fs::create_dir(tmp.path().join(".vaults")).unwrap();fs::write(tmp.path().join(".vaults/owner"),b"not a folder").unwrap();
         assert!(checked_enforcement_vault_usage(&config,"owner").is_err());
+    }
+}
+
+#[cfg(test)]
+mod usage_observation_tests{
+    use super::*;
+    fn fixture()->(tempfile::TempDir,Config,SessionUser,PathBuf){let temporary=tempfile::tempdir().unwrap();let config=Config::test(temporary.path());db::initialize(&config).unwrap();db::open(&config.db).unwrap().execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES('u1','usage-user','user','x',1000,'active',0,0,1)",[]).unwrap();let user=crate::public_files::principal(&config,"u1",Some(0)).unwrap();let root=config.root.join("homes/u1");fs::create_dir_all(&root).unwrap();(temporary,config,user,root)}
+    #[test]
+    fn cold_display_is_unknown_then_uses_a_durable_observation_without_a_scan(){
+        let(_temporary,config,user,root)=fixture();fs::write(root.join("file.bin"),vec![0;25]).unwrap();let cold=storage_summary(&config,&user,"home").unwrap();assert!(cold["used"].is_null());assert_eq!(cold["usage_observation"]["state"],"unknown");assert_eq!(cold["upload_free_bytes"],0);assert_eq!(process_usage_observations(&config,"usage",4).unwrap(),1);let warm=storage_summary(&config,&user,"home").unwrap();assert_eq!(warm["used"],25);assert_eq!(warm["usage_observation"]["state"],"fresh");
+        // An undelivered external event has explicit as-of semantics. Display
+        // remains the last observation; admission still sees the fresh bytes.
+        fs::write(root.join("file.bin"),vec![0;75]).unwrap();assert_eq!(storage_summary(&config,&user,"home").unwrap()["used"],25);assert_eq!(checked_enforcement_usage(&root).unwrap(),75);
+        catalog::mark_dirty(&config,"home:u1","file.bin","file.updated",None).unwrap();let stale=storage_summary(&config,&user,"home").unwrap();assert_eq!(stale["used"],25);assert_eq!(stale["usage_observation"]["state"],"dirty");assert_eq!(process_usage_observations(&config,"usage",4).unwrap(),1);assert_eq!(storage_summary(&config,&user,"home").unwrap()["used"],75);
+    }
+    #[test]
+    fn observation_matches_retention_hidden_files_vault_and_reservation_policy(){
+        let(_temporary,config,user,root)=fixture();for(directory,size)in [("visible",11),(".hidden",13),(".trash",17),(".versions",19),(".uploads",1000)]{fs::create_dir_all(root.join(directory)).unwrap();fs::write(root.join(directory).join("data"),vec![0;size]).unwrap();}let vault=config.root.join(".vaults/u1");fs::create_dir_all(vault.join(".parts")).unwrap();fs::write(vault.join("entry"),vec![0;23]).unwrap();fs::write(vault.join(".parts/staging"),vec![0;1000]).unwrap();let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES('pending','u1','home',29,1,0)",[]).unwrap();storage_summary(&config,&user,"home").unwrap();process_usage_observations(&config,"usage",4).unwrap();let summary=storage_summary(&config,&user,"home").unwrap();assert_eq!(summary["used"],83);assert_eq!(summary["reserved_bytes"],29);assert_eq!(summary["upload_free_bytes"],888);assert_eq!(checked_quota_usage(&root).unwrap()+checked_enforcement_vault_usage(&config,"u1").unwrap(),83);
+    }
+    #[test]
+    fn an_observed_new_commit_or_lost_lease_cannot_publish_a_stale_usage_total(){
+        let(_temporary,config,user,root)=fixture();fs::write(root.join("file.bin"),b"before").unwrap();storage_summary(&config,&user,"home").unwrap();let job=crate::jobs::claim(&config,"quota.observe","old",300).unwrap().unwrap();let error=observe_usage(&config,"home:u1","scope-v1",&job,"old",||{fs::write(root.join("file.bin"),b"after-longer")?;catalog::mark_dirty(&config,"home:u1","file.bin","file.updated",None)}).unwrap_err();assert_eq!(error.to_string(),"quota-observation-changed");assert!(storage_summary(&config,&user,"home").unwrap()["used"].is_null());db::open(&config.db).unwrap().execute("UPDATE core_jobs SET lease_expires=0 WHERE id=?",params![job.id]).unwrap();assert_eq!(observe_usage(&config,"home:u1","scope-v1",&job,"old",||Ok(())).unwrap_err().to_string(),"quota-observation-lease-lost");
+    }
+    #[test]
+    fn personal_zero_is_a_zero_byte_limit_and_shared_zero_is_unmetered(){
+        let(_temporary,config,user,_root)=fixture();db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=0 WHERE id='u1'",[]).unwrap();let home=storage_summary(&config,&user,"home").unwrap();assert_eq!(home["quota_metered"],true);assert_eq!(home["total"],0);fs::create_dir_all(config.root.join("shared")).unwrap();let shared=storage_summary(&config,&user,"shared").unwrap();assert_eq!(shared["quota_metered"],false);assert_eq!(shared["policy"],"shared-unmetered");
     }
 }

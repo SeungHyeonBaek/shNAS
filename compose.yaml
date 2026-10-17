@@ -135,6 +135,9 @@ services:
       DOCRENDER_PREVIEW_EDGE: ${NAS_DOCRENDER_PREVIEW_EDGE:-1600}
       DOCRENDER_ARCHIVE_MAX_ENTRIES: ${NAS_DOCRENDER_ARCHIVE_MAX_ENTRIES:-20000}
       DOCRENDER_TEXT_MAX_BYTES: ${NAS_FULLTEXT_RESULT_MAX_BYTES:-4194304}
+      DOCRENDER_TEXT_MAX_PAGES: ${NAS_DOCRENDER_TEXT_MAX_PAGES:-100}
+      DOCRENDER_OCR_PAGE_MAX_PIXELS: ${NAS_DOCRENDER_OCR_PAGE_MAX_PIXELS:-16777216}
+      DOCRENDER_OCR_TOTAL_MAX_PIXELS: ${NAS_DOCRENDER_OCR_TOTAL_MAX_PIXELS:-268435456}
     expose:
       - "8090"
     healthcheck:
@@ -381,6 +384,8 @@ services:
       NAS_WORKER_ID: ${NAS_CATALOG_WORKER_ID:-catalog-worker}
       NAS_CATALOG_RECONCILE_INTERVAL: ${NAS_CATALOG_RECONCILE_INTERVAL:-900}
       NAS_CATALOG_SCOPE_TTL: ${NAS_CATALOG_SCOPE_TTL:-30}
+      # Full catalog recovery spills metadata to a private disk volume.
+      SQLITE_TMPDIR: /var/tmp
       NAS_DOCRENDER_URL: http://docrender:8090
       NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
       NAS_DOCRENDER_TIMEOUT: ${NAS_DOCRENDER_TIMEOUT:-120}
@@ -395,6 +400,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
+      - catalog-sqlite-temp:/var/tmp
 
   media-worker:
     image: shnas-rust:all-features-20261012-r209-clean-ui
@@ -444,9 +450,12 @@ services:
       # SMB is intentionally limited to the shared area. shNAS home isolation is app-level/UUID-based,
       # so exporting Samba homes would not preserve the same authorization boundary.
       # Auth runs as shnasadmin, while filesystem I/O is forced to UID/GID 1000 to match shNAS web storage.
-      SAMBA_VOLUME_CONFIG_shared: "[shared]; path=/shares/shared; valid users = shnasadmin; guest ok = no; read only = no; browseable = yes; force user = shnasfs; force group = shnas; create mask = 0660; directory mask = 2770; hide dot files = yes; veto files = /.shnas.db*/.trash/.versions/; follow symlinks = no; wide links = no"
+      # Veto metadata names explicitly; ordinary dot files remain addressable.
+      # Samba basename vetoes also apply below the share root. The temporary-file
+      # masks reserve only shNAS staging shapes, and are stricter than the API's hex check.
+      SAMBA_VOLUME_CONFIG_shared: "[shared]; path=/shares/shared; valid users = shnasadmin; guest ok = no; read only = no; browseable = yes; force user = shnasfs; force group = shnas; create mask = 0660; directory mask = 2770; hide dot files = yes; veto files = /.shnas.db*/.trash/.versions/.uploads/.thumbs/.previews/.shnas-sync-state/.zfs/.*.????????????????????????????????.part/.*.????????????????????????????????.copy/.dav-??????????????????????/; delete veto files = no; follow symlinks = no; wide links = no"
     volumes:
-      - ${NAS_DATA_ROOT:-/srv/shnas-data}:/shares
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/shares/shared
       - samba-state:/var/lib/samba
 
 
@@ -477,6 +486,7 @@ services:
       - default
 
 volumes:
+  catalog-sqlite-temp:
   samba-state:
   maintenance-authority:
   office-fonts:

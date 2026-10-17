@@ -10,6 +10,7 @@ mod webpush;
 mod content_identity;
 mod catalog;
 mod fulltext;
+mod document_extract;
 mod catalog_watcher;
 mod storage_backend;
 mod perf;
@@ -17,6 +18,10 @@ mod buffer_pool;
 mod scheduler;
 mod jobs;
 mod security;
+mod security_stepup;
+mod http_file;
+mod public_files;
+#[cfg(test)] mod public_contract_tests;
 mod auth;
 mod oidc;
 mod ldap;
@@ -40,6 +45,7 @@ mod storage_health;
 mod storage_pools;
 mod media;
 mod documents;
+mod derivative_cache;
 mod editors;
 mod pdf_tools;
 mod paths;
@@ -49,17 +55,28 @@ mod webdav;
 mod workers;
 mod sync_client;
 mod sync_catalog;
+mod sync_feed;
+mod sync_replace;
+mod namespace_move;
 mod sync_enrollment;
 mod sync_tokens;
 mod docrender;
 mod render_process;
+mod renderer_sandbox;
 mod apps;
 mod antivirus;
 
 use anyhow::{bail, Result};
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    // The parser child is launched after sandbox installation. It needs no
+    // server configuration, secrets, database or multithreaded Tokio runtime.
+    let mut child_args=std::env::args().skip(1);
+    if child_args.next().as_deref()==Some("document-extract"){return document_extract::run_cli(child_args.collect())}
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run())
+}
+
+async fn run() -> Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref().unwrap_or("server") {
         "version-info" => {println!("{}",operations::version());Ok(())},
@@ -85,7 +102,9 @@ async fn main() -> Result<()> {
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "snapshot-schedules-run-once" => {
             let config=config::Config::load()?;db::ensure_current_schema(&config)?;
-            println!("{}",serde_json::to_string_pretty(&workers::run_snapshot_schedules_once(&config)?)?);
+            let cfg=config.clone();
+            let result=scheduler::run_blocking(&config,"maintenance.snapshot",std::time::Duration::from_secs(30),move||workers::run_snapshot_schedules_once(&cfg)).await?;
+            println!("{}",serde_json::to_string_pretty(&result)?);
             Ok(())
         },
         "recovery-check" => {
@@ -112,6 +131,8 @@ async fn main() -> Result<()> {
         "storage-health" => {
             let config=config::Config::load()?;db::ensure_current_schema(&config)?;println!("{}",serde_json::to_string_pretty(&control::disk_snapshot(&config)?)?);Ok(())
         },
+        "storage-native" => storage_backend::native::run_cli(args.collect()).await,
+        "namespace-move" => namespace_move::run_cli(args.collect()).await,
         // A purged owner leaves rows that no owner-scoped endpoint can reach, and the web
         // surface needs an admin session that may not be available during recovery. A
         // commercial appliance offers an offline consistency check for exactly this, so

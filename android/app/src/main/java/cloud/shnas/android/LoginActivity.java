@@ -13,9 +13,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import androidx.credentials.CreateCredentialResponse;
-import androidx.credentials.CreatePublicKeyCredentialRequest;
-import androidx.credentials.CreatePublicKeyCredentialResponse;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
 import androidx.credentials.CredentialManagerCallback;
@@ -23,7 +20,6 @@ import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.GetPublicKeyCredentialOption;
 import androidx.credentials.PublicKeyCredential;
-import androidx.credentials.exceptions.CreateCredentialException;
 import androidx.credentials.exceptions.GetCredentialException;
 import androidx.credentials.exceptions.NoCredentialException;
 
@@ -83,7 +79,10 @@ public final class LoginActivity extends Activity {
             try{
                 JSONObject result=ShnasApp.from(this).api().login(u,p,totp.getText().toString(),recovery.getText().toString());
                 boolean restricted=result.optBoolean("restricted",false);
-                runOnUiThread(()->{if(restricted)openMain();else offerPasskeyRegistration();});
+                runOnUiThread(()->{
+                    password.setText("");totp.setText("");recovery.setText("");
+                    if(restricted)openMain();else offerPasskeyRegistration();
+                });
             }catch(Exception e){runOnUiThread(()->setBusy(false,friendly(e)));}
         });
     }
@@ -93,64 +92,19 @@ public final class LoginActivity extends Activity {
         setBusy(false,"");
         new AlertDialog.Builder(this)
                 .setTitle("Passkey 등록")
-                .setMessage("이 기기에 Passkey를 등록하면 다음부터 지문·생체인증 또는 PIN·패턴·기기 비밀번호로 로그인할 수 있습니다.")
+                .setMessage("보안 설정에서 기존 인증수단을 다시 확인한 뒤 이 기기에 Passkey를 등록할 수 있습니다. 다음부터 지문·생체인증 또는 기기 잠금으로 로그인합니다.")
                 .setNegativeButton("나중에",(dialog,which)->openMain())
-                .setPositiveButton("등록",(dialog,which)->beginPasskeyRegistration())
+                .setPositiveButton("보안 설정 열기",(dialog,which)->beginPasskeyRegistration())
                 .setOnCancelListener(dialog->openMain())
                 .show();
     }
 
     private void beginPasskeyRegistration(){
-        setBusy(true,"Passkey 등록 준비 중...");
-        io.execute(()->{
-            try{
-                JSONObject start=ShnasApp.from(this).api().passkeyRegisterStart();
-                String challengeId=start.getString("challenge_id");
-                String options=start.getJSONObject("options").toString();
-                runOnUiThread(()->createPasskey(challengeId,options));
-            }catch(Exception e){runOnUiThread(()->registrationFailed(e));}
-        });
-    }
-
-    private void createPasskey(String challengeId,String options){
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){registrationFailed(new IllegalStateException("Android 9 이상에서 Passkey를 사용할 수 있습니다."));return;}
-        try{
-            credentialSignal=new CancellationSignal();
-            CreatePublicKeyCredentialRequest request=new CreatePublicKeyCredentialRequest(
-                    options,null,false,null,false,false);
-            credentialManager.createCredentialAsync(this,request,credentialSignal,mainExecutor,
-                    new CredentialManagerCallback<CreateCredentialResponse,CreateCredentialException>(){
-                        @Override public void onResult(CreateCredentialResponse response){
-                            if(!(response instanceof CreatePublicKeyCredentialResponse)){
-                                registrationFailed(new IllegalStateException("지원되지 않는 Passkey 응답입니다."));return;
-                            }
-                            String json=((CreatePublicKeyCredentialResponse)response).getRegistrationResponseJson();
-                            finishPasskeyRegistration(challengeId,json);
-                        }
-                        @Override public void onError(CreateCredentialException e){registrationFailed(e);}
-                    });
-        }catch(Exception e){registrationFailed(e);}
-    }
-
-    private void finishPasskeyRegistration(String challengeId,String credentialJson){
-        setBusy(true,"Passkey 확인 중...");
-        io.execute(()->{
-            try{
-                String label=(Build.MANUFACTURER+" "+Build.MODEL).trim();
-                ShnasApp.from(this).api().passkeyRegisterFinish(challengeId,credentialJson,label);
-                runOnUiThread(this::openMain);
-            }catch(Exception e){runOnUiThread(()->registrationFailed(e));}
-        });
-    }
-
-    private void registrationFailed(Exception e){
-        setBusy(false,"Passkey 등록을 완료하지 못했습니다. 비밀번호 로그인은 계속 사용할 수 있습니다.\n"+friendly(e));
-        new AlertDialog.Builder(this)
-                .setTitle("Passkey 등록 안 됨")
-                .setMessage("비밀번호 로그인은 그대로 사용할 수 있습니다. 앱은 지금 계속 열 수 있습니다.")
-                .setNegativeButton("로그인 화면",null)
-                .setPositiveButton("계속",(dialog,which)->openMain())
-                .show();
+        // The shell owns the same purpose-bound step-up flow for password,
+        // TOTP and existing passkeys. A successful login alone is not a proof.
+        startActivity(new Intent(this,ShellActivity.class)
+                .putExtra(ShellActivity.EXTRA_SECURITY_SETTINGS,true));
+        finish();
     }
 
     private void doPasskeyLogin(){
