@@ -22,5 +22,7 @@ for(const name of ['operations-r203.js','operations-r203.css']){
  check(index.includes(url),'HTML must load '+name);
  check(sw.includes(url),'service worker must cache the identical URL for '+name);
 }
-check(sw.includes("const VERSION='shnas-shell-v206-security-20261002'"),'a changed shell must invalidate the old cache');
+const pageRevision=/<meta name="shnas-release" content="r(\d+)-/.exec(index);
+const cacheRevision=/const VERSION='shnas-shell-v(\d+)-[a-z0-9-]+-\d{8}'/.exec(sw);
+check(pageRevision&&cacheRevision&&Number(pageRevision[1])===Number(cacheRevision[1]),'shell cache must track the current page release');
 console.log(`r203 operations UI: ${checks} checks passed`);
