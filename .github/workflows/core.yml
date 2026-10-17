@@ -28,6 +28,17 @@ jobs:
           python3 scripts/architecture_lint.py
       - name: Test the core, concurrent security boundaries and backup recovery
         run: cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
+      - name: Verify restoration of distinct filesystem owners
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked --no-run --message-format=json > test-executables.json
+          python3 - <<'PYTHON'
+          import json, subprocess
+          for line in open('test-executables.json'):
+              artifact = json.loads(line)
+              if artifact.get('reason') == 'compiler-artifact' and artifact.get('profile', {}).get('test') and artifact.get('executable'):
+                  for case in ('backup::tests::format_v2_fixture_remains_verifiable_and_restorable', 'backup::tests::format_v3_restores_empty_directories_and_authenticated_metadata'):
+                      subprocess.run(['sudo', artifact['executable'], '--exact', case, '--test-threads=1'], check=True)
+          PYTHON
       - name: Build the exact locked dependency graph
         run: cargo build --manifest-path rust/Cargo.toml --locked
       - name: Build and verify public compression artifacts
