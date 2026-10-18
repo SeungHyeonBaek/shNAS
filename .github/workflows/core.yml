@@ -57,6 +57,9 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/app-media-r213.js
+          node --check web/app-ui-r214.js
+          node --check web/ui-details-r214.js
+          node scripts/r214_ui_contract_test.js
           node --check web/media-focus-r213.js
           node --check web/media-navigation-r213.js
           node scripts/r213_navigation_test.js

@@ -10,7 +10,7 @@ const cacheRevision=/^shnas-shell-v(\d+)-[a-z0-9-]+-\d{8}$/.exec(state.version);
 const pageRevision=/<meta name="shnas-release" content="r(\d+)-/.exec(html);
 const appRevision=/^\d{8}-r(\d+)-/.exec(state.app);
 check('shell-cache-matches-page-release',cacheRevision&&pageRevision&&Number(cacheRevision[1])===Number(pageRevision[1]));
-const entries=[...html.matchAll(/<script[^>]+src="(\/assets\/app(?:-media-r\d+)?\.js)\?v=([^"\s]+)"/g)];
+const entries=[...html.matchAll(/<script[^>]+src="(\/assets\/app(?:-(?:media|ui)-r\d+)?\.js)\?v=([^"\s]+)"/g)];
 const entry=entries[0]?.[1]?.slice('/assets/'.length)||'app.js';
 check('app-url-version-matches-worker',entries.length===1&&entries[0][2]===state.app);
 check('app-revision-supported-by-shell',appRevision&&cacheRevision&&Number(appRevision[1])>=205&&Number(appRevision[1])<=Number(cacheRevision[1]));
