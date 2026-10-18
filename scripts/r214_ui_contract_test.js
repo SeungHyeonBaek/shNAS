@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const web=path.resolve(__dirname,'../web');const read=name=>fs.readFileSync(path.join(web,name),'utf8');let count=0;
+function test(name,fn){fn();count++;console.log('PASS '+name);}
+const old=read('app-media-r213.js'),active=read('app-ui-r214.js'),details=read('ui-details-r214.js'),css=read('ui-system-r214.css'),html=read('index.html');
+test('core behavior stays identical except explicit menu scroll repair',()=>assert.equal(active,old.replace("document.addEventListener('scroll',()=>closeRowMenu(false),true);","document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);")));
+let listener,closed=0;const fragment=active.match(/document\.addEventListener\('scroll',event=>\{if\(event\.target\?\.closest\?\.\('#rowMenu'\)\)return;closeRowMenu\(false\)\},true\);/)[0];
+vm.runInNewContext(fragment,{document:{addEventListener:(_,fn)=>listener=fn},closeRowMenu:()=>closed++});
+test('scroll inside menu preserves active actions',()=>{listener({target:{closest:()=>({})}});assert.equal(closed,0);});
+test('scroll elsewhere dismisses stale positioned menu',()=>{listener({target:{closest:()=>null}});assert.equal(closed,1);});
+test('document scroll also dismisses menu without invoking missing closest',()=>{listener({target:{}});assert.equal(closed,2);});
+test('system layer precedes old styles',()=>assert.ok(html.indexOf('/assets/ui-system-r214.css')<html.indexOf('/assets/app.css')));
+test('media source entrypoints retained',()=>{for(const n of ['shnas-player-r213.js','shnas-image-viewer-r213.js','media-focus-r213.js','media-navigation-r213.js'])assert.ok(html.includes('/assets/'+n));});
+test('enhancement never fetches or persists private UI state',()=>{assert.ok(!/\b(fetch|XMLHttpRequest|localStorage|sessionStorage)\b/.test(details));});
+test('no new executable HTML built from user data',()=>assert.ok(!/innerHTML|insertAdjacentHTML|eval\(/.test(details)));
+test('password visibility resets on background and hidden forms',()=>{for(const n of ["'visibilitychange'","'pagehide'","input.type='password'","visible(p.input)","#login form,#changePassword form"])assert.ok(details.includes(n));});
+test('search uses the existing input event',()=>assert.ok(details.includes("search.dispatchEvent(new Event('input',{bubbles:true}))")));
+test('custom theme remains explicit opt-out',()=>{assert.ok(details.includes("root.dataset.customTheme!=='persona4'"));assert.ok(css.includes('html:not([data-custom-theme="persona4"])'));});
+test('no remote font/image imports in UI layer',()=>assert.ok(!/@import|url\(/.test(css)));
+test('media controls excluded from shell restyle',()=>assert.ok(!/#viewer|\.sp-player|\.sp-chrome|\.siv-/.test(css)));
+test('keyboard viewport and safe area retained',()=>assert.ok(css.includes('var(--ui-viewport-height,100dvh)')&&css.includes('safe-area-inset-bottom')));
+test('reduced motion and keyboard focus styles retained',()=>assert.ok(css.includes('prefers-reduced-motion:reduce')&&css.includes(':focus-visible')));
+console.log(JSON.stringify({kind:'r214-ui-contracts',passed:true,count,scope:'Exact active app diff, pure event dispatch and source security/style boundaries; browser tests verify geometry.'}));

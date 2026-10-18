@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:r213-media-focus-865a69465af0
+    image: shnas-rust:r214-ui-system-1395a5c8ed5c
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"

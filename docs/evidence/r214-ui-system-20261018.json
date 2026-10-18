@@ -1,0 +1,419 @@
+{
+  "kind": "r214-frontend-validation",
+  "ui": {
+    "passed": true,
+    "checks": 640,
+    "viewports": 7,
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "screenshots": 218,
+    "scope": "Real frontend; synthetic read-only loopback API; no production account or device",
+    "source_sha256": {
+      "index.html": "46d700afb22dc6a5026d7e349617319416a8f46db34e578b3e5adcc8075f6be3",
+      "ui-system-r214.css": "4911aaca1689dcd44917c91508c5be97aab3297ce2ea6ef161dae580a6dd61cf",
+      "ui-details-r214.js": "766ac3a6bdd3547ba27a9c3e4c3a41a573c09e28ffbf3df455b8befc5c22bc41",
+      "app-ui-r214.js": "07463588fc833d54e76b6a00cee11c0cc04a06cb3f5d3f556ce736a85238597c"
+    }
+  },
+  "media": {
+    "passed": true,
+    "checks": 454,
+    "errors": [],
+    "source_sha256": {
+      "app-ui-r214.js": "07463588fc833d54e76b6a00cee11c0cc04a06cb3f5d3f556ce736a85238597c",
+      "ui-details-r214.js": "766ac3a6bdd3547ba27a9c3e4c3a41a573c09e28ffbf3df455b8befc5c22bc41",
+      "ui-system-r214.css": "4911aaca1689dcd44917c91508c5be97aab3297ce2ea6ef161dae580a6dd61cf",
+      "app.js": "49fbe7b456056aee0f280a3b92f9317c642936ae70a2c8839fe7b88ab6ed0d04",
+      "app-media-r213.js": "539e31b1a0afd9ea032f903a6001d8e7bebec7e3dd85abef2011717b0f6161af",
+      "shnas-player.js": "5a9f0952c0b8983af63091e90dae1ab8b93d093b298689fe416dd2ea2cfa2757",
+      "shnas-player-r213.js": "997d9591d3cabc3e48689402d76d03ab51ea3f3cfc4634e88f2401a0466be731",
+      "shnas-image-viewer.js": "9017d60ddeebe9a128e05f635b18aca5972c0fd0dc86f1671a3acc4ea169a0b2",
+      "shnas-image-viewer-r213.js": "834cddadd6dd75d14d3e1b45344f2ea11fa38c5323550db6491252eced79079c",
+      "media-r212.css": "2dfde0044058f4bfbda04a23f8e98be8afe693282cd717a7fc32a56ab1e9f1cf",
+      "media-focus-r213.css": "71cd5ffbde966405537b31202cec830467a796f88a21eadaf7eef7804f3775eb",
+      "media-focus-r213.js": "b53db289fcd09087ed0c75abcc9c9e607109bd252fc709414d919934a9de4105",
+      "media-navigation-r213.js": "78b78e234d9534a34e55eff416fb27dd1a68fdad4f763f2d5efed2a73b052e30",
+      "index.html": "46d700afb22dc6a5026d7e349617319416a8f46db34e578b3e5adcc8075f6be3"
+    }
+  },
+  "regressions": {
+    "passed": true,
+    "count": 15,
+    "checks": [
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/app-ui-r214.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-00.log",
+        "seconds": 0.16
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/ui-details-r214.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-01.log",
+        "seconds": 0.11
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/sw.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-02.log",
+        "seconds": 0.12
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r214_ui_contract_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-03.log",
+        "seconds": 0.19
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r213_navigation_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-04.log",
+        "seconds": 0.15
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_shell_asset_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-05.log",
+        "seconds": 0.15
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r201_vault_gallery_shared_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-06.log",
+        "seconds": 0.14
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_upload_intent_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-07.log",
+        "seconds": 0.21
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_transport_race_test.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-08.log",
+        "seconds": 0.26
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_vault_regression.js"
+        ],
+        "exit_code": 0,
+        "log": "regression-09.log",
+        "seconds": 0.34
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/r205_style_invariants.py"
+        ],
+        "exit_code": 0,
+        "log": "regression-10.log",
+        "seconds": 0.07
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/test_style_invariants.py"
+        ],
+        "exit_code": 0,
+        "log": "regression-11.log",
+        "seconds": 0.08
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/test_verify_public_assets.py"
+        ],
+        "exit_code": 0,
+        "log": "regression-12.log",
+        "seconds": 0.09
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/precompress_assets.py",
+          "web"
+        ],
+        "exit_code": 0,
+        "log": "regression-13.log",
+        "seconds": 2.57
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/verify_public_assets.py",
+          "web"
+        ],
+        "exit_code": 0,
+        "log": "regression-14.log",
+        "seconds": 0.23
+      }
+    ]
+  },
+  "image": {
+    "passed": true,
+    "base_image": "sha256:b2504f85d9ab2047469eb520a9f40681b7a6c5d68cdb4d2a8655c74387341320",
+    "base_tag": "shnas-rust:r213-media-focus-865a69465af0",
+    "tag": "shnas-rust:r214-ui-system-1395a5c8ed5c",
+    "image": "sha256:562ffad555f40752ca971ab1d335908ce25a9ef2a2a90a2bfa3ea90309c32079",
+    "backend_sha256": "431d9919ba4b6461556b38a30822fafe5809706a29b57049e4c08aadb35b29a4",
+    "files": {
+      "ui-system-r214.css": "4911aaca1689dcd44917c91508c5be97aab3297ce2ea6ef161dae580a6dd61cf",
+      "ui-details-r214.js": "766ac3a6bdd3547ba27a9c3e4c3a41a573c09e28ffbf3df455b8befc5c22bc41",
+      "app-ui-r214.js": "07463588fc833d54e76b6a00cee11c0cc04a06cb3f5d3f556ce736a85238597c",
+      "index.html": "46d700afb22dc6a5026d7e349617319416a8f46db34e578b3e5adcc8075f6be3",
+      "sw.js": "acbefec961f322705602f2dbe3a14a6ad263d8d2142295e12a321f51aa103757"
+    },
+    "context": "/home/ubuntu/shnas-r214-validation/ui-image-e6sjly0l",
+    "network": "none",
+    "production_container_changed": false
+  },
+  "contrast_checks": [
+    {
+      "name": "320x568-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "320x568-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "320x568-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "320x568-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "320x568-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "320x568-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "390x844-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "390x844-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "390x844-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "390x844-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "390x844-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "390x844-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "600x900-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "600x900-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "600x900-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "600x900-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "600x900-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "600x900-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "768x1024-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "768x1024-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "768x1024-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "768x1024-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "768x1024-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "768x1024-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "844x390-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "844x390-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "844x390-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "844x390-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "844x390-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "844x390-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "1024x768-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "1024x768-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "1024x768-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "1024x768-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "1024x768-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "1024x768-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    },
+    {
+      "name": "1440x900-light text token contrast --ink",
+      "passed": true,
+      "detail": 15.96
+    },
+    {
+      "name": "1440x900-light text token contrast --muted",
+      "passed": true,
+      "detail": 6.38
+    },
+    {
+      "name": "1440x900-light text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 6.81
+    },
+    {
+      "name": "1440x900-dark text token contrast --ink",
+      "passed": true,
+      "detail": 14.23
+    },
+    {
+      "name": "1440x900-dark text token contrast --muted",
+      "passed": true,
+      "detail": 7.51
+    },
+    {
+      "name": "1440x900-dark text token contrast --ui-on-accent",
+      "passed": true,
+      "detail": 9.9
+    }
+  ],
+  "native_apk_changed": false,
+  "physical_device_tested": false
+}

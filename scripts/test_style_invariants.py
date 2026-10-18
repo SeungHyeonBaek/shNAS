@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 import unittest
 
-from r205_style_invariants import APPROVED_STYLESHEETS, evaluate, normalized_visible
+from r205_style_invariants import APPROVED_STYLESHEETS, APPROVED_PREPEND, evaluate, normalized_visible
 
 
 def digest(raw):
@@ -127,9 +127,23 @@ class StyleInvariantTests(unittest.TestCase):
         collision = (('app.css', self.css['app.css']),) + self.approved
         self.assertFalse(evaluate(self.css, self.html, self.expected, collision)['passed'])
 
+    def test_first_layer_requires_exact_content_and_location(self):
+        specs = (('ui-system-r214.css', digest('.component{color:green}')),)
+        tag = '<link rel="stylesheet" href="/assets/ui-system-r214.css?v=RELEASE">'
+        css = {**self.css, **dict(specs)}
+        html = self.html.replace(self.tags[0], tag + self.tags[0])
+        report = lambda content: evaluate(css, content, self.expected, self.approved, prepend=specs)
+        self.assertTrue(report(html)['passed'])
+        for bad in [self.html.replace('</head>', tag+'</head>'), html+tag,
+                    html.replace(tag, tag.replace('<link ', '<link media="print" ')),
+                    self.html.replace('</body>', tag+'</body>')]:
+            self.assertFalse(report(bad)['passed'])
+        css['ui-system-r214.css'] = digest('body{display:none}')
+        self.assertFalse(report(html)['passed'])
+
     def test_real_reviewed_component_bytes_match_the_explicit_allowlist(self):
         root = Path(__file__).resolve().parents[1] / 'web'
-        for name, expected in APPROVED_STYLESHEETS:
+        for name, expected in APPROVED_STYLESHEETS + APPROVED_PREPEND:
             with self.subTest(asset=name):
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
 
