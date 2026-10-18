@@ -1,0 +1,138 @@
+"""Regression tests for strict baseline preservation and reviewed additions."""
+import hashlib
+from pathlib import Path
+import unittest
+
+from r205_style_invariants import APPROVED_STYLESHEETS, evaluate, normalized_visible
+
+
+def digest(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+class StyleInvariantTests(unittest.TestCase):
+    def setUp(self):
+        # Small complete fixtures include a vendor asset. Tests do not waive
+        # missing vendor files in a partial checkout of the real repository.
+        self.baseline_css = {'app.css': digest('body{color:black}'),
+                             'vendor/editor.css': digest('.editor{display:grid}')}
+        self.approved = (('storage-native.css', digest('.native-storage{display:grid}')),
+                         ('storage-moves.css', digest('.storage-moves{display:grid}')))
+        self.tags = [f'<link rel="stylesheet" href="/assets/{name}?v=RELEASE">' for name in self.baseline_css]
+        self.new_tags = [f'<link rel="stylesheet" href="/assets/{name}?v=RELEASE">' for name, _ in self.approved]
+        self.base_html = ('<!doctype html><html><head><title>Files</title>'
+                          '<meta name="shnas-release" content="r209">'
+                          + ''.join(self.tags) + '</head><body><main id="files" class="workspace" '
+                          'aria-label="Files">My files</main><script src="app.js"></script></body></html>')
+        self.expected = {'base_commit': 'fixed-test-baseline', 'css': self.baseline_css,
+                         'stylesheet_tags': self.tags,
+                         'visible_html_sha256': digest(normalized_visible(self.base_html))}
+        self.html = self.base_html.replace('</head>', ''.join(self.new_tags) + '</head>')
+        self.css = {**self.baseline_css, **dict(self.approved)}
+
+    def report(self, css=None, html=None):
+        return evaluate(self.css if css is None else css, self.html if html is None else html,
+                        self.expected, self.approved)
+
+    def test_exact_reviewed_additions_preserve_the_frozen_baseline(self):
+        report = self.report()
+        self.assertTrue(report['passed'], report)
+        self.assertEqual(report['baseline'], 'fixed-test-baseline')
+
+    def test_release_and_stylesheet_cache_tokens_keep_existing_normalization(self):
+        html = self.html.replace('content="r209"', 'content="r210"').replace('?v=RELEASE', '?v=new-build')
+        html = html.replace('<script src="app.js"></script>', '<script>newBehavior()</script>')
+        self.assertTrue(self.report(html=html)['passed'])
+
+    def test_existing_css_content_change_fails(self):
+        css = {**self.css, 'app.css': digest('body{color:red}')}
+        report = self.report(css=css)
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['css_differences']['changed_baseline'], ['app.css'])
+
+    def test_missing_vendor_css_is_never_accepted(self):
+        css = dict(self.css)
+        del css['vendor/editor.css']
+        report = self.report(css=css)
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['css_differences']['missing'], ['vendor/editor.css'])
+
+    def test_existing_asset_rename_fails(self):
+        css = dict(self.css)
+        css['renamed.css'] = css.pop('app.css')
+        self.assertFalse(self.report(css=css)['passed'])
+
+    def test_unreviewed_new_stylesheet_fails_even_without_a_link(self):
+        css = {**self.css, 'extra.css': digest('body{display:none}')}
+        report = self.report(css=css)
+        self.assertFalse(report['passed'])
+        self.assertEqual(report['css_differences']['unexpected'], ['extra.css'])
+
+    def test_reviewed_stylesheet_mutation_or_global_override_fails(self):
+        for source in ('.native-storage{display:none}', 'body{display:none}', ':root{--color:red}'):
+            with self.subTest(source=source):
+                report = self.report(css={**self.css, 'storage-native.css': digest(source)})
+                self.assertFalse(report['passed'])
+                self.assertEqual(report['css_differences']['changed_reviewed_additions'], ['storage-native.css'])
+
+    def test_missing_reviewed_stylesheet_fails(self):
+        css = dict(self.css)
+        del css['storage-native.css']
+        self.assertFalse(self.report(css=css)['passed'])
+
+    def test_visible_text_structure_and_accessibility_changes_fail(self):
+        for before, after in [('My files', 'Other files'), ('class="workspace"', 'class="changed"'),
+                              ('aria-label="Files"', 'aria-label="Changed"'), ('<main ', '<section '),
+                              ('</main>', '</main><p>Unreviewed content</p>')]:
+            with self.subTest(change=before):
+                report = self.report(html=self.html.replace(before, after))
+                self.assertFalse(report['passed'])
+                self.assertFalse(report['checks']['visible_html_unchanged'])
+
+    def test_existing_stylesheet_order_change_fails(self):
+        html = self.html.replace(''.join(self.tags), ''.join(reversed(self.tags)))
+        self.assertFalse(self.report(html=html)['checks']['stylesheet_references_preserved'])
+
+    def test_existing_link_movement_fails_even_if_stylesheet_order_stays_the_same(self):
+        html = self.html.replace(self.tags[0], '').replace('<title>', self.tags[0] + '<title>')
+        report = self.report(html=html)
+        self.assertTrue(report['checks']['stylesheet_references_preserved'])
+        self.assertFalse(report['checks']['visible_html_unchanged'])
+        self.assertFalse(report['passed'])
+
+    def test_new_links_cannot_move_to_body_even_with_the_same_stylesheet_order(self):
+        html = self.html.replace(''.join(self.new_tags), '').replace('</body>', ''.join(self.new_tags) + '</body>')
+        report = self.report(html=html)
+        self.assertTrue(report['checks']['stylesheet_references_preserved'])
+        self.assertFalse(report['checks']['reviewed_stylesheets_at_exact_location'])
+        self.assertFalse(report['passed'])
+
+    def test_new_links_cannot_move_before_existing_styles(self):
+        html = self.html.replace(''.join(self.new_tags), '').replace(self.tags[0], ''.join(self.new_tags) + self.tags[0])
+        self.assertFalse(self.report(html=html)['passed'])
+
+    def test_new_links_cannot_be_reordered_duplicated_or_omitted(self):
+        replacements = (''.join(reversed(self.new_tags)), ''.join(self.new_tags) + self.new_tags[0], self.new_tags[0])
+        for replacement in replacements:
+            with self.subTest(replacement=replacement):
+                self.assertFalse(self.report(html=self.html.replace(''.join(self.new_tags), replacement))['passed'])
+
+    def test_new_link_attributes_and_non_release_queries_remain_strict(self):
+        for replacement in (self.new_tags[0].replace('<link ', '<link media="print" '),
+                            self.new_tags[0].replace('?v=', '?theme=other&v=')):
+            with self.subTest(replacement=replacement):
+                self.assertFalse(self.report(html=self.html.replace(self.new_tags[0], replacement))['passed'])
+
+    def test_approved_addition_cannot_override_an_existing_baseline_file(self):
+        collision = (('app.css', self.css['app.css']),) + self.approved
+        self.assertFalse(evaluate(self.css, self.html, self.expected, collision)['passed'])
+
+    def test_real_reviewed_component_bytes_match_the_explicit_allowlist(self):
+        root = Path(__file__).resolve().parents[1] / 'web'
+        for name, expected in APPROVED_STYLESHEETS:
+            with self.subTest(asset=name):
+                self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

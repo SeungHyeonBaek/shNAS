@@ -56,6 +56,10 @@ jobs:
       - name: Parse web assets and run UI contract checks
         run: |
           node --check web/app.js
+          node --check web/app-media-r213.js
+          node --check web/media-focus-r213.js
+          node --check web/media-navigation-r213.js
+          node scripts/r213_navigation_test.js
           node --check web/sw.js
           node scripts/r201_vault_gallery_shared_test.js
       - name: Verify vault and administrator UI race boundaries

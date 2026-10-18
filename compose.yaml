@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r213-media-focus-865a69465af0
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
