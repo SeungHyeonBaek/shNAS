@@ -78,6 +78,7 @@ import java.util.concurrent.Executors;
  * persistent queue, preserving UIDT/foreground-service background transfers.
  */
 public final class ShellActivity extends FragmentActivity {
+    public static final String EXTRA_SECURITY_SETTINGS = "cloud.shnas.android.OPEN_SECURITY_SETTINGS";
     private static final String TAG = "ShnasShell";
     private static final String HOME = "https://shnas.cloud/";
     private static final int PICK_FILES = 0x5341;
@@ -85,6 +86,9 @@ public final class ShellActivity extends FragmentActivity {
     private final Object pickedLock = new Object();
     private final ArrayList<Uri> pickedUris = new ArrayList<>();
     private WebView web;
+    private MediaFullscreenController mediaFullscreen;
+    private boolean backPending;
+    private long backSequence;
     private ValueCallback<Uri[]> fileCallback;
     private volatile boolean trustedPage;
     private volatile String browserCookies = "";
@@ -102,6 +106,8 @@ public final class ShellActivity extends FragmentActivity {
     private volatile int navigationBottomInset;
     private CredentialManager credentialManager;
     private CancellationSignal passkeySignal;
+    private volatile String stepUpRequestId = "";
+    private boolean openSecuritySettings;
     private final ExecutorService passkeyIo = Executors.newSingleThreadExecutor();
     private final Executor passkeyMain = command -> runOnUiThread(command);
     private BiometricPrompt appLockPrompt;
@@ -113,6 +119,7 @@ public final class ShellActivity extends FragmentActivity {
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        openSecuritySettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SECURITY_SETTINGS, false);
         credentialManager = CredentialManager.create(this);
         getWindow().setStatusBarColor(Color.rgb(37, 38, 33));
         getWindow().setNavigationBarColor(Color.rgb(37, 38, 33));
@@ -125,6 +132,7 @@ public final class ShellActivity extends FragmentActivity {
         safeRoot.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(safeRoot);
+        mediaFullscreen = new MediaFullscreenController(this, web);
 
         // Keep the normal WebView layout unchanged. Only the video viewer
         // needs the Android navigation-bar inset; moving the whole page would
@@ -152,8 +160,10 @@ public final class ShellActivity extends FragmentActivity {
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -164,6 +174,8 @@ public final class ShellActivity extends FragmentActivity {
         web.addJavascriptInterface(new NativeBridge(), "ShNASAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                backPending = false; backSequence++;
+                if (mediaFullscreen != null) mediaFullscreen.hide(false);
                 trustedPage = trustedUri(Uri.parse(url));
                 if (!trustedPage) clearNativeSecrets();
             }
@@ -185,6 +197,19 @@ public final class ShellActivity extends FragmentActivity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (!trustedPage || !appUnlocked || isFinishing()) {
+                    if (callback != null) callback.onCustomViewHidden();
+                    return;
+                }
+                mediaFullscreen.show(view, callback);
+                applyWebNavigationInset();
+            }
+            @Override public void onHideCustomView() {
+                mediaFullscreen.hide(appUnlocked && appBackgroundAt == 0L);
+                applyWebNavigationInset();
+            }
+
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 Log.d(TAG, "WebView file chooser requested mode=" + (params == null ? -1 : params.getMode()));
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -242,11 +267,26 @@ public final class ShellActivity extends FragmentActivity {
         }
     }
 
+    @Override public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_SECURITY_SETTINGS, false)) {
+            openSecuritySettings = true;
+            seedNativeSessionCookies(CookieManager.getInstance());
+            // onResume enforces the existing background lock before routing.
+            if (appUnlocked && appBackgroundAt == 0L) loadShell();
+        }
+    }
+
     private void loadShell() {
         if (web == null || isFinishing()) return;
         appUnlocked = true;
         web.setVisibility(View.VISIBLE);
-        web.loadUrl(HOME + "?android_build=" + appVersionCode());
+        String destination = HOME + "?android_build=" + appVersionCode()
+                + (openSecuritySettings ? "&page=settings" : "");
+        openSecuritySettings = false;
+        if (getIntent() != null) getIntent().removeExtra(EXTRA_SECURITY_SETTINGS);
+        web.loadUrl(destination);
     }
 
     /**
@@ -371,7 +411,8 @@ public final class ShellActivity extends FragmentActivity {
 
     private void applyWebNavigationInset() {
         if (web == null) return;
-        String value = Math.max(0, navigationBottomInset) + "px";
+        int inset = mediaFullscreen != null && mediaFullscreen.isActive() ? 0 : navigationBottomInset;
+        String value = MediaViewport.cssPixels(inset, getResources().getDisplayMetrics().density) + "px";
         web.evaluateJavascript("document.documentElement.style.setProperty('--shnas-android-nav-bottom','" + value + "')", null);
     }
 
@@ -913,6 +954,10 @@ public final class ShellActivity extends FragmentActivity {
             if ("passkey-login-throttled".equals(code)) return "Passkey 시도가 너무 많습니다. 잠시 후 다시 시도하세요.";
             if ("passkey-challenge-invalid".equals(code)) return "Passkey 요청이 만료되었습니다. 다시 시도하세요.";
             if ("passkey-verification-failed".equals(code)) return "Passkey 확인에 실패했습니다. 다시 시도하거나 비밀번호로 로그인하세요.";
+            if ("step-up-required".equals(code) || "step-up-session-invalid".equals(code)) return "기존 인증수단을 다시 확인한 뒤 시도하세요.";
+            if ("step-up-existing-factor-required".equals(code)) return "등록된 인증 앱의 새 코드 또는 기존 패스키로 확인하세요.";
+            if ("step-up-method-unavailable".equals(code)) return "등록된 인증수단을 사용하거나 관리자에게 계정 복구를 요청하세요.";
+            if ("step-up-throttled".equals(code)) return "보안 확인 요청이 많습니다. 잠시 후 다시 시도하세요.";
             if ("passkey-recent-login-required".equals(code)) return "보안을 위해 현재 비밀번호를 다시 확인한 뒤 등록해 주세요.";
             if ("passkey-already-registered".equals(code)) return "이미 등록된 Passkey입니다.";
         }
@@ -995,10 +1040,84 @@ public final class ShellActivity extends FragmentActivity {
         }
     }
 
-    private boolean beginNativePasskeyRegistration(String rawContext) {
+    private void dispatchStepUp(String requestId, JSONObject proof, String error) {
+        if (!requestId.equals(stepUpRequestId)) return;
+        stepUpRequestId = "";
+        JSONObject detail = new JSONObject();
+        try {
+            detail.put("request_id", requestId);
+            if (proof != null) detail.put("proof", proof);
+            if (error != null && !error.isEmpty()) detail.put("error", error);
+        } catch (Exception ignored) { return; }
+        String payload = detail.toString();
+        runOnUiThread(() -> {
+            if (web == null || !trustedPage) return;
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('shnas:android-step-up',{detail:" + payload + "}));", null);
+        });
+    }
+
+    private boolean beginNativePasskeyReauthentication(String rawContext) {
         if (!trustedPage || credentialManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false;
+        final String requestId, purpose, target;
         try {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            requestId = context.optString("request_id", "");
+            purpose = context.optString("purpose", "");
+            target = context.optString("target", "");
+            if (!requestId.matches("[A-Za-z0-9-]{20,80}") || purpose.length() > 64 || target.length() > 128) return false;
+            browserCookies = safeCookies();
+            if (!syncBrowserSession(context)) return false;
+        } catch (Exception error) { return false; }
+        stepUpRequestId = requestId;
+        if (passkeySignal != null) passkeySignal.cancel();
+        passkeyIo.execute(() -> {
+            try {
+                JSONObject start = ShnasApp.from(this).api().passkeyReauthStart(purpose, target);
+                String challengeId = start.getString("challenge_id");
+                String options = start.getJSONObject("options").toString();
+                runOnUiThread(() -> requestNativePasskeyReauthentication(requestId, challengeId, options));
+            } catch (Exception error) { dispatchStepUp(requestId, null, passkeyCode(error)); }
+        });
+        return true;
+    }
+
+    private void requestNativePasskeyReauthentication(String requestId, String challengeId, String options) {
+        if (!requestId.equals(stepUpRequestId)) return;
+        try {
+            passkeySignal = new CancellationSignal();
+            GetPublicKeyCredentialOption option = new GetPublicKeyCredentialOption(options, null, Collections.emptySet());
+            GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+            credentialManager.getCredentialAsync(this, request, passkeySignal, passkeyMain,
+                    new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                        @Override public void onResult(GetCredentialResponse response) {
+                            Credential credential = response.getCredential();
+                            if (!(credential instanceof PublicKeyCredential)) {
+                                dispatchStepUp(requestId, null, "passkey-verification-failed"); return;
+                            }
+                            String credentialJson = ((PublicKeyCredential) credential).getAuthenticationResponseJson();
+                            passkeyIo.execute(() -> {
+                                if (!requestId.equals(stepUpRequestId)) return;
+                                try { dispatchStepUp(requestId, ShnasApp.from(ShellActivity.this).api().passkeyReauthFinish(challengeId, credentialJson), null); }
+                                catch (Exception error) { dispatchStepUp(requestId, null, passkeyCode(error)); }
+                            });
+                        }
+                        @Override public void onError(GetCredentialException error) {
+                            dispatchStepUp(requestId, null, "passkey-verification-failed");
+                        }
+                    });
+        } catch (Exception error) { dispatchStepUp(requestId, null, passkeyCode(error)); }
+    }
+
+    private boolean beginNativePasskeyRegistration(String rawContext) {
+        if (!trustedPage || credentialManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false;
+        final String stepUpToken;
+        try {
+            JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
+            stepUpToken = context.optString("step_up_token", "");
+            if (!stepUpToken.matches("[A-Za-z0-9_-]{32,128}")) {
+                dispatchPasskeyState("register", "error", "step-up-required", "기존 인증수단을 확인하고 등록을 다시 시작하세요.");
+                return false;
+            }
             browserCookies = safeCookies();
             if (!syncBrowserSession(context)) {
                 dispatchPasskeyState("register", "error", "auth-required", "로그인 상태를 확인한 뒤 다시 시도하세요.");
@@ -1012,7 +1131,7 @@ public final class ShellActivity extends FragmentActivity {
         dispatchPasskeyState("register", "working", "", "Android Passkey 등록을 준비하는 중입니다…");
         passkeyIo.execute(() -> {
             try {
-                JSONObject start = ShnasApp.from(this).api().passkeyRegisterStart();
+                JSONObject start = ShnasApp.from(this).api().passkeyRegisterStart(stepUpToken);
                 String challengeId = start.getString("challenge_id");
                 String options = start.getJSONObject("options").toString();
                 runOnUiThread(() -> requestNativePasskeyRegistration(challengeId, options));
@@ -1082,6 +1201,19 @@ public final class ShellActivity extends FragmentActivity {
 
         @JavascriptInterface public boolean beginPasskeyLogin(String username) {
             return beginNativePasskeyLogin(username);
+        }
+
+        @JavascriptInterface public boolean beginPasskeyReauthentication(String rawContext) {
+            return beginNativePasskeyReauthentication(rawContext);
+        }
+
+        @JavascriptInterface public void cancelPasskeyReauthentication(String requestId) {
+            if (!trustedPage || requestId == null) return;
+            runOnUiThread(() -> {
+                if (!requestId.equals(stepUpRequestId)) return;
+                stepUpRequestId = "";
+                if (passkeySignal != null) passkeySignal.cancel();
+            });
         }
 
         @JavascriptInterface public boolean beginPasskeyRegistration(String rawContext) {
@@ -1557,8 +1689,8 @@ public final class ShellActivity extends FragmentActivity {
             catch (_) { return false; }
           };
           const androidEsc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-          const androidPasskeyApi = async (method, path, body) => {
-            const ctx=context(), headers={'Accept':'application/json'};
+          const androidPasskeyApi = async (method, path, body, extraHeaders={}) => {
+            const ctx=context(), headers={'Accept':'application/json',...extraHeaders};
             if(method!=='GET') headers['X-CSRF-Token']=ctx.csrf||'';
             if(body!==undefined){headers['Content-Type']='application/json';}
             const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers,body:body===undefined?undefined:JSON.stringify(body)});
@@ -1623,26 +1755,19 @@ public final class ShellActivity extends FragmentActivity {
                 const row=button.closest('[data-passkey-id]'),id=row?.dataset.passkeyId||'';if(!id)return;
                 if(!confirm('이 Passkey를 해제할까요? 해제 후에는 이 인증 정보로 로그인할 수 없습니다.'))return;
                 button.disabled=true;
-                try{await androidPasskeyApi('DELETE','/api/v2/passkeys/'+encodeURIComponent(id));androidPasskeyStatus('Passkey를 해제했습니다.');await loadAndroidPasskeys()}
+                try{if(typeof requestStepUp!=='function')throw new Error('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.');const proof=await requestStepUp('passkey-revoke',id,{closeOnSuccess:true});await androidPasskeyApi('DELETE','/api/v2/passkeys/'+encodeURIComponent(id),undefined,{'X-Shnas-Step-Up':proof});androidPasskeyStatus('Passkey를 해제했습니다.');await loadAndroidPasskeys()}
                 catch(e){button.disabled=false;androidPasskeyStatus(e?.message||'Passkey를 해제하지 못했습니다.',true)}
               });
               androidPasskeyStatus(rows.length?`${rows.length}개의 Passkey가 등록되어 있습니다.`:'아직 등록된 Passkey가 없습니다.');
             }catch(e){list.innerHTML='';androidPasskeyStatus(e?.message||'Passkey 목록을 불러오지 못했습니다.',true)}
           };
-          const openAndroidPasskeyRegistration = () => {
-            if(typeof modal!=='function'){androidPasskeyStatus('등록 화면을 열 수 없습니다.',true);return}
-            modal(`<form id="shnasAndroidPasskeyReauth" class="form"><h2>이 기기에 지문 로그인 등록</h2><p class="muted">Passkey 추가 전 현재 비밀번호를 한 번 더 확인합니다. 등록 과정에서는 Android가 지문·얼굴 또는 기기 잠금을 요청합니다.</p><label><span>현재 비밀번호</span><input name="current_password" type="password" autocomplete="current-password" required></label><div class="card-actions"><button type="button" id="shnasAndroidPasskeyCancel">취소</button><button type="submit" class="lime">확인하고 등록</button></div><p id="shnasAndroidPasskeyReauthStatus" class="error" role="alert"></p></form>`);
-            const form=document.querySelector('#shnasAndroidPasskeyReauth');
-            document.querySelector('#shnasAndroidPasskeyCancel')?.addEventListener('click',()=>document.querySelector('#modal')?.close());
-            form?.addEventListener('submit',async event=>{
-              event.preventDefault();const submit=form.querySelector('button[type="submit"]'),status=form.querySelector('#shnasAndroidPasskeyReauthStatus');
-              submit.disabled=true;if(status)status.textContent='비밀번호를 확인하는 중입니다…';
-              try{
-                await androidPasskeyApi('POST','/api/v2/passkeys/reauth',{v:1,current_password:form.elements.current_password.value});
-                if(status)status.textContent='';document.querySelector('#modal')?.close();androidPasskeyStatus('Android 보안 확인을 기다리는 중입니다…');
-                if(!ShNASAndroid.beginPasskeyRegistration(JSON.stringify(context())))throw new Error('Passkey 등록을 시작할 수 없습니다.');
-              }catch(e){submit.disabled=false;if(status)status.textContent=e?.code==='invalid-credentials'?'현재 비밀번호가 올바르지 않습니다.':(e?.message||'Passkey 등록을 시작하지 못했습니다.')}
-            });
+          const openAndroidPasskeyRegistration = async () => {
+            try {
+              if(typeof requestStepUp!=='function')throw new Error('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.');
+              const proof=await requestStepUp('passkey-register','',{closeOnSuccess:true});
+              androidPasskeyStatus('Android 보안 확인을 기다리는 중입니다…');
+              if(!ShNASAndroid.beginPasskeyRegistration(JSON.stringify({...context(),step_up_token:proof})))throw new Error('Passkey 등록을 시작할 수 없습니다. 보안 확인부터 다시 시도하세요.');
+            }catch(error){if(error?.name!=='AbortError')androidPasskeyStatus(error?.message||'Passkey 등록을 시작하지 못했습니다.',true)}
           };
           const installAndroidPasskeySettings = () => {
             if(!androidPasskeySupported())return;
@@ -1883,7 +2008,39 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private void handleBack() {
-        if (web != null && web.canGoBack()) web.goBack(); else finish();
+        if (mediaFullscreen != null && mediaFullscreen.isActive()) {
+            mediaFullscreen.hide(appUnlocked && appBackgroundAt == 0L);
+            applyWebNavigationInset(); return;
+        }
+        if (backPending) return;
+        if (web != null && trustedPage && appUnlocked) {
+            backPending = true;
+            final WebView current = web;
+            final long request = ++backSequence;
+            current.evaluateJavascript("(function(){return typeof window.shnasHandleMediaBack==='function' && window.shnasHandleMediaBack()===true})()", result -> {
+                if (request != backSequence) return;
+                backPending = false;
+                if (current != web || isFinishing() || "true".equals(result)) return;
+                if (current.canGoBack()) current.goBack(); else finish();
+            });
+            // A renderer crash must not permanently consume the Android Back key.
+            current.postDelayed(() -> { if (request == backSequence) { backPending = false; backSequence++; } }, 1000L);
+        } else if (web != null && web.canGoBack()) web.goBack(); else finish();
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        getWindow().getDecorView().requestApplyInsets();
+        if (web != null) web.post(this::applyWebNavigationInset);
+    }
+
+    @Override protected void onPause() {
+        if (mediaFullscreen != null) mediaFullscreen.hide(false);
+        if (web != null) {
+            if (trustedPage) web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})", null);
+            web.onPause();
+        }
+        super.onPause();
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -1902,6 +2059,8 @@ public final class ShellActivity extends FragmentActivity {
                 web.setVisibility(View.VISIBLE);
             }
         }
+        if (web != null) { web.onResume(); if (appUnlocked) web.setVisibility(View.VISIBLE); }
+        if (appUnlocked && openSecuritySettings) loadShell();
     }
 
     @Override protected void onStop() {
@@ -1921,6 +2080,7 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     @Override protected void onDestroy() {
+        if (mediaFullscreen != null) mediaFullscreen.hide(false);
         if (passkeySignal != null) passkeySignal.cancel();
         passkeyIo.shutdownNow();
         clearNativeSecrets();

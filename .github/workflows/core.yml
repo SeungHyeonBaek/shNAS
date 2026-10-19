@@ -71,6 +71,10 @@ jobs:
           node --check web/media-focus-r213.js
           node --check web/media-navigation-r213.js
           node scripts/r213_navigation_test.js
+          node --check web/app-ui-r216.js
+          node --check web/transfer-upload-r216.js
+          node --check web/transfer-download-r216.js
+          node scripts/r216_transfer_unit_test.js
           node --check web/sw.js
           node scripts/r201_vault_gallery_shared_test.js
       - name: Verify vault and administrator UI race boundaries
@@ -79,10 +83,10 @@ jobs:
           node scripts/r205_operations_regression.js
           node scripts/r205_vault_regression.js
       - name: Gate uploads on preserved destinations and session isolation
-        run: node scripts/r205_upload_intent_test.js
+        run: SHNAS_TEST_APP=web/app-ui-r216.js node scripts/r205_upload_intent_test.js
 
       - name: Gate direct-upload transport on account and session isolation
-        run: node scripts/r205_transport_race_test.js
+        run: node scripts/r205_transport_race_test.js web/app-ui-r216.js
       - name: Verify renderer readiness rejects missing extraction capability
         run: |
           python3 scripts/test_renderer_health.py
@@ -107,3 +111,6 @@ jobs:
         run: |
           python3 scripts/r206_security_http.py --binary rust/target/debug/shnas --web web --output security-http.json
           node scripts/r206_recovery_ui_test.js
+
+      - name: Gate transfer integrity and prepared ZIP lifecycles
+        run: python3 scripts/r216_transfer_http.py --binary rust/target/debug/shnas --web web --jobs --output transfer-http
