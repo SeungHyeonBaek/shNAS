@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:r215-continuity-62aa8f46d7b5
+    image: shnas-rust:r215-continuity-779f7ca264a9
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
