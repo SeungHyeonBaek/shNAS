@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install native build requirements
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography node-acorn
       - name: Check architecture and the architecture counter itself
         run: |
           python3 scripts/rust_source.py
@@ -60,6 +60,14 @@ jobs:
           node --check web/app-ui-r214.js
           node --check web/ui-details-r214.js
           node scripts/r214_ui_contract_test.js
+          for asset in web/*r215.js; do node --check "$asset"; done
+          node scripts/r215_unit_test.js
+          node scripts/r215_admin_extraction_test.js
+          node scripts/r215_sw_cache_test.js
+          python3 scripts/r205_style_invariants.py
+          python3 scripts/test_style_invariants.py
+          SHNAS_TEST_APP=web/app-ui-r215.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_transport_race_test.js web/app-ui-r215.js
           node --check web/media-focus-r213.js
           node --check web/media-navigation-r213.js
           node scripts/r213_navigation_test.js

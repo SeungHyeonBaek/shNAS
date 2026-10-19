@@ -1,0 +1,456 @@
+{
+  "passed": true,
+  "base_commit": "1d8b1191a316c5cf51da36d823f0a1580d7a82e4",
+  "reports": {
+    "ui-final": {
+      "path": "/home/ubuntu/shnas-r215-validation/ui-final/result.json",
+      "count": 640,
+      "passed": true,
+      "scope": "Real frontend; synthetic read-only loopback API; no production account or device",
+      "source_sha256": {
+        "index.html": "153698bc6dfc3f8d2d03e1e134b312554bb6e062dc59f6b50af0d2d412e4762f",
+        "ui-system-r215.css": "20edcad88b431d955824fe61f2e94b679b30a645932fbcfe56dd89743251e1e8",
+        "ui-details-r215.js": "8f80d58af4d10300cb4b303f0f8bf5c1d9d9964b73fb21789b6dc9881fb38eb6",
+        "app-ui-r215.js": "550e21edf2fb1d94d5797f986217bfca5e8bdb8a0b328ce8e25cea82ac448e9a"
+      }
+    },
+    "media-final": {
+      "path": "/home/ubuntu/shnas-r215-validation/media-final/result.json",
+      "count": 454,
+      "passed": true,
+      "scope": "Real checked-in HTML/CSS/JS with synthetic local API/media; no account or physical Android device",
+      "source_sha256": {
+        "app-ui-r215.js": "550e21edf2fb1d94d5797f986217bfca5e8bdb8a0b328ce8e25cea82ac448e9a",
+        "ui-details-r215.js": "8f80d58af4d10300cb4b303f0f8bf5c1d9d9964b73fb21789b6dc9881fb38eb6",
+        "ui-system-r215.css": "20edcad88b431d955824fe61f2e94b679b30a645932fbcfe56dd89743251e1e8",
+        "app.js": "49fbe7b456056aee0f280a3b92f9317c642936ae70a2c8839fe7b88ab6ed0d04",
+        "app-media-r213.js": "539e31b1a0afd9ea032f903a6001d8e7bebec7e3dd85abef2011717b0f6161af",
+        "shnas-player.js": "5a9f0952c0b8983af63091e90dae1ab8b93d093b298689fe416dd2ea2cfa2757",
+        "shnas-player-r215.js": "e1d7ee1f2d0696a90cdedf3d6b0de5375323fe78e730961c61a5c5bd45a0059c",
+        "shnas-image-viewer.js": "9017d60ddeebe9a128e05f635b18aca5972c0fd0dc86f1671a3acc4ea169a0b2",
+        "shnas-image-viewer-r213.js": "834cddadd6dd75d14d3e1b45344f2ea11fa38c5323550db6491252eced79079c",
+        "media-r212.css": "2dfde0044058f4bfbda04a23f8e98be8afe693282cd717a7fc32a56ab1e9f1cf",
+        "media-focus-r213.css": "71cd5ffbde966405537b31202cec830467a796f88a21eadaf7eef7804f3775eb",
+        "media-focus-r213.js": "b53db289fcd09087ed0c75abcc9c9e607109bd252fc709414d919934a9de4105",
+        "media-navigation-r215.js": "44d2f74b28d0bf0f8b977516c663da18129b377720f81862e0cfdc2fee69df32",
+        "index.html": "153698bc6dfc3f8d2d03e1e134b312554bb6e062dc59f6b50af0d2d412e4762f"
+      }
+    },
+    "continuity-final": {
+      "path": "/home/ubuntu/shnas-r215-validation/continuity-final/result.json",
+      "count": 258,
+      "passed": true,
+      "scope": "Real frontend against synthetic loopback fixtures; no real user, device or production write",
+      "source_sha256": {
+        "app-ui-r215.js": "550e21edf2fb1d94d5797f986217bfca5e8bdb8a0b328ce8e25cea82ac448e9a",
+        "browse-position-r215.js": "318191f449791eb3f9aef0dd5b50298b052e7f4135afeb0b27dbf0d32a30b39e",
+        "gallery-r215.js": "fcd94ee74af0db0a507d8697d7403a974d59110b7d7b1d4ee51f54bcfee61b92",
+        "media-navigation-r215.js": "44d2f74b28d0bf0f8b977516c663da18129b377720f81862e0cfdc2fee69df32",
+        "shnas-player-r215.js": "e1d7ee1f2d0696a90cdedf3d6b0de5375323fe78e730961c61a5c5bd45a0059c",
+        "media-experience-r215.js": "98102e02409f981696351a9d9d6e10ebb014cfd97154df4298ecbea84dc05af2",
+        "file-actions-r215.js": "c0b6b09fae7eb2e90a29341b783f1543c8d8e0dda262368f4d893b641ec2f9ab",
+        "ui-details-r215.js": "8f80d58af4d10300cb4b303f0f8bf5c1d9d9964b73fb21789b6dc9881fb38eb6",
+        "ui-system-r215.css": "20edcad88b431d955824fe61f2e94b679b30a645932fbcfe56dd89743251e1e8",
+        "admin-panels-r215.js": "46f2c70ab4fdbbecb1c7f93a3a8a1f4ff369aa6aaed417ece9ef1ae95a97b7f4",
+        "theme-assets-r215.js": "c92f0aeb751b0a220a7277d1cf51f95a84e7999cabfeb37668dc37c6f975e897",
+        "index.html": "153698bc6dfc3f8d2d03e1e134b312554bb6e062dc59f6b50af0d2d412e4762f",
+        "sw.js": "6380827f5faf8a609e33530dc997e59bf39749b3e713e3fc969dd73c00010d12"
+      }
+    },
+    "virtual-final": {
+      "path": "/home/ubuntu/shnas-r215-validation/virtual-final/result.json",
+      "count": 9,
+      "passed": true,
+      "scope": "5000 synthetic loaded rows; real virtualizer and restoration; encrypted media was not used",
+      "source_sha256": {}
+    }
+  },
+  "image": {
+    "passed": true,
+    "base_image": "sha256:562ffad555f40752ca971ab1d335908ce25a9ef2a2a90a2bfa3ea90309c32079",
+    "base_tag": "shnas-rust:r214-ui-system-1395a5c8ed5c",
+    "tag": "shnas-rust:r215-continuity-62aa8f46d7b5",
+    "image": "sha256:87fcecf9e3abf847814035f3180c3afdacaf585685493b1428db2753d6e1f337",
+    "backend_sha256": "431d9919ba4b6461556b38a30822fafe5809706a29b57049e4c08aadb35b29a4",
+    "files": {
+      "admin-panels-r215.js": "46f2c70ab4fdbbecb1c7f93a3a8a1f4ff369aa6aaed417ece9ef1ae95a97b7f4",
+      "app-ui-r215.js": "550e21edf2fb1d94d5797f986217bfca5e8bdb8a0b328ce8e25cea82ac448e9a",
+      "browse-position-r215.js": "318191f449791eb3f9aef0dd5b50298b052e7f4135afeb0b27dbf0d32a30b39e",
+      "file-actions-r215.js": "c0b6b09fae7eb2e90a29341b783f1543c8d8e0dda262368f4d893b641ec2f9ab",
+      "gallery-r215.js": "fcd94ee74af0db0a507d8697d7403a974d59110b7d7b1d4ee51f54bcfee61b92",
+      "media-experience-r215.js": "98102e02409f981696351a9d9d6e10ebb014cfd97154df4298ecbea84dc05af2",
+      "media-navigation-r215.js": "44d2f74b28d0bf0f8b977516c663da18129b377720f81862e0cfdc2fee69df32",
+      "shnas-player-r215.js": "e1d7ee1f2d0696a90cdedf3d6b0de5375323fe78e730961c61a5c5bd45a0059c",
+      "theme-assets-r215.js": "c92f0aeb751b0a220a7277d1cf51f95a84e7999cabfeb37668dc37c6f975e897",
+      "ui-details-r215.js": "8f80d58af4d10300cb4b303f0f8bf5c1d9d9964b73fb21789b6dc9881fb38eb6",
+      "ui-system-r215.css": "20edcad88b431d955824fe61f2e94b679b30a645932fbcfe56dd89743251e1e8",
+      "index.html": "153698bc6dfc3f8d2d03e1e134b312554bb6e062dc59f6b50af0d2d412e4762f",
+      "sw.js": "6380827f5faf8a609e33530dc997e59bf39749b3e713e3fc969dd73c00010d12"
+    },
+    "context": "/home/ubuntu/shnas-r215-validation/ui-image-68mwgsnh",
+    "network": "none",
+    "production_container_changed": false
+  },
+  "regressions": {
+    "passed": true,
+    "count": 27,
+    "checks": [
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/admin-panels-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.19,
+        "log": "accepted-regression-00.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/app-ui-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.21,
+        "log": "accepted-regression-01.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/browse-position-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.12,
+        "log": "accepted-regression-02.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/file-actions-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.11,
+        "log": "accepted-regression-03.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/gallery-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.11,
+        "log": "accepted-regression-04.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/media-experience-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.11,
+        "log": "accepted-regression-05.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/media-navigation-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.11,
+        "log": "accepted-regression-06.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/shnas-player-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.15,
+        "log": "accepted-regression-07.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/theme-assets-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.18,
+        "log": "accepted-regression-08.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/ui-details-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.15,
+        "log": "accepted-regression-09.log"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "web/sw.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.11,
+        "log": "accepted-regression-10.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r215_unit_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.15,
+        "log": "accepted-regression-11.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r215_admin_extraction_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.24,
+        "log": "accepted-regression-12.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r215_sw_cache_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.36,
+        "log": "accepted-regression-13.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_shell_asset_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.18,
+        "log": "accepted-regression-14.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r214_ui_contract_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.16,
+        "log": "accepted-regression-15.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r213_navigation_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.13,
+        "log": "accepted-regression-16.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r201_vault_gallery_shared_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.15,
+        "log": "accepted-regression-17.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_vault_regression.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.35,
+        "log": "accepted-regression-18.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_upload_intent_test.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.23,
+        "log": "accepted-regression-19.log"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/r205_transport_race_test.js",
+          "web/app-ui-r215.js"
+        ],
+        "exit_code": 0,
+        "seconds": 0.23,
+        "log": "accepted-regression-20.log"
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/r205_style_invariants.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.05,
+        "log": "accepted-regression-21.log"
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/test_style_invariants.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.08,
+        "log": "accepted-regression-22.log"
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/test_verify_public_assets.py"
+        ],
+        "exit_code": 0,
+        "seconds": 0.08,
+        "log": "accepted-regression-23.log"
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/precompress_assets.py",
+          "web"
+        ],
+        "exit_code": 0,
+        "seconds": 2.81,
+        "log": "accepted-regression-24.log"
+      },
+      {
+        "command": [
+          "python3",
+          "scripts/verify_public_assets.py",
+          "web"
+        ],
+        "exit_code": 0,
+        "seconds": 0.23,
+        "log": "accepted-regression-25.log"
+      },
+      {
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "exit_code": 0,
+        "seconds": 0.01,
+        "log": "accepted-regression-26.log"
+      }
+    ]
+  },
+  "asset_footprint": {
+    "before": {
+      "css": {
+        "files": 18,
+        "raw_bytes": 577740,
+        "gzip_bytes": 107063,
+        "names": [
+          "app.css",
+          "media-focus-r213.css",
+          "media-r212.css",
+          "operations-r203.css",
+          "persona4-theme.css",
+          "quality-r205.css",
+          "shnas-calendar-r191.css",
+          "shnas-clean-r209.css",
+          "shnas-google-calendar-r190.css",
+          "shnas-image-viewer.css",
+          "shnas-mobile-r195.css",
+          "shnas-pim-r189.css",
+          "shnas-player.css",
+          "shnas-polish.css",
+          "shnas-product-r200.css",
+          "shnas-product-r201.css",
+          "shnas-refine.css",
+          "ui-system-r214.css"
+        ]
+      },
+      "js": {
+        "files": 11,
+        "raw_bytes": 988430,
+        "gzip_bytes": 273333,
+        "names": [
+          "app-ui-r214.js",
+          "behavior-r205.js",
+          "media-focus-r213.js",
+          "media-navigation-r213.js",
+          "operations-r203.js",
+          "recovery-r205.js",
+          "shnas-image-viewer-r213.js",
+          "shnas-mobile-r195.js",
+          "shnas-player-r213.js",
+          "shnas-polish-r194.js",
+          "ui-details-r214.js"
+        ]
+      }
+    },
+    "after": {
+      "css": {
+        "files": 17,
+        "raw_bytes": 449508,
+        "gzip_bytes": 87330,
+        "names": [
+          "app.css",
+          "media-focus-r213.css",
+          "media-r212.css",
+          "operations-r203.css",
+          "quality-r205.css",
+          "shnas-calendar-r191.css",
+          "shnas-clean-r209.css",
+          "shnas-google-calendar-r190.css",
+          "shnas-image-viewer.css",
+          "shnas-mobile-r195.css",
+          "shnas-pim-r189.css",
+          "shnas-player.css",
+          "shnas-polish.css",
+          "shnas-product-r200.css",
+          "shnas-product-r201.css",
+          "shnas-refine.css",
+          "ui-system-r215.css"
+        ]
+      },
+      "js": {
+        "files": 13,
+        "raw_bytes": 960844,
+        "gzip_bytes": 268870,
+        "names": [
+          "app-ui-r215.js",
+          "behavior-r205.js",
+          "browse-position-r215.js",
+          "media-focus-r213.js",
+          "media-navigation-r215.js",
+          "operations-r203.js",
+          "recovery-r205.js",
+          "shnas-image-viewer-r213.js",
+          "shnas-mobile-r195.js",
+          "shnas-player-r215.js",
+          "shnas-polish-r194.js",
+          "theme-assets-r215.js",
+          "ui-details-r215.js"
+        ]
+      }
+    },
+    "scope": "HTML startup references; gzip computed locally on server; not measured latency/INP/LCP or total browsing traffic"
+  },
+  "physical_device_test": false,
+  "backend_changed": false,
+  "db_migration": false,
+  "local_pc_files_written": false
+}
