@@ -84,17 +84,51 @@ fn extract_name(name:&str)->Result<PathBuf>{let cleaned=safe_member(name)?;let p
 pub fn extract_zip(config:&Config,user:&SessionUser,scope:&str,raw:&str)->Result<Value>{let root=crate::auth::scope_root(config,user,scope)?;mutations::require_scope_write(config,user,scope)?;let source=paths::safe_path(&root,raw)?;let meta=fs::symlink_metadata(&source)?;if meta.file_type().is_symlink()||!meta.is_file(){bail!("not-found")};if suffix(&source)!="zip"{bail!("unsupported-archive")};let mut archive=zip::ZipArchive::new(open_regular_verified(&source,&meta)?).map_err(|_|anyhow::anyhow!("invalid-archive"))?;if archive.len()>ARCHIVE_MAX_ENTRIES{bail!("archive-too-many-entries")};let mut total=0u64;for i in 0..archive.len(){let f=archive.by_index(i)?;if f.encrypted(){bail!("archive-encrypted")};if f.unix_mode().is_some_and(|m|m&0o170000==0o120000){bail!("invalid-archive-member")};let _=extract_name(f.name())?;if !f.is_dir(){total=total.checked_add(f.size()).context("archive-too-large")?;if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")}}}drop(archive);let owner=mutations::quota_owner_id(user,scope);let reservation=mutations::check_quota(config,owner.as_deref(),&root,scope,total)?;let base=source.parent().context("invalid-path")?;let stem=source.file_stem().and_then(|v|v.to_str()).unwrap_or("archive");let mut destination=base.join(paths::valid_name(stem)?);let mut n=1;while destination.exists(){destination=base.join(paths::valid_name(&format!("{stem} ({n})"))?);n+=1;if n>999{mutations::release_quota(config,reservation.as_deref());bail!("destination-exists")}}let stage=base.join(format!(".shnas-extract-{}",crate::security::random_token(12)));let result=(||->Result<(u64,u64)>{fs::create_dir(&stage)?;let mut archive=zip::ZipArchive::new(open_regular_verified(&source,&meta)?)?;let mut written=0u64;let mut count=0u64;for i in 0..archive.len(){let mut f=archive.by_index(i)?;count+=1;let name=extract_name(f.name())?;let target=stage.join(name);if f.is_dir(){fs::create_dir_all(&target)?;continue}if let Some(parent)=target.parent(){fs::create_dir_all(parent)?}let mut out=OpenOptions::new().write(true).create_new(true).mode(0o660).open(&target)?;let copied=std::io::copy(&mut f,&mut out)?;written+=copied;if written>ARCHIVE_MAX_BYTES{bail!("archive-too-large")};out.sync_all()?;}mutations::rename_noreplace(&stage,&destination)?;Ok((count,written))})();if result.is_err(){let _=fs::remove_dir_all(&stage);}mutations::release_quota(config,reservation.as_deref());let(count,written)=result?;mutations::cooperative_permissions(&destination)?;if scope=="shared"{for e in walkdir::WalkDir::new(&destination).follow_links(false).into_iter().filter_map(Result::ok).filter(|e|e.file_type().is_file()){let rel=files::rel(e.path(),&root)?;mutations::register_shared_owner(config,&user.id,&rel)?}}let rel=files::rel(&destination,&root)?;if let Ok(conn)=crate::db::open(&config.db){let _=conn.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,?,?,?)",params![user.id,"file.extract",rel,serde_json::to_string(&json!({"scope":scope,"entries":count,"bytes":written}))?,crate::auth::now()]);}Ok(json!({"v":1,"path":rel,"entries":count,"bytes":written}))}
 
 
-pub fn archive_bundle(config:&Config,user:&SessionUser,scope:&str,selected:&[String])->Result<(File,u64,String)>{
-    if selected.is_empty()||selected.len()>ARCHIVE_MAX_ENTRIES{bail!("invalid-archive-selection")}
-    let root=crate::auth::scope_root(config,user,scope)?;let mut entries:Vec<(String,Option<PathBuf>)>=Vec::new();let mut seen=std::collections::HashSet::new();let mut total=0u64;
-    for raw in selected{let target=paths::safe_path(&root,raw)?;let meta=fs::symlink_metadata(&target).map_err(|_|anyhow::anyhow!("archive-entry-missing"))?;if meta.file_type().is_symlink()||(!meta.is_file()&&!meta.is_dir()){bail!("archive-entry-missing")};let base=target.parent().context("invalid-archive-selection")?;
-        if meta.is_file(){let name=target.strip_prefix(base)?.to_string_lossy().replace('\\',"/");if seen.insert(name.clone()){total=total.saturating_add(meta.len());if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")};entries.push((name,Some(target.clone())));}}
-        else{let marker=format!("{}/",target.strip_prefix(base)?.to_string_lossy().replace('\\',"/"));if seen.insert(marker.clone()){entries.push((marker,None));}
-            for e in walkdir::WalkDir::new(&target).min_depth(1).follow_links(false).sort_by_file_name(){let e=e?;if e.file_type().is_symlink(){continue}let rel=e.path().strip_prefix(base)?;if rel.components().any(|c|matches!(c,std::path::Component::Normal(v) if v.to_string_lossy().starts_with('.'))){continue}let mut name=rel.to_string_lossy().replace('\\',"/");if e.file_type().is_dir(){name.push('/');if seen.insert(name.clone()){entries.push((name,None));}}else if e.file_type().is_file(){if seen.insert(name.clone()){let size=e.metadata()?.len();total=total.saturating_add(size);if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")};entries.push((name,Some(e.path().to_path_buf())));}}if entries.len()>ARCHIVE_MAX_ENTRIES{bail!("archive-too-many-entries")}}
-        }
-    }
-    if entries.is_empty(){bail!("invalid-archive-selection")}
-    let file=tempfile::tempfile()?;let mut zip=zip::ZipWriter::new(file);let dir_opts=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).unix_permissions(0o770);let file_opts=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o660);
-    for(name,path)in entries{if let Some(path)=path{let m=fs::symlink_metadata(&path)?;if m.file_type().is_symlink()||!m.is_file(){continue}zip.start_file(name,file_opts)?;let mut input=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC).open(&path)?;let current=input.metadata()?;if current.file_type().is_symlink()||!current.is_file()||current.dev()!=m.dev()||current.ino()!=m.ino()||current.len()!=m.len(){bail!("archive-entry-changed")};std::io::copy(&mut input,&mut zip)?;}else{zip.add_directory(name,dir_opts)?;}}
-    let mut file=zip.finish()?;file.sync_all()?;let size=file.metadata()?.len();use std::io::{Seek,SeekFrom};file.seek(SeekFrom::Start(0))?;let safe_scope=scope.chars().map(|c|if c.is_ascii_alphanumeric(){c}else{'-'}).collect::<String>().trim_matches('-').to_owned();let name=format!("shnas-{}-{}.zip",if safe_scope.is_empty(){"files"}else{&safe_scope},chrono::Utc::now().format("%Y%m%d-%H%M%S"));Ok((file,size,name))
+pub fn archive_bundle(config:&Config,user:&SessionUser,scope:&str,selected:&[String])->Result<(File,u64,String)>{archive_bundle_cancellable(config,user,scope,selected,None)}
+pub(crate) fn archive_bundle_cancellable(config:&Config,user:&SessionUser,scope:&str,selected:&[String],cancel:Option<&std::sync::atomic::AtomicBool>)->Result<(File,u64,String)>{
+ use std::io::{Read,Write,Seek,SeekFrom};
+ let check=||->Result<()>{if cancel.is_some_and(|c|c.load(std::sync::atomic::Ordering::Relaxed)){bail!("archive-cancelled")}Ok(())};
+ if selected.is_empty()||selected.len()>ARCHIVE_MAX_ENTRIES{bail!("invalid-archive-selection")}
+ let root=crate::auth::scope_root(config,user,scope)?;
+ let targets=selected.iter().map(|raw|paths::safe_path(&root,raw)).collect::<Result<Vec<_>>>()?;
+ let mut base=targets[0].parent().context("invalid-archive-selection")?.to_path_buf();
+ for target in &targets{while !target.starts_with(&base){if !base.pop(){bail!("invalid-archive-selection")}}}
+ if !base.starts_with(&root){bail!("invalid-archive-selection")}
+ let mut entries:Vec<(String,Option<(PathBuf,fs::Metadata)>)>=Vec::new();let mut seen=std::collections::HashMap::<String,PathBuf>::new();let mut total=0u64;
+ let mut append=|target:&Path,meta:fs::Metadata|->Result<()>{
+  check()?;if meta.file_type().is_symlink()||(!meta.is_file()&&!meta.is_dir()){bail!("archive-entry-changed")}
+  let mut name=target.strip_prefix(&base)?.to_string_lossy().replace('\\',"/");if meta.is_dir(){name.push('/')}
+  if let Some(prior)=seen.get(&name){if prior!=target{bail!("archive-ambiguous-name")}return Ok(())}
+  seen.insert(name.clone(),target.to_path_buf());{
+   if entries.len()>=ARCHIVE_MAX_ENTRIES{bail!("archive-too-many-entries")}
+   if meta.is_file(){total=total.checked_add(meta.len()).context("archive-too-large")?;if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")}entries.push((name,Some((target.to_path_buf(),meta))));}else{entries.push((name,None));}
+  }Ok(())
+ };
+ for target in targets{
+  check()?;let meta=fs::symlink_metadata(&target).map_err(|_|anyhow::anyhow!("archive-entry-missing"))?;let directory=meta.is_dir();append(&target,meta)?;
+  if directory{for e in walkdir::WalkDir::new(&target).min_depth(1).follow_links(false).sort_by_file_name(){check()?;let e=e?;if e.file_type().is_symlink(){continue}let rel=e.path().strip_prefix(&base)?;if rel.components().any(|c|matches!(c,std::path::Component::Normal(v) if v.to_string_lossy().starts_with('.'))){continue}if e.file_type().is_file()||e.file_type().is_dir(){append(e.path(),fs::symlink_metadata(e.path())?)?;}}}
+ }
+ if entries.is_empty(){bail!("invalid-archive-selection")}
+ // Data-filesystem spool, never RAM-backed /tmp. The unlinked temporary file
+ // releases storage on every error and process exit.
+ let staging=mutations::internal_dir(&config.root,".archive-downloads")?;
+ let disk=nix::sys::statvfs::statvfs(&staging)?;let free=disk.blocks_available().saturating_mul(disk.fragment_size());
+ if total.saturating_add(total/16).saturating_add(1024*1024*1024)>free{bail!("archive-insufficient-space")}
+ let file=tempfile::tempfile_in(&staging)?;let mut zip=zip::ZipWriter::new(file);
+ let dir_opts=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).unix_permissions(0o770);
+ let same=|a:&fs::Metadata,b:&fs::Metadata|a.dev()==b.dev()&&a.ino()==b.ino()&&a.len()==b.len()&&a.mtime()==b.mtime()&&a.mtime_nsec()==b.mtime_nsec()&&a.ctime()==b.ctime()&&a.ctime_nsec()==b.ctime_nsec();
+ let mut buffer=vec![0u8;512*1024];
+ for(name,path)in entries{check()?;if let Some((path,observed))=path{
+  let mut input=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC|libc::O_NONBLOCK).open(&path)?;
+  let current=input.metadata()?;if !current.is_file()||!same(&observed,&current){bail!("archive-entry-changed")}
+  let stored=matches!(suffix(&path).as_str(),"mp4"|"mkv"|"mov"|"webm"|"m4v"|"mp3"|"aac"|"m4a"|"flac"|"ogg"|"opus"|"jpg"|"jpeg"|"png"|"webp"|"avif"|"heic"|"heif"|"zip"|"gz"|"7z"|"rar"|"xz"|"zst"|"pdf"|"docx"|"xlsx"|"pptx"|"apk");
+  let mut opts=zip::write::SimpleFileOptions::default().compression_method(if stored{zip::CompressionMethod::Stored}else{zip::CompressionMethod::Deflated}).unix_permissions(0o660).large_file(current.len()>=u32::MAX as u64);
+  if !stored{opts=opts.compression_level(Some(3));}
+  zip.start_file(name,opts)?;let mut remaining=current.len();
+  while remaining>0{check()?;let n=input.read(&mut buffer[..remaining.min(512*1024) as usize])?;if n==0{bail!("archive-entry-changed")}zip.write_all(&buffer[..n])?;remaining-=n as u64;}
+  if !same(&current,&input.metadata()?){bail!("archive-entry-changed")}
+ }else{zip.add_directory(name,dir_opts)?;}}
+ check()?;let mut file=zip.finish()?;file.sync_all()?;let size=file.metadata()?.len();file.seek(SeekFrom::Start(0))?;
+ let safe_scope=scope.chars().map(|c|if c.is_ascii_alphanumeric(){c}else{'-'}).collect::<String>().trim_matches('-').to_owned();
+ let name=format!("shnas-{}-{}.zip",if safe_scope.is_empty(){"files"}else{&safe_scope},chrono::Utc::now().format("%Y%m%d-%H%M%S"));Ok((file,size,name))
 }

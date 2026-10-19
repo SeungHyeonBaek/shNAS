@@ -11,8 +11,8 @@ android {
         applicationId 'cloud.shnas.android'
         minSdk 26
         targetSdk 36
-        versionCode 49
-        versionName '0.2.47-hardening'
+        versionCode 51
+        versionName '0.2.49-transfers'
     }
 
     buildTypes {

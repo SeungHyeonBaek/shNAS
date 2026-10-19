@@ -74,8 +74,21 @@ public final class ApiClient {
         return result;
     }
 
-    public JSONObject passkeyRegisterStart() throws Exception {
-        return requestJson("POST", "/api/v2/passkeys/register/start", new JSONObject().put("v", 1), true, false);
+    public JSONObject passkeyRegisterStart(String stepUpToken) throws Exception {
+        if (stepUpToken == null || !stepUpToken.matches("[A-Za-z0-9_-]{32,128}")) throw new IOException("보안 확인 후 패스키 등록을 다시 시작하세요.");
+        return requestJson("POST", "/api/v2/passkeys/register/start", new JSONObject().put("v", 1), true, false,
+                java.util.Collections.singletonMap("X-Shnas-Step-Up", stepUpToken));
+    }
+
+    public JSONObject passkeyReauthStart(String purpose, String target) throws Exception {
+        return requestJson("POST", "/api/v2/passkeys/reauth/start",
+                new JSONObject().put("v", 1).put("purpose", purpose).put("target", target), true, false);
+    }
+
+    public JSONObject passkeyReauthFinish(String challengeId, String credentialJson) throws Exception {
+        return requestJson("POST", "/api/v2/passkeys/reauth/finish",
+                new JSONObject().put("v", 1).put("challenge_id", challengeId)
+                        .put("credential", new JSONObject(credentialJson)), true, false);
     }
 
     public JSONObject passkeyRegisterFinish(String challengeId, String credentialJson, String label) throws Exception {
@@ -160,9 +173,14 @@ public final class ApiClient {
     }
 
     private JSONObject requestJson(String method, String path, JSONObject body, boolean csrf, boolean uploadPlane) throws Exception {
+        return requestJson(method, path, body, csrf, uploadPlane, java.util.Collections.emptyMap());
+    }
+
+    private JSONObject requestJson(String method, String path, JSONObject body, boolean csrf, boolean uploadPlane, Map<String, String> extraHeaders) throws Exception {
         byte[] payload = body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
         HttpURLConnection connection = open(method, path, csrf, uploadPlane);
         try {
+            for (Map.Entry<String, String> entry : extraHeaders.entrySet()) connection.setRequestProperty(entry.getKey(), entry.getValue());
             if (payload != null) {
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 connection.setFixedLengthStreamingMode(payload.length);
@@ -230,6 +248,7 @@ public final class ApiClient {
         if (direct && uploadPlane && !"upload.shnas.cloud".equalsIgnoreCase(url.getHost())) {
             throw new IOException("허용되지 않은 직접 업로드 주소입니다.");
         }
+        if (!TransferChecks.trusted(url,direct)) throw new IOException("허용되지 않은 NAS 서버 주소입니다.");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(20_000);
@@ -265,7 +284,7 @@ public final class ApiClient {
                 JSONObject root = new JSONObject(text), error = root.optJSONObject("error");
                 if (error != null) { code = error.optString("code", code); message = error.optString("message", code); }
             } catch (Exception ignored) {}
-            throw new ApiException(status, code, message);
+            throw new ApiException(status, code, message, TransferChecks.retryAfter(connection.getHeaderField("Retry-After"),System.currentTimeMillis()));
         }
         return text;
     }

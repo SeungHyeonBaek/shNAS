@@ -1,0 +1,398 @@
+{
+  "passed": true,
+  "release": "r216-transfers",
+  "baseline_commit": "c0bb7d7314e24eaf4c37ca95152818882673109a",
+  "schema": 73,
+  "schema_unchanged": true,
+  "rust": {
+    "passed": true,
+    "tests": 586,
+    "failed": 0,
+    "ignored": 0,
+    "binary_sha256": "0e993dc322ca4da7aca2bf09d948cab1bebcae2ec4692abe0609f72ce97b549c"
+  },
+  "transfer_http_repetitions": [
+    {
+      "count": 70,
+      "passed": true
+    },
+    {
+      "count": 70,
+      "passed": true
+    },
+    {
+      "count": 70,
+      "passed": true
+    }
+  ],
+  "browser_transfer": {
+    "count": 25,
+    "passed": true,
+    "errors": []
+  },
+  "ui_suites": [
+    {
+      "name": "ui",
+      "passed": true,
+      "count": 640
+    },
+    {
+      "name": "media",
+      "passed": true,
+      "count": 454
+    },
+    {
+      "name": "continuity",
+      "passed": true,
+      "count": 270
+    },
+    {
+      "name": "virtual",
+      "passed": true,
+      "count": 9
+    }
+  ],
+  "regression_commands": 21,
+  "android": {
+    "tests": 25,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "apk": {
+    "path": "/home/ubuntu/my/shNAS/data/shared/shNAS-android-0.2.49-r216-debug.apk",
+    "bytes": 5324695,
+    "sha256": "d452c68324c8b7d32259e00bf496223ce06c927a55c157ecfba26b909ec7e6d1",
+    "version": "0.2.49-transfers-debug",
+    "version_code": 51,
+    "same_debug_signer_as_previous": true,
+    "previous_apk_unchanged": true,
+    "local_pc_files_written": false
+  },
+  "image": {
+    "passed": true,
+    "tag": "shnas-rust:r216-transfers-709db1dcee6b",
+    "image": "sha256:ac838882b727a7c713adf25b844e3b49855e27b1833f7c1c050eaaf1e37a2ce6",
+    "base_tag": "shnas-rust:r215-continuity-779f7ca264a9",
+    "base_image": "sha256:e56d0c07873ac8292b98d0360940131090b1d74c39d6fa1ac4515d90353630ba",
+    "backend_sha256": "0e993dc322ca4da7aca2bf09d948cab1bebcae2ec4692abe0609f72ce97b549c",
+    "previous_backend_sha256": "431d9919ba4b6461556b38a30822fafe5809706a29b57049e4c08aadb35b29a4",
+    "schema": 73,
+    "schema_unchanged": true,
+    "files": {
+      "app-ui-r216.js": "66d58f0308c21b75c61ea1f0b1ff3c8d6ff4e8a093d3e7471291ca1737e4d03a",
+      "transfer-upload-r216.js": "c3775d6d59ff203f05ad573543c47e1c6875c2febacb5a410338475d46890f7c",
+      "transfer-download-r216.js": "97bc14377a15d82e5a6256b7ff2ce8667f7dd2b52e700e825afb69ef30fdde28",
+      "index.html": "d4286ca4d2bb629b382c31f3e77951d105a7b0533440812ce34d1f87a46951b5",
+      "sw.js": "288a9c9733d4e53863ea344355ed4072afab849ee8e25a744cd30995173edfc0"
+    },
+    "context": "/home/ubuntu/shnas-r216-validation/image-final-rqh_407b",
+    "production_changed": false
+  },
+  "http_regressions": [
+    {
+      "name": "image-final-1",
+      "code": 0
+    },
+    {
+      "name": "image-final-2",
+      "code": 0
+    },
+    {
+      "name": "image-final-3",
+      "code": 0
+    },
+    {
+      "name": "browser-final",
+      "code": 0
+    },
+    {
+      "name": "foundation-final",
+      "code": 0
+    },
+    {
+      "name": "upload-security-final",
+      "code": 0
+    },
+    {
+      "name": "quota-final",
+      "code": 0
+    },
+    {
+      "name": "security-final",
+      "code": 0
+    },
+    {
+      "name": "apps-final",
+      "code": 0
+    },
+    {
+      "name": "recovery-final",
+      "code": 0
+    }
+  ],
+  "source_sha256": {
+    "rust/src/fulltext.rs": "f4f5f42211733e870527d9d033d66b84b01edea3c7d243d23ccecb32e3fba502",
+    "rust/src/content_identity.rs": "474eb9801c9b1a236850b066ca3ade46226f56ae0c4147bdeee47c25c3faf8a0",
+    "rust/src/docrender.rs": "48dfa65e19b3aefa15a2ef601a5646faedf76584194b1a56853d9777de550d31",
+    "rust/src/maintenance.rs": "d3c39f82b01ad8950f49ce2e74191dbf6198bfa46ee04ab5ca3232b6e5501817",
+    "rust/src/storage_pools.rs": "a1e69434f05b1b742fe6c88c829da4cefd7d56cbab9abbf9dbe8000e702e4c9a",
+    "rust/src/webdav.rs": "c41892a273b95ebb0dade46564db587e9b59b7c7910e9833a527c9b140b23145",
+    "rust/src/backup.rs": "91ed62827f27a6452857b53417033cba72b9d50fb5665bfa6c25ba759ad75e6f",
+    "rust/src/db.rs": "e8ad1ad6b600c9f63bd5c4405907c9f48ddae0f3cb57e741c04e4e1cd15607d0",
+    "rust/src/paths.rs": "3f6b9017826869afd518a283dca65a07cd302e039f65ae78f28254f4e6ec16b0",
+    "rust/src/storage_health.rs": "08c6fa147527acff8441ac7a3a45d76a18cb642bdaf9ff3563eabc939b88ef6f",
+    "rust/src/shares.rs": "5852d6762b9d12eca19cdf20666847018cb3be8039ccd02ac6ca1aaa72d52d8d",
+    "rust/src/lifecycle.rs": "24580fce16b42e79384959002fed55016c4a37ff1785738f0225e81de794dcb7",
+    "rust/src/pimdav.rs": "90a099ad50ac13f599c5d5dedaf8d0c09e0027760f799c94ec22eef514684ca9",
+    "rust/src/antivirus.rs": "d6146798b116ef0720e95a41f3fca6e5a3efe8b787a0fa59a3300c9abd03de87",
+    "rust/src/uploads.rs": "af31c7431b1e30070f362211b3f52bd10ba220d9f544e6ac33fc8fc0eac55043",
+    "rust/src/media.rs": "0389fa6aeedb35426fd0a144fa7ef8495bdcf8c6fe90b990ceb4d366e5135882",
+    "rust/src/webpush.rs": "c92125cdf365110f28e86824e131100913f5436dcc2b0f577292dcc308d4639f",
+    "rust/src/mutations.rs": "f47f8491caaead8998261f12190a46596d5ab67f794ebe41fa00353ddc30b87e",
+    "rust/src/recovery_evidence.rs": "524625caff4a5dc2e551552afe1773817f5a75d59326e09b3378f6167b94e4b7",
+    "rust/src/ldap.rs": "3049a4413ed1b6eb8fb7d77184c05addc4aeed61820abaa9cddc34eb7f8be1ae",
+    "rust/src/transfer_http.rs": "89867cf50bfb7ccf74a6f616836e12f6d13ee0d90dd78b4a3073ba5532520402",
+    "rust/src/archive_jobs.rs": "087a3d06f544bb31d22c0a71cb1a5c7761579b09a55ecda3f9e67f8f1fd16fd3",
+    "rust/src/catalog.rs": "ad4f7c1496b9d2c411f9dbdc43563441fa363c873346684cda4febac3bacb6ff",
+    "rust/src/files.rs": "05e0f1350e938472f15b55991b4c435187a5dea869c5dd59edbde49991dd9881",
+    "rust/src/pdf_tools.rs": "0044dfa7134aa783eb5a7e1d401d001ad1cbf21d3bc23143841b57bb2c5c4da3",
+    "rust/src/comments.rs": "ccba54e3d98d7f59ca13d0ba02b9c78fa95e181871efeddf68513a7ea44347e7",
+    "rust/src/sync_tokens.rs": "f03d913fb559dd5b1860d2d3c08f3ae7b646b53582d69e06337307a3491a7044",
+    "rust/src/main.rs": "1cf1bd10f6dad15221220e994fe6ba27b155098fbae4eeccbd14369a0e2cf7fd",
+    "rust/src/render_process.rs": "a78e21c4d1dba8e6fae68c98c4aa46125962834345c0f853bd96d2cff3620678",
+    "rust/src/config.rs": "ff7bfc3c0c8e75ed1305025696c55de3321e627d76af68940494fed2b2d63e87",
+    "rust/src/federation.rs": "a41e3f120b34cd95755ee07cdfcba33b3c33f0594169238c24b7898b61385d4f",
+    "rust/src/catalog_watcher.rs": "f73ed0209871982d51c2d368e50b038d4606f243e2266763898b4f979a23d54c",
+    "rust/src/apps.rs": "aa724b343da5e1db52bd1f1a22419403258e07056d3e29a29d04f153bd474be8",
+    "rust/src/control.rs": "e36aba824e0d5d99b96b6d3404577d5f7e66bffe5355e5c5bef94b43292a5fc7",
+    "rust/src/editors.rs": "3bbe74221e5cc173181bca427a5afc4f571a20f4f26e67eb8e48c8e57bb3af80",
+    "rust/src/operations.rs": "a90a836cc9692a4d01a4d3d23e4b94d8fce8879533d11712172c88c3e7034c6f",
+    "rust/src/workers.rs": "1e54c41bbf54b95205c3dc27a5b18f1a7d11074ed4aa16b05be230499a160688",
+    "rust/src/resource_limits.rs": "78cab8ff3911d03692432a1a03aabdba48e0b6a627d7ac7c6baeddf0ca036569",
+    "rust/src/passkeys.rs": "0fbdace9da384d16885a68253e91cbaea23d141606a4100b42d7bc305a3a36d7",
+    "rust/src/jobs.rs": "f4c84a4ffc36a226dd8a1aeb01a68a2fbd2e7dec20d2ba1c10c3484179951dfa",
+    "rust/src/scheduler.rs": "6ad697237e388864da1a8c7b72a478b6a9d4ca90753de854e73b77fe246e4e94",
+    "rust/src/hardening_tests.rs": "445deba1ed762598a39c26201cb1159ac9f591cf92e68c0f0ada4b9cf1816e1a",
+    "rust/src/documents.rs": "33d7d718dbb1d407ce8eba29c3c7fe620c607080b10682a1a8695dad07b4c0bc",
+    "rust/src/perf.rs": "073d66e2da257c16bacb877cec2d59e3fe47880f7d1cfc87982eaf8bef3a7a21",
+    "rust/src/buffer_pool.rs": "45bf1f75a3715e6634a1d748ed0ed06af86db2847f30c3a0f7ad7d6abab6bc1f",
+    "rust/src/sync_enrollment.rs": "ac8db958e39539a1032c5870240aad9b692020414b9a7afb6b2ad8dd53dba0d8",
+    "rust/src/google_calendar.rs": "d66d39e3a175e8e1507f423f8aca3c5af271a9dfb3341eaa86208112d9861825",
+    "rust/src/snapshots.rs": "072582f84da7aea250b38ab9a1864b33e04a9f08be6b2ec05aa15c7e31421d09",
+    "rust/src/sync_client.rs": "f46717fc9372ff395f740436566936df14e62a696d3d3e7825036df0a244bffd",
+    "rust/src/vault.rs": "52649b80bffb3fc307ef190989849567eac8de6ab5f22f0e25340cd6f5c9eb8f",
+    "rust/src/webdav_propfind_cache.rs": "4ed3e522959347b9a797238924e369c707bfd6259aafe9d93d6850aa84b6e9d9",
+    "rust/src/auth.rs": "0d215baca8b745758f98b5cd3da74943a80393fec7e74a4567c2d1b591ac37fd",
+    "rust/src/sync_catalog.rs": "0f2f0735d27945e5a73c165e0db94d9b90490a8e11fa85f9bd124175864d6939",
+    "rust/src/oidc.rs": "08afe70314fd45d5817123dcd903cb28c3c6801dfe1edc6df4bbe8de4981a669",
+    "rust/src/server.rs": "7da18d4213135ad2013fd4495efb29bc8a82cd3c7372944efdaf25e0d0ad663a",
+    "rust/src/storage_backend.rs": "789a71caef933ff9d3a18faea306e9d96798c51fcd7cd3bc06962f5197e59639",
+    "rust/src/security.rs": "3e08b74e9f4f406cd1b9facf6e3b770b8106f4e5ff82a3ff7ffe893898174be0",
+    "rust/src/http_clients.rs": "e51511e4e85a1c6f87c59b37e1f38179bda88286091b3a91931abdbccbc55907",
+    "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+    "rust/src/smtp.rs": "90fef2dbb081efcb44b96c5c52b156e54cb2dad3f3642c342cf2d1a142aa6ea7",
+    "rust/Cargo.toml": "2aeeb74d840eeea70bdacaa4168252427dab3c807218ea75babb50dd5d7b4b0c",
+    "rust/Cargo.lock": "d40b16ca89d1040762949dc807988e4bd07177d14297e34a1e560fd86b0016b6",
+    "web/app-ui-r216.js": "66d58f0308c21b75c61ea1f0b1ff3c8d6ff4e8a093d3e7471291ca1737e4d03a",
+    "web/transfer-upload-r216.js": "c3775d6d59ff203f05ad573543c47e1c6875c2febacb5a410338475d46890f7c",
+    "web/transfer-download-r216.js": "97bc14377a15d82e5a6256b7ff2ce8667f7dd2b52e700e825afb69ef30fdde28",
+    "web/index.html": "d4286ca4d2bb629b382c31f3e77951d105a7b0533440812ce34d1f87a46951b5",
+    "web/sw.js": "288a9c9733d4e53863ea344355ed4072afab849ee8e25a744cd30995173edfc0"
+  },
+  "physical_device_test": false,
+  "wan_benchmark": false,
+  "fixture_payload_max_bytes": 67108864,
+  "sparse_range_fixture_bytes": 5368709120,
+  "benchmark_before": [
+    {
+      "kind": "parallel_upload",
+      "bytes": 0,
+      "seconds": 0.02018848154693842
+    },
+    {
+      "kind": "ticket_download",
+      "bytes": 0,
+      "seconds": 0.0024782195687294006
+    },
+    {
+      "kind": "parallel_upload",
+      "bytes": 1,
+      "seconds": 0.05290214437991381
+    },
+    {
+      "kind": "ticket_download",
+      "bytes": 1,
+      "seconds": 0.0009162472561001778
+    },
+    {
+      "kind": "parallel_upload",
+      "bytes": 8388608,
+      "seconds": 0.19345339387655258
+    },
+    {
+      "kind": "ticket_download",
+      "bytes": 8388608,
+      "seconds": 0.013148624449968338
+    },
+    {
+      "kind": "parallel_upload",
+      "bytes": 67108864,
+      "seconds": 0.5690277712419629
+    },
+    {
+      "kind": "ticket_download",
+      "bytes": 67108864,
+      "seconds": 0.09783974569290876
+    },
+    {
+      "kind": "archive_compressed_media",
+      "bytes": 16777216,
+      "seconds": 0.5952973030507565
+    }
+  ],
+  "benchmark_after_container": [
+    [
+      {
+        "kind": "parallel_upload",
+        "bytes": 0,
+        "seconds": 0.02047894150018692
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 0,
+        "seconds": 0.0016736146062612534
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 1,
+        "seconds": 0.035759637132287025
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 1,
+        "seconds": 0.0009114881977438927
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 8388608,
+        "seconds": 0.12125011254101992
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 8388608,
+        "seconds": 0.014693811535835266
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 67108864,
+        "seconds": 0.6611131299287081
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 67108864,
+        "seconds": 0.06799732241779566
+      },
+      {
+        "kind": "archive_compressed_media",
+        "bytes": 16777216,
+        "seconds": 0.11499861814081669
+      }
+    ],
+    [
+      {
+        "kind": "parallel_upload",
+        "bytes": 0,
+        "seconds": 0.021915593184530735
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 0,
+        "seconds": 0.0009177681058645248
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 1,
+        "seconds": 0.024044972844421864
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 1,
+        "seconds": 0.0007650470361113548
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 8388608,
+        "seconds": 0.0982315894216299
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 8388608,
+        "seconds": 0.030005425214767456
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 67108864,
+        "seconds": 0.55393002089113
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 67108864,
+        "seconds": 0.08565527759492397
+      },
+      {
+        "kind": "archive_compressed_media",
+        "bytes": 16777216,
+        "seconds": 0.07169695571064949
+      }
+    ],
+    [
+      {
+        "kind": "parallel_upload",
+        "bytes": 0,
+        "seconds": 0.018170961178839207
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 0,
+        "seconds": 0.0008338885381817818
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 1,
+        "seconds": 0.02492062095552683
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 1,
+        "seconds": 0.0007148468866944313
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 8388608,
+        "seconds": 0.1075199106708169
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 8388608,
+        "seconds": 0.009859686717391014
+      },
+      {
+        "kind": "parallel_upload",
+        "bytes": 67108864,
+        "seconds": 0.536597347818315
+      },
+      {
+        "kind": "ticket_download",
+        "bytes": 67108864,
+        "seconds": 0.10121801681816578
+      },
+      {
+        "kind": "archive_compressed_media",
+        "bytes": 16777216,
+        "seconds": 0.07272632326930761
+      }
+    ]
+  ],
+  "local_pc_files_written": false
+}
