@@ -114,3 +114,16 @@ jobs:
 
       - name: Gate transfer integrity and prepared ZIP lifecycles
         run: python3 scripts/r216_transfer_http.py --binary rust/target/debug/shnas --web web --jobs --output transfer-http
+
+      - name: App Center syntax and exact scoped UI additions
+        run: |
+          node --check web/app-ui-r217.js
+          node --check web/app-center-r217.js
+          SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_transport_race_test.js web/app-ui-r217.js
+          python3 -m py_compile scripts/app_center.py scripts/r217_app_security_test.py scripts/r217_app_guard_test.py scripts/r217_app_e2e_test.py
+      - name: App Center input and NAS authentication boundary
+        run: |
+          python3 -m pip install -r deploy/app-center/requirements.txt
+          python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
+          python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json

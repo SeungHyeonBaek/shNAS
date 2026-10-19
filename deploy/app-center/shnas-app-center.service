@@ -1,0 +1,39 @@
+[Unit]
+Description=shNAS curated application package center
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/shnas/app-center/app_center.py --config /etc/shnas/app-center/config.json
+WorkingDirectory=/var/lib/shnas-app-center
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONNOUSERSITE=1
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=mixed
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/shnas-app-center /var/lib/shnas-app-library /run
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=true
+MemoryMax=512M
+TasksMax=128
+InaccessiblePaths=-/etc/letsencrypt -/etc/cloudflared -/root/.ssh
+
+[Install]
+WantedBy=multi-user.target

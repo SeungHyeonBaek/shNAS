@@ -154,8 +154,11 @@ class StyleInvariantTests(unittest.TestCase):
         css={str(p.relative_to(ROOT/'web')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'web').rglob('*.css')}
         html=(ROOT/'web/index.html').read_text()
         def valid(value):
-            return evaluate(css,value,expected,prepend=APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP)['passed']
+            reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
+            return evaluate(css,value,expected,prepend=((reviewed['stylesheet'],reviewed['sha256']),)+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))['passed']
         self.assertTrue(valid(html))
+        self.assertFalse(valid(html.replace('id="appCenterHeading"','id="unreviewedHeading"')))
+        self.assertFalse(valid(html.replace('data-page="appcenter"','data-page="admin"')))
         for old,new in [('name="shnas-optional-theme"','name="other"'),('class="file-select"><input id="selectAll"','class="wrong"><input id="selectAll"'),('content="persona4"','content="unreviewed"')]:
             self.assertFalse(valid(html.replace(old,new)))
         self.assertFalse(valid(html.replace(APPROVED_MARKUP[0][0],'')+APPROVED_MARKUP[0][0]))
