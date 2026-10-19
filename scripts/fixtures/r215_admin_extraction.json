@@ -1,0 +1,81 @@
+{
+  "base": "1d8b119",
+  "functions": [
+    {
+      "name": "loadOidcAdmin",
+      "sha256": "c6b3a14baeceddd5b19be9da10ccbe19f8115b3f5a7401bb53c72c865cc47512"
+    },
+    {
+      "name": "loadLdapAdmin",
+      "sha256": "c67f4fcd67b8cb2ad19f5d6d973b2d9bdc4b42dc127e59f2345f9173033e4b3a"
+    },
+    {
+      "name": "loadUsers",
+      "sha256": "90070b024e266c4a3206069384793343aa58b2bfa8c61679a815969b7f9a8414"
+    },
+    {
+      "name": "loadSignups",
+      "sha256": "7e423ed374296560998cbb205efae13aea325274b734c9ceb6bb0178b62e7831"
+    },
+    {
+      "name": "loadPasswordResets",
+      "sha256": "296083eed58fdbbc8a4fec5fd554cefbee5c3897e0726e418b5ee25039bde167"
+    },
+    {
+      "name": "loadGroups",
+      "sha256": "9073f5ab5ca7c1f0a030d390f6c45212980a45b4d7145b08c37797f3d645a9fc"
+    },
+    {
+      "name": "loadBackups",
+      "sha256": "0126c9910162d9da7f2c17f74ad1b3d417de21322dd05f1d381cd20dffcf391b"
+    },
+    {
+      "name": "loadMonitor",
+      "sha256": "0bab00bd3b5ab1f7d128137c5bc273ecbd39aad85e9312fb8718893492be1535"
+    },
+    {
+      "name": "loadPools",
+      "sha256": "ee65d137b643ddca1b4c5fa15284933afd2e9ca2c3e919bcc8bce928099b3aca"
+    },
+    {
+      "name": "loadDisks",
+      "sha256": "2c0acfd906f8abf916938d1b12c0fce71dd37186f3b6e55a457195853d09b99f"
+    },
+    {
+      "name": "loadSharedQuota",
+      "sha256": "12757fe6a2d24413f137b0bb54914d1850a094662ccedb5198eae3c998b0e0bd"
+    },
+    {
+      "name": "loadRetention",
+      "sha256": "74994674f84275516e893d95f493cb2c66fa05710ed82ce9217877abc8f35997"
+    },
+    {
+      "name": "loadAdvisor",
+      "sha256": "d83e477f7579e43a2cae92886fb2bf1b2fb2e7ca2bd6b14acb8bf33131761054"
+    },
+    {
+      "name": "loadGuestAccess",
+      "sha256": "18f31fff931f906844a446b44d33e9407d3a87681e0f9d5b9595a26ca5fa3e9f"
+    },
+    {
+      "name": "loadFeatures",
+      "sha256": "240ed548f680959be7e1e8ce11c46d4e3c17e5a71e3b3028d7e960fb7b435361"
+    },
+    {
+      "name": "loadDashboard",
+      "sha256": "846f1de358621c161a72508f11a0e8fc59c876ec57a248b230cd4c7050f76eaf"
+    },
+    {
+      "name": "loadAudit",
+      "sha256": "0cd572d3ed65d84eb64a6275ed63caff9464d22eddfba84bbc8056d2f730fcb8"
+    },
+    {
+      "name": "loadApps",
+      "sha256": "35a1b940e16edfec31faea1ff07cc63fa444727af68fd8a3068cecd9089d810d"
+    },
+    {
+      "name": "loadAntivirus",
+      "sha256": "9e250d0d8ddf4d24ff1b2c9a5a8184a24412bce45b59d343b705f5d3a2ce6f58"
+    }
+  ]
+}

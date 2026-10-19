@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 import unittest
 
-from r205_style_invariants import APPROVED_STYLESHEETS, APPROVED_PREPEND, evaluate, normalized_visible
+from r205_style_invariants import APPROVED_STYLESHEETS, APPROVED_PREPEND, APPROVED_RETAINED, APPROVED_MARKUP, evaluate, normalized_visible
 
 
 def digest(raw):
@@ -143,10 +143,23 @@ class StyleInvariantTests(unittest.TestCase):
 
     def test_real_reviewed_component_bytes_match_the_explicit_allowlist(self):
         root = Path(__file__).resolve().parents[1] / 'web'
-        for name, expected in APPROVED_STYLESHEETS + APPROVED_PREPEND:
+        for name, expected in APPROVED_STYLESHEETS + APPROVED_PREPEND + APPROVED_RETAINED:
             with self.subTest(asset=name):
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
 
+    def test_optional_theme_and_select_label_are_exact_scoped_exceptions(self):
+        import json
+        from r205_style_invariants import ROOT
+        expected=json.loads((ROOT/'scripts/fixtures/r209_style_baseline.json').read_text())
+        css={str(p.relative_to(ROOT/'web')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'web').rglob('*.css')}
+        html=(ROOT/'web/index.html').read_text()
+        def valid(value):
+            return evaluate(css,value,expected,prepend=APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP)['passed']
+        self.assertTrue(valid(html))
+        for old,new in [('name="shnas-optional-theme"','name="other"'),('class="file-select"><input id="selectAll"','class="wrong"><input id="selectAll"'),('content="persona4"','content="unreviewed"')]:
+            self.assertFalse(valid(html.replace(old,new)))
+        self.assertFalse(valid(html.replace(APPROVED_MARKUP[0][0],'')+APPROVED_MARKUP[0][0]))
+        self.assertFalse(valid(html.replace('data-i18n-label="files.selectAll"','data-i18n-label="files.notAll"')))
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

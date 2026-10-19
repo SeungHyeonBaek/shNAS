@@ -1,14 +1,17 @@
-const VERSION='shnas-shell-v214-ui-system-20261018';
-const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261018-r214-ui-system';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
+const VERSION='shnas-shell-v215-continuity-20261019';
+const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261019-r215-continuity';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
-const SHELL=['/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/persona4-theme.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app-ui-r214.js?v=20261018-r214-ui-system','/assets/shnas-player-r213.js?v=20261018-r213-media-focus','/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
+const SHELL=['/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app-ui-r215.js?v=20261019-r215-continuity','/assets/shnas-player-r215.js?v=20261019-r215-continuity','/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
 SHELL.push('/assets/operations-r203.js?v=20260918-r205-qa11','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260918-r205-qa11');
 SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-compact','/assets/shnas-mobile-r195.js?v=20260903-r195-mobile-upload-fab-compact');
 SHELL.push('/assets/behavior-r205.js?v=20260919-qa14-style-preserved');
 SHELL.push('/assets/shnas-image-viewer-r213.js?v=20261018-r213-media-focus','/assets/shnas-image-viewer.css?v=20261009-r208-media-viewer');
 SHELL.push('/assets/shnas-clean-r209.css?v=20261012-r209-clean-ui');
-SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261018-r213-media-focus','/assets/media-navigation-r213.js?v=20261018-r213-media-focus');
-SHELL.push('/assets/ui-system-r214.css?v=20261018-r214-ui-system','/assets/ui-details-r214.js?v=20261018-r214-ui-system');
+SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261018-r213-media-focus','/assets/media-navigation-r215.js?v=20261019-r215-continuity');
+SHELL.push('/assets/ui-system-r215.css?v=20261019-r215-continuity','/assets/ui-details-r215.js?v=20261019-r215-continuity');
+SHELL.push('/assets/browse-position-r215.js?v=20261019-r215-continuity');
+SHELL.push('/assets/theme-assets-r215.js?v=20261019-r215-continuity');
+const OPTIONAL_UI=['gallery-r215.js','media-experience-r215.js','file-actions-r215.js','admin-panels-r215.js'].map(x=>'/assets/'+x+'?v=20261019-r215-continuity');OPTIONAL_UI.push('/assets/persona4-theme.css?v=20260905-r201-vault-gallery-shared-1');
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('shnas-shell-')&&key!==VERSION).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
@@ -286,8 +289,8 @@ self.addEventListener('fetch',event=>{
   })());
   return;
  }
- if(request.method!=='GET'||request.headers.has('Authorization')||url.origin!==location.origin||url.pathname.startsWith('/api/')||!SHELL.includes(shellKey(url)))return;
- event.respondWith(caches.match(request,{ignoreSearch:false}).then(cached=>cached||fetch(request)));
+ if(request.method!=='GET'||request.headers.has('Authorization')||url.origin!==location.origin||url.pathname.startsWith('/api/')||(!SHELL.includes(shellKey(url))&&!OPTIONAL_UI.includes(shellKey(url))))return;
+ event.respondWith((async()=>{const cache=await caches.open(VERSION),cached=await cache.match(request,{ignoreSearch:false});if(cached)return cached;const response=await fetch(request);if(OPTIONAL_UI.includes(shellKey(url))&&response.ok&&response.type!=='opaque'){const pending=cache.put(request,response.clone()).catch(()=>{});event.waitUntil(pending);}return response;})());
 });
 // Keep the mobile hotfix available when the PWA/Android shell is offline.  The
 // legacy r176 asset URLs remain in SHELL for compatibility; these two files are
@@ -299,6 +302,6 @@ const MOBILE_SHELL=[
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(MOBILE_SHELL))));
 self.addEventListener('fetch',event=>{
  const request=event.request,url=new URL(request.url);
- if(request.method!=='GET'||request.headers.has('Authorization')||url.origin!==location.origin||!MOBILE_SHELL.includes(shellKey(url)))return;
+ if(request.method!=='GET'||request.headers.has('Authorization')||url.origin!==location.origin||!MOBILE_SHELL.includes(shellKey(url))||SHELL.includes(shellKey(url)))return;
  event.respondWith(caches.match(request,{ignoreSearch:false}).then(cached=>cached||fetch(request)));
 });
