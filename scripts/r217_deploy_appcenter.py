@@ -34,8 +34,13 @@ def main():
  old=git(MAIN,['rev-parse','HEAD']).decode().strip();new=git(ROOT,['rev-parse','HEAD']).decode().strip();assert old.startswith('638a6e5')
  git(MAIN,['merge-base','--is-ancestor',old,new]);before=inspect();other=peers();assert before['Image']==image['base_image'] and before['HostConfig']['ReadonlyRootfs']
  binary=run(['docker','exec','shnas-web','sha256sum','/usr/local/bin/shnas']).decode().split()[0];assert binary==image['backend_sha256']
- assert not Path('/etc/systemd/system/'+UNIT).exists(),'an existing production app-center service needs a separate upgrade plan'
- assert not CONFIG.exists() and not CODE.exists(),'existing app-center installation requires explicit migration'
+ installed=[(CODE/'app_center.py',ROOT/'scripts/app_center.py'),(CONFIG/'catalog.json',ROOT/'deploy/app-center/catalog.json'),(CONFIG/'config.json',ROOT/'deploy/app-center/config.example.json'),(Path('/etc/systemd/system/'+UNIT),ROOT/'deploy/app-center/shnas-app-center.service')]
+ if any(path.exists() for path,_ in installed):
+  # A previous failed attempt is retryable only when its rollback succeeded and
+  # all installed files still exactly match this candidate. Never adopt others.
+  failure=json.loads((OUT/'deployment-failure.json').read_text());assert failure['rollback_ok']
+  for path,source in installed:assert path.is_file() and not path.is_symlink() and path.stat().st_uid==0 and sha(path.read_bytes())==sha(source.read_bytes()),('unowned installation',str(path))
+ else:assert not CONFIG.exists() and not CODE.exists()
  activity=json.loads(run(['python3','/home/ubuntu/shnas-r216-validation/active_uploads.py']));assert activity['safe_to_restart'],activity
  backup=Path(tempfile.mkdtemp(prefix='rollout-',dir=OUT));backup.chmod(0o700);previous_gateway=NGINX.read_bytes();(backup/'nginx-before.conf').write_bytes(previous_gateway);(backup/'compose-before.yaml').write_bytes((MAIN/'compose.yaml').read_bytes())
  (backup/'before.json').write_text(json.dumps({'commit':old,'image':before['Image'],'container':before['Id'],'peers':other,'backend_sha256':binary},indent=2))
@@ -62,7 +67,16 @@ def main():
    time.sleep(.1)
   assert run(['systemctl','is-active',UNIT]).decode().strip()=='active'
   atomic(NGINX,gateway.encode(),0o644);changed_gateway=True;run(['nginx','-t']);run(['systemctl','reload','nginx'])
-  code,data=http('/api/v2/app-center/catalog');assert code==401 and json.loads(data)['error']['code']=='reauthentication-required';checks.append({'name':'anonymous-package-management-denied','status':code})
+  # nginx reload acknowledges HUP before the new worker is accepting requests.
+  # Keep the full route identity check, but allow its worker handover to settle.
+  for _ in range(80):
+   code,data=http('/api/v2/app-center/catalog')
+   try:identity=json.loads(data).get('error',{}).get('code')
+   except ValueError:identity='non-json'
+   if code==401 and identity=='reauthentication-required':break
+   time.sleep(.1)
+  assert code==401 and identity=='reauthentication-required',('app-center-route',code,identity)
+  checks.append({'name':'anonymous-package-management-denied','status':code})
   print('App-center daemon active; authenticated-only gateway route ready. Public app domains remain disabled.',flush=True)
   with (OUT/'compose-up.log').open('w') as log:
    changed_web=True;p=subprocess.run(compose+['up','-d','--no-deps','--wait','--wait-timeout','90','--timeout','60','web'],stdout=log,stderr=subprocess.STDOUT,timeout=180)
