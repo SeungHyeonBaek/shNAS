@@ -24,9 +24,11 @@ def evaluate(css,html,expected,approved=APPROVED_STYLESHEETS,prepend=(),retained
  additions={**dict(approved),**dict(prepend),**dict(retained)}
  tags=lambda specs:[f'<link rel="stylesheet" href="/assets/{name}?v=RELEASE">' for name,_ in specs]
  tail_tags=tags(approved);first_tags=tags(prepend);visible=normalized_visible(html)
- markup_ok=all(visible.count(new)==1 for new,old in markup)
+ markup_ok=True
  for new,old in markup:
-  if visible.count(new)==1:visible=visible.replace(new,old,1)
+  exact=visible.count(new)==1
+  markup_ok=markup_ok and exact
+  if exact:visible=visible.replace(new,old,1)
  old_first=expected['stylesheet_tags'][0];new_first=''.join(first_tags)+old_first
  prepended=visible.count(new_first)==1
  old_tail=expected['stylesheet_tags'][-1]+'</head>'
@@ -50,6 +52,7 @@ def main():
  css={str(p.relative_to(ROOT/'web')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'web').rglob('*.css')}
  reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
  refinement=json.loads((ROOT/'scripts/fixtures/r218_ui_style.json').read_text())
- report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((refinement['stylesheet'],refinement['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
+ design=json.loads((ROOT/'scripts/fixtures/r219_ui_style.json').read_text())
+ report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((design['stylesheet'],design['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED+((refinement['stylesheet'],refinement['sha256']),),markup=tuple(tuple(x) for x in design['markup'])+APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
  print(json.dumps(report,indent=2));return 0 if report['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
