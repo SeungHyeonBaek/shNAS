@@ -13,29 +13,40 @@
   html:not([data-custom-theme="persona4"]) :is(#modal,#rowMenu) [hidden] {display:none!important}
 }
 @layer shnas-design220 {
+  /* shNAS palette: primitives -> theme roles -> component aliases. See design.md. */
   html:not([data-custom-theme="persona4"]) {
-    --paper:#f8f9fb!important;--panel:#ffffff!important;--ink:#20252d!important;
-    --muted:#626b79!important;--line:#e5e8ed!important;--lime:#dcefe8!important;
-    --ui-accent:#16715b!important;--q-accent:#16715b!important;--ui-on-accent:#ffffff!important;
-    --q-hover:#eaf4ef!important;--ui-hover:#eef1f5!important;--ui-soft:#f5f7f9!important;
-    --ui-field:#ffffff!important;--ui-focus:#16715b!important;--danger:#b53044!important;
-    --ui-nav:236px!important;--ui-space:32px!important;--ui-radius:14px!important;
-    --ui-row-height:64px!important;--ui-shadow:0 16px 48px #14223618!important;
-    --design-subtle:#f0f3f6;--design-border-strong:#9aa4b1;
-    --design-folder:#ad7821;--design-folder-bg:#fff5de;
+    --sh-lime:#d0f25e;--sh-charcoal:#191f19;--sh-chalk:#f2f3ed;--sh-ivory:#fffefa;
+    --sh-text:#20271f;--sh-secondary:#626c5e;--sh-border:#d9ded1;--sh-moss:#40551a;
+    --sh-frame:var(--sh-charcoal);--sh-frame-ink:#f1f3e9;--sh-frame-muted:#b7c1af;
+    --sh-frame-hover:#293326;--sh-frame-line:#3d4837;--sh-frame-field:#20291e;
+    --sh-surface-soft:#edf0e6;--sh-surface-hover:#e8eddf;--sh-selection:#eaf0d9;
+    --sh-focus:#53711b;--sh-field:var(--sh-ivory);--sh-error:#b53044;
+    --sh-action-bg:var(--sh-lime);--sh-action-ink:var(--sh-text);
+    --sh-control-radius:8px;--sh-surface-radius:12px;--sh-dialog-radius:16px;
+    --sh-motion-fast:140ms;--sh-motion-enter:180ms;--sh-motion-page:220ms;
+    --paper:var(--sh-chalk)!important;--panel:var(--sh-ivory)!important;--ink:var(--sh-text)!important;
+    --muted:var(--sh-secondary)!important;--line:var(--sh-border)!important;--lime:var(--sh-action-bg)!important;
+    --ui-accent:var(--sh-moss)!important;--q-accent:var(--ui-accent)!important;--ui-on-accent:var(--sh-ivory)!important;
+    --q-hover:var(--sh-selection)!important;--ui-hover:var(--sh-surface-hover)!important;--ui-soft:var(--sh-surface-soft)!important;
+    --ui-field:var(--sh-field)!important;--ui-focus:var(--sh-focus)!important;--danger:var(--sh-error)!important;
+    --ui-nav:236px!important;--ui-space:32px!important;--ui-radius:var(--sh-surface-radius)!important;
+    --ui-row-height:64px!important;--ui-shadow:0 14px 36px color-mix(in srgb,var(--sh-charcoal) 18%,transparent)!important;
+    --design-subtle:var(--sh-surface-soft);--design-border-strong:#85907b;
+    --design-folder:#64742f;--design-folder-bg:#eff2d9;
     --design-file:#526d9c;--design-file-bg:#edf2fa;
     --design-pdf:#b14b51;--design-pdf-bg:#fbeded;
     --design-archive:#8062a1;--design-archive-bg:#f2edf9;
     --design-ease:cubic-bezier(.2,.8,.2,1);
   }
   html[data-theme="dark"]:not([data-custom-theme="persona4"]) {
-    --paper:#111418!important;--panel:#191d23!important;--ink:#edf0f5!important;
-    --muted:#a4adbb!important;--line:#2c323c!important;--lime:#28473b!important;
-    --ui-accent:#8bd6b7!important;--q-accent:#8bd6b7!important;--ui-on-accent:#14271f!important;
-    --q-hover:#243d32!important;--ui-hover:#272d36!important;--ui-soft:#20252d!important;
-    --ui-field:#161a20!important;--ui-focus:#8bd6b7!important;--danger:#ff9baa!important;
-    --ui-shadow:0 20px 60px #0006!important;--design-subtle:#222832;--design-border-strong:#687586;
-    --design-folder:#e3bd73;--design-folder-bg:#352f23;--design-file:#a5bce3;--design-file-bg:#263143;
+    --sh-chalk:#121512;--sh-ivory:#1b201b;--sh-text:#f1f3e9;
+    --sh-secondary:#abb5a2;--sh-border:#333c30;--sh-moss:var(--sh-lime);
+    --sh-frame:#101510;--sh-surface-soft:#242c21;--sh-surface-hover:#2a3424;
+    --sh-selection:#303c1e;--sh-focus:var(--sh-lime);--sh-field:#161c15;--sh-error:#ff9baa;
+    --sh-action-ink:#20271f;--ui-on-accent:var(--sh-action-ink)!important;
+    --ui-shadow:0 18px 48px color-mix(in srgb,var(--sh-frame) 60%,transparent)!important;
+    --design-border-strong:#78886b;
+    --design-folder:#d2df95;--design-folder-bg:#343e23;--design-file:#a5bce3;--design-file-bg:#263143;
     --design-pdf:#ed9a9d;--design-pdf-bg:#3b272e;--design-archive:#c4abe4;--design-archive-bg:#322a40;
   }
   html:not([data-custom-theme="persona4"]) body {
@@ -45,9 +56,9 @@
   }
   html:not([data-custom-theme="persona4"]) #app :is(button,.upload,.button-link),
   html:not([data-custom-theme="persona4"]) :is(#modal,.gate,.ac-dialog,.ui-confirm-dialog) button {
-    border-radius:9px!important;font-weight:550!important;min-height:40px!important;
+    border-radius:var(--sh-control-radius,8px)!important;font-weight:550!important;min-height:40px!important;
     box-shadow:none!important;transform:none!important;filter:none!important;
-    transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease,box-shadow 150ms ease!important;
+    transition:background-color var(--sh-motion-fast) var(--design-ease),color var(--sh-motion-fast) var(--design-ease),border-color var(--sh-motion-fast) var(--design-ease),box-shadow var(--sh-motion-fast) var(--design-ease)!important;
   }
   html:not([data-custom-theme="persona4"]) #app :is(button,.upload,.button-link):active:not(:disabled),
   html:not([data-custom-theme="persona4"]) :is(#modal,.gate,.ac-dialog,.ui-confirm-dialog) button:active:not(:disabled) {filter:brightness(.94)!important}
@@ -72,10 +83,10 @@
   html:not([data-custom-theme="persona4"]) #app #rail nav button[aria-current="page"] {background:var(--panel)!important;color:var(--ink)!important;box-shadow:0 1px 4px #1822360b!important;font-weight:650!important}
   html:not([data-custom-theme="persona4"]) #app #rail nav button[aria-current="page"] svg {color:var(--ui-accent)!important}
   html:not([data-custom-theme="persona4"]) #app #rail :is(nav,.rail-end) button:hover {background:var(--ui-hover)!important;color:var(--ink)!important}
-  html:not([data-custom-theme="persona4"]) #mainContent {background:var(--panel)!important}
+  html:not([data-custom-theme="persona4"]) #mainContent {background:var(--paper)!important}
   html:not([data-custom-theme="persona4"]) #mainContent>header {
     position:relative!important;min-height:100px!important;padding:24px var(--ui-space)!important;
-    background:var(--panel)!important;border-bottom:0!important;gap:24px!important;
+    background:var(--paper)!important;border-bottom:0!important;gap:24px!important;
   }
   html:not([data-custom-theme="persona4"]) #mainContent>header h1 {font-size:30px!important;font-weight:720!important;letter-spacing:-.045em!important;line-height:1.25!important}
   html:not([data-custom-theme="persona4"]) #mainContent .head-actions {flex:0 1 400px!important;gap:16px!important}
@@ -86,16 +97,16 @@
   html:not([data-custom-theme="persona4"]) #app .avatar-button {width:40px!important;height:40px!important;border:1px solid var(--line)!important;color:var(--ink)!important;background:var(--paper)!important;border-radius:50%!important;font-weight:600!important}
   html:not([data-custom-theme="persona4"]) #app .workspace {padding:0 var(--ui-space) 40px!important}
   html:not([data-custom-theme="persona4"]) #app .scope-tabs {
-    padding:0!important;margin:0 0 20px!important;gap:24px!important;width:100%!important;
+    padding:0!important;margin:0 0 20px!important;gap:4px!important;width:100%!important;
     background:transparent!important;border:0!important;border-bottom:1px solid var(--line)!important;
     border-radius:0!important;overflow:auto!important;
   }
   html:not([data-custom-theme="persona4"]) #app .scope-tabs>button {
-    position:relative!important;min-height:48px!important;padding:12px 2px!important;flex:none!important;
-    border:0!important;border-radius:0!important;background:transparent!important;color:var(--muted)!important;font-size:14px!important;
+    position:relative!important;min-height:48px!important;padding:12px 20px!important;flex:none!important;
+    border:1px solid transparent!important;border-bottom:0!important;border-radius:var(--sh-control-radius) var(--sh-control-radius) 0 0!important;background:transparent!important;color:var(--muted)!important;font-size:14px!important;
     box-shadow:none!important;
   }
-  html:not([data-custom-theme="persona4"]) #app .scope-tabs>button[aria-selected="true"] {background:transparent!important;color:var(--ink)!important;box-shadow:inset 0 -2px var(--ui-accent)!important}
+  html:not([data-custom-theme="persona4"]) #app .scope-tabs>button[aria-selected="true"] {background:var(--panel)!important;border-color:var(--line)!important;color:var(--ink)!important;box-shadow:inset 0 3px var(--sh-lime)!important}
   html:not([data-custom-theme="persona4"]) #app .scope-tabs>button::after {display:none!important}
   html:not([data-custom-theme="persona4"]) #app .toolbar {gap:12px!important;margin-bottom:12px!important;min-height:44px!important}
   html:not([data-custom-theme="persona4"]) #app #crumbs {flex:1 1 160px!important;gap:4px!important;min-height:40px!important}
@@ -109,22 +120,22 @@
   html:not([data-custom-theme="persona4"]) #app #toolsMenu {display:inline-flex!important;order:4!important;border-color:transparent!important;background:transparent!important;color:var(--muted)!important}
   html:not([data-custom-theme="persona4"]) #app #newFolder {display:inline-flex!important;width:auto!important;padding:9px 12px!important;gap:7px!important;font-size:13px!important;white-space:nowrap!important}
   html:not([data-custom-theme="persona4"]) #app .design-action-label {display:inline!important;white-space:nowrap!important}
-  html:not([data-custom-theme="persona4"]) #app .toolbar .upload.lime {width:auto!important;min-width:104px!important;gap:8px!important;padding:9px 14px!important;border-radius:9px!important;background:var(--ui-accent)!important;color:var(--ui-on-accent)!important;box-shadow:0 1px 2px #14231d14!important}
+  html:not([data-custom-theme="persona4"]) #app .toolbar .upload.lime {width:auto!important;min-width:104px!important;gap:8px!important;padding:9px 14px!important;border-radius:var(--sh-control-radius,8px)!important;background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;box-shadow:0 1px 2px #14231d14!important}
   html:not([data-custom-theme="persona4"]) #app .toolbar .upload .ui-action-label {display:inline!important;color:inherit!important;font-size:13px!important}
   html:not([data-custom-theme="persona4"]) #app #searchPanel {margin:0!important}
   html:not([data-custom-theme="persona4"]) #app #searchPanel:not([open]) {display:none!important}
   html:not([data-custom-theme="persona4"]) #app #searchPanel>summary {font-size:13px!important;padding:8px 0!important}
   html:not([data-custom-theme="persona4"]) #app .filter-bar {margin:0 0 16px!important;background:var(--paper)!important;border-radius:12px!important}
-  html:not([data-custom-theme="persona4"]) #app .archive {border:0!important;background:transparent!important;padding:0!important;margin:0!important;border-radius:0!important}
+  html:not([data-custom-theme="persona4"]) #app .archive {border:1px solid var(--line)!important;background:var(--panel)!important;padding:0 16px 8px!important;margin:0!important;border-radius:var(--sh-surface-radius)!important}
   html:not([data-custom-theme="persona4"]) #app .archive-head {padding:12px 0 16px!important;gap:12px!important;min-height:64px!important;border:0!important}
   html:not([data-custom-theme="persona4"]) #app .archive-head h2 {font-size:15px!important;font-weight:650!important}
   html:not([data-custom-theme="persona4"]) #app #count {font-size:12px!important;font-weight:450!important;color:var(--muted)!important}
   html:not([data-custom-theme="persona4"]) #app .design-list-controls {display:flex!important;align-items:center!important;gap:8px!important;margin-left:auto!important}
-  html:not([data-custom-theme="persona4"]) #app .design-view-switch {display:flex!important;align-items:center!important;gap:2px!important;padding:3px!important;border-radius:9px!important;background:var(--ui-soft)!important}
+  html:not([data-custom-theme="persona4"]) #app .design-view-switch {display:flex!important;align-items:center!important;gap:2px!important;padding:3px!important;border-radius:var(--sh-control-radius,8px)!important;background:var(--ui-soft)!important}
   html:not([data-custom-theme="persona4"]) #app .design-view-switch button {border:0!important;background:transparent!important;color:var(--muted)!important;width:34px!important;height:32px!important;min-width:34px!important;min-height:32px!important;padding:7px!important}
   html:not([data-custom-theme="persona4"]) #app .design-view-switch button[aria-pressed="true"] {background:var(--panel)!important;color:var(--ui-accent)!important;box-shadow:0 1px 3px #14223614!important}
   html:not([data-custom-theme="persona4"]) #app .design-density {position:relative!important;flex:none!important}
-  html:not([data-custom-theme="persona4"]) #app .design-density>summary {display:flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:40px!important;padding:7px 10px!important;font-size:12px!important;color:var(--muted)!important;border:1px solid var(--line)!important;border-radius:9px!important;list-style:none!important;cursor:pointer!important;white-space:nowrap!important}
+  html:not([data-custom-theme="persona4"]) #app .design-density>summary {display:flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:40px!important;padding:7px 10px!important;font-size:12px!important;color:var(--muted)!important;border:1px solid var(--line)!important;border-radius:var(--sh-control-radius,8px)!important;list-style:none!important;cursor:pointer!important;white-space:nowrap!important}
   html:not([data-custom-theme="persona4"]) #app .design-density>summary::-webkit-details-marker {display:none}
   html:not([data-custom-theme="persona4"]) #app .design-density>summary svg {width:16px!important;height:16px!important}
   html:not([data-custom-theme="persona4"]) #app .design-density .density {position:absolute!important;right:0!important;top:calc(100% + 8px)!important;z-index:25!important;width:172px!important;padding:6px!important;background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:var(--ui-shadow)!important;display:grid!important;gap:3px!important}
@@ -140,26 +151,26 @@
   html:not([data-custom-theme="persona4"]) #app .file-list:not(.grid):not(.media-grid)>.file-row {min-height:var(--ui-row-height)!important;border-bottom:1px solid var(--line)!important;padding-block:10px!important;background:transparent!important;box-shadow:none!important;border-radius:0!important}
   html:not([data-custom-theme="persona4"]) #app .file-list>.file-row:hover,
   html:not([data-custom-theme="persona4"]) #app .file-list>.file-row:focus-within {background:var(--ui-soft)!important;box-shadow:none!important}
-  html:not([data-custom-theme="persona4"]) #app .file-list>.file-row.selected {background:var(--q-hover)!important}
+  html:not([data-custom-theme="persona4"]) #app .file-list>.file-row.selected {background:var(--q-hover)!important;box-shadow:inset 3px 0 var(--ui-accent)!important}
   html:not([data-custom-theme="persona4"]) #app .file-name {gap:12px!important}
   html:not([data-custom-theme="persona4"]) #app .file-name b {font-weight:550!important;font-size:14px!important;text-decoration:none!important;letter-spacing:-.016em!important}
-  html:not([data-custom-theme="persona4"]) #app .file-row .type:not(.thumb) {width:36px!important;height:40px!important;min-width:36px!important;border:0!important;border-radius:9px!important;background:var(--design-file-bg)!important;color:var(--design-file)!important;box-shadow:none!important}
+  html:not([data-custom-theme="persona4"]) #app .file-row .type:not(.thumb) {width:36px!important;height:40px!important;min-width:36px!important;border:0!important;border-radius:var(--sh-control-radius,8px)!important;background:var(--design-file-bg)!important;color:var(--design-file)!important;box-shadow:none!important}
   html:not([data-custom-theme="persona4"]) #app .file-row .type.folder {background:var(--design-folder-bg)!important;color:var(--design-folder)!important}
   html:not([data-custom-theme="persona4"]) #app .file-row .type.pdf {background:var(--design-pdf-bg)!important;color:var(--design-pdf)!important}
   html:not([data-custom-theme="persona4"]) #app .file-row .type.archive {background:var(--design-archive-bg)!important;color:var(--design-archive)!important}
   html:not([data-custom-theme="persona4"]) #app .file-row .type svg {width:24px!important;height:24px!important;color:inherit!important;translate:none!important}
   html:not([data-custom-theme="persona4"]) #app .file-row .more {opacity:1!important;color:var(--muted)!important}
   html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid) {grid-template-columns:repeat(auto-fill,minmax(180px,1fr))!important;gap:16px!important;padding:16px 0!important}
-  html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid)>.file-row {padding:16px!important;border:1px solid var(--line)!important;border-radius:14px!important;background:var(--panel)!important;min-height:168px!important}
+  html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid)>.file-row {padding:16px!important;border:1px solid var(--line)!important;border-radius:var(--sh-surface-radius,12px)!important;background:var(--panel)!important;min-height:168px!important}
   html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid) .file-name {padding-top:16px!important;gap:16px!important}
-  html:not([data-custom-theme="persona4"]) #app .file-list.grid .type:not(.thumb) {width:56px!important;height:56px!important;border-radius:14px!important}
+  html:not([data-custom-theme="persona4"]) #app .file-list.grid .type:not(.thumb) {width:56px!important;height:56px!important;border-radius:var(--sh-surface-radius,12px)!important}
   html:not([data-custom-theme="persona4"]) #app .file-list.grid .type svg {width:32px!important;height:32px!important}
   html[data-density="compact"]:not([data-custom-theme="persona4"]) {--ui-row-height:50px!important}
   html[data-density="roomy"]:not([data-custom-theme="persona4"]) {--ui-row-height:80px!important}
   html:not([data-custom-theme="persona4"]) #app :is(#settingsPage,#adminPage) {max-width:1160px!important;margin-inline:auto!important;padding-top:8px!important}
   html:not([data-custom-theme="persona4"]) #app .settings-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:20px!important;margin:24px 0!important;align-items:start!important}
   html:not([data-custom-theme="persona4"]) #app .settings-grid>.setting-card {grid-column:auto!important;width:100%!important;max-width:none!important;min-width:0!important;margin:0!important}
-  html:not([data-custom-theme="persona4"]) #app :is(.setting-card,.admin-section,.contact-card,.dashboard-card,.metric-card,.pim-integration-card) {padding:24px!important;border:1px solid var(--line)!important;border-radius:14px!important;background:var(--panel)!important;box-shadow:0 1px 3px #14223603!important}
+  html:not([data-custom-theme="persona4"]) #app :is(.setting-card,.admin-section,.contact-card,.dashboard-card,.metric-card,.pim-integration-card) {padding:24px!important;border:1px solid var(--line)!important;border-radius:var(--sh-surface-radius,12px)!important;background:var(--panel)!important;box-shadow:0 1px 3px #14223603!important}
   html:not([data-custom-theme="persona4"]) #app .admin-section .setting-card {background:var(--paper)!important}
   html:not([data-custom-theme="persona4"]) #app .setting-card h3 {font-size:16px!important;font-weight:650!important;margin-bottom:16px!important}
   html:not([data-custom-theme="persona4"]) #app .choice .segmented {display:flex!important;flex-direction:row!important;gap:4px!important;padding:4px!important;border:0!important;border-radius:10px!important;background:var(--ui-soft)!important}
@@ -179,15 +190,15 @@
   html:not([data-custom-theme="persona4"]) #app .ac-hero {padding:20px 24px!important;background:var(--paper)!important;border:1px solid var(--line)!important;border-radius:16px!important}
   html:not([data-custom-theme="persona4"]) #app .ac-kicker {color:var(--ui-accent)!important;letter-spacing:.08em!important;font-size:11px!important}
   html:not([data-custom-theme="persona4"]) #app .ac-hero h2 {font-size:26px!important;font-weight:700!important;letter-spacing:-.035em!important}
-  html:not([data-custom-theme="persona4"]) #app .ac-card {border-radius:14px!important;padding:22px!important;box-shadow:0 2px 6px #14223603!important}
+  html:not([data-custom-theme="persona4"]) #app .ac-card {border-radius:var(--sh-surface-radius,12px)!important;padding:22px!important;box-shadow:0 2px 6px #14223603!important}
   html:not([data-custom-theme="persona4"]) #app .ac-card:hover {border-color:var(--design-border-strong)!important;box-shadow:0 6px 20px #14223608!important}
   html:not([data-custom-theme="persona4"]) #app :is(.ac-tab,.ac-chip) {border-color:transparent!important;background:transparent!important;color:var(--muted)!important}
   html:not([data-custom-theme="persona4"]) #app :is(.ac-tab,.ac-chip)[aria-pressed="true"] {background:var(--q-hover)!important;color:var(--ui-accent)!important}
   html:not([data-custom-theme="persona4"]) #app .ac-access {border:1px solid var(--line)!important;border-radius:10px!important;background:var(--ui-soft)!important}
   html:not([data-custom-theme="persona4"]) #app .ac-state {font-size:12px!important}
-  html:not([data-custom-theme="persona4"]) #app .contact-card {border-radius:14px!important}
+  html:not([data-custom-theme="persona4"]) #app .contact-card {border-radius:var(--sh-surface-radius,12px)!important}
   html:not([data-custom-theme="persona4"]) #app .calendar-commandbar {background:var(--paper)!important;border-radius:12px!important;box-shadow:none!important}
-  html:not([data-custom-theme="persona4"]) :is(#modal,.ac-dialog,.ui-confirm-dialog) {border-radius:18px!important;border:1px solid var(--line)!important;box-shadow:0 24px 80px #101c3030!important}
+  html:not([data-custom-theme="persona4"]) :is(#modal,.ac-dialog,.ui-confirm-dialog) {border-radius:var(--sh-dialog-radius,16px)!important;border:1px solid var(--line)!important;box-shadow:0 24px 80px #101c3030!important}
   html:not([data-custom-theme="persona4"]) :is(#modal,.ac-dialog,.ui-confirm-dialog)::backdrop {background:#0c152773!important;backdrop-filter:blur(3px)!important}
   html:not([data-custom-theme="persona4"]) #rowMenu {padding:6px!important;border-radius:12px!important;border:1px solid var(--line)!important;box-shadow:var(--ui-shadow)!important}
   html:not([data-custom-theme="persona4"]) #rowMenu button {border:0!important;border-radius:7px!important;min-height:40px!important;padding:10px 12px!important;font-size:13px!important;font-weight:500!important}
@@ -279,21 +290,21 @@
     html:not([data-custom-theme="persona4"]) #app .bottom button[aria-current="page"] {background:var(--q-hover)!important;color:var(--ui-accent)!important}
     html:not([data-custom-theme="persona4"]) #app .bottom svg {color:currentColor!important;width:21px!important;height:21px!important}
     html:not([data-custom-theme="persona4"]) #app .bottom span {font-size:11px!important;font-weight:550!important}
-    html:not([data-custom-theme="persona4"]) #app #mobileUpload {width:56px!important;height:56px!important;min-height:56px!important;border-radius:18px!important;right:max(20px,env(safe-area-inset-right,0px))!important;bottom:calc(86px + var(--ui-safe-bottom))!important;box-shadow:0 6px 18px #0e4c3a30!important}
+    html:not([data-custom-theme="persona4"]) #app #mobileUpload {width:56px!important;height:56px!important;min-height:56px!important;border-radius:var(--sh-dialog-radius,16px)!important;right:max(20px,env(safe-area-inset-right,0px))!important;bottom:calc(86px + var(--ui-safe-bottom))!important;box-shadow:0 6px 18px #0e4c3a30!important}
     html:not([data-custom-theme="persona4"]) #rail .brand {min-height:96px!important;padding:26px 24px!important}
     html:not([data-custom-theme="persona4"]) .gate {padding:88px 20px 32px!important}
-    html:not([data-custom-theme="persona4"]) .gate .panel {padding:28px 24px!important;border-radius:18px!important}
+    html:not([data-custom-theme="persona4"]) .gate .panel {padding:28px 24px!important;border-radius:var(--sh-dialog-radius,16px)!important}
     html:not([data-custom-theme="persona4"]) .gate .panel h1 {font-size:29px!important}
   }
   @media(max-width:360px) {
     html:not([data-custom-theme="persona4"]) {--ui-space:16px!important}
-    html:not([data-custom-theme="persona4"]) #app .scope-tabs {gap:20px!important}
+    html:not([data-custom-theme="persona4"]) #app .scope-tabs {gap:4px!important}
     html:not([data-custom-theme="persona4"]) #app .file-name {gap:8px!important}
     html:not([data-custom-theme="persona4"]) #app .file-row .type:not(.thumb) {width:30px!important;min-width:30px!important}
   }
   @media(prefers-reduced-motion:no-preference) {
-    html:not([data-custom-theme="persona4"]) #app .design-density[open] .density {animation:shnas-surface-enter 160ms var(--design-ease) both!important}
-    html:not([data-custom-theme="persona4"]) #app .workspace {animation:shnas-surface-enter 220ms var(--design-ease) both!important}
+    html:not([data-custom-theme="persona4"]) #app .design-density[open] .density {animation:shnas-surface-enter var(--sh-motion-enter) var(--design-ease) both!important}
+    html:not([data-custom-theme="persona4"]) #app .workspace {animation:shnas-surface-enter var(--sh-motion-page) var(--design-ease) both!important}
   }
   @media(prefers-reduced-motion:reduce) {
     html:not([data-custom-theme="persona4"]) :is(#app,#modal,#rowMenu,.gate,.ac-dialog,.ui-confirm-dialog),
@@ -319,9 +330,9 @@
     display:none!important;
   }
   html:not([data-custom-theme="persona4"]) {
-    --ui-motion-fast:140ms;
-    --ui-motion-enter:220ms;
-    --ui-ease:cubic-bezier(.2,.8,.2,1);
+    --ui-motion-fast:var(--sh-motion-fast);
+    --ui-motion-enter:var(--sh-motion-enter);
+    --ui-ease:var(--design-ease);
   }
   html:not([data-custom-theme="persona4"]) #app #rail :is(nav,.rail-end) button {
     display:flex!important;align-items:center!important;justify-content:flex-start!important;
@@ -381,7 +392,7 @@
   html:not([data-custom-theme="persona4"]) #searchPanel[open]>summary::after {rotate:225deg;translate:0 2px}
   html:not([data-custom-theme="persona4"]) #searchPanel>summary::-webkit-details-marker {display:none}
   html:not([data-custom-theme="persona4"]) #app :is(.file-row,.ac-card) {
-    transition:background-color var(--ui-motion-fast) ease,border-color var(--ui-motion-fast) ease!important;
+    transition:background-color var(--ui-motion-fast) var(--ui-ease),border-color var(--ui-motion-fast) var(--ui-ease)!important;
   }
   html:not([data-custom-theme="persona4"]) #app .file-row:focus-within {
     background:var(--ui-soft)!important;
@@ -409,19 +420,19 @@
   }
   html:not([data-custom-theme="persona4"]) :is(.ac-dialog,.ui-confirm-dialog) button {
     font:inherit!important;font-size:13px!important;font-weight:550!important;line-height:1.4!important;
-    min-height:44px!important;min-width:44px!important;border-radius:9px!important;
+    min-height:44px!important;min-width:44px!important;border-radius:var(--sh-control-radius,8px)!important;
     background:var(--panel)!important;color:var(--ink)!important;border:1px solid var(--line)!important;
     cursor:pointer!important;touch-action:manipulation;
-    transition:background-color var(--ui-motion-fast) ease,border-color var(--ui-motion-fast) ease!important;
+    transition:background-color var(--ui-motion-fast) var(--ui-ease),border-color var(--ui-motion-fast) var(--ui-ease)!important;
   }
   html:not([data-custom-theme="persona4"]) :is(.ac-dialog,.ui-confirm-dialog) button:hover:not(:disabled) {
     background:var(--ui-hover)!important;border-color:var(--muted)!important;
   }
   html:not([data-custom-theme="persona4"]) .ac-dialog .ac-primary {
-    background:var(--ui-accent)!important;color:var(--ui-on-accent)!important;border-color:var(--ui-accent)!important;
+    background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;border-color:var(--ui-accent)!important;
   }
   html:not([data-custom-theme="persona4"]) .ac-dialog .ac-primary:hover:not(:disabled) {
-    background:color-mix(in srgb,var(--ui-accent) 90%,var(--ink))!important;
+    background:color-mix(in srgb,var(--sh-action-bg) 92%,var(--sh-action-ink))!important;
   }
   html:not([data-custom-theme="persona4"]) :is(.ac-dialog .ac-danger,.ac-dialog .ac-error,#appcenterPage .ac-error,#appcenterPage .ac-state-error) {color:var(--danger)!important}
   html:not([data-custom-theme="persona4"]) #appcenterPage .ac-state-running {color:var(--ui-accent)!important}
@@ -462,7 +473,7 @@
     html:not([data-custom-theme="persona4"]) #app .segmented.density>button {width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important}
     html:not([data-custom-theme="persona4"]) #app #mobileUpload {
       width:52px!important;height:52px!important;min-height:52px!important;border-radius:16px!important;
-      background:var(--ui-accent)!important;color:var(--ui-on-accent)!important;border:1px solid var(--ui-accent)!important;
+      background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;border:1px solid var(--ui-accent)!important;
       right:max(16px,env(safe-area-inset-right,0px))!important;bottom:calc(82px + var(--ui-safe-bottom))!important;
       box-shadow:var(--ui-shadow)!important;
     }
@@ -482,13 +493,13 @@
       animation:shnas-surface-enter var(--ui-motion-enter) var(--ui-ease) both!important;
     }
     html:not([data-custom-theme="persona4"]) #rowMenu {
-      animation:shnas-surface-enter 160ms var(--ui-ease) both!important;
+      animation:shnas-surface-enter var(--sh-motion-enter) var(--ui-ease) both!important;
     }
     html:not([data-custom-theme="persona4"]) :is(#toast .toast,.ui-action-result) {
-      animation:shnas-surface-enter 180ms var(--ui-ease) both!important;
+      animation:shnas-surface-enter var(--sh-motion-enter) var(--ui-ease) both!important;
     }
     html:not([data-custom-theme="persona4"]) #searchPanel[open]>.filter-bar {
-      animation:shnas-surface-enter 180ms var(--ui-ease) both!important;
+      animation:shnas-surface-enter var(--sh-motion-enter) var(--ui-ease) both!important;
     }
   }
   @media (prefers-reduced-motion:reduce) {
@@ -502,9 +513,9 @@
 @keyframes shnas-surface-enter {from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
 /* Compact commands and aligned, native interface controls. */
 @layer shnas-design220 {
-  html:not([data-custom-theme="persona4"]) .design-command {color:var(--ink)!important;background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:18px!important;padding:0!important;width:min(560px,calc(100vw - 32px))!important;max-width:none!important;min-height:0!important;max-height:calc(100svh - clamp(16px,12svh,120px) - 16px)!important;margin:clamp(16px,12svh,120px) auto auto!important;box-shadow:0 24px 100px #0004!important;font:inherit!important;overflow:auto!important}
+  html:not([data-custom-theme="persona4"]) .design-command {color:var(--ink)!important;background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:var(--sh-dialog-radius,16px)!important;padding:0!important;width:min(560px,calc(100vw - 32px))!important;max-width:none!important;min-height:0!important;max-height:calc(100svh - clamp(16px,12svh,120px) - 16px)!important;margin:clamp(16px,12svh,120px) auto auto!important;box-shadow:0 24px 100px #0004!important;font:inherit!important;overflow:auto!important}
   html:not([data-custom-theme="persona4"]) .design-command::backdrop {background:#111c2b66!important;backdrop-filter:blur(6px)!important}
-  html:not([data-custom-theme="persona4"]) .design-command[open] {animation:design-command-in 180ms ease-out!important}
+  html:not([data-custom-theme="persona4"]) .design-command[open] {animation:design-command-in var(--sh-motion-enter) var(--design-ease)!important}
   html:not([data-custom-theme="persona4"]) .design-command .design-command-head {display:flex!important;align-items:center!important;justify-content:space-between!important;padding:20px 20px 8px!important;background:transparent!important;border:0!important}
   html:not([data-custom-theme="persona4"]) .design-command h2 {font-size:20px!important;letter-spacing:-.035em!important;font-weight:650!important;margin:0!important}
   html:not([data-custom-theme="persona4"]) .design-command button {font:inherit!important;color:var(--ink)!important;cursor:pointer!important;box-shadow:none!important}
@@ -512,7 +523,7 @@
   html:not([data-custom-theme="persona4"]) #designCommandQuery {display:block!important;width:calc(100% - 40px)!important;margin:8px 20px 12px!important;min-height:48px!important;background:var(--ui-soft)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:10px!important;padding:12px 14px!important;font:inherit!important;box-sizing:border-box!important}
   html:not([data-custom-theme="persona4"]) .design-command :is(button,input):focus-visible {outline:2px solid var(--ui-focus)!important;outline-offset:2px!important}
   html:not([data-custom-theme="persona4"]) #designCommandList {display:grid!important;gap:4px!important;padding:4px 12px 12px!important;max-height:45svh!important;overflow:auto!important;overscroll-behavior:contain!important}
-  html:not([data-custom-theme="persona4"]) .design-command-action {display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:14px!important;min-height:48px!important;padding:12px!important;background:transparent!important;border:0!important;border-radius:9px!important;text-align:left!important}
+  html:not([data-custom-theme="persona4"]) .design-command-action {display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:14px!important;min-height:48px!important;padding:12px!important;background:transparent!important;border:0!important;border-radius:var(--sh-control-radius,8px)!important;text-align:left!important}
   html:not([data-custom-theme="persona4"]) .design-command-action:is(:hover,:focus) {background:var(--q-hover)!important;color:var(--ui-accent)!important}
   html:not([data-custom-theme="persona4"]) .design-command-action svg {width:20px!important;height:20px!important;flex:none!important;fill:none!important;stroke:currentColor!important;stroke-width:1.7!important}
   html:not([data-custom-theme="persona4"]) .design-command-empty {text-align:center!important;padding:24px!important;color:var(--muted)!important}
@@ -534,7 +545,7 @@
   html:not([data-custom-theme="persona4"]) #login>.panel {width:100%!important;max-width:440px!important;margin:0!important;padding:32px!important;background:var(--panel)!important;border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:0 12px 40px #14223608!important}
   html:not([data-custom-theme="persona4"]) #login .kicker {display:none!important}
   html:not([data-custom-theme="persona4"]) #login h1 {font-size:28px!important;letter-spacing:-.045em!important;font-weight:700!important;line-height:1.3!important}
-  html:not([data-custom-theme="persona4"]) #login .lime {display:flex!important;align-items:center!important;justify-content:center!important;line-height:1.25!important;background:var(--ui-accent)!important;color:var(--ui-on-accent)!important;min-height:48px!important}
+  html:not([data-custom-theme="persona4"]) #login .lime {display:flex!important;align-items:center!important;justify-content:center!important;line-height:1.25!important;background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;min-height:48px!important}
   html:not([data-custom-theme="persona4"]) #app :is(.toolbar,.card-actions,.pim-integration-actions) :is(button,.upload),
   html:not([data-custom-theme="persona4"]) #app .segmented button {display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1.25!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-commandbar {align-items:center!important;border-color:var(--line)!important;padding:16px!important;gap:16px!important}
@@ -548,12 +559,12 @@
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-month-nav {grid-template-columns:44px minmax(112px,1fr) 44px!important;align-items:center!important;border:1px solid var(--line)!important;border-radius:10px!important;background:var(--panel)!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarToday,#calendarPrev,#calendarNext,#newEvent,#refreshCalendar,#calendarRange) {display:inline-flex!important;align-items:center!important;justify-content:center!important;height:44px!important;min-height:44px!important;max-height:44px!important;line-height:1.25!important;box-sizing:border-box!important;margin-block:0!important;padding-block:0!important;vertical-align:middle!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarPrev,#calendarNext,#refreshCalendar) {width:44px!important;min-width:44px!important;padding:0!important}
-  html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarPrev,#calendarNext) {background:transparent!important;border:0!important;border-radius:9px!important}
+  html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarPrev,#calendarNext) {background:transparent!important;border:0!important;border-radius:var(--sh-control-radius,8px)!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarPrev,#calendarNext):hover {background:var(--ui-hover)!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(#calendarPrev,#calendarNext):focus-visible {outline-offset:-3px!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage #calendarRange {white-space:nowrap!important;padding-inline:12px!important;border-inline:1px solid var(--line)!important;font-size:15px!important;font-weight:650!important;font-variant-numeric:tabular-nums!important;letter-spacing:-.02em!important;text-align:center!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage #calendarToday {padding-inline:12px!important;font-size:13px!important;white-space:nowrap!important}
-  html:not([data-custom-theme="persona4"]) #app #calendarPage #calendarCollection {height:44px!important;min-height:44px!important;border-color:var(--line)!important;border-radius:9px!important;line-height:1.25!important}
+  html:not([data-custom-theme="persona4"]) #app #calendarPage #calendarCollection {height:44px!important;min-height:44px!important;border-color:var(--line)!important;border-radius:var(--sh-control-radius,8px)!important;line-height:1.25!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-source-picker {align-items:center!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(.calendar-shell,.calendar-day-panel) {border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:none!important;overflow:hidden!important;padding:0!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage :is(.calendar-weekdays,.calendar-day-panel-head) {border-bottom-color:var(--line)!important;background:var(--paper)!important}
@@ -598,7 +609,7 @@
   }
   @media(prefers-reduced-motion:reduce) {html:not([data-custom-theme="persona4"]) .design-command[open] {animation:none!important}}
 }
-@keyframes design-command-in {from {opacity:0;translate:0 8px}to {opacity:1;translate:0 0}}
+@keyframes design-command-in {from {opacity:0;translate:0 6px}to {opacity:1;translate:0 0}}
 @layer shnas-design220 {
  html:not([data-custom-theme="persona4"]) #app #appcenterPage .ac-card button {min-width:44px!important;min-height:44px!important}
  html:not([data-custom-theme="persona4"]) .design-command::before,html:not([data-custom-theme="persona4"]) .design-command::after {display:none!important}
@@ -609,4 +620,45 @@
  html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid) .file-copy {display:block!important;width:100%!important;min-width:0!important;align-self:stretch!important;text-align:left!important}
  html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid) .file-row>.size {display:block!important;color:var(--muted)!important}
  html:not([data-custom-theme="persona4"]) #filesPage:has(.file-list.grid:not(.media-grid)) #listHeader {display:none!important}
+}
+
+/* shNAS identity: the navigation frame and filing tabs are shared on every page. */
+@layer shnas-design220 {
+ html:not([data-custom-theme="persona4"]) #rail {background:var(--sh-frame)!important;border-color:var(--sh-frame-line)!important;color:var(--sh-frame-ink)!important}
+ html:not([data-custom-theme="persona4"]) #rail .brand {color:var(--sh-frame-ink)!important;border-bottom:1px solid var(--sh-frame-line)!important;margin-bottom:12px!important}
+ html:not([data-custom-theme="persona4"]) #rail .brand-app-icon {background:var(--sh-frame-hover)!important;border:1px solid var(--sh-frame-line)!important;border-radius:var(--sh-control-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app #rail :is(nav,.rail-end) button {color:var(--sh-frame-muted)!important;border-radius:var(--sh-control-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app #rail :is(nav,.rail-end) button:hover {background:var(--sh-frame-hover)!important;color:var(--sh-frame-ink)!important}
+ html:not([data-custom-theme="persona4"]) #app #rail nav button[aria-current="page"],
+ html:not([data-custom-theme="persona4"]) #app #rail nav button[aria-current="page"]:hover {background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;box-shadow:none!important}
+ html:not([data-custom-theme="persona4"]) #app #rail nav button[aria-current="page"] svg {color:var(--sh-action-ink)!important}
+ html:not([data-custom-theme="persona4"]) #app #rail .design-quickstart {background:var(--sh-frame-field)!important;border-color:var(--sh-frame-line)!important;color:var(--sh-frame-ink)!important;border-radius:var(--sh-control-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app #rail .design-quickstart:hover {background:var(--sh-frame-hover)!important;border-color:var(--sh-frame-muted)!important}
+ html:not([data-custom-theme="persona4"]) #rail .design-quickstart :is(svg,kbd) {color:var(--sh-frame-muted)!important}
+ html:not([data-custom-theme="persona4"]) #rail .design-quickstart kbd {background:var(--sh-frame)!important;border-color:var(--sh-frame-line)!important}
+ html:not([data-custom-theme="persona4"]) #app :is(.lime,.upload.lime,.ac-primary),
+ html:not([data-custom-theme="persona4"]) :is(#modal,.gate,.ac-dialog,.ui-confirm-dialog) .lime {background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important;border-color:var(--sh-action-bg)!important;font-weight:650!important}
+ html:not([data-custom-theme="persona4"]) #app :is(.lime,.upload.lime,.ac-primary):hover:not(:disabled),
+ html:not([data-custom-theme="persona4"]) :is(#modal,.gate,.ac-dialog,.ui-confirm-dialog) :is(.lime,.ac-primary):hover:not(:disabled) {background:color-mix(in srgb,var(--sh-action-bg) 92%,var(--sh-action-ink))!important;color:var(--sh-action-ink)!important;border-color:var(--sh-action-bg)!important}
+ html:not([data-custom-theme="persona4"]) #app :is(#rail,.bottom) :is(button,a,summary):focus-visible {outline-color:var(--sh-lime)!important}
+ html:not([data-custom-theme="persona4"]) #app :is(.size,.modified,.stat-list dd,#count,.calendar-month-title) {font-variant-numeric:tabular-nums!important}
+ html:not([data-custom-theme="persona4"]) #app .search {border-color:var(--line)!important;background:var(--panel)!important;border-radius:var(--sh-control-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app .search:focus-within {border-color:var(--ui-focus)!important}
+ html:not([data-custom-theme="persona4"]) #app .archive-head {border-bottom:1px solid var(--line)!important;margin-bottom:8px!important}
+ html:not([data-custom-theme="persona4"]) #app .list-header {border-radius:var(--sh-control-radius)!important;background:var(--ui-soft)!important}
+ html:not([data-custom-theme="persona4"]) #app .file-list>.file-row:last-child {border-bottom:0!important}
+ html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid)>.file-row {background:var(--paper)!important;border-radius:var(--sh-surface-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app .file-list.grid:not(.media-grid)>.file-row.selected {background:var(--q-hover)!important}
+ html:not([data-custom-theme="persona4"]) #app :is(.setting-card,.admin-section,.contact-card,.dashboard-card,.metric-card,.pim-integration-card,.ac-card) {border-radius:var(--sh-surface-radius)!important;box-shadow:none!important}
+ html:not([data-custom-theme="persona4"]) #app .ac-hero {border-radius:var(--sh-surface-radius)!important;background:var(--panel)!important;border-left:4px solid var(--sh-lime)!important}
+ html:not([data-custom-theme="persona4"]) :is(#modal,.ac-dialog,.ui-confirm-dialog,.design-command) {border-radius:var(--sh-dialog-radius)!important;box-shadow:var(--ui-shadow)!important}
+ html:not([data-custom-theme="persona4"]) .gate .panel {border-radius:var(--sh-dialog-radius)!important;border-top:3px solid var(--sh-lime)!important;box-shadow:var(--ui-shadow)!important}
+ html:not([data-custom-theme="persona4"]) #app .bottom {background:var(--sh-frame)!important;border-color:var(--sh-frame-line)!important}
+ html:not([data-custom-theme="persona4"]) #app .bottom button {color:var(--sh-frame-muted)!important;border-radius:var(--sh-control-radius)!important}
+ html:not([data-custom-theme="persona4"]) #app .bottom button[aria-current="page"] {background:var(--sh-action-bg)!important;color:var(--sh-action-ink)!important}
+ @media(max-width:768px) {
+  html:not([data-custom-theme="persona4"]) #app .archive {padding:0 8px 4px!important}
+  html:not([data-custom-theme="persona4"]) #app .scope-tabs>button {padding-inline:16px!important}
+  html:not([data-custom-theme="persona4"]) #app .archive-head {margin-bottom:4px!important}
+ }
 }
