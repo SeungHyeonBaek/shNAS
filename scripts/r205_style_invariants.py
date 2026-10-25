@@ -49,6 +49,7 @@ def main():
  expected=json.loads((ROOT/'scripts/fixtures/r209_style_baseline.json').read_text())
  css={str(p.relative_to(ROOT/'web')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'web').rglob('*.css')}
  reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
- report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((reviewed['stylesheet'],reviewed['sha256']),)+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
+ refinement=json.loads((ROOT/'scripts/fixtures/r218_ui_style.json').read_text())
+ report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((refinement['stylesheet'],refinement['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
  print(json.dumps(report,indent=2));return 0 if report['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
