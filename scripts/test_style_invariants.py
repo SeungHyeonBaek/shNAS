@@ -155,7 +155,8 @@ class StyleInvariantTests(unittest.TestCase):
         html=(ROOT/'web/index.html').read_text()
         def valid(value):
             reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
-            return evaluate(css,value,expected,prepend=((reviewed['stylesheet'],reviewed['sha256']),)+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))['passed']
+            refinement=json.loads((ROOT/'scripts/fixtures/r218_ui_style.json').read_text())
+            return evaluate(css,value,expected,prepend=((refinement['stylesheet'],refinement['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED,markup=APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))['passed']
         self.assertTrue(valid(html))
         self.assertFalse(valid(html.replace('id="appCenterHeading"','id="unreviewedHeading"')))
         self.assertFalse(valid(html.replace('data-page="appcenter"','data-page="admin"')))
