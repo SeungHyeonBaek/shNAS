@@ -89,6 +89,20 @@ function sync(){
  if(player)player.root.classList.toggle('mf-has-neighbours',video&&preferences.buttons&&!!(a||b||more));
 }
 function queue(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});}
+// Secure media has a real loading surface between players. Finish the handoff
+// when the destination mounts, not when its asynchronous decryption starts.
+function waitForTarget(request){
+ return new Promise(resolve=>{
+  const observer=new MutationObserver(check);
+  function finish(value){observer.disconnect();request.cancel=null;resolve(value);}
+  function check(){
+   if(pending!==request||epoch!==request.epoch||account()!==request.account||viewer.classList.contains('hidden')||viewerPath!==request.target||body.classList.contains('viewer-media-error')){finish(false);return;}
+   if(active())finish(true);
+  }
+  request.cancel=()=>finish(false);
+  observer.observe(viewer,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});check();
+ });
+}
 async function navigate(direction,options={}){
  if(!allowed()||pending||![-1,1].includes(direction))return false;
  const old=p(),sourcePlaying=!!(p()?.media&&!p().media.paused&&!p().media.ended),request={epoch:++epoch,account:account(),source:stamp()};pending=request;sync();
@@ -107,8 +121,9 @@ async function navigate(direction,options={}){
   const wasPlaying=options.autoplay||old?.media&&!old.media.paused&&!old.media.ended;
   const playback=old?.exportPlayback?.()||(old?{rate:old.media.playbackRate,muted:old.media.muted,volume:old.media.volume,fit:old.root.dataset.fit,repeat:old.media.loop?'item':'off'}:null);
   if(wasPlaying)old?.media.pause();
+  request.target=target.entry.path;
   if(target.offset===0&&old){old.media.currentTime=0;}else await stepViewer(target.offset);
-  if(pending!==request||epoch!==request.epoch||account()!==request.account||!active()||viewerPath!==target.entry.path)return false;
+  if(!await waitForTarget(request))return false;
   const current=p();
   if(target.kind==='video'&&current){if(playback)current.applyPlayback?.(playback);if(wasPlaying)current.media.play().catch(()=>{if(p()===current&&active())current.showChrome();});}
   announcement.textContent=direction>0?text('다음 항목','Next item'):text('이전 항목','Previous item');return true;
@@ -120,7 +135,7 @@ function clearGesture(){
  const old=gesture;gesture=null;pressed.clear();
  if(old)try{if(old.stage.hasPointerCapture(old.id))old.stage.releasePointerCapture(old.id);}catch{}
 }
-function reset(){epoch++;pending=null;clearGesture();suppressClickUntil=0;group.remove();announcement.textContent='';}
+function reset(){epoch++;pending?.cancel?.();pending=null;clearGesture();suppressClickUntil=0;group.remove();announcement.textContent='';}
 viewer.addEventListener('pointerdown',e=>{
  if(e.pointerType!=='touch')return;
  if(gesture){pressed.add(e.pointerId);gesture.multitouch=true;return;}

@@ -106,8 +106,8 @@ function openMenu(){
  close.focus({preventScroll:true});
 }
 more.onclick=e=>{e.stopPropagation();openMenu();};
-function reset(){
- if(resetting)return;resetting=true;window.ShNASMediaNavigation?.reset();clearTimer();closeMenu(false);clearMenu(false);key='';surface=null;enabled=false;
+function reset({preserveNavigation=false}={}){
+ if(resetting)return;resetting=true;if(!preserveNavigation)window.ShNASMediaNavigation?.reset();clearTimer();closeMenu(false);clearMenu(false);key='';surface=null;enabled=false;
  flag(viewer,'viewer-media-focus',false);flag(viewer,'viewer-focus-menu-open',false);head.inert=false;more.setAttribute('aria-expanded','false');lastVisible=false;resetting=false;
 }
 function sync(){
@@ -115,7 +115,7 @@ function sync(){
  const nextEnabled=touch.matches&&visible()&&isMedia();
  const nextSurface=$('.sp-player[data-kind="video"],.siv-viewport');
  const nextKey=identity();
- if(!nextEnabled){if(enabled||panel)reset();return;}
+ if(!nextEnabled){if(enabled||panel)reset({preserveNavigation:visible()&&body.classList.contains('viewer-media-loading')});return;}
  const fresh=!enabled||nextKey!==key||nextSurface!==surface;
  if(fresh)closeMenu(false);
  enabled=true;key=nextKey;surface=nextSurface;flag(viewer,'viewer-media-focus',true);
