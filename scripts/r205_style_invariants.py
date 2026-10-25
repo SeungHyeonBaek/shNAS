@@ -53,6 +53,7 @@ def main():
  reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
  refinement=json.loads((ROOT/'scripts/fixtures/r218_ui_style.json').read_text())
  design=json.loads((ROOT/'scripts/fixtures/r219_ui_style.json').read_text())
- report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((design['stylesheet'],design['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED+((refinement['stylesheet'],refinement['sha256']),),markup=tuple(tuple(x) for x in design['markup'])+APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
+ alignment=json.loads((ROOT/'scripts/fixtures/r220_ui_style.json').read_text())
+ report=evaluate(css,(ROOT/'web/index.html').read_text(),expected,prepend=((alignment['stylesheet'],alignment['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED+((refinement['stylesheet'],refinement['sha256']),(design['stylesheet'],design['sha256'])),markup=tuple(tuple(x) for x in alignment['markup'])+tuple(tuple(x) for x in design['markup'])+APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))
  print(json.dumps(report,indent=2));return 0 if report['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
