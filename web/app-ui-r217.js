@@ -1209,12 +1209,16 @@ async function loadVaultThumbnail(item,meta){
   try{plain=await vaultDecrypt(fileKey,payload,`thumb:${item.id}`)}
   catch(primaryError){if(fileKey===activeKey)throw primaryError;plain=await vaultDecrypt(activeKey,payload,`thumb:${item.id}`);legacyKey=true}
   if(vaultKey!==activeKey||!vaultMeta?.items?.some(value=>value.id===item.id))return false;
-  const url=URL.createObjectURL(new Blob([plain],{type:'image/jpeg'})),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);vaultThumbnailRepairCandidates.delete(item.id);mountVaultThumbnail(item.id,url);
+  const url=URL.createObjectURL(new Blob([plain],{type:'image/jpeg'}));
+  try{const image=new Image();image.src=url;await vaultLoadedMedia(image,'load',{signal:controller.signal});}
+  catch(error){URL.revokeObjectURL(url);throw error;}
+  if(controller.signal.aborted||vaultKey!==activeKey){URL.revokeObjectURL(url);return false;}
+  const old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);vaultThumbnailRepairCandidates.delete(item.id);mountVaultThumbnail(item.id,url);
   // Older thumbnails used the vault key. They are still authenticated, so show
   // them immediately and migrate only the tiny thumbnail ciphertext in place.
   if(legacyKey)void vaultEncrypt(fileKey,plain,`thumb:${item.id}`).then(body=>request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body,headers:{'Content-Type':'application/octet-stream'}})).catch(()=>{});
   return true;
- }catch{if(fetched)vaultThumbnailRepairCandidates.add(item.id);return false}})();vaultThumbnailLoads.set(item.id,promise);try{return await promise}finally{if(vaultThumbnailLoads.get(item.id)===promise)vaultThumbnailLoads.delete(item.id);if(vaultThumbnailLoadControllers.get(item.id)===controller)vaultThumbnailLoadControllers.delete(item.id)}
+ }catch{if(fetched&&vaultKey===activeKey&&!controller.signal.aborted)vaultThumbnailRepairCandidates.add(item.id);return false}})();vaultThumbnailLoads.set(item.id,promise);try{return await promise}finally{if(vaultThumbnailLoads.get(item.id)===promise)vaultThumbnailLoads.delete(item.id);if(vaultThumbnailLoadControllers.get(item.id)===controller)vaultThumbnailLoadControllers.delete(item.id)}
 }
 // Rebuilding the viewport observer throws away whatever it was about to
 // deliver. A secure folder republishes its listing every few frames while
@@ -1231,12 +1235,23 @@ function observeVaultThumbnailJobs(jobs,{root=null,allowBackfill=false,modalMode
   vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;
   const generation=vaultThumbnailObserverGeneration,activeSessionGeneration=sessionGeneration,observers=new Map();
   session={key,root,activeKey,modalMode,observers,jobMap:new Map(),hosts:new Map(),
-   normalQueue:[],backfillQueue:[],normalActive:0,backfillActive:0,fallbackLoaded:0,onLoaded,retryTimers:new Map()};
+   normalQueue:[],backfillQueue:[],normalActive:0,backfillActive:0,fallbackLoaded:0,onLoaded,retryTimers:new Map(),fetchAttempts:new Map()};
   session.isCurrent=()=>generation===vaultThumbnailObserverGeneration&&sessionGeneration===activeSessionGeneration&&vaultKey===activeKey&&
    (!activeVaultId||modalMode||vaultFolderId()===activeVaultId);
   session.pump=()=>{
    if(!session.isCurrent()){session.normalQueue.length=0;session.backfillQueue.length=0;for(const timer of session.retryTimers.values())clearTimeout(timer);session.retryTimers.clear();return}
-   while(session.normalActive<VAULT_THUMBNAIL_FETCH_PARALLEL&&session.normalQueue.length){const job=session.normalQueue.shift();session.normalActive++;Promise.resolve(loadVaultThumbnail(job.item,job.meta)).then(loaded=>{if(!loaded&&session.isCurrent()&&allowBackfill&&vaultThumbnailRepairCandidates.has(job.item.id)&&!vaultThumbnailRepairAttempted.has(job.item.id)){vaultThumbnailRepairAttempted.add(job.item.id);session.backfillQueue.push({...job,repair:true})}else if(session.isCurrent())session.onLoaded?.({...job,loaded:!!loaded})}).finally(()=>{session.normalActive--;session.pump()})}
+   while(session.normalActive<VAULT_THUMBNAIL_FETCH_PARALLEL&&session.normalQueue.length){
+    const job=session.normalQueue.shift(),id=job.item.id,attempt=(session.fetchAttempts.get(id)||0)+1;
+    session.fetchAttempts.set(id,attempt);session.normalActive++;
+    Promise.resolve(loadVaultThumbnail(job.item,job.meta)).then(loaded=>{
+     if(!session.isCurrent())return;
+     if(!loaded&&!vaultThumbnailRepairCandidates.has(id)&&attempt<3){
+      session.retryTimers.set(id,setTimeout(()=>{session.retryTimers.delete(id);if(!session.isCurrent())return;session.normalQueue.push(job);session.pump()},500*attempt));
+     }else if(!loaded&&allowBackfill&&vaultThumbnailRepairCandidates.has(id)&&!vaultThumbnailRepairAttempted.has(id)){
+      vaultThumbnailRepairAttempted.add(id);session.backfillQueue.push({...job,repair:true});
+     }else session.onLoaded?.({...job,loaded:!!loaded});
+    }).finally(()=>{session.normalActive--;session.pump()});
+   }
    while(!vaultPlaybackBusy()&&session.backfillActive<VAULT_THUMBNAIL_BACKFILL_PARALLEL&&session.backfillQueue.length){const job=session.backfillQueue.shift();session.backfillActive++;Promise.resolve(backfillVaultThumbnail(job.item,job.meta,{repair:!!job.repair})).then(loaded=>{
     if(!session.isCurrent())return;session.onLoaded?.({...job,loaded:!!loaded});
     const attempt=vaultThumbnailRetries.get(job.item.id);
@@ -2906,7 +2921,7 @@ let vaultViewerEntry=null;
 function stopVaultViewerStream(stream){if(!stream)return;stream.controller?.abort();if(stream.swToken)vaultSwStreamClose(stream.swToken);try{const cancelled=stream.reader?.cancel?.();cancelled?.catch?.(()=>{})}catch{}}
 function releaseVaultViewerUrl(entry){if(!entry)return;if(entry.swToken){vaultSwStreamClose(entry.swToken);return}URL.revokeObjectURL(entry.url)}
 function clearVaultViewerUrls(){for(const stream of vaultViewerStreams.values())stopVaultViewerStream(stream);vaultViewerStreams.clear();for(const entry of vaultViewerUrls.values())releaseVaultViewerUrl(entry);vaultViewerUrls.clear();vaultViewerEntry=null}
-function cancelVaultViewerStreamsExcept(keep=''){for(const [id,entry] of vaultViewerUrls){if(id!==keep&&entry.swToken){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}for(const [id,state] of vaultViewerStreams){if(id===keep)continue;stopVaultViewerStream(state);vaultViewerStreams.delete(id);const entry=vaultViewerUrls.get(id);if(entry){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}}
+function cancelVaultViewerStreamsExcept(keep=''){for(const [id,entry] of vaultViewerUrls){if(id!==keep){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}for(const [id,state] of vaultViewerStreams){if(id===keep)continue;stopVaultViewerStream(state);vaultViewerStreams.delete(id);const entry=vaultViewerUrls.get(id);if(entry){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}}
 function clearVaultGalleryVirtualizer(){
  const state=vaultGalleryVirtualState;
  if(state?.frame){clearTimeout(state.frame);state.frame=0}
@@ -4078,7 +4093,8 @@ function viewerNeighbours(){
  if(secureItemId||secureCurrent){
   // Secure rows are virtual files. They use the same ordered, viewable set as
   // ordinary files, but each next item must be decrypted before it is shown.
-  const rows=sortedItems().filter(item=>item.encrypted_vault_item&&
+  const visibleRows=gallery&&vaultGalleryVirtualState?.activeKey===vaultKey?vaultGalleryVirtualState.rows:sortedItems();
+  const rows=visibleRows.filter(item=>item.encrypted_vault_item&&
    (mediaKind(item)||pdfViewable(item)||textViewable(item)||hwpViewable(item)||
     securePptxViewable(item)||!!convertedKind(item)));
   const index=rows.findIndex(item=>item.path===viewerPath);
