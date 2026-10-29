@@ -207,7 +207,13 @@ pub(crate) fn archive_bundle_cancellable(config:&Config,user:&SessionUser,scope:
     let check=||->Result<()>{if cancel.is_some_and(|c|c.load(std::sync::atomic::Ordering::Relaxed)){bail!("archive-cancelled")}Ok(())};
     if selected.is_empty()||selected.len()>ARCHIVE_MAX_ENTRIES{bail!("invalid-archive-selection")}
     let root=crate::auth::scope_root(config,user,scope)?;let mut entries:Vec<(String,Option<PathBuf>)>=Vec::new();let mut seen=std::collections::HashSet::new();let mut total=0u64;
-    for raw in selected{check()?;let target=paths::user_path(&root,raw)?;let meta=fs::symlink_metadata(&target).map_err(|_|anyhow::anyhow!("archive-entry-missing"))?;if meta.file_type().is_symlink()||(!meta.is_file()&&!meta.is_dir()){bail!("archive-entry-missing")};let base=target.parent().context("invalid-archive-selection")?;
+    // Names are relative to the selection's common parent, so equal basenames
+    // from different folders (A/x, B/x) both survive in the archive.
+    let targets=selected.iter().map(|raw|paths::user_path(&root,raw)).collect::<Result<Vec<_>>>()?;
+    let mut common=targets[0].parent().context("invalid-archive-selection")?.to_path_buf();
+    for target in &targets{while !target.starts_with(&common){if !common.pop(){bail!("invalid-archive-selection")}}}
+    let base=common.as_path();
+    for target in targets{check()?;let meta=fs::symlink_metadata(&target).map_err(|_|anyhow::anyhow!("archive-entry-missing"))?;if meta.file_type().is_symlink()||(!meta.is_file()&&!meta.is_dir()){bail!("archive-entry-missing")};
         if meta.is_file(){let name=target.strip_prefix(base)?.to_string_lossy().replace('\\',"/");if seen.insert(name.clone()){total=total.saturating_add(meta.len());if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")};entries.push((name,Some(target.clone())));}}
         else{let marker=format!("{}/",target.strip_prefix(base)?.to_string_lossy().replace('\\',"/"));if seen.insert(marker.clone()){entries.push((marker,None));}
             for e in walkdir::WalkDir::new(&target).min_depth(1).follow_links(false).sort_by_file_name().into_iter().filter_entry(|entry|entry.path().strip_prefix(&root).is_ok_and(|relative|!paths::reserved_scope_path(relative))){check()?;let e=e?;if e.file_type().is_symlink(){continue}let rel=e.path().strip_prefix(base)?;if paths::reserved_scope_path(e.path().strip_prefix(&root)?){continue}let mut name=rel.to_string_lossy().replace('\\',"/");if e.file_type().is_dir(){name.push('/');if seen.insert(name.clone()){entries.push((name,None));}}else if e.file_type().is_file(){if seen.insert(name.clone()){let size=e.metadata()?.len();total=total.saturating_add(size);if total>ARCHIVE_MAX_BYTES{bail!("archive-too-large")};entries.push((name,Some(e.path().to_path_buf())));}}if entries.len()>ARCHIVE_MAX_ENTRIES{bail!("archive-too-many-entries")}}
