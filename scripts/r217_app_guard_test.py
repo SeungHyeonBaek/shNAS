@@ -31,6 +31,7 @@ def main():
  check('offline app DNS explicitly constrained',"argv+=['--dns','127.0.0.1']" in code)
  ui=(source/'web/app-center-r217.js').read_text()
  check('in-flight permission plans fenced','review!==reviewSequence' in ui)
+ check('permission summary rendered in review and import','permissions(plan.permissions)' in ui and 'permissions(v.permissions)' in ui)
  check('same review reuses operation ID','request_id:requestId' in ui)
  report={'passed':all(x['passed'] for x in checks),'count':len(checks),'checks':checks};a.output.write_text(json.dumps(report,indent=2));print(json.dumps(report));return 0 if report['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
