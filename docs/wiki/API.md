@@ -40,7 +40,7 @@
 
 ## 복구와 저장소
 
-`/api/v2/snapshots[/{id}]`, `snapshots/{restore,restore-path,verify,schedule}`, `/api/v2/storage`, `/api/v2/admin/storage/native[/prepare,/jobs[/{id}],/snapshots]`, `/api/v2/admin/storage/moves[/prepare,/jobs[/{id}]]`
+`/api/v2/snapshots[/{id}]`, `snapshots/{restore,restore-path,verify,schedule,lock}`, `/api/v2/storage`, `/api/v2/admin/storage/native[/prepare,/jobs[/{id}],/snapshots]`, `/api/v2/admin/storage/moves[/prepare,/jobs[/{id}]]`
 
 ## 관리자
 

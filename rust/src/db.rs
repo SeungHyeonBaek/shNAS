@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION:i64=86;
+pub const SCHEMA_VERSION:i64=87;
 const FEATURE_NAMES: [&str; 9] = [
     "backup",
     "restore",
@@ -1280,6 +1280,11 @@ fn migrate_82_to_83(conn:&mut Connection)->Result<()> {
 }
 
 /// Group storage quota: one shared ceiling across the members' personal storage.
+fn migrate_86_to_87(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;tx.execute_batch("ALTER TABLE snapshots ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0 CHECK(locked_until>=0);ALTER TABLE snapshot_schedules ADD COLUMN lock_days INTEGER NOT NULL DEFAULT 0 CHECK(lock_days BETWEEN 0 AND 365);")?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(87,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+
 fn migrate_85_to_86(conn:&mut Connection)->Result<()> {
     let tx=conn.transaction()?;tx.execute_batch("ALTER TABLE groups ADD COLUMN quota_bytes INTEGER NOT NULL DEFAULT 0 CHECK(quota_bytes>=0);")?;
     tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(86,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
@@ -1356,6 +1361,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             83 => migrate_83_to_84(conn)?,
             84 => migrate_84_to_85(conn)?,
             85 => migrate_85_to_86(conn)?,
+            86 => migrate_86_to_87(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }
