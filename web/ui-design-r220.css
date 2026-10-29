@@ -702,3 +702,8 @@
     html[data-custom-theme="persona4"] #app #filesPage .design-list-controls>#capacityToggle{display:none!important}
   }
 
+
+/* Video viewer keeps the shared previous/next arrows: without them a video was a dead end on desktop. */
+#viewer.viewer-player-active:not(.viewer-details):not(.viewer-media-focus) .viewer-nav:not(.hidden) {display:grid!important}
+#viewer.viewer-player-active:not(.viewer-details):not(.viewer-media-focus) .viewer-nav:disabled {opacity:0!important;pointer-events:none!important}
+
