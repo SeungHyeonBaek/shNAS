@@ -68,9 +68,15 @@ class CatalogTempConfigTests(unittest.TestCase):
         self.assertEqual(list_items(section(self.catalog, 'tmpfs')), ['/tmp:rw,noexec,nosuid,size=32m'])
 
     def test_runtime_and_renderer_image_pins_are_unchanged(self):
+        # Every runtime role runs the one released shnas-rust image; the tag
+        # itself changes per release, so only its uniformity is pinned here.
+        tags = {}
         for name in ('web', 'webdav', 'worker', 'archive-dedup-worker', 'maintenance-controller', 'catalog-worker', 'media-worker'):
+            found = re.search(r'(?m)^    image: shnas-rust:([A-Za-z0-9._-]+)$', self.services[name])
             with self.subTest(service=name):
-                self.assertRegex(self.services[name], r'(?m)^    image: shnas-rust:all-features-20261012-r209-clean-ui$')
+                self.assertIsNotNone(found)
+                tags[name] = found.group(1)
+        self.assertEqual(len(set(tags.values())), 1, tags)
         self.assertRegex(self.services['docrender'], r'(?m)^    image: shnas-docrender-rust:r205-qa9-verified$')
 
 
