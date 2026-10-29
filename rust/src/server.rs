@@ -916,8 +916,14 @@ fn vault_error(error:anyhow::Error)->Response{
         "vault-name-conflict"|"vault-item-conflict"|"vault-item-expired"|"vault-item-incomplete"|"vault-item-not-uploading"|"vault-part-conflict"|"vault-part-busy"|"vault-part-hash-mismatch"=>StatusCode::CONFLICT,
         "quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"group-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,
         "vault-storage-invalid"|"vault-publish-failed"|"vault-delete-cleanup-failed"=>StatusCode::INTERNAL_SERVER_ERROR,
-        _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
+        _ if !is_public_code(&code)=>StatusCode::INTERNAL_SERVER_ERROR,
+        _=>StatusCode::BAD_REQUEST};
+    // IO and database faults carry free text. They are server faults, so log the
+    // chain for operators and return a plain 500 instead of a misleading 400.
+    if !is_public_code(&code){eprintln!("vault failed: {error:#}");return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+    auth::v2_error(&code,status)
 }
+fn is_public_code(code:&str)->bool{!code.is_empty()&&code.len()<=80&&code.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c==b'-')}
 fn vault_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate(config,headers,csrf,true,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
 fn vault_upload_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate_upload(config,headers,csrf,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
 async fn vault_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
