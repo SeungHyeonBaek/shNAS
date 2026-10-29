@@ -436,7 +436,7 @@ services:
       SAMBA_CONF_WORKGROUP: "WORKGROUP"
       SAMBA_CONF_SERVER_STRING: "SHNAS Personal Cloud"
       NETBIOS_DISABLE: "1"
-      SAMBA_GLOBAL_CONFIG_interfaces: "127.0.0.1 100.66.221.54/32"
+      SAMBA_GLOBAL_CONFIG_interfaces: "${NAS_SMB_INTERFACES:-127.0.0.1}"
       SAMBA_GLOBAL_CONFIG_bind_SPACE_interfaces_SPACE_only: "yes"
       SAMBA_GLOBAL_CONFIG_server_SPACE_min_SPACE_protocol: "SMB2_10"
       ACCOUNT_shnasadmin: ${NAS_SMB_PASSWORD:?set NAS_SMB_PASSWORD in .env}
