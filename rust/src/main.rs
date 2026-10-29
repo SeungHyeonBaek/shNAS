@@ -1,3 +1,5 @@
+mod archive_jobs;
+mod transfer_http;
 #[cfg(test)]
 mod hardening_tests;
 mod operations;

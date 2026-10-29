@@ -418,11 +418,15 @@ pub fn create(config:&Config,user:&SessionUser,body:&Value)->Result<Value>{
 
 fn uploads_root(root:&Path)->Result<PathBuf>{mutations::internal_dir(root,".uploads")}
 fn parallel_root(root:&Path,id:&str,create:bool)->Result<PathBuf>{
-    let base=uploads_root(root)?;let parts=base.join(format!("{id}.parts"));
-    if create&&fs::symlink_metadata(&parts).is_err(){fs::create_dir(&parts)?;fs::set_permissions(&parts,fs::Permissions::from_mode(0o770))?;}
-    if let Ok(meta)=fs::symlink_metadata(&parts){if meta.file_type().is_symlink()||!meta.is_dir(){bail!("invalid-upload-part")}}
+    let base=uploads_root(root)?;let name=format!("{id}.parts");let parts=base.join(&name);
+    if create{return mutations::internal_dir(&base,&name).map_err(|error|if error.to_string()=="internal-storage-invalid"{anyhow::anyhow!("invalid-upload-part")}else{error});}
+    match fs::symlink_metadata(&parts){
+        Ok(meta) if meta.file_type().is_symlink()||!meta.is_dir()=>bail!("invalid-upload-part"),
+        Ok(_)=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into()),
+    }
     Ok(parts)
 }
+
 fn parallel_marker(root:&Path,id:&str,index:u64,create:bool)->Result<PathBuf>{let parts=parallel_root(root,id,create)?;let marker=parts.join(format!("{index}.ok"));if let Ok(meta)=fs::symlink_metadata(&marker){if meta.file_type().is_symlink()||!meta.is_file(){bail!("invalid-upload-part")}}Ok(marker)}
 fn parallel_expected(row:&UploadSession,index:u64)->Result<(u64,u64)>{if row.part_size==0{bail!("parallel-upload-disabled")};let count=row.total_bytes.div_ceil(row.part_size);if index>=count{bail!("invalid-upload-part")};let start=index*row.part_size;Ok((start,row.part_size.min(row.total_bytes-start)))}
 fn legacy_parallel_received(row:&UploadSession,root:&Path)->Result<Vec<u64>>{
@@ -1064,5 +1068,30 @@ mod crash_recovery_tests {
         let home=root.join("homes").join(owner);let part=uploads_root(&home).unwrap().join(format!("{upload_id}.part"));fs::write(&part,&bytes).unwrap();File::open(&part).unwrap().sync_all().unwrap();let conn=db::open(&config.db).unwrap();conn.execute("UPDATE upload_sessions SET received_bytes=total_bytes,state='uploading',updated=? WHERE id=?",params![auth::now(),upload_id]).unwrap();drop(conn);
         let error=complete(&config,&user,&upload_id).expect_err("mismatched media digest must fail closed");assert!(error.to_string().contains("media-hash-mismatch"),"unexpected: {error:#}");assert!(part.is_file());assert!(!home.join("Photos/Camera Uploads/2026/08/IMG_BAD.jpg").exists());
         let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT state FROM upload_sessions WHERE id=?",params![upload_id],|r|r.get::<_,String>(0)).unwrap(),"uploading");assert_eq!(conn.query_row("PRAGMA quick_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+    }
+}
+
+#[cfg(test)]
+mod r216_parallel_directory_tests{
+    use super::*;
+    #[test]
+    fn concurrent_cold_upload_directories_are_idempotent(){
+        for round in 0..24{
+            let temp=tempfile::tempdir().unwrap();let barrier=std::sync::Arc::new(std::sync::Barrier::new(12));
+            std::thread::scope(|scope|{
+                let mut jobs=Vec::new();
+                for _ in 0..12{let gate=barrier.clone();let root=temp.path();jobs.push(scope.spawn(move||{gate.wait();parallel_root(root,&format!("cold-{round}"),true)}));}
+                for job in jobs{assert!(job.join().unwrap().is_ok());}
+            });
+            assert_eq!(fs::metadata(temp.path().join(".uploads").join(format!("cold-{round}.parts"))).unwrap().permissions().mode()&0o777,0o770);
+        }
+    }
+    #[test]
+    fn raced_directory_acceptance_never_accepts_links_or_files(){
+        use std::os::unix::fs::symlink;
+        let temp=tempfile::tempdir().unwrap();let base=uploads_root(temp.path()).unwrap();let target=temp.path().join("untouched");fs::create_dir(&target).unwrap();fs::set_permissions(&target,fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&target,base.join("link.parts")).unwrap();assert!(parallel_root(temp.path(),"link",true).is_err());assert_eq!(fs::metadata(&target).unwrap().permissions().mode()&0o777,0o700);
+        fs::write(base.join("file.parts"),b"unchanged").unwrap();assert!(parallel_root(temp.path(),"file",true).is_err());assert_eq!(fs::read(base.join("file.parts")).unwrap(),b"unchanged");
+        fs::create_dir(base.join("existing.parts")).unwrap();fs::set_permissions(base.join("existing.parts"),fs::Permissions::from_mode(0o700)).unwrap();assert!(parallel_root(temp.path(),"existing",true).is_ok());assert_eq!(fs::metadata(base.join("existing.parts")).unwrap().permissions().mode()&0o777,0o700);
     }
 }

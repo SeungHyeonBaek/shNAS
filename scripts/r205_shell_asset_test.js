@@ -10,7 +10,9 @@ const cacheRevision=/^shnas-shell-v(\d+)-[a-z0-9-]+-\d{8}$/.exec(state.version);
 const pageRevision=/<meta name="shnas-release" content="r(\d+)-/.exec(html);
 const appRevision=/^\d{8}-r(\d+)-/.exec(state.app);
 check('shell-cache-matches-page-release',cacheRevision&&pageRevision&&Number(cacheRevision[1])===Number(pageRevision[1]));
-check('app-url-version-matches-worker',html.includes('/assets/app.js?v='+state.app));
+const entries=[...html.matchAll(/<script[^>]+src="(\/assets\/app(?:-(?:media|ui)-r\d+)?\.js)\?v=([^"\s]+)"/g)];
+const entry=entries[0]?.[1]?.slice('/assets/'.length)||'app.js';
+check('app-url-version-matches-worker',entries.length===1&&entries[0][2]===state.app);
 check('app-revision-supported-by-shell',appRevision&&cacheRevision&&Number(appRevision[1])>=205&&Number(appRevision[1])<=Number(cacheRevision[1]));
 check('no-duplicate-shell-urls',new Set(state.shell).size===state.shell.length);
 const startup=[...html.matchAll(/(?:src|href)="(\/assets\/[^"\s]+)"/g)].map(m=>m[1]).filter(url=>/\.(js|css)(\?|$)/.test(url));
@@ -20,5 +22,5 @@ for(const url of state.shell){
  check('shell-source-exists:'+url,valid);
 }
 const digest=name=>crypto.createHash('sha256').update(fs.readFileSync(path.join(root,name))).digest('hex');
-const result={passed:checks.every(x=>x.passed),count:checks.length,checks,versions:{shell:state.version,app:state.app},source_sha256:{app:digest('app.js'),worker:digest('sw.js'),html:digest('index.html')}};
+const result={passed:checks.every(x=>x.passed),count:checks.length,checks,versions:{shell:state.version,app:state.app},source_sha256:{app:digest(entry),worker:digest('sw.js'),html:digest('index.html')}};
 console.log(JSON.stringify(result,null,2));process.exitCode=result.passed?0:1;
