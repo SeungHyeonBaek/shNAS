@@ -7,7 +7,7 @@ function loadUIFeature(name){
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
  if(ready())return Promise.resolve();
- const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r227-sessions':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
+ const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r228-group-quota':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -211,7 +211,7 @@ const STRINGS={
   'admin.folders':'팀 폴더','admin.newFolder':'폴더 만들기','admin.foldersEmpty':'팀 폴더가 없습니다.','admin.folderCreated':'팀 폴더를 만들었습니다.',
   'admin.members':'멤버','admin.access':'권한','admin.add':'추가','admin.remove':'제거','admin.delete':'삭제','admin.name':'이름',
   'admin.group':'그룹','admin.user':'사용자',
-  'admin.memberCount':n=>`멤버 ${n}명`,'admin.grantCount':n=>`권한 ${n}건`,
+  'admin.memberCount':n=>`멤버 ${n}명`,'group.limitHint':'그룹 멤버 전원의 개인 저장소(홈·보안 폴더) 합계 상한입니다. 개인 할당량과 함께 적용되며 0이면 무제한입니다.','error.group-quota-exceeded':'그룹 저장 용량 상한을 초과했습니다. 파일을 정리하거나 관리자에게 상한 조정을 요청하세요.','error.invalid-group-quota':'0 이상의 숫자를 입력하세요.','admin.grantCount':n=>`권한 ${n}건`,
   'access.none':'없음','access.read':'읽기','access.write':'쓰기','access.manage':'관리',
   'error.group-exists':'같은 이름의 그룹이 이미 있습니다.','error.folder-exists':'같은 이름의 폴더가 이미 있습니다.',
   'error.invalid-group-name':'이름은 영숫자로 시작하고 64자 이내여야 합니다.','error.forbidden':'권한이 없습니다.',
@@ -421,7 +421,7 @@ const STRINGS={
   'admin.folders':'Team folders','admin.newFolder':'New folder','admin.foldersEmpty':'No team folders yet.','admin.folderCreated':'Team folder created.',
   'admin.members':'Members','admin.access':'Access','admin.add':'Add','admin.remove':'Remove','admin.delete':'Delete','admin.name':'Name',
   'admin.group':'Group','admin.user':'User',
-  'admin.memberCount':n=>`${n} member${n===1?'':'s'}`,'admin.grantCount':n=>`${n} grant${n===1?'':'s'}`,
+  'admin.memberCount':n=>`${n} member${n===1?'':'s'}`,'group.limitHint':'A ceiling on the combined personal storage (home and Vault) of all members. Applies alongside personal quotas; 0 means unlimited.','error.group-quota-exceeded':'The group storage limit is full. Remove files or ask an administrator to raise it.','error.invalid-group-quota':'Enter a number of 0 or more.','admin.grantCount':n=>`${n} grant${n===1?'':'s'}`,
   'access.none':'None','access.read':'Read','access.write':'Write','access.manage':'Manage',
   'error.group-exists':'A group with that name already exists.','error.folder-exists':'A folder with that name already exists.',
   'error.invalid-group-name':'Use up to 64 characters starting with a letter or digit.','error.forbidden':'You do not have permission.',

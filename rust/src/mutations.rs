@@ -178,6 +178,7 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
         value=value.saturating_add(files::checked_enforcement_vault_usage(config,owner_id)?);
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
         if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
+        require_group_quota(config,&tx,owner_id,value,increase)?;
         Some(value)
     }else if team_limit>0{
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
@@ -190,6 +191,37 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     tx.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES(?,?,?,?,?,?)",params![rid,owner_id,scope,increase as i64,timestamp,timestamp+QUOTA_RESERVATION_TTL])?;
     tx.commit()?;
     Ok(Some(rid))
+}
+
+/// Every group the owner belongs to with a non-zero ceiling must still fit the
+/// members' combined personal storage (home + vault + pending personal reservations).
+fn require_group_quota(config:&Config,tx:&Connection,owner_id:&str,owner_used:u64,increase:u64)->Result<()>{
+    let groups={let mut s=tx.prepare("SELECT g.id,g.quota_bytes FROM groups g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND g.quota_bytes>0")?;s.query_map(params![owner_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    for(group,limit) in groups{
+        let used=group_member_usage(config,tx,&group,Some((owner_id,owner_used)))?;
+        if used.saturating_add(increase)>limit.max(0) as u64{bail!("group-quota-exceeded")}
+    }
+    Ok(())
+}
+/// Combined personal usage of a group's members, counted exactly as admission
+/// counts it, so the admin view and enforcement never disagree.
+pub fn group_usage(config:&Config,group_id:&str)->Result<u64>{
+    let conn=db::open_readonly(&config.db)?;
+    group_member_usage(config,&conn,group_id,None)
+}
+fn group_member_usage(config:&Config,conn:&Connection,group:&str,known:Option<(&str,u64)>)->Result<u64>{
+    let members={let mut s=conn.prepare("SELECT user_id FROM group_members WHERE group_id=?")?;s.query_map(params![group],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let mut used=0u64;
+    for member in &members{
+        used=used.saturating_add(match known{Some((id,value)) if id==member=>value,_=>{
+            let root=mutation_root(config,member,"home",conn)?;
+            let home=match fs::symlink_metadata(&root){Err(e) if e.kind()==std::io::ErrorKind::NotFound=>0,_=>files::checked_enforcement_usage(&root)?};
+            home.saturating_add(files::checked_enforcement_vault_usage(config,member)?)
+        }});
+        let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=? AND (scope='home' OR scope LIKE 'home:%')",params![member],|r|r.get(0))?;
+        used=used.saturating_add(reserved.max(0) as u64);
+    }
+    Ok(used)
 }
 
 pub fn release_quota(config:&Config,reservation:Option<&str>){

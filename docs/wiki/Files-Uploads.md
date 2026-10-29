@@ -31,3 +31,18 @@
 ## 할당량
 
 사용자별 할당량과 전체 한도(`NAS_TOTAL_QUOTA_BYTES`)가 있습니다. `/api/v2/storage`가 사용량을 보여 줍니다.
+
+모든 쓰기 경로(웹 업로드, 이어 올리기, WebDAV, 보안 폴더, 복사·복원)는 `mutations::check_quota`를 거칩니다. 한 번의 트랜잭션에서 다음 상한을 차례로 확인하고, 통과하면 예약을 남겨 동시에 들어온 쓰기가 같은 여유분을 두 번 쓰지 못하게 합니다.
+
+| 상한 | 설정 위치 | 초과 시 오류 |
+| --- | --- | --- |
+| 디스크 여유(`NAS_MIN_FREE_BYTES`, 기본 512MiB) | 환경 변수 | `storage-space-low` |
+| NAS 전체 | `NAS_TOTAL_QUOTA_BYTES` | `appliance-quota-exceeded` |
+| 개인(홈 + 보안 폴더) | 관리 → 사용자 | `quota-exceeded` |
+| 그룹(멤버 개인 저장소 합계) | 관리 → 그룹 → 용량 상한, `POST /api/v2/admin/groups/quota` | `group-quota-exceeded` |
+| 팀 폴더 | 관리 → 폴더 → 용량 상한 | `folder-quota-exceeded` |
+| Shared | 관리 → Shared 용량 | `shared-quota-exceeded` |
+
+그룹 상한은 개인 할당량과 함께 적용됩니다. 사용자가 여러 그룹에 속하면 상한이 있는 모든 그룹을 만족해야 합니다. 0은 무제한입니다. 오류는 모두 HTTP 507로 돌아옵니다.
+
+SMB는 `shared` 공유만 내보내고, Samba가 shNAS 쿼터를 모르므로 디스크 여유 검사만 적용됩니다.

@@ -23,7 +23,7 @@
     },
     {
       "name": "loadGroups",
-      "sha256": "9073f5ab5ca7c1f0a030d390f6c45212980a45b4d7145b08c37797f3d645a9fc"
+      "sha256": "d087d009ef0f833a52b7360cf724fbe1f1e1dc45a0f471f01c9ec9d50315d93a"
     },
     {
       "name": "loadBackups",
@@ -108,6 +108,14 @@
     {
       "name": "setAdminMfaGate",
       "sha256": "bc71d9d18d4ec23e02cf22c02dfe27d5156df2d2025d1470275125f7df7da4b3"
+    },
+    {
+      "name": "groupCapacity",
+      "sha256": "48c6c907965d465de665742ec8ba406201850f90dc94c0bde2e029fe2b0742d9"
+    },
+    {
+      "name": "openGroupQuota",
+      "sha256": "0cf504b63cbff7dad3d83c2bf646119e5b99fa05130daac801e22ddd06db28ee"
     }
   ]
 }
