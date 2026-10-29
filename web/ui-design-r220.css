@@ -672,3 +672,19 @@
 .ac-hero>.ac-detail-actions{flex-wrap:wrap;flex-shrink:0;}
 .ac-hero button[hidden]{display:none;}
 @media(max-width:767px){.ac-hero>.ac-detail-actions{width:100%;}.ac-hero>.ac-detail-actions button{flex:1;}.ac-dialog-actions{flex-wrap:wrap;}}
+
+/* Audit log: search and tamper-evident chain status. */
+#auditHeading~.audit-tools{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;justify-content:flex-end;}
+.audit-search{position:relative;display:flex;align-items:center;flex:0 1 280px;min-width:0;}
+.audit-search svg{position:absolute;left:12px;width:16px;height:16px;color:var(--muted);pointer-events:none;}
+.audit-search input{width:100%;min-height:40px;padding:0 12px 0 36px;border:1px solid var(--line);border-radius:var(--sh-control-radius,8px);background:var(--panel);color:var(--ink);font:inherit;transition:border-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),box-shadow var(--ui-motion-fast,.15s) var(--ui-ease,ease);}
+.audit-search input:focus-visible{outline:none;border-color:var(--ui-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-accent) 22%,transparent);}
+#verifyAudit{min-height:40px;white-space:nowrap;}
+.audit-chain{display:flex;align-items:center;gap:8px;margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--sh-control-radius,8px);color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere;transition:background-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),border-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),color var(--ui-motion-fast,.15s) var(--ui-ease,ease);}
+.audit-chain::before{content:"";flex:0 0 8px;height:8px;border-radius:50%;background:currentColor;opacity:.7;}
+.audit-chain[data-state=busy]::before{animation:audit-pulse 1s var(--ui-ease,ease) infinite alternate;}
+.audit-chain[data-state=ok]{color:var(--ui-accent);border-color:color-mix(in srgb,var(--ui-accent) 40%,var(--line));background:color-mix(in srgb,var(--ui-accent) 8%,transparent);}
+.audit-chain[data-state=bad]{color:#e5484d;border-color:color-mix(in srgb,#e5484d 45%,var(--line));background:color-mix(in srgb,#e5484d 9%,transparent);}
+@keyframes audit-pulse{to{opacity:.2}}
+@media(prefers-reduced-motion:reduce){.audit-chain[data-state=busy]::before{animation:none}}
+@media(max-width:767px){#auditHeading{flex-basis:100%}#auditHeading~.audit-tools{flex-basis:100%;}.audit-search{flex:1 1 auto;}.audit-search input,#verifyAudit{min-height:44px;}}

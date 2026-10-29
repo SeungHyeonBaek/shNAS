@@ -742,13 +742,14 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
     if let Err(error)=snapshots::reconcile(&config){eprintln!("snapshot catalog reconciliation failed: {error:#}")}
     if let Err(error)=snapshots::recover_backup_restore_drills(&config,auth::now()){eprintln!("backup restore drill recovery failed: {error:#}")}
     spawn_snapshot_scheduler(config.clone())?;
-    let mut maintenance_due=Instant::now();let mut drill_due=Instant::now();
+    let mut maintenance_due=Instant::now();let mut drill_due=Instant::now();let mut audit_due=Instant::now();
     loop{crate::operations::progress("maintenance")?;
         if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}
         if let Err(error)=resource_limits::reconcile(&config){eprintln!("resource limit reconciliation failed: {error:#}")}
         // Independent of the maintenance queue: a failed disk has to raise an
         // alert even when there is no backup or restore work to do.
         if let Err(error)=queue_pool_alerts(&config){eprintln!("storage pool alerting failed: {error:#}")}
+        if Instant::now()>=audit_due{audit_due=Instant::now()+Duration::from_secs(10);if let Err(error)=db::open(&config.db).and_then(|mut conn|crate::audit_chain::seal_pending(&config,&mut conn)){eprintln!("audit chain sealing failed: {error:#}")}}
         if Instant::now()>=maintenance_due{
             if let Some(_permit)=scheduler::try_work(&config,"maintenance.backup",Duration::from_secs(1)).await?{if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}}
             maintenance_due=Instant::now()+Duration::from_secs(poll());
