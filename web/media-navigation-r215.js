@@ -16,10 +16,11 @@ function adjacentIndex(rows,index,direction,kind,kindOf){
 }
 const PREFERENCE_KEY='shnas-media-navigation-v1';
 function decodePreferences(raw){
- const fallback={buttons:false,swipe:true};
+ // Buttons default on: on a PC the arrow keys seek, so without them a video has no visible way to the next one.
+ const fallback={buttons:true,swipe:true};
  if(typeof raw!=='string'||raw.length>512)return fallback;
  try{const data=JSON.parse(raw);if(!data||Array.isArray(data)||data.v!==1)return fallback;
-  return {buttons:typeof data.buttons==='boolean'?data.buttons:false,swipe:typeof data.swipe==='boolean'?data.swipe:true};
+  return {buttons:typeof data.buttons==='boolean'?data.buttons:true,swipe:typeof data.swipe==='boolean'?data.swipe:true};
  }catch{return fallback;}
 }
 const math={swipeDirection,adjacentIndex,decodePreferences};
