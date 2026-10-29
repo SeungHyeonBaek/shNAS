@@ -48,6 +48,7 @@ python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /
 ## 확장하기
 
 - **로컬 애드온**: Docker 이미지 하나로 동작하는 앱은 매니페스트 파일 하나로 앱 센터에 추가할 수 있습니다. 애드온은 등록한 NAS에만 설치됩니다. [docs/addons.md](docs/addons.md)
+- **공식 업데이트**: 공식 릴리스는 shnas.cloud 중앙 서버에서 서명되어 배포됩니다. 운영 방법은 [docs/release-server.md](docs/release-server.md)를 보세요.
 - **공식 앱 카탈로그**: 모든 사용자에게 제공할 앱은 `deploy/app-center/catalog.json`에 PR로 추가합니다.
 - **핵심 기능**: `rust/src`의 해당 모듈을 수정합니다. 시작 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.
 
