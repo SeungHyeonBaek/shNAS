@@ -1,0 +1,11 @@
+# cargo-audit policy. Every ignored advisory needs a reason that holds for shNAS.
+[advisories]
+ignore = [
+  # rsa: Marvin timing attack on private-key decryption/signing. shNAS only
+  # verifies OIDC ID tokens with the provider's public key (oidc.rs); no RSA
+  # private key ever exists in the process. No fixed rsa release exists.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint 0.5: timing variability. Reached only through p256/p384
+  # public-key ECDSA verification in jsonwebtoken; the inputs are public.
+  "RUSTSEC-2026-0387",
+]
