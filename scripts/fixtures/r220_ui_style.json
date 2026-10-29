@@ -1,6 +1,6 @@
 {
   "stylesheet": "ui-design-r220.css",
-  "sha256": "61201090a6ddafcc5c4b291b2666c5704d2754dcd47bca2e8354317a93e6004d",
+  "sha256": "6984f5ee4753d91eb3999af67aa41bd7208d998e714221a02214ac2a39e89b7e",
   "markup": [
     [
       "<form id=\"loginForm\" class=\"panel\">",
