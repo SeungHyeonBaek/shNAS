@@ -20,6 +20,7 @@ const errors={
  'not-managed-container':['동일 이름의 다른 컨테이너가 있어 변경하지 않았습니다.','A container owned by another service was not modified.'],
  'backup-too-large':['현재 앱 데이터 백업 한도(4 GiB 또는 10만 파일)를 넘었습니다.','App backup exceeds the 4 GiB / 100,000-file limit.'],
  'queue-full':['처리 대기 중인 작업이 많습니다. 잠시 후 다시 시도하세요.','The operation queue is full.'],
+ 'invalid-manifest':['명세의 필수 항목·버전·이미지 해시·실행 권한을 확인하세요.','Check required fields, version, image digest and permissions.'],'addon-conflict':['기본 앱과 같은 ID는 사용할 수 없습니다.','Choose an ID different from bundled apps.'],'version-not-newer':['기존보다 높은 1.2.3 형식의 버전이 필요합니다.','Use a higher version in 1.2.3 format.'],'addon-storage-changed':['업데이트에서 실행 사용자와 데이터 경로는 유지해야 합니다.','Keep the same runtime user and data paths.'],'addon-limit':['로컬 애드온은 최대 20개까지 등록할 수 있습니다.','Up to 20 local addons can be registered.'],
  'csrf-invalid':['인증 정보가 바뀌었습니다. 화면을 새로고침하세요.','Refresh your session.'],
 };
 const translate=(table,key)=>table[key]?tr(...table[key]):key;
@@ -57,6 +58,29 @@ function modal(title){
 }
 function labelled(label,value){const div=el('div','ac-fact'),key=el('dt','',label),val=el('dd','',value);div.append(key,val);return div;}
 function checkbox(text,checked){const label=el('label','ac-permission'),input=document.createElement('input');input.type='checkbox';input.checked=checked;label.append(input,el('span','',text));return {label,input};}
+function downloadManifest(value){const blob=new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=value.id+'-'+value.version+'.shnas.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function importAddon(){
+ if(!data?.can_manage||mutation)return;
+ const c=capture(),{d,body}=modal(tr('로컬 애드온 가져오기','Import a local addon'));
+ body.append(el('p','ac-note',tr('이 NAS에만 등록합니다. 새 버전도 같은 ID의 명세를 가져오세요. 등록 후 설치·업데이트를 별도로 확인합니다.','Register on this NAS only. Import the same ID with a newer version to update. Installation requires a separate review.')));
+ const tools=el('div','ac-detail-actions'),file=el('input');file.type='file';file.accept='.json,application/json';file.id='addonFile';const label=el('label','ac-help',tr('명세 파일 (.shnas.json)','Manifest file (.shnas.json)'));label.htmlFor=file.id;
+ const source=el('textarea','ac-manifest');source.id='addonSource';source.rows=8;source.maxLength=24576;source.spellcheck=false;const sourceLabel=el('label','ac-help',tr('또는 JSON 명세 붙여넣기','Or paste the JSON manifest'));sourceLabel.htmlFor=source.id;
+ const status=el('p','ac-error');status.id='addonError';status.setAttribute('role','alert');status.tabIndex=-1;source.setAttribute('aria-describedby',status.id);file.setAttribute('aria-describedby',status.id);
+ const preview=el('div','ac-addon-preview'),actions=el('footer','ac-dialog-actions'),next=button(tr('명세 검토','Review manifest'),null,'ac-primary');let plan=null,seq=0;
+ const invalidate=()=>{seq++;plan=null;preview.replaceChildren();status.textContent='';source.removeAttribute('aria-invalid');next.textContent=tr('명세 검토','Review manifest');};source.oninput=invalidate;
+ const error=e=>{status.textContent=describe(e);source.setAttribute('aria-invalid','true');status.focus();};
+ file.onchange=async()=>{invalidate();const own=seq,f=file.files[0];if(!f)return;if(f.size>24576){error(Error('invalid-manifest'));return;}try{const text=await f.text();if(dialog===d&&current(c)&&seq===own){source.value=text;source.focus();}}catch{error(Error('invalid-manifest'));}};
+ tools.append(button(tr('예제 명세 다운로드','Download example'),async()=>{try{const v=await api('addons/template',null,c);if(dialog===d)downloadManifest(v);}catch(e){if(dialog===d)error(e);}}));
+ body.append(tools,label,file,sourceLabel,source,status,preview);actions.append(button(tr('취소','Cancel'),closeDialog),next);body.append(actions);
+ next.onclick=async()=>{
+  if(mutation)return;const own=seq;next.disabled=true;
+  try{
+   if(!plan){let m;try{m=JSON.parse(source.value);}catch{throw Error('invalid-manifest');}const v=await api('addons/preview',{v:1,manifest:m},c);if(dialog!==d||seq!==own)return;plan=v;
+    const facts=el('dl','ac-facts');facts.append(labelled(tr('애드온','Addon'),v.manifest.name),labelled(tr('버전','Version'),(v.previous_version?v.previous_version+' → ':'')+v.manifest.version),labelled(tr('메모리 · CPU','Memory · CPU'),v.manifest.memory_mb+' MiB · '+v.manifest.cpu),labelled(tr('데이터 경로','Data paths'),Object.values(v.manifest.volumes).join(', ')||tr('없음','None')));preview.append(facts,el('code','ac-path',v.manifest.image),el('p','ac-help',tr('변경 항목: ','Changed fields: ')+v.changes.join(', ')),el('p','ac-note',v.manifest.release_notes),el('p','ac-warning',tr('사용자 제작 애드온입니다. 명세 검증은 앱의 안전성 보증이 아닙니다. 관리자·호스트 파일 접근은 차단하고 인터넷은 기본 차단합니다.','User-authored addon. Manifest validation does not certify its code. Root and host-file access are blocked; internet is off by default.')));next.textContent=tr('이 NAS에 등록','Register on this NAS');preview.scrollIntoView({block:'nearest'});
+   }else{mutation=true;await api('addons/register',{v:1,manifest:plan.manifest,expected_plan:plan.plan_id},c);if(dialog===d&&current(c)){closeDialog();await load(false);notice(tr('등록했습니다. 애드온 카드에서 설치 또는 업데이트를 진행하세요.','Registered. Use the addon card to install or update.'));}}
+  }catch(e){if(dialog===d&&current(c))error(e);}finally{mutation=false;if(dialog===d)next.disabled=false;}
+ };source.focus();
+}
 async function review(app,action){
  if(mutation||!data?.can_manage)return;const c=capture(),{d,body}=modal(app.name+' · '+translate(actionNames,action));
  body.append(el('p','ac-note',action==='remove'?tr('앱 실행 환경만 삭제합니다. 데이터·설정·라이브러리는 보존되며 재설치할 수 있습니다.','Only the app runtime is removed. Data and libraries are retained.'):app.setup||''));
@@ -68,7 +92,7 @@ async function review(app,action){
   body.append(el('p','ac-help',tr('개인 홈·보안 폴더·다른 앱 데이터·Docker 제어 권한은 제공하지 않습니다.','No home folders, Vault keys, other app data or Docker control access are granted.')));
  }
  const facts=el('dl','ac-facts');facts.append(labelled(tr('메모리 상한','Memory limit'),app.memory_mb+' MiB'),labelled('CPU',String(app.cpu)),labelled(tr('서버 구조','Architecture'),data.architecture));body.append(facts);
- if(action==='update')body.append(el('p','ac-help',tr('업데이트는 검증된 카탈로그의 고정 이미지로만 적용됩니다. upstream latest를 무조건 설치하지 않습니다.','Updates use the reviewed pinned catalogue, not an unchecked latest tag.')), el('p','ac-warning',tr('기존 앱을 중지하고 데이터를 백업한 뒤 적용합니다. 새 버전의 데이터 변경은 자동 되돌리기를 보장하지 않습니다.','The app stops and its data is backed up first. Automatic data rollback is not guaranteed.')));
+ if(action==='update')body.append(el('p','ac-help',tr('검토한 버전의 고정 이미지로 업데이트합니다. 새 애드온 버전은 명세를 가져온 뒤 선택할 수 있습니다.','Updates use the reviewed pinned catalogue, not an unchecked latest tag.')), el('p','ac-warning',tr('기존 앱을 중지하고 데이터를 백업한 뒤 적용합니다. 새 버전의 데이터 변경은 자동 되돌리기를 보장하지 않습니다.','The app stops and its data is backed up first. Automatic data rollback is not guaranteed.')));
  if(!data.access.configured&&action==='install')body.append(el('p','ac-warning',tr('현재 설치는 서버 내부 접속용입니다. 웹·모바일에서 외부 앱을 열려면 별도 앱 도메인 연결이 필요합니다.','This install is private-only. Remote app access needs a separate app domain.')));
  const status=el('p','ac-error');status.setAttribute('role','status');body.append(status);const footer=el('footer','ac-dialog-actions'),cancel=button(tr('취소','Cancel'),closeDialog),next=button(tr('설치 계획 확인','Review plan'),null,'ac-primary');footer.append(cancel,next);body.append(footer);
  let plan=null,phase=0,reviewSequence=0,requestId=crypto.randomUUID();
@@ -132,10 +156,11 @@ function builtinCard(app){const [id,kr,en,cat,desc,enDesc,target]=app;const card
  const open=button(tr('열기','Open'),()=>{setPage(target);if(id==='photos'&&!gallery&&capabilities.media)$('#galleryToggle')?.click();},'ac-secondary');open.disabled=!allowed;footer.append(open);card.append(footer);return card;}
 function card(app){
  const article=el('article','ac-card');article.dataset.appId=app.id;const top=el('div','ac-card-top');top.append(el('span','ac-icon ac-'+app.category,icons[app.category]||'▦'),el('span','ac-state ac-state-'+app.state,translate(states,app.state)));article.append(top,el('h3','',app.name),el('p','ac-summary',app.summary||''));
- const facts=el('p','ac-card-meta',app.memory_mb+' MiB · '+(app.version||app.upstream_version||'').slice(0,32)+' · '+(app.validation==='runtime-tested'?tr('실행 검증','Runtime tested'):tr('호환성 확인 중','Compatibility review')));article.append(facts);
+ const facts=el('p','ac-card-meta',app.memory_mb+' MiB · '+(app.version||app.upstream_version||'').slice(0,32)+' · '+(app.validation==='runtime-tested'?tr('실행 검증','Runtime tested'):app.source==='local-addon'?tr('로컬 애드온','Local addon'):tr('호환성 확인 중','Compatibility review')));article.append(facts);
  if(app.error)article.append(el('p','ac-error',describe({code:app.error})));
  const controls=el('footer','ac-card-actions'),busy=['installing','starting','stopping','updating','removing','backing-up'].includes(app.state);
  if(data.can_manage&&app.installed&&app.state==='running')controls.append(button(data.access.configured?tr('열기 ↗','Open ↗'):tr('접속 안내','Access'),()=>launch(app),'ac-primary'));
+ if(data.can_manage&&app.update_available)controls.append(button(tr('새 버전 업데이트','Update available'),()=>review(app,'update'),'ac-secondary'));
  if(data.can_manage){
   const action=!app.installed?'install':app.state==='running'?'stop':'start';const b=button(translate(actionNames,action),()=>review(app,action),!app.installed?'ac-primary':'ac-secondary');b.disabled=busy||(!app.installed&&!app.available);controls.append(b);
  }
@@ -144,12 +169,13 @@ function card(app){
 function details(app){
  const {body}=modal(app.name);body.append(el('p','ac-note',app.summary||''),el('p','ac-help',app.setup||''));const facts=el('dl','ac-facts');facts.append(labelled(tr('실행 상태','State'),translate(states,app.state)),labelled(tr('응답 상태','Health'),app.health||'—'),labelled(tr('메모리 상한','Memory limit'),app.memory_mb+' MiB'),labelled(tr('파일시스템','Root filesystem'),app.readonly?tr('읽기 전용','Read-only'):tr('앱 실행 공간만 쓰기 가능','Writable app layer')));body.append(facts);
  if(app.image_digest)body.append(el('code','ac-path',app.publisher_image+'@'+app.image_digest));
+ if(app.source==='local-addon'&&data.can_manage){body.append(el('p','ac-note',app.release_notes||''),button(tr('명세 내보내기','Export manifest'),async()=>{try{downloadManifest(await api('addons/'+app.id,null,capture()));}catch(e){notice(describe(e),true);}}));}
  if(app.backup)body.append(el('p','ac-help',tr('최근 앱 데이터 백업: ','Latest app data backup: ')+app.backup));
  if(data.can_manage&&app.installed){const tools=el('div','ac-detail-actions');for(const a of ['restart','backup','update','remove'])tools.append(button(translate(actionNames,a),()=>review(app,a),a==='remove'?'ac-danger':'ac-secondary'));body.append(tools);if(app.has_initial_password)body.append(button(tr('초기 로그인 정보','Initial login'),()=>credentials(app)));}
  body.append(button(tr('접속·사용 안내','Access & setup'),()=>access(app),'ac-doc-link'));
 }
 function render(){
- if(!data)return;$('#appCenterCount').textContent=tr(data.apps.length+'개 설치 패키지 · '+data.apps.filter(a=>a.installed).length+'개 설치됨',data.apps.length+' packages · '+data.apps.filter(a=>a.installed).length+' installed');
+ if(!data)return;$('#appCenterImport').hidden=!data.can_manage;$('#appCenterCount').textContent=tr(data.apps.length+'개 설치 패키지 · '+data.apps.filter(a=>a.installed).length+'개 설치됨',data.apps.length+' packages · '+data.apps.filter(a=>a.installed).length+' installed');
  const banner=$('#appCenterAccess');banner.replaceChildren(el('strong','',data.access.configured?tr('별도 앱 주소 연결됨','App gateway configured'):tr('현재 비공개 설치 모드','Private installation mode')),el('p','',data.access.configured?tr('앱은 NAS 화면과 다른 주소에서 열립니다.','Apps open on a separate origin.'):tr('설치·실행·중지·백업은 사용할 수 있습니다. 외부 앱 화면은 별도 DNS·터널 연결 후 열 수 있습니다.','Installation, start, stop and backup are available. Remote app pages require separate DNS/tunnel setup.')));
  if(!data.can_manage)banner.append(el('p','',tr('앱 설치와 관리에는 관리자 권한이 필요합니다.','Administrator access is required to manage apps.')));
  const grid=$('#appCenterGrid');grid.replaceChildren();const match=(name,desc,cat)=> (category==='all'||category===cat)&&(name+' '+desc).toLocaleLowerCase().includes(query.toLocaleLowerCase());
@@ -157,9 +183,10 @@ function render(){
  else for(const app of data.apps){if(filter==='installed'&&!app.installed||filter==='updates'&&!app.update_available)continue;if(match(app.name,app.summary||'',app.category))grid.append(card(app));}
  if(!grid.childElementCount)grid.append(el('p','ac-empty',tr('조건에 맞는 앱이 없습니다.','No matching apps.')));
  const jobs=$('#appCenterJobs');jobs.replaceChildren();if(data.jobs.length){jobs.append(el('h2','',tr('최근 작업','Recent activity')));const labels={waiting:['대기','Queued'],download:['이미지 다운로드','Downloading image'],create:['실행 공간 생성','Creating runtime'],starting:['앱 시작','Starting'],['health-check']:['응답 확인','Checking readiness'],backup:['데이터 백업','Backing up'],stopping:['중지','Stopping'],removing:['앱 삭제','Removing'],complete:['완료','Complete'],failed:['실패','Failed']};for(const job of data.jobs.slice(0,8)){const row=el('article','ac-job');row.append(el('b','',(data.apps.find(a=>a.id===job.app_id)?.name||job.app_id)+' · '+translate(actionNames,job.action)),el('span','',translate(labels,job.stage)),el('small','',job.error?describe({code:job.error}):new Date(job.updated*1000).toLocaleTimeString()));jobs.append(row);}}
- $('#appCenterHeading').textContent=tr('필요한 기능을, 내 NAS에.','Your NAS. Your apps.');$('#appCenterSubtitle').textContent=tr('검토한 패키지를 선택하고, 권한과 자원을 확인한 뒤 설치하세요.','Choose a curated package, review permissions and resources, then install.');
+ $('#appCenterHeading').textContent=tr('필요한 기능을, 내 NAS에.','Your NAS. Your apps.');$('#appCenterSubtitle').textContent=tr('기본 패키지와 나만의 애드온. 권한을 확인하고 이 NAS에 설치하세요.','Bundled packages and your own addons. Review permissions and install on this NAS.');
 }
 function setup(){
+ const actions=el('div','ac-detail-actions'),refresh=$('#appCenterRefresh'),add=button(tr('애드온 가져오기','Import addon'),importAddon,'ac-primary');add.id='appCenterImport';add.hidden=true;refresh.before(actions);actions.append(add,refresh);
  const tabs=$('#appCenterTabs');for(const [id,kr,en] of [['all','둘러보기','Discover'],['installed','설치됨','Installed'],['updates','업데이트','Updates'],['builtin','기본 기능','Built-in']]){const b=button(tr(kr,en),()=>{filter=id;tabs.querySelectorAll('button').forEach(e=>e.setAttribute('aria-pressed',String(e===b)));render();},'ac-tab');b.dataset.filter=id;b.setAttribute('aria-pressed',String(id===filter));tabs.append(b);}
  const categories=$('#appCenterCategories');for(const id of Object.keys(names).filter(x=>x!=='builtin')){const b=button(translate(names,id),()=>{category=id;categories.querySelectorAll('button').forEach(e=>e.setAttribute('aria-pressed',String(e===b)));render();},'ac-chip');b.dataset.category=id;b.setAttribute('aria-pressed',String(id===category));categories.append(b);}
  $('#appCenterSearch').oninput=e=>{query=e.target.value.slice(0,100);render();};$('#appCenterRefresh').onclick=()=>load();
