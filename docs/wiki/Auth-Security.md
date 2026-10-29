@@ -37,3 +37,15 @@ LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` �
 | 회귀 검사 | `hardening_tests.rs`, `scripts/security_regression.py`, `scripts/security_scan.sh` |
 
 감사 결과는 [PHASE8_SECURITY_AUDIT.md](../PHASE8_SECURITY_AUDIT.md)에 있습니다.
+
+## 재인증(step-up)
+
+`security_stepup.rs`는 TOTP 초기화, 저장소 이동처럼 위험한 작업에 짧게 유효한 1회용 증명을 요구합니다. 로그인한 세션만으로는 부족하고, 사용자는 TOTP나 패스키(`/api/v2/passkeys/reauth/{start,finish}`)로 다시 인증해야 합니다. 증명은 작업 목적과 대상에 묶이며, 보호 대상을 바꾸는 트랜잭션 안에서 소비됩니다. 웹에서는 `requestStepUp(purpose,target)`이 이 흐름을 처리하고 요청 본문에 `step_up_token`을 붙입니다.
+
+## 게스트·공개 링크 파일 경계
+
+`public_files.rs`는 게스트와 공개 링크가 받는 파일 바이트의 단일 관문입니다. 바이러스 검사를 통과한 파일 설명자만 내보내며, 검사가 안 됐거나 진행 중이면 `antivirus-scan-unavailable`, `antivirus-scan-pending` 오류를 돌려줍니다. 경로를 검사한 뒤 다시 여는 방식을 쓰지 않으므로 검사와 전송 사이에 파일이 바뀌어도 검사 결과가 유지됩니다. ZIP 묶음 다운로드도 게스트는 이 경계를 거칩니다.
+
+## 렌더러 샌드박스
+
+`renderer_sandbox.rs`는 문서·미디어 변환기를 Landlock과 seccomp로 가둡니다. 변환기는 자기 입력 폴더와 설치된 런타임만 읽고 작업 폴더에만 씁니다. 커널이 이를 지원하지 않으면 변환을 거부합니다.

@@ -22,3 +22,13 @@ btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`Priv
 ## 디스크 상태
 
 `shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 `scripts/install-storage-health.sh`로 합니다.
+
+## 네이티브 스냅샷과 이름공간 이동
+
+`storage_native.rs`는 btrfs·zfs 스냅샷 같은 네이티브 저장소 작업을 관리자 API(`/api/v2/admin/storage/native/*`)로 받아 준비(prepare)와 작업(job) 두 단계로 실행합니다. 실제 실행은 root 권한의 호스트 작업자가 맡고, 실행 직전에 마운트된 데이터셋을 다시 확인합니다. 같은 풀 안의 스냅샷은 독립 백업이 아니므로 별도 백업이 필요합니다.
+
+`namespace_move*.rs`는 사용자·공유 폴더의 물리 위치를 다른 디스크로 옮깁니다(`/api/v2/admin/storage/moves/*`). 이름공간 ID는 그대로 두고 검증이 끝난 새 루트로 전환하며, 커널 수준에서 원본 쓰기를 막은 뒤에만 전환합니다. 원본은 전환 후에도 남겨 두고 삭제 API는 없습니다. 두 작업 모두 재인증이 필요합니다. 웹 화면은 `storage-native.js`, `storage-moves.js`입니다.
+
+## 미리보기 캐시
+
+`derivative_cache.rs`는 공개 미리보기 결과물을 용량 한도 안에서 보관합니다. 읽는 쪽이 파일 설명자를 잠그므로 정리 작업이 전송 중인 파일을 먼저 지우지 않습니다. 미리보기 요청은 `scheduler::work`의 `interactive.preview` 예산을 쓰고, 요청이 취소돼도 변환이 끝날 때까지 자리를 반납하지 않습니다.

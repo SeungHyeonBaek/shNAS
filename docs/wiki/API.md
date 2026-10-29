@@ -4,7 +4,7 @@
 
 ## 인증
 
-`/api/v2/login`, `/api/v2/logout`, `/api/v2/me`, `/api/v2/signup`, `/api/v2/guest`, `/api/v2/passkeys/{register,auth}/{start,finish}`, `/api/v2/oidc/{config,start,callback,status,link/start}`, `/api/v2/ldap/{config,login,link,status}`
+`/api/v2/login`, `/api/v2/logout`, `/api/v2/me`, `/api/v2/signup`, `/api/v2/guest`, `/api/v2/passkeys/{register,auth,reauth}/{start,finish}`, `/api/v2/oidc/{config,start,callback,status,link/start}`, `/api/v2/ldap/{config,login,link,status}`
 
 ## 파일
 
@@ -28,7 +28,7 @@
 
 ## 미디어·검색·협업
 
-`/api/v2/media/{gallery,index,derivatives,assets/{id}}`, `/api/v2/comments[/{id}]`, `/api/v2/mentions[/read]`
+`/api/v2/media/{gallery,index,derivatives,assets/{id}}`, `/api/v2/search`, `/api/v2/search/{status,policy}`, `/api/v2/comments[/{id}]`, `/api/v2/mentions[/read]`
 
 ## 캘린더·주소록
 
@@ -36,11 +36,11 @@
 
 ## 동기화
 
-`/api/v2/sync/{changes,delete,rename,download/{file_id},upload/complete}`, `/api/v2/sync/tokens[/{id}]`, `/api/v2/sync/token/self`, `/api/v2/sync/enroll/{start,poll,status,approve,deny,ack}`
+`/api/v2/sync/{changes,delete,rename,download/{file_id},upload/complete}`, `/api/v2/sync/tokens[/{id}]`, `/api/v2/sync/capabilities`, `/api/v2/sync/token/self`, `/api/v2/sync/enroll/{start,poll,status,approve,deny,ack}`
 
 ## 복구와 저장소
 
-`/api/v2/snapshots[/{id}]`, `snapshots/{restore,restore-path,verify,schedule}`, `/api/v2/storage`
+`/api/v2/snapshots[/{id}]`, `snapshots/{restore,restore-path,verify,schedule}`, `/api/v2/storage`, `/api/v2/admin/storage/native[/prepare,/jobs[/{id}],/snapshots]`, `/api/v2/admin/storage/moves[/prepare,/jobs[/{id}]]`
 
 ## 관리자
 
