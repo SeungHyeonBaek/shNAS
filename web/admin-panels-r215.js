@@ -609,6 +609,7 @@ async function loadApps(){
 
 async function loadAntivirus(){
  if(!ensureAppsSection())return;
+ loadRansomware();
  const status=$('#avStatus'),form=$('#avRescanForm');
  try{
   const data=await json('/api/v2/admin/antivirus');
@@ -634,5 +635,56 @@ async function loadAntivirus(){
  }catch(failure){status.textContent=failure.message}
 }
 
-window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus});
+function ensureRansomwareSection(){
+ if($('#rgSection'))return true;
+ const anchor=$('#avSection');if(!anchor)return false;
+ const ko=locale==='ko';
+ anchor.insertAdjacentHTML('afterend','<section id="rgSection" class="admin-section" aria-labelledby="rgHeading">'+
+  '<div class="admin-top"><div><h3 id="rgHeading">'+esc(ko?'랜섬웨어 감지':'Ransomware guard')+'</h3>'+
+  '<p class="muted">'+esc(ko?'짧은 시간에 파일을 대량으로 암호화·이름 변경하는 활동을 감지하면 보호 스냅샷을 만들고 관리자에게 알립니다.':'Watches for bursts of encrypted or renamed files, takes a protective snapshot and alerts admins.')+'</p></div></div>'+
+  '<p id="rgState" class="audit-chain" data-state="idle" role="status"></p>'+
+  '<form id="rgForm" class="filter-bar">'+
+  '<label><input type="checkbox" name="enabled"> <span>'+esc(ko?'감지 사용':'Enabled')+'</span></label>'+
+  '<label><input type="checkbox" name="lock_actor"> <span>'+esc(ko?'감지 시 계정 잠금':'Disable the account on detection')+'</span></label>'+
+  '<label><span>'+esc(ko?'감지 기준 (분당 변경 수)':'Threshold (changes per minute)')+'</span><input name="min_changes" type="number" min="10" max="10000" step="1" inputmode="numeric" required></label>'+
+  '<button>'+esc(ko?'저장':'Save')+'</button></form>'+
+  '<div id="rgList" class="lifecycle-list"></div>'+
+  '<p id="rgEmpty" class="muted hidden">'+esc(ko?'감지된 의심 활동이 없습니다.':'No suspicious activity detected.')+'</p></section>');
+ $('#rgForm').onsubmit=async event=>{
+  event.preventDefault();const form=event.currentTarget,submit=form.querySelector('button');submit.disabled=true;
+  try{await post('/api/v2/admin/ransomware/settings',{v:1,enabled:form.enabled.checked,lock_actor:form.lock_actor.checked,min_changes:Number(form.min_changes.value)||60});toast(ko?'저장했습니다.':'Saved.');loadRansomware()}
+  catch(failure){toast(failure.message,true)}finally{submit.disabled=false}
+ };
+ $('#rgList').onclick=async event=>{
+  const button=event.target.closest('[data-rg-dismiss]');if(!button)return;button.disabled=true;
+  try{await post('/api/v2/admin/ransomware/dismiss',{v:1,id:button.dataset.rgDismiss});loadRansomware()}
+  catch(failure){toast(failure.message,true);button.disabled=false}
+ };
+ return true;
+}
+
+async function loadRansomware(){
+ if(!ensureRansomwareSection())return;
+ const ko=locale==='ko',box=$('#rgState'),form=$('#rgForm');
+ try{
+  const data=await json('/api/v2/admin/ransomware');
+  if(data?.v!==1||!Array.isArray(data.incidents))throw Error(t('error.badResponse',ko?'랜섬웨어 감지':'Ransomware guard'));
+  form.enabled.checked=!!data.enabled;form.lock_actor.checked=!!data.lock_actor;form.min_changes.value=Number(data.min_changes)||60;
+  const open=data.incidents.filter(row=>row.state==='open').length;
+  box.dataset.state=!data.enabled?'idle':open?'bad':'ok';
+  box.textContent=!data.enabled?(ko?'감지가 꺼져 있습니다.':'The guard is off.'):open?(ko?'확인이 필요한 의심 활동 '+open+'건':open+' open incident'+(open>1?'s':'')):(ko?'보호 중 · 의심 활동 없음':'Protected · nothing suspicious');
+  rowList('#rgList',data.incidents,row=>{
+   const who=row.actor||row.actor_id||(ko?'알 수 없음':'unknown'),d=row.detail||{};
+   const facts=[(ko?'변경 ':'changes ')+Number(row.events||0),(ko?'이름 변경 ':'renames ')+Number(row.renames||0),(ko?'의심 확장자 ':'suspicious ext ')+Number(row.suspicious_ext||0),(ko?'암호화 추정 ':'high entropy ')+Number(row.high_entropy||0)];
+   const notes=[row.snapshot_id?(ko?'보호 스냅샷 생성됨':'Protective snapshot taken'):(ko?'스냅샷 실패':'Snapshot failed'),d.actor_locked?(ko?'계정 잠금됨':'Account disabled'):''].filter(Boolean);
+   return '<article class="lifecycle-row"><div><b>'+esc(row.namespace||'')+' · '+esc(who)+'</b>'+
+    '<small>'+esc(facts.join(' · '))+'</small>'+
+    '<small class="muted">'+esc(dateTime(row.detected))+' · '+esc(notes.join(' · '))+'</small></div>'+
+    (row.state==='open'?'<button type="button" data-rg-dismiss="'+esc(row.id)+'">'+esc(ko?'확인 완료':'Dismiss')+'</button>':'<small class="muted">'+esc(ko?'확인됨':'Dismissed')+'</small>')+'</article>';
+  });
+  $('#rgEmpty').classList.toggle('hidden',!!data.incidents.length);
+ }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
+}
+
+window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware});
 })();

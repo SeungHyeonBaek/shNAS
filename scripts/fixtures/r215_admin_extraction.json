@@ -75,7 +75,7 @@
     },
     {
       "name": "loadAntivirus",
-      "sha256": "9e250d0d8ddf4d24ff1b2c9a5a8184a24412bce45b59d343b705f5d3a2ce6f58"
+      "sha256": "6945f72cf1b2fae59cdcd1b47c511c2202b723745ad0127c87c97251f3d1a5ab"
     },
     {
       "name": "bindAudit",
@@ -84,6 +84,14 @@
     {
       "name": "verifyAudit",
       "sha256": "c6c67205705091e89dbc6d80701512cb90cfe7a566be0023ee9423ae5383d91c"
+    },
+    {
+      "name": "ensureRansomwareSection",
+      "sha256": "0fa1238e15d9658db2e2ed9301022ea3d62d61091083ebd8ed58625e965d7649"
+    },
+    {
+      "name": "loadRansomware",
+      "sha256": "21252172a8a6b067e2e75672fa26d2a20ea64fb26b731c06c4c15a1d6dc622c2"
     }
   ]
 }

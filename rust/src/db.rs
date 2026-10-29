@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION:i64=84;
+pub const SCHEMA_VERSION:i64=85;
 const FEATURE_NAMES: [&str; 9] = [
     "backup",
     "restore",
@@ -1279,6 +1279,11 @@ fn migrate_82_to_83(conn:&mut Connection)->Result<()> {
     tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(83,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
 }
 
+fn migrate_84_to_85(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;tx.execute_batch(include_str!("schema85_ransomware.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(85,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+
 fn migrate_83_to_84(conn:&mut Connection)->Result<()> {
     let tx=conn.transaction()?;tx.execute_batch(include_str!("schema84_audit_chain.sql"))?;
     tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(84,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
@@ -1343,6 +1348,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             81 => migrate_81_to_82(conn)?,
             82 => migrate_82_to_83(conn)?,
             83 => migrate_83_to_84(conn)?,
+            84 => migrate_84_to_85(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

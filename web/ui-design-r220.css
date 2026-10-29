@@ -688,3 +688,9 @@
 @keyframes audit-pulse{to{opacity:.2}}
 @media(prefers-reduced-motion:reduce){.audit-chain[data-state=busy]::before{animation:none}}
 @media(max-width:767px){#auditHeading{flex-basis:100%}#auditHeading~.audit-tools{flex-basis:100%;}.audit-search{flex:1 1 auto;}.audit-search input,#verifyAudit{min-height:44px;}}
+
+/* Ransomware guard: incidents keep full namespace text; dismiss drops below on phones. */
+#rgList .lifecycle-row{grid-template-columns:minmax(0,1fr) auto;}
+#rgList .lifecycle-row b,#rgList .lifecycle-row small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;}
+#rgForm input[type=number]{max-width:160px;}
+@media(max-width:767px){#rgList .lifecycle-row{grid-template-columns:1fr;}#rgList .lifecycle-row button{width:100%;min-height:44px;}#rgForm input[type=number]{max-width:none;}}
