@@ -1,0 +1,410 @@
+{
+  "v": 1,
+  "kind": "shnas-local-namespace-http-and-sqlite-temp-regression",
+  "platform": "local Linux x86_64; disposable fixtures, no Oracle or production storage operations",
+  "source_hashes": {
+    "scripts/r210_catalog_benchmark.py": "cf99cd33427b766eca72f75bc190e9a422ece9ce2ab3115e2626be7aa39003e3",
+    "scripts/r210_catalog_sampler_test.py": "dc8291b1f5c4665fe86198351edc644361830bc0d2cbb5e63a9f87c5244a4999",
+    "docs/CATALOG_BENCHMARK.md": "58d52f861c4b1130c05e60bc9bde50da80a541e854513a8ef304a22bd5a367a4",
+    "rust/src/namespace_move_http.rs": "129cb5d5c27f1467607cad40336cf696f838d1958aa5d4dcf117cd6350df2951",
+    "rust/src/db.rs": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+    "rust/src/catalog.rs": "0f8bec4a59296ff77a18558521c6b0a17b4f454cadcf1b4e7049b6ce3218bf16",
+    "rust/src/db_temp_lifetime_tests.rs": "2ff6c7d0f7351558dd29f21af6a34d37926e8030ba9bbba3b35c54779afc8699"
+  },
+  "no_run": {
+    "passed": true,
+    "elapsed_seconds": 67,
+    "test_count": 895,
+    "log": "shnas-move-temp-final-compile.log"
+  },
+  "general_build": {
+    "passed": true,
+    "elapsed_seconds": 43.1,
+    "profile": "dev: unoptimized + debuginfo",
+    "log": "shnas-move-temp-final-build.log",
+    "sha256": "004e16f2d9ec87608fbb15dfd190d9393dafec478d1ba470483e33264987fe9c"
+  },
+  "test_binary": {
+    "sha256": "d92756d949aa379c4c5ca7b333447fea1ffa98b4c0a255f0fca108c5fc303557",
+    "test_count": 895
+  },
+  "tests": [
+    {
+      "filter": "db::temp_lifetime_tests",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 0.01,
+      "output": "\nrunning 1 test\ntest db::temp_lifetime_tests::retired_temp_connections_close_after_success_error_and_unwind ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 894 filtered out; finished in 0.01s\n\n"
+    },
+    {
+      "filter": "namespace_move",
+      "passed": 27,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 6.65,
+      "output": "\nrunning 27 tests\ntest namespace_move::api::engine::barrier::tests::writable_filesystem_cannot_be_mistaken_for_a_kernel_write_barrier ... ok\ntest namespace_move::api::engine::tests::expired_worker_is_fenced_without_thawing_or_discarding_recovery_state ... ok\ntest namespace_move::api::engine::tests::freeze_intent_or_a_forged_or_cross_kernel_guard_never_becomes_write_denial_evidence ... ok\ntest namespace_move::api::engine::tests::partial_or_tampered_durable_manifest_cannot_authorize_publication ... ok\ntest namespace_move::api::engine::tests::revoked_authority_or_stolen_job_lease_stops_before_native_policy_or_io ... ok\ntest namespace_move::api::integration_tests::a_frozen_namespace_allows_backup_reads_but_denies_restore_and_quota_writes ... ok\ntest namespace_move::api::integration_tests::a_walk_of_the_retained_source_cannot_publish_after_the_root_switch ... ok\ntest namespace_move::api::integration_tests::an_incremental_retry_never_treats_a_retained_root_as_a_new_observation ... ok\ntest namespace_move::api::integration_tests::mapped_home_drives_backup_restore_mutation_and_quota_display ... ok\ntest namespace_move::api::integration_tests::retention_respects_the_barrier_and_only_removes_versions_from_the_current_root ... ok\ntest namespace_move::api::integration_tests::user_and_team_purge_cannot_remove_a_retained_namespace_even_when_forced ... ok\ntest namespace_move::api::tests::acl_only_recovery_helper_never_bypasses_a_revoked_team_grant ... ok\ntest namespace_move::api::tests::barrier_blocks_normal_writers_and_stale_durable_admission_but_allows_authorized_recovery ... ok\ntest namespace_move::api::tests::cross_filesystem_or_weaker_mount_restrictions_are_rejected_before_native_quota_probes ... ok\ntest namespace_move::api::tests::current_administrator_epoch_and_session_revocation_apply_to_queued_work ... ok\ntest namespace_move::api::tests::generation_change_invalidates_a_prepared_copy_and_retention_blocks_namespace_purge ... ok\ntest namespace_move::api::tests::immutable_review_single_use_and_namespace_capacity_are_enforced ... ok\ntest namespace_move::api::tests::pending_sync_and_legacy_mutation_journals_block_migration_admission ... ok\ntest namespace_move::api::tests::raw_paths_unknown_options_and_stale_observations_cannot_be_approved ... ok\ntest namespace_move::api::tests::recovery_review_uses_durable_phase_and_requires_new_action_bound_approval ... ok\ntest namespace_move::api::tests::signed_locations_fail_closed_on_tamper_activation_and_replaced_directory ... ok\ntest namespace_move::tree::tests::copies_unicode_raw_names_sparse_data_modes_xattrs_hardlinks_and_symlinks ... ok\ntest namespace_move::tree::tests::interruption_and_same_length_corruption_cannot_pass_final_verification ... ok\ntest namespace_move::tree::tests::rejects_external_hardlinks_special_files_and_parent_symlink_retarget ... ok\ntest namespace_move::tree::tests::source_changed_after_dry_run_is_retained_and_not_accepted_as_verified ... ok\ntest server::namespace_move_http::tests::every_move_route_requires_current_admin_and_posts_require_csrf ... ok\ntest server::namespace_move_http::tests::reviewed_http_action_is_single_use_and_lost_ack_lookup_rechecks_access ... ok\n\ntest result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 868 filtered out; finished in 6.65s\n\n"
+    },
+    {
+      "filter": "catalog::",
+      "passed": 36,
+      "failed": 0,
+      "ignored": 0,
+      "elapsed_seconds": 17.04,
+      "output": "\nrunning 36 tests\ntest catalog::incremental_tests::empty_file_and_known_mutation_exclude_the_previous_body_immediately ... ok\ntest catalog::incremental_tests::exact_tokens_partial_names_and_korean_normalization_are_merged ... ok\ntest catalog::incremental_tests::observation_precedes_writer_lock_and_retries_a_newer_managed_commit ... ok\ntest catalog::incremental_tests::operation_replay_is_idempotent_and_records_a_content_version ... ok\ntest catalog::incremental_tests::rename_and_reordered_duplicate_notifications_retire_old_descendants ... ok\ntest catalog::incremental_tests::shadow_recovery_never_restores_text_from_before_a_newer_commit ... ok\ntest catalog::incremental_tests::unrelated_directory_mutation_preserves_signed_cursor_and_skips_full_recovery ... ok\ntest catalog::performance_regression_tests::concurrent_cold_listing_has_no_missing_file_errors ... ok\ntest catalog::performance_regression_tests::deep_directory_cursor_stays_compact_and_continues_correctly ... ok\ntest catalog::performance_regression_tests::metadata_change_invalidates_size_cursor_and_counts_remain_exact ... ok\ntest catalog::performance_regression_tests::old_offset_cursor_continues_and_upgrades_without_duplicate_rows ... ok\ntest catalog::performance_regression_tests::planner_uses_path_index_and_seek_index_without_temp_sort ... ok\ntest catalog::performance_regression_tests::refresh_keeps_newer_generation_committed_by_another_writer ... ok\ntest catalog::performance_regression_tests::seek_cursor_is_bound_to_namespace_directory_sort_and_signature ... ok\ntest catalog::performance_regression_tests::seek_pages_match_complete_order_for_every_sort_and_direction ... ok\ntest catalog::rename_tests::a_new_hardlink_does_not_borrow_an_existing_live_path_identity ... ok\ntest catalog::rename_tests::ambiguous_new_hardlinks_do_not_choose_a_tombstoned_identity ... ok\ntest catalog::rename_tests::home_legacy_identity_is_reused_by_directory_and_full_observation ... ok\ntest catalog::rename_tests::legacy_identity_does_not_cross_user_or_shared_namespace ... ok\ntest catalog::rename_tests::unique_rename_destination_preserves_the_tombstoned_file_identity ... ok\ntest catalog::root_tests::exact_path_observation_cannot_adopt_a_new_sequence_for_the_retained_old_root ... ok\ntest catalog::root_tests::missing_directory_observation_cannot_tombstone_a_new_root_after_cutover ... ok\ntest catalog::search_quality_tests::common_term_prefix_does_not_truncate_intersection ... ok\ntest catalog::search_quality_tests::literal_search_metacharacters_and_zero_limit ... ok\ntest catalog::stage_tests::failed_and_unwound_scans_leave_the_same_connection_ready_for_a_clean_retry ... ok\ntest catalog::stage_tests::one_real_connection_reconciles_multiple_namespaces_without_reusing_shadow_rows ... ok\ntest catalog::tests::paged_listing_is_catalog_backed_and_generation_guarded ... ok\ntest catalog::tests::search_and_duplicate_candidates_use_persistent_catalog ... ok\ntest catalog::tests::stale_request_serves_catalog_and_defers_tree_scan_to_durable_job ... ok\ntest sync_catalog::tests::bounded_history_preserves_bootstrap_state_and_rejects_stale_incremental_cursor ... ok\ntest sync_catalog::tests::hardlink_rename_is_stable_only_when_inode_mapping_is_unambiguous ... ok\ntest sync_catalog::tests::literal_prefix_does_not_treat_percent_or_underscore_as_sql_wildcards ... ok\ntest sync_catalog::tests::optimistic_rename_and_delete_reject_stale_revision_and_keep_stable_id ... ok\ntest sync_catalog::tests::reconcile_emits_create_update_rename_delete_with_stable_id ... ok\ntest sync_catalog::tests::same_size_content_change_with_restored_mtime_advances_revision_and_etag ... ok\ntest sync_catalog::tests::top_level_internal_state_is_excluded_but_user_dotfiles_and_nested_names_are_visible ... ok\n\ntest result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 859 filtered out; finished in 17.04s\n\n"
+    }
+  ],
+  "targeted_total": {
+    "passed": 64,
+    "failed": 0,
+    "ignored": 0
+  },
+  "python_sampler": {
+    "passed": 3,
+    "failed": 0,
+    "script": "scripts/r210_catalog_sampler_test.py",
+    "actual_sqlite_file_temp": true,
+    "output": "Ran 3 tests in 0.005s; OK"
+  },
+  "python_syntax": {
+    "passed": true,
+    "files": [
+      "scripts/r210_catalog_benchmark.py",
+      "scripts/r210_catalog_sampler_test.py"
+    ]
+  },
+  "architecture_lint": {
+    "v": 1,
+    "kind": "shnas-architecture-lint",
+    "passed": true,
+    "checks": [
+      {
+        "name": "shared-internal-http-client-only",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "name": "no-request-time-full-tree-scan",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "name": "parallel-upload-db-journal",
+        "passed": true,
+        "detail": {
+          "marker_write": false,
+          "upload_parts": true
+        }
+      },
+      {
+        "name": "schema54-core",
+        "passed": true,
+        "detail": 83
+      },
+      {
+        "name": "capability-dto-matches-server",
+        "passed": true,
+        "detail": {
+          "server": [
+            "calendar",
+            "comments",
+            "contacts",
+            "document_editing",
+            "document_preview",
+            "federation",
+            "fulltext_search",
+            "ldap",
+            "media",
+            "mentions",
+            "notifications",
+            "oidc",
+            "resumable_upload",
+            "sync_tokens",
+            "totp"
+          ],
+          "web": [
+            "calendar",
+            "comments",
+            "contacts",
+            "document_editing",
+            "document_preview",
+            "federation",
+            "fulltext_search",
+            "ldap",
+            "media",
+            "mentions",
+            "notifications",
+            "oidc",
+            "resumable_upload",
+            "sync_tokens",
+            "totp"
+          ]
+        }
+      },
+      {
+        "name": "desktop-sync-enrollment-boundary",
+        "passed": true,
+        "detail": 83
+      },
+      {
+        "name": "desktop-sync-secure-pairing-boundary",
+        "passed": true,
+        "detail": {
+          "hashed_user_code": true,
+          "client_secret_bound": true,
+          "encrypted_delivery": true,
+          "ack_after_vault": true,
+          "os_credential_vault": true,
+          "self_revoke": true
+        }
+      },
+      {
+        "name": "desktop-sync-native-manager-boundary",
+        "passed": true,
+        "detail": {
+          "native_gui_and_tray": true,
+          "paired_cli_only": true,
+          "secret_free_config": true,
+          "single_instance_and_private_state": true,
+          "worker_cancellation": true,
+          "native_package_pair": true,
+          "three_os_release_matrix": true
+        }
+      },
+      {
+        "name": "ldap-identity-security-boundary",
+        "passed": true,
+        "detail": {
+          "encrypted_transport": true,
+          "escaped_filter": true,
+          "stable_subject": true,
+          "auto_user_only": true,
+          "exact_search": true
+        }
+      },
+      {
+        "name": "direct-db-open-review-ceiling",
+        "passed": true,
+        "detail": {
+          "count": 426,
+          "ceiling": 431,
+          "top": [
+            [
+              "control.rs",
+              84
+            ],
+            [
+              "snapshots.rs",
+              47
+            ],
+            [
+              "workers.rs",
+              25
+            ],
+            [
+              "mutations.rs",
+              24
+            ],
+            [
+              "uploads.rs",
+              24
+            ],
+            [
+              "vault.rs",
+              23
+            ],
+            [
+              "google_calendar.rs",
+              18
+            ],
+            [
+              "auth.rs",
+              15
+            ],
+            [
+              "namespace_move_engine.rs",
+              15
+            ],
+            [
+              "antivirus.rs",
+              14
+            ]
+          ]
+        }
+      },
+      {
+        "name": "single-rust-runtime-image",
+        "passed": true,
+        "detail": [
+          "shnas-rust:all-features-20261012-r209-clean-ui"
+        ]
+      },
+      {
+        "name": "catalog-worker-deployed",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-loopback-ingress-only",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "maintenance-writer-set-matches-compose",
+        "passed": true,
+        "detail": {
+          "maintenance": [
+            "archive-dedup-worker",
+            "catalog-worker",
+            "media-worker",
+            "samba",
+            "web",
+            "webdav",
+            "worker"
+          ],
+          "compose": [
+            "archive-dedup-worker",
+            "catalog-worker",
+            "media-worker",
+            "samba",
+            "web",
+            "webdav",
+            "worker"
+          ]
+        }
+      },
+      {
+        "name": "maintenance-writer-control-uses-container-ids",
+        "passed": true,
+        "detail": {
+          "compose_control": false,
+          "id_control": true
+        }
+      },
+      {
+        "name": "ordinary-file-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "artifact-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-get-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-keepalive-not-forced-closed",
+        "passed": true,
+        "detail": false
+      },
+      {
+        "name": "webdav-auth-cache-sharded",
+        "passed": true,
+        "detail": {
+          "legacy_uid_cache": false,
+          "snapshot_cache": true
+        }
+      },
+      {
+        "name": "webdav-auth-single-readonly-db-checkout",
+        "passed": true,
+        "detail": {
+          "db_open_count": 1,
+          "read_only": true,
+          "shared_connection": true
+        }
+      },
+      {
+        "name": "webdav-auth-minimal-profile-projection",
+        "passed": true,
+        "detail": {
+          "projection": "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0),session_epoch",
+          "neutral_unused_profile": true,
+          "current_session_epoch": true
+        }
+      },
+      {
+        "name": "webdav-auth-cache-hit-skips-password-verification",
+        "passed": true,
+        "detail": {
+          "current_credential_queries": true,
+          "epoch_and_credential_hmac": true,
+          "cache_epoch_and_stamp_guard": true,
+          "snapshot_db_binding": true,
+          "expensive_verification_after_cache_hit": true
+        }
+      },
+      {
+        "name": "webdav-scope-resolution-avoids-redundant-rw-db",
+        "passed": true,
+        "detail": {
+          "current_authorizer_chain": true,
+          "single_readonly_checkout": true,
+          "current_principal_epoch_and_grants": true
+        }
+      },
+      {
+        "name": "webdav-propfind-overlap-singleflight",
+        "passed": true,
+        "detail": {
+          "flight_map": true,
+          "shared_bytes": true,
+          "remove_after_flight": true
+        }
+      },
+      {
+        "name": "webdav-gateway-direct-to-dedicated-service",
+        "passed": true,
+        "detail": {
+          "direct_loopback": false,
+          "keepalive_loopback": true,
+          "https_forwarded": true,
+          "connection_reuse": true
+        }
+      },
+      {
+        "name": "optimized-production-profile",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "web-asset-tokens-match-service-worker-precache",
+        "passed": true,
+        "detail": {
+          "compared": 16,
+          "mismatched": {}
+        }
+      }
+    ]
+  },
+  "contract_changes": [
+    "namespace-move-already-active is HTTP409. Tampered review returns409 without a durable move/job or consumed proof; valid request returns202 with one job, one move and one consumed grant; replay is409 with unchanged state.",
+    "Full catalog reconciliations retire their SQLite connection, with real SQLite destructor verification after success, error and unwind. Other checkout paths remain pooled.",
+    "Owned server/worker SQLite temporary FDs use per-sample device/inode deduplication, apparent/allocated current and sampled peak bytes, process identity checks and explicit incomplete/unavailable coverage."
+  ],
+  "limits": [
+    "This targeted local gate is not a new complete core-suite result.",
+    "Actual Oracle native storage and unsupported existing-writer barrier validation remain separate evidence.",
+    "The separate actual 1200-file HTTP telemetry smoke passed; no million-file performance claim is made here."
+  ],
+  "http_smoke": {
+    "passed": true,
+    "files": 1200,
+    "flat_files": 120,
+    "workloads": 12,
+    "completed_requests": 192,
+    "errors": 0,
+    "scale_contract_satisfied": false,
+    "evidence": "docs/evidence/r210-catalog-temp-smoke-20261017.json",
+    "evidence_sha256": "9d5be006ecd2de791d390a3fb095dca6bd54c59b5682067aa84ec9fa9d7fbc02",
+    "cleanup": {
+      "owned_processes_stopped": true,
+      "workspace_removed": true
+    }
+  },
+  "validated_rust_sources_unchanged": true
+}

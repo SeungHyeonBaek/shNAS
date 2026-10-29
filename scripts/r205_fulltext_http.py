@@ -42,13 +42,24 @@ def main():
     affected=db.execute("UPDATE file_catalog SET modified_ns=modified_ns+1 WHERE namespace='home:qa6-owner' AND path='report.txt'").rowcount
     revisions=db.execute("SELECT f.namespace,f.path,f.modified_ns,d.modified_ns,f.search_text FROM file_catalog f LEFT JOIN fulltext_documents d ON f.namespace=d.namespace AND f.path=d.path WHERE f.path='report.txt'").fetchall()
    status,body=owner.request('GET','/api/v2/search?scope=home&q=originaltoken');check('http-hides-stale-body-before-reindex',status==200 and not (body or {}).get('items',[]),{'status':status,'updated_rows':affected,'revisions':revisions,'response':body})
-   # A separate unchanged small file legitimately remains discoverable via
-   # the legacy index, but its stale FTS snippet must not be published.
+   # Keep the real catalog/FD identity and age only the FTS observation.
+   # An unchanged small file remains discoverable through its current legacy
+   # body index, while the obsolete FTS snippet must still be excluded.
    with sqlite3.connect(root/'.shnas.db') as db:
-    db.execute("UPDATE file_catalog SET modified_ns=modified_ns+1 WHERE namespace='home:qa6-owner' AND path='small.txt'")
+    stale_rows=db.execute("UPDATE fulltext_documents SET modified_ns=modified_ns-1 WHERE namespace='home:qa6-owner' AND path='small.txt'").rowcount
+    catalog_identity=db.execute("SELECT size,modified_ns,ctime_ns,device,inode FROM file_catalog WHERE namespace='home:qa6-owner' AND path='small.txt'").fetchone()
+   metadata=small.stat()
+   assert catalog_identity==(metadata.st_size,metadata.st_mtime_ns,metadata.st_ctime_ns,metadata.st_dev,metadata.st_ino),'current legacy fixture does not match its actual file'
    small_status,small_body=owner.request('GET','/api/v2/search?scope=home&q=catalogtoken')
    small_items=(small_body or {}).get('items',[])
-   check('legacy-small-file-remains-searchable-without-stale-fts-snippet',small_status==200 and len(small_items)==1 and small_items[0].get('path')=='small.txt' and small_items[0].get('match_kind')=='metadata' and 'snippet' not in small_items[0])
+   check('legacy-small-file-remains-searchable-without-stale-fts-snippet',stale_rows==1 and small_status==200 and len(small_items)==1 and small_items[0].get('path')=='small.txt' and small_items[0].get('match_kind')=='metadata' and 'snippet' not in small_items[0],{'status':small_status,'stale_fts_rows':stale_rows,'count':len(small_items)})
+   # A fabricated catalog identity is not evidence of the current file, even
+   # when a legacy body token matches. Rejection also invalidates its text and
+   # queues observation, which the production worker below will repair.
+   with sqlite3.connect(root/'.shnas.db') as db:
+    db.execute("UPDATE file_catalog SET modified_ns=modified_ns+1 WHERE namespace='home:qa6-owner' AND path='small.txt'")
+   mismatch_status,mismatch_body=owner.request('GET','/api/v2/search?scope=home&q=catalogtoken')
+   check('mismatched-catalog-identity-does-not-publish-a-legacy-result',mismatch_status==200 and not (mismatch_body or {}).get('items',[]),{'status':mismatch_status})
    source.write_text('replacementtoken newly indexed contents'+padding,encoding='utf8');index()
    status,body=owner.request('GET','/api/v2/search?scope=home&q=replacementtoken');check('modified-source-is-reindexed',status==200 and any(x.get('path')=='report.txt' for x in (body or {}).get('items',[])))
    status,body=owner.request('GET','/api/v2/search?scope=home&q=originaltoken');check('reindex-removes-previous-body-match',status==200 and not (body or {}).get('items',[]))

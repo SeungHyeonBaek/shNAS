@@ -87,21 +87,8 @@ pub fn internal_dir(root:&Path,name:&str)->Result<PathBuf>{
     Ok(path)
 }
 
-fn scope_access(config:&Config,user:&SessionUser,scope:&str)->Result<Option<String>>{
-    let Some(folder)=scope.strip_prefix("team:") else{return Ok(None)};
-    let conn=db::open(&config.db)?;
-    let created:Option<String>=conn.query_row("SELECT created_by FROM team_folders WHERE id=?",params![folder],|r|r.get(0)).optional()?;
-    let Some(created)=created else{bail!("forbidden")};
-    if created==user.id{return Ok(Some("manage".into()))}
-    let access=conn.query_row(
-        "SELECT access FROM folder_grants WHERE folder_id=? AND ((subject_kind='user' AND subject_id=?) OR (subject_kind='group' AND subject_id IN (SELECT group_id FROM group_members WHERE user_id=?))) ORDER BY CASE access WHEN 'manage' THEN 3 WHEN 'write' THEN 2 ELSE 1 END DESC LIMIT 1",
-        params![folder,user.id,user.id],|r|r.get::<_,String>(0)).optional()?;
-    Ok(access)
-}
-
 pub fn require_scope_write(config:&Config,user:&SessionUser,scope:&str)->Result<()> {
-    if scope.starts_with("team:") && !matches!(scope_access(config,user,scope)?.as_deref(),Some("write"|"manage")){bail!("forbidden")}
-    Ok(())
+    auth::scope_write_root(config,user,scope).map(|_|())
 }
 
 pub fn quota_owner_id(user:&SessionUser,scope:&str)->Option<String>{
@@ -114,9 +101,8 @@ pub fn quota_owner_id(user:&SessionUser,scope:&str)->Option<String>{
 }
 
 pub fn mutation_boundary(config:&Config,user:&SessionUser,scope:&str,raw_path:&str,allow_root:bool)->Result<(PathBuf,PathBuf,Option<String>)>{
-    let root=auth::scope_root(config,user,scope)?;
-    require_scope_write(config,user,scope)?;
-    let target=paths::safe_path(&root,raw_path)?;
+    let root=auth::scope_write_root(config,user,scope)?;
+    let target=paths::user_path(&root,raw_path)?;
     if !allow_root && fs::canonicalize(&target).ok().as_ref()==fs::canonicalize(&root).ok().as_ref(){bail!("scope-root-mutation-forbidden")}
     Ok((root,target,quota_owner_id(user,scope)))
 }
@@ -167,6 +153,8 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
 
     let mut conn=db::open(&config.db)?;
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let current_root=mutation_root(config,owner_id,scope,&tx)?;
+    if fs::canonicalize(root)?!=fs::canonicalize(&current_root)?{bail!("namespace-location-changed")}
     let timestamp=auth::now();
     tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=?",params![timestamp])?;
 
@@ -333,14 +321,8 @@ fn mutation_identity(path:&Path)->Result<(i64,i64,i64,i64,i64,String)>{
 }
 
 fn mutation_root(config:&Config,actor:&str,scope:&str,conn:&Connection)->Result<PathBuf>{
-    if scope=="shared"{return Ok(config.root.join("shared"))}
-    if scope=="home"{return Ok(config.root.join("homes").join(actor))}
-    if let Some(uid)=scope.strip_prefix("home:"){return Ok(config.root.join("homes").join(uid))}
-    if let Some(folder)=scope.strip_prefix("team:"){
-        let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder],|r|r.get(0))?;
-        return Ok(config.root.join("teams").join(storage))
-    }
-    bail!("forbidden")
+    let namespace=if scope=="home"{format!("home:{actor}")}else if scope=="shared"||scope.starts_with("home:")||scope.starts_with("team:"){scope.to_owned()}else{bail!("forbidden")};
+    crate::namespace_move::namespace_root_in(conn,config,&namespace,true)
 }
 
 fn journal_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<MutationJournal>{
@@ -352,7 +334,8 @@ fn journal_identity_matches(journal:&MutationJournal,path:&Path)->bool{
 }
 
 pub fn prepare_mutation(config:&Config,user:&SessionUser,scope:&str,operation:&str,old_path:&str,new_path:&str,root:&Path)->Result<String>{
-    let ident=security::random_token(24);let now=auth::now();let identity=mutation_identity(&paths::safe_path(root,old_path)?)?;let conn=db::open(&config.db)?;
+    require_scope_write(config,user,scope)?;paths::user_path(root,new_path)?;
+    let ident=security::random_token(24);let now=auth::now();let identity=mutation_identity(&paths::user_path(root,old_path)?)?;let conn=db::open(&config.db)?;
     conn.execute("INSERT INTO mutation_journal(id,actor_id,scope,operation,source_path,target_path,state,created,updated,source_device,source_inode,source_mode,source_ctime_ns,source_size,source_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,operation,old_path,new_path,"prepared",now,now,identity.0,identity.1,identity.2,identity.3,identity.4,identity.5])?;
     Ok(ident)
 }
@@ -457,7 +440,8 @@ fn trash_from_row(row:&rusqlite::Row<'_>)->rusqlite::Result<TrashRow>{Ok(TrashRo
 pub fn owned_trash(config:&Config,user:&SessionUser,scope:&str,ident:&str)->Result<TrashRow>{let conn=db::open(&config.db)?;conn.query_row("SELECT * FROM trash WHERE id=? AND owner_id=? AND scope=?",params![ident,user.id,scope],trash_from_row).optional()?.context("not-found")}
 
 pub fn restore_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,row:&TrashRow)->Result<()> {
-    let storage=paths::safe_path(root,&row.storage)?;let destination=paths::safe_path(root,&row.path)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")}
+    if root!=auth::scope_write_root(config,user,scope)? || row.owner_id!=user.id || row.scope!=scope {bail!("forbidden")}
+    let storage=paths::safe_path(root,&row.storage)?;let destination=paths::user_path(root,&row.path)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")}
     let journal=prepare_trash_journal(config,user,scope,"restore",&row.id,&row.storage,&row.path)?;
     if let Err(e)=rename_noreplace(&storage,&destination){discard_trash_journal(config,&journal);return Err(e)}
     let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;
@@ -470,6 +454,7 @@ pub fn restore_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path
 }
 
 pub fn purge_from_trash(config:&Config,user:&SessionUser,scope:&str,root:&Path,row:&TrashRow)->Result<()> {
+    if root!=auth::scope_write_root(config,user,scope)? || row.owner_id!=user.id || row.scope!=scope {bail!("forbidden")}
     let payload=paths::safe_path(root,&row.storage)?;let journal=prepare_trash_journal(config,user,scope,"purge",&row.id,&row.path,&row.storage)?;
     let remove=match fs::symlink_metadata(&payload){Ok(m) if m.is_dir()&&!m.file_type().is_symlink()=>fs::remove_dir_all(&payload),Ok(_)=>fs::remove_file(&payload),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e)};
     if let Err(e)=remove{discard_trash_journal(config,&journal);return Err(e.into())}
@@ -497,17 +482,19 @@ pub fn list_trash(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
 }
 
 pub fn capture_version(config:&Config,user:&SessionUser,scope:&str,root:&Path,source:&Path)->Result<String>{
+    if root!=auth::scope_write_root(config,user,scope)? {bail!("forbidden")}
+    paths::user_path(root,&files::rel(source,root)?)?;
     let meta=fs::symlink_metadata(source)?;if !meta.is_file()||meta.file_type().is_symlink(){bail!("version-file-required")};require_shared_owner(config,user,scope,&files::rel(source,root)?,false)?;
     let owner=quota_owner_id(user,scope);let reservation=check_quota(config,owner.as_deref(),root,scope,meta.len())?;
     let result=(||{let vid=security::random_token(24);let storage=internal_dir(root,".versions")?.join(&vid);copy_noreplace(source,&storage)?;let conn=db::open(&config.db)?;conn.execute("INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",params![vid,files::rel(source,root)?,files::rel(&storage,root)?,meta.len() as i64,auth::now(),user.id,scope,source.file_name().and_then(|v|v.to_str()).unwrap_or("")])?;audit_tx(&conn,&user.id,"version.capture",&files::rel(source,root)?,json!({}))?;Ok::<_,anyhow::Error>(vid)})();release_quota(config,reservation.as_deref());result
 }
 
 pub fn list_versions(config:&Config,user:&SessionUser,scope:&str)->Result<Value>{
-    auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let rows={let mut stmt=conn.prepare("SELECT id,path,size,created FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC")?;stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?};Ok(json!({"versions":rows}))
+    auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let rows={let mut stmt=conn.prepare("SELECT id,path,size,created,EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC")?;stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"retained_inode":r.get::<_,bool>(4)?,"mutable":r.get::<_,bool>(4)?,"automatic_retention":!r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?};Ok(json!({"versions":rows}))
 }
 
 pub fn restore_version(config:&Config,user:&SessionUser,scope:&str,ident:&str)->Result<()> {
-    let root=auth::scope_root(config,user,scope)?;let conn=db::open(&config.db)?;let row=conn.query_row("SELECT path,storage FROM versions WHERE id=? AND owner_id=? AND scope=?",params![ident,user.id,scope],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("not-found")?;let destination=paths::safe_path(&root,&row.0)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")};let storage=paths::safe_path(&root,&row.1)?;rename_noreplace(&storage,&destination)
+    let root=auth::scope_write_root(config,user,scope)?;let conn=db::open(&config.db)?;let row=conn.query_row("SELECT path,storage FROM versions WHERE id=? AND owner_id=? AND scope=?",params![ident,user.id,scope],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("not-found")?;let destination=paths::user_path(&root,&row.0)?;if fs::symlink_metadata(&destination).is_ok(){bail!("destination-exists")};let storage=paths::safe_path(&root,&row.1)?;rename_noreplace(&storage,&destination)
 }
 
 pub fn reconcile_trash_journal(config:&Config)->Result<()> {
@@ -523,4 +510,57 @@ pub fn reconcile_trash_journal(config:&Config)->Result<()> {
         tx.execute("UPDATE trash_journal SET state='committed',updated=? WHERE id=?",params![auth::now(),id])?;
     }
     tx.commit()?;Ok(())
+}
+
+#[cfg(test)]
+mod authorization_tests {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, Config, SessionUser, String, PathBuf, TrashRow) {
+        let temp=tempfile::tempdir().unwrap();let config=Config::test(temp.path());db::initialize(&config).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('history-user','history-user','user','x',0,'active',1)",[]).unwrap();
+        conn.execute("INSERT INTO team_folders(id,name,storage,created,created_by) SELECT 'history-team','History Team','history-team',1,id FROM users WHERE role='admin' LIMIT 1",[]).unwrap();
+        conn.execute("INSERT INTO folder_grants(folder_id,subject_kind,subject_id,access,granted) VALUES('history-team','user','history-user','write',1)",[]).unwrap();
+        let scope="team:history-team".to_owned();let root=config.root.join("teams/history-team");
+        fs::create_dir_all(root.join(".versions")).unwrap();fs::create_dir_all(root.join(".trash")).unwrap();
+        fs::write(root.join(".versions/version-one"),b"historical bytes").unwrap();
+        fs::write(root.join(".trash/trash-one"),b"trashed bytes").unwrap();
+        fs::write(root.join("present.txt"),b"current bytes").unwrap();
+        conn.execute("INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES('version-one','restored.txt','.versions/version-one',16,1,'history-user',?,'restored.txt')",params![scope]).unwrap();
+        conn.execute("INSERT INTO trash(id,owner_id,scope,path,storage,size,created) VALUES('trash-one','history-user',?,'from-trash.txt','.trash/trash-one',13,1)",params![scope]).unwrap();
+        let row=TrashRow{id:"trash-one".into(),owner_id:"history-user".into(),scope:scope.clone(),path:"from-trash.txt".into(),storage:".trash/trash-one".into(),size:13,created:1};
+        let user=SessionUser{id:"history-user".into(),username:"history-user".into(),role:"user".into(),state:"active".into(),quota_bytes:0,must_change_password:false,session_epoch:0,guest:false,created:1,password_changed:1,privacy_mode:false,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new(),display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new()};
+        (temp,config,user,scope,root,row)
+    }
+
+    #[test]
+    fn history_mutations_recheck_write_grant_and_preserve_bytes_when_downgraded() {
+        let(_temp,config,user,scope,root,row)=setup();
+        db::open(&config.db).unwrap().execute("UPDATE folder_grants SET access='read' WHERE folder_id='history-team'",[]).unwrap();
+        assert!(auth::scope_root(&config,&user,&scope).is_ok());
+        assert!(capture_version(&config,&user,&scope,&root,&root.join("present.txt")).is_err());
+        assert!(restore_version(&config,&user,&scope,"version-one").is_err());
+        assert!(restore_from_trash(&config,&user,&scope,&root,&row).is_err());
+        assert!(purge_from_trash(&config,&user,&scope,&root,&row).is_err());
+        assert_eq!(fs::read(root.join(".versions/version-one")).unwrap(),b"historical bytes");
+        assert_eq!(fs::read(root.join(".trash/trash-one")).unwrap(),b"trashed bytes");
+        assert!(!root.join("restored.txt").exists());assert!(!root.join("from-trash.txt").exists());
+        db::open(&config.db).unwrap().execute("UPDATE folder_grants SET access='write' WHERE folder_id='history-team'",[]).unwrap();
+        restore_version(&config,&user,&scope,"version-one").unwrap();
+        assert_eq!(fs::read(root.join("restored.txt")).unwrap(),b"historical bytes");
+    }
+
+    #[test]
+    fn history_restore_does_not_publish_reserved_paths_or_accept_wrong_owner() {
+        let(_temp,config,user,scope,root,mut row)=setup();
+        db::open(&config.db).unwrap().execute("UPDATE versions SET path='.uploads/leak' WHERE id='version-one'",[]).unwrap();
+        assert!(restore_version(&config,&user,&scope,"version-one").unwrap_err().to_string().contains("reserved-path"));
+        row.path=".uploads/leak".into();
+        assert!(restore_from_trash(&config,&user,&scope,&root,&row).unwrap_err().to_string().contains("reserved-path"));
+        row.path="from-trash.txt".into();row.owner_id="somebody-else".into();
+        assert!(restore_from_trash(&config,&user,&scope,&root,&row).is_err());
+        assert!(purge_from_trash(&config,&user,&scope,&root,&row).is_err());
+        assert!(root.join(".versions/version-one").exists());assert!(root.join(".trash/trash-one").exists());
+    }
 }

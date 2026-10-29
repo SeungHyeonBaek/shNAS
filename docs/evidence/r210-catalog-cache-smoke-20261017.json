@@ -1,0 +1,5008 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-catalog-benchmark",
+  "passed": true,
+  "phase": "complete",
+  "label": "local-temp-batch-and-main-cache-functional-smoke",
+  "parameters": {
+    "files": 1200,
+    "flat_files": 120,
+    "repetitions": 2,
+    "requests_per_case": 16,
+    "concurrency": 2,
+    "page_size": 50,
+    "seed": 20261017,
+    "sample_interval_seconds": 0.1,
+    "sqlite_temp_max_fd_entries_per_sample": 512,
+    "sqlite_temp_scan_budget_seconds": 0.01
+  },
+  "phases": [
+    {
+      "name": "file-creation",
+      "resources": {
+        "elapsed_seconds": 0.03577888799918583,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 21147648,
+            "rss_bytes_after": 21286912,
+            "sampled_peak_rss_bytes": 21286912,
+            "lifetime_peak_rss_bytes_after": 21757952,
+            "cpu_seconds": 0.03999999999999998,
+            "minor_faults": 86,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 111.79777303562427,
+            "io_delta": {
+              "rchar": 5604,
+              "wchar": 0,
+              "syscr": 16,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 495616,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "first-unindexed-folder-request",
+      "latency_ms": 36.432395994779654,
+      "cache_condition": "no catalog rows for folder; OS cache heated by creation; single sample",
+      "resources": {
+        "elapsed_seconds": 0.037192989999311976,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54181888,
+            "rss_bytes_after": 54771712,
+            "sampled_peak_rss_bytes": 54771712,
+            "lifetime_peak_rss_bytes_after": 54771712,
+            "cpu_seconds": 0.029999999999999805,
+            "minor_faults": 8,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 80.66036099962592,
+            "io_delta": {
+              "rchar": 81920,
+              "wchar": 5496747,
+              "syscr": 20,
+              "syscw": 2646,
+              "read_bytes": 0,
+              "write_bytes": 655360,
+              "cancelled_write_bytes": 135168
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00032189400371862575,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00013952000153949484,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011707600060617551,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 21479424,
+            "rss_bytes_after": 21557248,
+            "sampled_peak_rss_bytes": 21557248,
+            "lifetime_peak_rss_bytes_after": 21757952,
+            "cpu_seconds": 0.0,
+            "minor_faults": 20,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 8381,
+              "wchar": 0,
+              "syscr": 30,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "worker-initialization-and-projection",
+      "settled": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254938,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "verified_counts": {
+        "catalog_files": 1200,
+        "sync_objects": 1200,
+        "database_page_bytes": 10891264,
+        "wal_file_bytes": 8952792
+      },
+      "resources": {
+        "elapsed_seconds": 2.0124034190012026,
+        "rss_samples": 20,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54771712,
+            "rss_bytes_after": 54771712,
+            "sampled_peak_rss_bytes": 54771712,
+            "lifetime_peak_rss_bytes_after": 54771712,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 22,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0029830950079485774,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.058199505787343e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011642500612651929,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 73728,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 1.06,
+            "minor_faults": 7568,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 52.6733352761893,
+            "io_delta": {
+              "rchar": 46435954,
+              "wchar": 67309295,
+              "syscr": 11378,
+              "syscw": 28021,
+              "read_bytes": 0,
+              "write_bytes": 64774144,
+              "cancelled_write_bytes": 15503360
+            },
+            "sqlite_temporary_files": {
+              "samples": 22,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 4942524,
+              "sampled_peak_allocated_bytes": 4947968,
+              "sampling_seconds": 0.0016950509962043725,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 4,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 2.7752001187764108e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 9.002599836094305e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 21590016,
+            "rss_bytes_after": 22597632,
+            "sampled_peak_rss_bytes": 22597632,
+            "lifetime_peak_rss_bytes_after": 22597632,
+            "cpu_seconds": 0.030000000000000027,
+            "minor_faults": 243,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 1.490754771967623,
+            "io_delta": {
+              "rchar": 1522858,
+              "wchar": 175,
+              "syscr": 815,
+              "syscw": 1,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "v2-bootstrap",
+      "files": 1200,
+      "events": 1200,
+      "event_kinds": {
+        "create": 1200
+      },
+      "pages": 2,
+      "elapsed_seconds": 0.10123818700230913,
+      "page_latency_ms": {
+        "samples": 2,
+        "min": 13.71916299831355,
+        "max": 54.81780699483352,
+        "mean": 34.268484996573534,
+        "p50": 34.268484996573534,
+        "p95": 52.76287479500752,
+        "p99": 54.40682055486832,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "final_state_verified_against_private_projection": true,
+      "client_replay": "separate bounded-cache SQLite state; preparation only",
+      "client_replay_database_bytes": 151552,
+      "resources": {
+        "elapsed_seconds": 0.10197898199839983,
+        "rss_samples": 2,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54771712,
+            "rss_bytes_after": 55967744,
+            "sampled_peak_rss_bytes": 55967744,
+            "lifetime_peak_rss_bytes_after": 58503168,
+            "cpu_seconds": 0.06999999999999984,
+            "minor_faults": 996,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 68.64159518781842,
+            "io_delta": {
+              "rchar": 393217,
+              "wchar": 480684,
+              "syscr": 97,
+              "syscw": 17,
+              "read_bytes": 0,
+              "write_bytes": 36864,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 4,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0004007929965155199,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.6996002967935055e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.76119956956245e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 49152,
+              "wchar": 8,
+              "syscr": 13,
+              "syscw": 1,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 4,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002989190033986233,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 4.208299651509151e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 4.6790002670604736e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 22630400,
+            "rss_bytes_after": 23474176,
+            "sampled_peak_rss_bytes": 25362432,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.029999999999999916,
+            "minor_faults": 676,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 29.417826509065026,
+            "io_delta": {
+              "rchar": 527440,
+              "wchar": 349924,
+              "syscr": 211,
+              "syscw": 139,
+              "read_bytes": 0,
+              "write_bytes": 380928,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "flat-folder-cursor-walk",
+      "files": 120,
+      "pages": 3,
+      "deep_page_offset": 100,
+      "catalog_generation": 3,
+      "resources": {
+        "elapsed_seconds": 0.009283138999307994,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 55967744,
+            "rss_bytes_after": 56033280,
+            "sampled_peak_rss_bytes": 56033280,
+            "lifetime_peak_rss_bytes_after": 58503168,
+            "cpu_seconds": 0.010000000000000231,
+            "minor_faults": 1,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 107.72218320490165,
+            "io_delta": {
+              "rchar": 106496,
+              "wchar": 30299,
+              "syscr": 26,
+              "syscw": 6,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00023628600320080295,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.667500226991251e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.239399903686717e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00014540799747919664,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 3.861799632431939e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.400100053520873e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23474176,
+            "rss_bytes_after": 23490560,
+            "sampled_peak_rss_bytes": 23490560,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 5,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 107.72218320489925,
+            "io_delta": {
+              "rchar": 17292,
+              "wchar": 0,
+              "syscr": 54,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "workloads": [
+    {
+      "name": "list-first-c1",
+      "round": 1,
+      "concurrency": 1,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 1,
+      "response_bytes": 192480,
+      "latency_ms": {
+        "samples": 16,
+        "min": 2.1072500021546148,
+        "max": 4.298635998566169,
+        "mean": 2.649935812314652,
+        "p50": 2.384071001870325,
+        "p95": 4.224409995003953,
+        "p99": 4.283790797853726,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        4.199667993816547,
+        3.0584109990741126,
+        2.4146619980456308,
+        2.1655180025845766,
+        2.455313006066717,
+        2.2442560002673417,
+        2.1072500021546148,
+        3.642518997367006,
+        4.298635998566169,
+        2.3807710022083484,
+        2.217640998424031,
+        2.139277996320743,
+        2.1513059982680716,
+        2.1410100016510114,
+        2.3953630006872118,
+        2.3873710015323013
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.04852504400332691,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 1,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00120867900113808,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.945999823277816e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00012270500155864283,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 55328768,
+            "rss_bytes_after": 55369728,
+            "sampled_peak_rss_bytes": 55369728,
+            "lifetime_peak_rss_bytes_after": 55369728,
+            "cpu_seconds": 0.03000000000000025,
+            "minor_faults": 10,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 61.82374610096887,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 202040,
+              "syscr": 0,
+              "syscw": 33,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0005678040033672005,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.1057002565357834e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.119699876056984e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23494656,
+            "rss_bytes_after": 23654400,
+            "sampled_peak_rss_bytes": 23654400,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 42,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 20.60791536698947,
+            "io_delta": {
+              "rchar": 57947,
+              "wchar": 0,
+              "syscr": 56,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 0,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254942,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254942,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 329.72664587183124,
+      "passed": true
+    },
+    {
+      "name": "list-first-c2",
+      "round": 1,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 192480,
+      "latency_ms": {
+        "samples": 16,
+        "min": 2.2430559984059073,
+        "max": 9.845305998169351,
+        "mean": 3.2761997490524664,
+        "p50": 2.4914745008572936,
+        "p95": 7.253617248352384,
+        "p99": 9.326968248205956,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        6.389720998413395,
+        2.4406980010098778,
+        2.448614999593701,
+        2.829917997587472,
+        2.2855589995742775,
+        2.5294869992649183,
+        2.525791001971811,
+        2.2821649981779046,
+        9.845305998169351,
+        2.598630999273155,
+        2.457157999742776,
+        2.7423569990787655,
+        2.2430559984059073,
+        2.3999620025279,
+        4.09194799431134,
+        2.3088239977369085
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.03315821300202515,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 1,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002890249961637892,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.230399544117972e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00014298499445430934,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 55369728,
+            "rss_bytes_after": 56410112,
+            "sampled_peak_rss_bytes": 56410112,
+            "lifetime_peak_rss_bytes_after": 56410112,
+            "cpu_seconds": 0.040000000000000036,
+            "minor_faults": 254,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 120.63376273491284,
+            "io_delta": {
+              "rchar": 311396,
+              "wchar": 206176,
+              "syscr": 77,
+              "syscw": 37,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00020303599012549967,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.297999450704083e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.31999971321784e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23670784,
+            "rss_bytes_after": 23764992,
+            "sampled_peak_rss_bytes": 23764992,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 26,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 30.15844068372821,
+            "io_delta": {
+              "rchar": 16073,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 1,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 56,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 1,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 1,
+          "entries_seen": 120,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254942,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 482.5350509396509,
+      "passed": true
+    },
+    {
+      "name": "list-next-c2",
+      "round": 1,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 189408,
+      "latency_ms": {
+        "samples": 16,
+        "min": 2.1970259986119345,
+        "max": 5.259740995825268,
+        "mean": 2.8961127477487025,
+        "p50": 2.717939998547081,
+        "p95": 4.104129746338003,
+        "p99": 5.028618745927815,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        3.625454999564681,
+        2.7578399967751466,
+        2.4922599986894056,
+        2.773603999230545,
+        2.308985000126995,
+        2.4054099994827993,
+        2.6780400003190152,
+        2.1970259986119345,
+        3.718925996508915,
+        2.786852994177025,
+        3.03762099792948,
+        5.259740995825268,
+        2.3998909964575432,
+        2.9750269968644716,
+        2.6594819937599823,
+        2.2616429996560328
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.028636283001105767,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0016278599941870198,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.044100104598328e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00012478799908421934,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 57098240,
+            "rss_bytes_after": 57122816,
+            "sampled_peak_rss_bytes": 57122816,
+            "lifetime_peak_rss_bytes_after": 57122816,
+            "cpu_seconds": 0.040000000000000036,
+            "minor_faults": 6,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 139.6829330065479,
+            "io_delta": {
+              "rchar": 4096,
+              "wchar": 198960,
+              "syscr": 1,
+              "syscw": 32,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00019837899890262634,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.464199784910306e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.53689998621121e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23789568,
+            "rss_bytes_after": 23797760,
+            "sampled_peak_rss_bytes": 23805952,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 5,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 34.920733251636975,
+            "io_delta": {
+              "rchar": 16073,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 0,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 558.7317320261911,
+      "passed": true
+    },
+    {
+      "name": "list-deep-c2",
+      "round": 1,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 74256,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.3496609972207807,
+        "max": 5.730423996283207,
+        "mean": 2.0670130002145015,
+        "p50": 1.5629269983037375,
+        "p95": 5.219850252615288,
+        "p99": 5.628309247549623,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        5.0496590047259815,
+        2.3375170057988726,
+        1.5111639950191602,
+        1.4749600013601594,
+        1.6139690051204525,
+        1.527638996776659,
+        1.5812890051165596,
+        1.5602279963786714,
+        5.730423996283207,
+        1.5656260002288036,
+        1.6014300053939223,
+        1.5082199970493093,
+        1.7280300016864203,
+        1.3985039986437187,
+        1.3496609972207807,
+        1.5338879966293462
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.020278771000448614,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0019078519981121644,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011352099681971595,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00010718200064729899,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 57126912,
+            "rss_bytes_after": 57126912,
+            "sampled_peak_rss_bytes": 57126912,
+            "lifetime_peak_rss_bytes_after": 57126912,
+            "cpu_seconds": 0.020000000000000018,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 98.62530623555821,
+            "io_delta": {
+              "rchar": 172032,
+              "wchar": 87888,
+              "syscr": 42,
+              "syscw": 31,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00018974599515786394,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.361999501474202e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.336600199574605e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23810048,
+            "rss_bytes_after": 23810048,
+            "sampled_peak_rss_bytes": 23822336,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 49.31265311777911,
+            "io_delta": {
+              "rchar": 16080,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 1,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 1,
+          "entries_seen": 120,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254950,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 789.002449884465,
+      "passed": true
+    },
+    {
+      "name": "sync-unchanged-c1",
+      "round": 1,
+      "concurrency": 1,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 1,
+      "response_bytes": 7008,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.186454996059183,
+        "max": 2.115968003636226,
+        "mean": 1.400859249770292,
+        "p50": 1.3638745003845543,
+        "p95": 1.694324751952081,
+        "p99": 2.031639353299397,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        2.115968003636226,
+        1.536627001769375,
+        1.2483489990700036,
+        1.186454996059183,
+        1.4324650037451647,
+        1.4020640010130592,
+        1.3110219952068292,
+        1.3007969973841682,
+        1.5537770013906993,
+        1.2586390002979897,
+        1.411348996043671,
+        1.2121480031055398,
+        1.3256849997560494,
+        1.4586350007448345,
+        1.4212440000846982,
+        1.2385239970171824
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.025516169000184163,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 8,
+              "syscr": 0,
+              "syscw": 1,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002751850042841397,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.851899863453582e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011939999967580661,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 57319424,
+            "rss_bytes_after": 57335808,
+            "sampled_peak_rss_bytes": 57335808,
+            "lifetime_peak_rss_bytes_after": 57335808,
+            "cpu_seconds": 0.020000000000000018,
+            "minor_faults": 4,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 78.38167242055681,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 16536,
+              "syscr": 0,
+              "syscw": 33,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0001678220069152303,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.238900484982878e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.145699782995507e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23814144,
+            "rss_bytes_after": 23814144,
+            "sampled_peak_rss_bytes": 23818240,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 2,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 39.190836210278405,
+            "io_delta": {
+              "rchar": 14858,
+              "wchar": 0,
+              "syscr": 50,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 41,
+          "logical_open_rw": 37,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 41,
+          "pool_hit_rw": 37,
+          "slow": 0,
+          "txn_commit": 16,
+          "txn_rollback": 0
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254950,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254950,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 627.0533793644539,
+      "passed": true
+    },
+    {
+      "name": "sync-unchanged-c2",
+      "round": 1,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 7008,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.1501799963298254,
+        "max": 3.2624079976812936,
+        "mean": 1.8025523131655063,
+        "p50": 1.747644000715809,
+        "p95": 2.558636499088607,
+        "p99": 3.121653697962756,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        2.0101840054849163,
+        1.5323449988500215,
+        1.8473489981261082,
+        1.1770810015150346,
+        1.271512002858799,
+        2.324045999557711,
+        3.2624079976812936,
+        1.1501799963298254,
+        1.6214799979934469,
+        1.5303220061468892,
+        2.0403500020620413,
+        1.8275690017617308,
+        1.9871390031767078,
+        1.6677189996698871,
+        1.4664260015706532,
+        2.1247269978630356
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.01702132299396908,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0007228109971038066,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.011000318219885e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00012649999553104863,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 57339904,
+            "rss_bytes_after": 57364480,
+            "sampled_peak_rss_bytes": 57364480,
+            "lifetime_peak_rss_bytes_after": 57364480,
+            "cpu_seconds": 0.020000000000000018,
+            "minor_faults": 6,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 117.49967970813039,
+            "io_delta": {
+              "rchar": 65536,
+              "wchar": 16496,
+              "syscr": 16,
+              "syscw": 28,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002538219923735596,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.330099520506337e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.728099783184007e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23830528,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 58.74983985406519,
+            "io_delta": {
+              "rchar": 16081,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 41,
+          "logical_open_rw": 37,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 41,
+          "pool_hit_rw": 37,
+          "slow": 0,
+          "txn_commit": 16,
+          "txn_rollback": 0
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254950,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254950,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 939.9974376650423,
+      "passed": true
+    },
+    {
+      "name": "list-first-c1",
+      "round": 2,
+      "concurrency": 1,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 1,
+      "response_bytes": 192480,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.9828830045298673,
+        "max": 4.231594997690991,
+        "mean": 2.5099551248786156,
+        "p50": 2.2645544995612,
+        "p95": 3.8289589992928086,
+        "p99": 4.151067798011354,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        3.127599004074,
+        2.3575160012114793,
+        2.045787994575221,
+        1.9828830045298673,
+        2.7988940055365674,
+        2.4029240012168884,
+        2.0442749955691397,
+        4.231594997690991,
+        3.694746999826748,
+        2.272878999065142,
+        2.145797996490728,
+        2.19276799907675,
+        2.3020730004645884,
+        2.2370349979610182,
+        2.0662780007114634,
+        2.2562300000572577
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.04385515600006329,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65536000,
+            "rss_bytes_after": 65536000,
+            "sampled_peak_rss_bytes": 65536000,
+            "lifetime_peak_rss_bytes_after": 65536000,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 1,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00031059699540492147,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.28240008559078e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00014244399790186435,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54689792,
+            "rss_bytes_after": 54763520,
+            "sampled_peak_rss_bytes": 54763520,
+            "lifetime_peak_rss_bytes_after": 54763520,
+            "cpu_seconds": 0.040000000000000036,
+            "minor_faults": 18,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 91.20934377691488,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 202040,
+              "syscr": 0,
+              "syscw": 33,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00016874399443622679,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.0105001719202846e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.470799417002127e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23826432,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.020000000000000018,
+            "minor_faults": 2,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 45.60467188845744,
+            "io_delta": {
+              "rchar": 14860,
+              "wchar": 0,
+              "syscr": 50,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 0,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254958,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254958,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 364.83737510765917,
+      "passed": true
+    },
+    {
+      "name": "list-first-c2",
+      "round": 2,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 192480,
+      "latency_ms": {
+        "samples": 16,
+        "min": 2.09070499840891,
+        "max": 7.608478001202457,
+        "mean": 2.9168719379413233,
+        "p50": 2.456997499393765,
+        "p95": 4.482372251004563,
+        "p99": 6.983256851162876,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        3.440337000938598,
+        2.838380998582579,
+        2.129664004314691,
+        3.4114040026906878,
+        2.46822399640223,
+        2.09070499840891,
+        2.2773169985157438,
+        3.23635499808006,
+        7.608478001202457,
+        2.4457710023852997,
+        2.3901169988675974,
+        3.0764440016355366,
+        2.1972410031594336,
+        2.259189001051709,
+        2.2127400006866083,
+        2.5875840001390316
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.028676029003690928,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65536000,
+            "rss_bytes_after": 65536000,
+            "sampled_peak_rss_bytes": 65536000,
+            "lifetime_peak_rss_bytes_after": 65536000,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 1,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0013523740126402117,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00024091200612019747,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00013509300333680585,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54763520,
+            "rss_bytes_after": 55803904,
+            "sampled_peak_rss_bytes": 55803904,
+            "lifetime_peak_rss_bytes_after": 55803904,
+            "cpu_seconds": 0.040000000000000036,
+            "minor_faults": 254,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 139.489327461803,
+            "io_delta": {
+              "rchar": 221284,
+              "wchar": 202032,
+              "syscr": 55,
+              "syscw": 32,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00017991100321523845,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.672599945683032e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.58490025671199e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23830528,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 34.87233186545075,
+            "io_delta": {
+              "rchar": 16086,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 1,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 56,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 0,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254958,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254958,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 557.9573098472114,
+      "passed": true
+    },
+    {
+      "name": "list-next-c2",
+      "round": 2,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 189408,
+      "latency_ms": {
+        "samples": 16,
+        "min": 2.627223002491519,
+        "max": 6.330105003144126,
+        "mean": 3.6043291256646626,
+        "p50": 3.409998502320377,
+        "p95": 5.112981001730077,
+        "p99": 6.086680202861316,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        6.330105003144126,
+        3.520156999002211,
+        3.920239003491588,
+        3.5163510037818924,
+        2.627223002491519,
+        3.213766001863405,
+        3.303646000858862,
+        2.8758569969795644,
+        4.707273001258727,
+        4.2941220017382875,
+        4.102898994460702,
+        2.7906190007342957,
+        2.9470340014086105,
+        3.202528001565952,
+        2.7929030038649216,
+        3.524543993989937
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.033838286995887756,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65568768,
+            "rss_bytes_after": 65568768,
+            "sampled_peak_rss_bytes": 65568768,
+            "lifetime_peak_rss_bytes_after": 65568768,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0015579050086671486,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.0001574870038894005,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.0001615330038475804,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 55918592,
+            "rss_bytes_after": 55947264,
+            "sampled_peak_rss_bytes": 55947264,
+            "lifetime_peak_rss_bytes_after": 55947264,
+            "cpu_seconds": 0.04999999999999982,
+            "minor_faults": 7,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 147.76161691067912,
+            "io_delta": {
+              "rchar": 90112,
+              "wchar": 198888,
+              "syscr": 22,
+              "syscw": 23,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002044180000666529,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.7286000810563564e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.389199890894815e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23830528,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.020000000000000018,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 59.10464676427192,
+            "io_delta": {
+              "rchar": 16086,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 0,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254962,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254962,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 472.8371741141749,
+      "passed": true
+    },
+    {
+      "name": "list-deep-c2",
+      "round": 2,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 74256,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.5367320011137053,
+        "max": 5.533354997169226,
+        "mean": 2.6390153111606196,
+        "p50": 2.065493001282448,
+        "p95": 4.964141748132533,
+        "p99": 5.419512347361888,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        4.410982000990771,
+        2.093024995701853,
+        2.076053999189753,
+        2.3416229960275814,
+        4.774403998453636,
+        3.3422499982407317,
+        1.8923769966932014,
+        2.0372250000946224,
+        2.7252759973634966,
+        2.032603995758109,
+        1.893088992801495,
+        1.7869590010377578,
+        5.533354997169226,
+        2.054932003375143,
+        1.5367320011137053,
+        1.6933580045588315
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.026070899002661463,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65568768,
+            "rss_bytes_after": 65568768,
+            "sampled_peak_rss_bytes": 65568768,
+            "lifetime_peak_rss_bytes_after": 65568768,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0013810379969072528,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.520799747202545e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00012916400009999052,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 56414208,
+            "rss_bytes_after": 56418304,
+            "sampled_peak_rss_bytes": 56418304,
+            "lifetime_peak_rss_bytes_after": 56418304,
+            "cpu_seconds": 0.040000000000000036,
+            "minor_faults": 1,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 153.42777399397164,
+            "io_delta": {
+              "rchar": 176128,
+              "wchar": 87872,
+              "syscr": 43,
+              "syscw": 29,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00021450199710670859,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.5683995014987886e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.135700434446335e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23830528,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 38.35694349849291,
+            "io_delta": {
+              "rchar": 16087,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 57,
+          "logical_open_rw": 21,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 57,
+          "pool_hit_rw": 21,
+          "slow": 0,
+          "txn_commit": 1,
+          "txn_rollback": 16
+        },
+        "catalog": {
+          "directory_scans": 1,
+          "entries_seen": 120,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254962,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254966,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 613.711095975886,
+      "passed": true
+    },
+    {
+      "name": "sync-unchanged-c1",
+      "round": 2,
+      "concurrency": 1,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 1,
+      "response_bytes": 7008,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.1734460058505647,
+        "max": 2.7042989968322217,
+        "mean": 1.7549681242599036,
+        "p50": 1.6898674984986428,
+        "p95": 2.6023102473118342,
+        "p99": 2.6839012469281442,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        2.568313997471705,
+        2.567172996350564,
+        1.8622720017447136,
+        1.7016799974953756,
+        1.362110000627581,
+        1.2857949986937456,
+        2.7042989968322217,
+        1.9332390002091415,
+        1.453105993277859,
+        1.7215810003108345,
+        1.4377430052263662,
+        1.1734460058505647,
+        2.1430240012705326,
+        1.2469959983718581,
+        1.67805499950191,
+        1.2406569949234836
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.030885431995557155,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65568768,
+            "rss_bytes_after": 65568768,
+            "sampled_peak_rss_bytes": 65568768,
+            "lifetime_peak_rss_bytes_after": 65568768,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 25,
+              "syscr": 0,
+              "syscw": 4,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.000838400999782607,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011580499995034188,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011598400305956602,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 56725504,
+            "rss_bytes_after": 56729600,
+            "sampled_peak_rss_bytes": 56729600,
+            "lifetime_peak_rss_bytes_after": 56729600,
+            "cpu_seconds": 0.029999999999999805,
+            "minor_faults": 1,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 97.1331727019887,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 16536,
+              "syscr": 0,
+              "syscw": 33,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002713879948714748,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.6534998293500394e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.626899994444102e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23826432,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 2,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 32.37772423399647,
+            "io_delta": {
+              "rchar": 14863,
+              "wchar": 0,
+              "syscr": 50,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 41,
+          "logical_open_rw": 37,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 41,
+          "pool_hit_rw": 37,
+          "slow": 0,
+          "txn_commit": 16,
+          "txn_rollback": 0
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254966,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254966,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 518.043587743943,
+      "passed": true
+    },
+    {
+      "name": "sync-unchanged-c2",
+      "round": 2,
+      "concurrency": 2,
+      "requests_requested": 16,
+      "requests_completed": 16,
+      "statuses": {
+        "200": 16
+      },
+      "errors": 0,
+      "connections_opened": 2,
+      "response_bytes": 7008,
+      "latency_ms": {
+        "samples": 16,
+        "min": 1.3576829951489344,
+        "max": 5.4587630002060905,
+        "mean": 2.3025124373816652,
+        "p50": 1.882950498838909,
+        "p95": 5.28974000189919,
+        "p99": 5.4249584005447105,
+        "estimator": "linear interpolation of ordered completion latencies",
+        "tail_sample_warning": true
+      },
+      "latency_samples_ms": [
+        2.4681130016688257,
+        5.4587630002060905,
+        1.595571004145313,
+        1.8032629959634505,
+        2.343811000173446,
+        2.0965740040992387,
+        1.7966240047826432,
+        1.4346889947773889,
+        2.521308997529559,
+        5.233399002463557,
+        1.9626380017143674,
+        1.431012999091763,
+        1.6051849961513653,
+        1.4049029996385798,
+        1.3576829951489344,
+        2.3266610005521215
+      ],
+      "error_samples": [],
+      "resources": {
+        "elapsed_seconds": 0.02085203499882482,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65568768,
+            "rss_bytes_after": 65568768,
+            "sampled_peak_rss_bytes": 65568768,
+            "lifetime_peak_rss_bytes_after": 65568768,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0005169079959159717,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 7.903899677330628e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00013870900147594512,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 56729600,
+            "rss_bytes_after": 56778752,
+            "sampled_peak_rss_bytes": 56778752,
+            "lifetime_peak_rss_bytes_after": 56778752,
+            "cpu_seconds": 0.03000000000000025,
+            "minor_faults": 12,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 143.87085002346768,
+            "io_delta": {
+              "rchar": 65536,
+              "wchar": 16480,
+              "syscr": 16,
+              "syscw": 26,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002188889993703924,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.298999894876033e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 20,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 9.23690022318624e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23830528,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.009999999999999898,
+            "minor_faults": 3,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 47.956950007821675,
+            "io_delta": {
+              "rchar": 16087,
+              "wchar": 0,
+              "syscr": 52,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      },
+      "server_counter_delta": {
+        "db": {
+          "busy": 0,
+          "logical_open_ro": 41,
+          "logical_open_rw": 37,
+          "physical_open_ro": 0,
+          "physical_open_rw": 0,
+          "pool_hit_ro": 41,
+          "pool_hit_rw": 37,
+          "slow": 0,
+          "txn_commit": 16,
+          "txn_rollback": 0
+        },
+        "catalog": {
+          "directory_scans": 0,
+          "entries_seen": 0,
+          "events": 0,
+          "scope_scans": 0,
+          "stale_served": 0
+        },
+        "content_hash": {
+          "bytes_read": 0,
+          "hits": 0,
+          "misses": 0
+        },
+        "quota": {
+          "enforcement_cached_reuse": 0,
+          "enforcement_tree_scans": 0
+        },
+        "jobs": {
+          "claimed": 0,
+          "dead": 0,
+          "enqueued": 0,
+          "recovered": 0,
+          "retried": 0,
+          "succeeded": 0
+        },
+        "buffers": {
+          "grows": 0,
+          "leases": 0,
+          "zeroed_bytes": 0
+        }
+      },
+      "server_counter_scope": "server process only; includes surrounding monitor probes, never worker counters",
+      "catalog_state_before": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254966,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "catalog_state_after": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254966,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      },
+      "requests_per_second": 767.3112001251546,
+      "passed": true
+    }
+  ],
+  "first_after_restart": [
+    {
+      "name": "first-listing-after-server-restart",
+      "round": 1,
+      "latency_ms": 5.582277000939939,
+      "cache_condition": "persistent catalog; server restarted and authenticated; OS/SQLite cache uncontrolled",
+      "resources": {
+        "elapsed_seconds": 0.006408590001228731,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65490944,
+            "rss_bytes_after": 65490944,
+            "sampled_peak_rss_bytes": 65490944,
+            "lifetime_peak_rss_bytes_after": 65490944,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 156.04056427517895,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 1,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00029483300750143826,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011632500536506996,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.997500117402524e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 54546432,
+            "rss_bytes_after": 55312384,
+            "sampled_peak_rss_bytes": 55312384,
+            "lifetime_peak_rss_bytes_after": 55312384,
+            "cpu_seconds": 0.0,
+            "minor_faults": 19,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 184320,
+              "wchar": 16747,
+              "syscr": 45,
+              "syscw": 4,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0001734910038067028,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.373500218614936e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 5.757700273534283e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23494656,
+            "rss_bytes_after": 23494656,
+            "sampled_peak_rss_bytes": 23498752,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.0,
+            "minor_faults": 1,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 13622,
+              "wchar": 0,
+              "syscr": 48,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "first-listing-after-server-restart",
+      "round": 2,
+      "latency_ms": 7.545066000602674,
+      "cache_condition": "persistent catalog; server restarted and authenticated; OS/SQLite cache uncontrolled",
+      "resources": {
+        "elapsed_seconds": 0.008348304996616207,
+        "rss_samples": 1,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 65536000,
+            "rss_bytes_after": 65536000,
+            "sampled_peak_rss_bytes": 65536000,
+            "lifetime_peak_rss_bytes_after": 65536000,
+            "cpu_seconds": 0.0,
+            "minor_faults": 0,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.0,
+            "io_delta": {
+              "rchar": 0,
+              "wchar": 0,
+              "syscr": 0,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.0002735210000537336,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 9.475200204178691e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 18,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.600900036981329e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "server": {
+            "available": true,
+            "rss_bytes_before": 53940224,
+            "rss_bytes_after": 54669312,
+            "sampled_peak_rss_bytes": 54669312,
+            "lifetime_peak_rss_bytes_after": 54669312,
+            "cpu_seconds": 0.010000000000000231,
+            "minor_faults": 19,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 119.78479468650822,
+            "io_delta": {
+              "rchar": 176128,
+              "wchar": 16747,
+              "syscr": 43,
+              "syscw": 4,
+              "read_bytes": 0,
+              "write_bytes": 8192,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 3,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 0.00020402800146257505,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.290499732131138e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 8.698100282344967e-05,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 23818240,
+            "rss_bytes_after": 23818240,
+            "sampled_peak_rss_bytes": 23822336,
+            "lifetime_peak_rss_bytes_after": 25272320,
+            "cpu_seconds": 0.010000000000000009,
+            "minor_faults": 1,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 119.78479468650556,
+            "io_delta": {
+              "rchar": 13634,
+              "wchar": 0,
+              "syscr": 48,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "conditions": {
+    "dataset": "real, distinct, zero-byte synthetic regular files",
+    "transport": "loopback HTTP/1.1 keepalive; complete response body latency",
+    "load": "closed loop; bounded clients; no automatic request retries",
+    "cache": "OS caches are uncontrolled and heated by creation/indexing; no disk-cold claim",
+    "warm": "one warm-up per workload; normal directory TTL remains enabled",
+    "durability": "candidate SQLite and filesystem durability settings unchanged",
+    "worker": "continuous production catalog-worker; remains running during requests",
+    "environment": "constructed allowlist; no inherited NAS, SHNAS, proxy, or credential variables",
+    "affinity": "observed only; unchanged",
+    "data_creation_fsync": false,
+    "excluded": [
+      "file contents and transfer throughput",
+      "WAN/TLS/SMB",
+      "media/OCR/AV/mixed writes",
+      "encrypted pool comparison",
+      "competitor comparison",
+      "isolated hardware or production SLA"
+    ],
+    "rss": "sampled process RSS, not PSS; sums may count shared pages twice",
+    "cpu": "Linux /proc tick accounting; short cases are quantized; multiple threads may exceed one core",
+    "sqlite_temporary_files": "owned server/worker open regular-file FDs with SQLite etilqs prefix; device/inode deduplication includes unlinked open files; apparent and allocated bytes stay separate; no filenames are recorded",
+    "sqlite_temp_sampling_limits": "per-process best-effort, non-atomic FD observations; entry/time bounds and descriptor races are reported; peaks can miss short-lived files and are not guaranteed filesystem high-water marks",
+    "statistics": "repeated rounds on one corpus; no confidence interval or independent-host claim"
+  },
+  "host": {
+    "system": "Linux",
+    "release": "6.18.55",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "logical_cpus": 9,
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "load_average_before": [
+      0.89208984375,
+      0.8828125,
+      0.58447265625
+    ],
+    "load_average_after": [
+      0.876953125,
+      0.88037109375,
+      0.59521484375
+    ]
+  },
+  "binary_sha256": "e592bcda67f9d62a5c4f191ba3074dcf035a0594392192ef4d6756b360bd59a5",
+  "environment_keys": [
+    "LANG",
+    "LC_ALL",
+    "NAS_BOOTSTRAP_TOKEN",
+    "NAS_CONTROL_CACHE_TTL",
+    "NAS_DB",
+    "NAS_HOST",
+    "NAS_PORT",
+    "NAS_ROOT",
+    "NAS_SECRET",
+    "NAS_STATIC",
+    "NAS_TOTAL_QUOTA_BYTES",
+    "PATH",
+    "TMPDIR",
+    "TZ"
+  ],
+  "explicit_overrides": {
+    "NAS_TOTAL_QUOTA_BYTES": "0 (private read-only workload; no quota-admission claim)",
+    "NAS_CONTROL_CACHE_TTL": "1 (telemetry cache only; probes wait beyond its TTL)"
+  },
+  "runtime": {
+    "release": "r210-integration",
+    "schema": 83,
+    "source_revision": "uncommitted-candidate",
+    "sqlite": "3.53.2",
+    "version": "2.2.3"
+  },
+  "filesystem_before": {
+    "free_bytes": 15098150912,
+    "free_inodes": 2056856,
+    "device": 27,
+    "filesystem_type": "overlay",
+    "mount_options": "rw,relatime"
+  },
+  "dataset_headroom_estimate_bytes": 4915200,
+  "dataset": {
+    "files_created": 1200,
+    "flat_files": 120,
+    "distributed_files": 1080,
+    "leaf_directories": 4,
+    "bytes_per_file": 0,
+    "logical_content_bytes": 0,
+    "name_and_path_sha256": "d4c828e07e69989c70e6a8bcfe0afba4114e6f49dcad1e34a5fce7c7a646235e",
+    "name_seed": 20261017,
+    "creation_order": "ascending stable index",
+    "files_per_distributed_leaf": 500,
+    "unicode_names": true,
+    "long_names": true,
+    "creation_seconds": 0.03491816200403264
+  },
+  "cursor_preparations": [
+    {
+      "workload": "list-next-c2",
+      "round": 1,
+      "issued": {
+        "sha256": "42f9c78bf9cc0c1baf5c14fb3ee5281a4bcb9399e0deae6ee2f278d2934f6cd1",
+        "generation": 3,
+        "offset": 50,
+        "signature_matches_unchanged_fixture_secret": true
+      },
+      "current_state": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      }
+    },
+    {
+      "workload": "list-deep-c2",
+      "round": 1,
+      "issued": {
+        "sha256": "db2ab089b43aecc1b39f4c01f51de3180b460026d3aa1bc06820dc808b0298ff",
+        "generation": 3,
+        "offset": 100,
+        "signature_matches_unchanged_fixture_secret": true
+      },
+      "current_state": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254946,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      }
+    },
+    {
+      "workload": "list-next-c2",
+      "round": 2,
+      "issued": {
+        "sha256": "42f9c78bf9cc0c1baf5c14fb3ee5281a4bcb9399e0deae6ee2f278d2934f6cd1",
+        "generation": 3,
+        "offset": 50,
+        "signature_matches_unchanged_fixture_secret": true
+      },
+      "current_state": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254958,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      }
+    },
+    {
+      "workload": "list-deep-c2",
+      "round": 2,
+      "issued": {
+        "sha256": "db2ab089b43aecc1b39f4c01f51de3180b460026d3aa1bc06820dc808b0298ff",
+        "generation": 3,
+        "offset": 100,
+        "signature_matches_unchanged_fixture_secret": true
+      },
+      "current_state": {
+        "catalog": [
+          2,
+          4,
+          0,
+          0,
+          1792254938
+        ],
+        "sync": [
+          1,
+          1200
+        ],
+        "projection_pending": false,
+        "usage_pending": false,
+        "flat_directory": [
+          3,
+          1792254962,
+          4,
+          120
+        ],
+        "watcher": [
+          "healthy",
+          ""
+        ]
+      }
+    }
+  ],
+  "summary_latency_ms": {
+    "list-first-c1": {
+      "samples": 32,
+      "min": 1.9828830045298673,
+      "max": 4.298635998566169,
+      "mean": 2.579945468596634,
+      "p50": 2.2874759997648653,
+      "p95": 4.214035145560047,
+      "p99": 4.277853288294864,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    },
+    "list-first-c2": {
+      "samples": 32,
+      "min": 2.09070499840891,
+      "max": 9.845305998169351,
+      "mean": 3.096535843496895,
+      "p50": 2.462690998072503,
+      "p95": 6.938161649668472,
+      "p99": 9.151889319109618,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    },
+    "list-next-c2": {
+      "samples": 32,
+      "min": 2.1970259986119345,
+      "max": 6.330105003144126,
+      "mean": 3.2502209367066826,
+      "p50": 2.961030499136541,
+      "p95": 4.955883598813671,
+      "p99": 5.998292160875282,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    },
+    "list-deep-c2": {
+      "samples": 32,
+      "min": 1.3496609972207807,
+      "max": 5.730423996283207,
+      "mean": 2.3530141556875606,
+      "p50": 1.8396679988654796,
+      "p95": 5.267322201325442,
+      "p99": 5.669332606557873,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    },
+    "sync-unchanged-c1": {
+      "samples": 32,
+      "min": 1.1734460058505647,
+      "max": 2.7042989968322217,
+      "mean": 1.5779136870150978,
+      "p50": 1.4268545019149315,
+      "p95": 2.5676864468550775,
+      "p99": 2.6621436470304616,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    },
+    "sync-unchanged-c2": {
+      "samples": 32,
+      "min": 1.1501799963298254,
+      "max": 5.4587630002060905,
+      "mean": 2.052532375273586,
+      "p50": 1.8154159988625906,
+      "p95": 4.14935394983331,
+      "p99": 5.388900160905905,
+      "estimator": "linear interpolation of ordered completion latencies",
+      "tail_sample_warning": true
+    }
+  },
+  "first_after_restart_latency_ms": {
+    "samples": 2,
+    "min": 5.582277000939939,
+    "max": 7.545066000602674,
+    "mean": 6.5636715007713065,
+    "p50": 6.5636715007713065,
+    "p95": 7.446926550619537,
+    "p99": 7.525438110606046,
+    "estimator": "linear interpolation of ordered completion latencies",
+    "tail_sample_warning": true
+  },
+  "final_verified_counts": {
+    "catalog_files": 1200,
+    "sync_objects": 1200,
+    "database_page_bytes": 10891264,
+    "wal_file_bytes": 8952792
+  },
+  "filesystem_after_workload": {
+    "free_bytes": 15079669760,
+    "free_inodes": 2055565,
+    "device": 27,
+    "filesystem_type": "overlay",
+    "mount_options": "rw,relatime"
+  },
+  "scale_contract_satisfied": false,
+  "plan_listing_conditions_satisfied": false,
+  "latency_targets": {
+    "list-first-c8": {
+      "p95_target_ms": 200,
+      "worst_round_p95_ms": null,
+      "eligible_scale_and_rounds": false,
+      "met": null
+    },
+    "list-next-c8": {
+      "p95_target_ms": 200,
+      "worst_round_p95_ms": null,
+      "eligible_scale_and_rounds": false,
+      "met": null
+    },
+    "list-deep-c8": {
+      "p95_target_ms": 200,
+      "worst_round_p95_ms": null,
+      "eligible_scale_and_rounds": false,
+      "met": null
+    },
+    "sync-unchanged-c1": {
+      "p95_target_ms": 200,
+      "worst_round_p95_ms": 2.6023102473118342,
+      "eligible_scale_and_rounds": false,
+      "met": null
+    },
+    "sync-unchanged-c8": {
+      "p95_target_ms": 200,
+      "worst_round_p95_ms": null,
+      "eligible_scale_and_rounds": false,
+      "met": null
+    }
+  },
+  "instrumentation_checks": {
+    "unchanged_sync_server_scope_scans": 0,
+    "worker_scope_scan_counter_available": false,
+    "per_request_stat_syscall_counter_available": false,
+    "worker_activity_evidence": "separate worker CPU/RSS/I/O and catalog generation before/after"
+  },
+  "candidate_log_tails": {
+    "01-server.log": "",
+    "02-catalog_worker.log": "",
+    "03-server.log": "",
+    "04-server.log": ""
+  },
+  "cleanup": {
+    "owned_processes_stopped": true,
+    "workspace_removed": true
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-real-renderer-and-kernel-contract",
+  "date_utc": "2026-10-17",
+  "base_commit": "73ac455b53e271475992346743c1b03e7f2542b4",
+  "source_revision": "candidate-dcdaa60e-delta21a9fb29",
+  "binary_sha256": "728b921e9c9801c0e5cfbd03c8d9127a84bfe4b41b5ac9dc01f9402b87534989",
+  "test_binary_sha256": "8c00c1be362fc3910cb298413869c3d5227361563a2cace5f114cbba1eae7764",
+  "qa_image_digest": "sha256:8fd5c9b581d10900ca98cde8174d1733203a9509bc78a85d594219ce41114f18",
+  "host_kernel": "6.17.0-1019-oracle",
+  "architecture": "aarch64",
+  "landlock_abi": 7,
+  "production_deployed": false,
+  "scope": "Actual LibreOfficeKit, Poppler, Tesseract, FFmpeg and kernel; isolated read-only, network-disabled candidate container with dedicated tmpfs.",
+  "renderer": {
+    "fixture": "renderer",
+    "returncode": 0,
+    "seconds": 3.379,
+    "result": {
+      "passed": true,
+      "checks": [
+        {
+          "name": "text-startup",
+          "passed": true,
+          "detail": null
+        },
+        {
+          "name": "office-startup-preflight-validates-installed-engine",
+          "passed": true,
+          "detail": {
+            "status": 200,
+            "office": {
+              "available": true,
+              "engine": "libreofficekit",
+              "preflight": "synthetic-document-at-startup"
+            }
+          }
+        },
+        {
+          "name": "loopback-trap-positive-control",
+          "passed": true,
+          "detail": null
+        },
+        {
+          "name": "office-normal-document",
+          "passed": true,
+          "detail": {
+            "status": 200,
+            "bytes": 14252
+          }
+        },
+        {
+          "name": "office-linked-content-does-not-fetch",
+          "passed": true,
+          "detail": {
+            "status": 200,
+            "requests": 0
+          }
+        },
+        {
+          "name": "svg-linked-network-image-does-not-fetch",
+          "passed": true,
+          "detail": {
+            "status": 200,
+            "requests": 0
+          }
+        },
+        {
+          "name": "text-thumbnail-with-markup-characters",
+          "passed": true,
+          "detail": {
+            "status": 200,
+            "bytes": 3293
+          }
+        },
+        {
+          "name": "archive-remains-available",
+          "passed": true,
+          "detail": {
+            "status": 200
+          }
+        },
+        {
+          "name": "renderer-remains-available",
+          "passed": true,
+          "detail": null
+        }
+      ],
+      "binary_sha256": "728b921e9c9801c0e5cfbd03c8d9127a84bfe4b41b5ac9dc01f9402b87534989",
+      "scope": "disposable loopback renderer and synthetic documents; converter policy checks, not full OS sandbox proof"
+    },
+    "log": "/home/ubuntu/shnas-candidate-build-20261017/r210-renderer-21a9fb29.log"
+  },
+  "kernel_and_ffmpeg": [
+    {
+      "case": "renderer_sandbox::tests::kernel_blocks_input_mutation_other_files_network_and_process_group_escape",
+      "returncode": 0,
+      "seconds": 0.415,
+      "log": "/home/ubuntu/shnas-candidate-build-20261017/r210-kernel-21a9fb29.log",
+      "output": "\nrunning 1 test\ntest renderer_sandbox::tests::kernel_blocks_input_mutation_other_files_network_and_process_group_escape ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 884 filtered out; finished in 0.04s\n\n"
+    },
+    {
+      "case": "media::converter_tests::real_ffmpeg_still_and_short_video_preserve_the_thumbnail_contract",
+      "returncode": 0,
+      "seconds": 1.017,
+      "log": "/home/ubuntu/shnas-candidate-build-20261017/r210-ffmpeg-21a9fb29.log",
+      "output": "\nrunning 1 test\ntest media::converter_tests::real_ffmpeg_still_and_short_video_preserve_the_thumbnail_contract ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 884 filtered out; finished in 0.67s\n\n"
+    }
+  ]
+}

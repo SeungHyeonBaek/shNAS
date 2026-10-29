@@ -1,0 +1,111 @@
+{
+  "kind": "partial phase evidence from an ongoing benchmark",
+  "benchmark_job_id": "job-20261018-004820-a6382de6",
+  "binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+  "source_revision": "candidate-dcdaa60e-deltaf89b7d4b",
+  "full_benchmark_completed": false,
+  "scope_notes": [
+    "One first request against 100000 entries in a real 1000000-file zero-byte fixture; this is not p95, a repeated-trial comparison, or an overall benchmark pass.",
+    "The immutable ARM debug binary predates TEMP batching and the private 16 MiB main cache.",
+    "The final full-run output remains authoritative for overall correctness and latency gates."
+  ],
+  "phase": {
+    "name": "first-unindexed-folder-request",
+    "latency_ms": 100705.98440431058,
+    "cache_condition": "no catalog rows for folder; OS cache heated by creation; single sample",
+    "resources": {
+      "elapsed_seconds": 100.70750022027642,
+      "rss_samples": 1000,
+      "tick_hz": 100,
+      "sampler_stopped": true,
+      "processes": {
+        "server": {
+          "available": true,
+          "rss_bytes_before": 34676736,
+          "rss_bytes_after": 36724736,
+          "sampled_peak_rss_bytes": 88211456,
+          "lifetime_peak_rss_bytes_after": 90202112,
+          "cpu_seconds": 93.46000000000001,
+          "minor_faults": 52770,
+          "major_faults": 48,
+          "cpu_percent_of_one_core": 92.80341562999375,
+          "io_delta": {
+            "rchar": 19754355656,
+            "wchar": 30847653843,
+            "syscr": 4822375,
+            "syscw": 11768037,
+            "read_bytes": 23535616,
+            "write_bytes": 7048679424,
+            "cancelled_write_bytes": 0
+          },
+          "sqlite_temporary_files": {
+            "samples": 1002,
+            "incomplete_samples": 0,
+            "unavailable_samples": 0,
+            "sampled_peak_apparent_bytes": 364900,
+            "sampled_peak_allocated_bytes": 368640,
+            "sampling_seconds": 0.1673478940501809,
+            "before": {
+              "available": true,
+              "complete": true,
+              "apparent_bytes": 0,
+              "allocated_bytes": 0,
+              "unique_files": 0,
+              "deleted_open_files": 0,
+              "fd_entries_examined": 19,
+              "duplicate_descriptors": 0,
+              "descriptor_races": 0,
+              "unreadable_descriptors": 0,
+              "fd_limit_reached": false,
+              "scan_budget_exhausted": false,
+              "reason": null,
+              "scan_seconds": 0.00017360225319862366,
+              "totals_are_lower_bounds": false
+            },
+            "after": {
+              "available": true,
+              "complete": true,
+              "apparent_bytes": 0,
+              "allocated_bytes": 0,
+              "unique_files": 0,
+              "deleted_open_files": 0,
+              "fd_entries_examined": 19,
+              "duplicate_descriptors": 0,
+              "descriptor_races": 0,
+              "unreadable_descriptors": 0,
+              "fd_limit_reached": false,
+              "scan_budget_exhausted": false,
+              "reason": null,
+              "scan_seconds": 0.00017004087567329407,
+              "totals_are_lower_bounds": false
+            },
+            "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+            "allocation_unit_bytes": 512,
+            "deduplication": "device/inode per sample",
+            "non_atomic_sample": true
+          }
+        },
+        "harness": {
+          "available": true,
+          "rss_bytes_before": 143769600,
+          "rss_bytes_after": 143831040,
+          "sampled_peak_rss_bytes": 143831040,
+          "lifetime_peak_rss_bytes_after": 143831040,
+          "cpu_seconds": 0.6799999999999997,
+          "minor_faults": 16,
+          "major_faults": 0,
+          "cpu_percent_of_one_core": 0.6752227972222954,
+          "io_delta": {
+            "rchar": 3930017,
+            "wchar": 0,
+            "syscr": 14016,
+            "syscw": 0,
+            "read_bytes": 0,
+            "write_bytes": 0,
+            "cancelled_write_bytes": 0
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,426 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-catalog-benchmark",
+  "passed": false,
+  "phase": "failed",
+  "label": "oracle-r210-debug-candidate",
+  "parameters": {
+    "files": 1000000,
+    "flat_files": 100000,
+    "repetitions": 5,
+    "requests_per_case": 200,
+    "concurrency": 8,
+    "page_size": 100,
+    "seed": 20261017,
+    "sample_interval_seconds": 0.1,
+    "sqlite_temp_max_fd_entries_per_sample": 512,
+    "sqlite_temp_scan_budget_seconds": 0.01
+  },
+  "phases": [
+    {
+      "name": "file-creation",
+      "resources": {
+        "elapsed_seconds": 36.48193855583668,
+        "rss_samples": 363,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 29478912,
+            "rss_bytes_after": 143654912,
+            "sampled_peak_rss_bytes": 143654912,
+            "lifetime_peak_rss_bytes_after": 143654912,
+            "cpu_seconds": 34.230000000000004,
+            "minor_faults": 34988,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 93.82725083978195,
+            "io_delta": {
+              "rchar": 10647215,
+              "wchar": 1843383,
+              "syscr": 5586,
+              "syscw": 453,
+              "read_bytes": 5324800,
+              "write_bytes": 1843200,
+              "cancelled_write_bytes": 32768
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "first-unindexed-folder-request",
+      "latency_ms": 100705.98440431058,
+      "cache_condition": "no catalog rows for folder; OS cache heated by creation; single sample",
+      "resources": {
+        "elapsed_seconds": 100.70750022027642,
+        "rss_samples": 1000,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 34676736,
+            "rss_bytes_after": 36724736,
+            "sampled_peak_rss_bytes": 88211456,
+            "lifetime_peak_rss_bytes_after": 90202112,
+            "cpu_seconds": 93.46000000000001,
+            "minor_faults": 52770,
+            "major_faults": 48,
+            "cpu_percent_of_one_core": 92.80341562999375,
+            "io_delta": {
+              "rchar": 19754355656,
+              "wchar": 30847653843,
+              "syscr": 4822375,
+              "syscw": 11768037,
+              "read_bytes": 23535616,
+              "write_bytes": 7048679424,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 1002,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 364900,
+              "sampled_peak_allocated_bytes": 368640,
+              "sampling_seconds": 0.1673478940501809,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00017360225319862366,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00017004087567329407,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 143769600,
+            "rss_bytes_after": 143831040,
+            "sampled_peak_rss_bytes": 143831040,
+            "lifetime_peak_rss_bytes_after": 143831040,
+            "cpu_seconds": 0.6799999999999997,
+            "minor_faults": 16,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.6752227972222954,
+            "io_delta": {
+              "rchar": 3930017,
+              "wchar": 0,
+              "syscr": 14016,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "worker-initialization-and-projection",
+      "resources": {
+        "elapsed_seconds": 3600.6777512747794,
+        "rss_samples": 35599,
+        "tick_hz": 100,
+        "sampler_stopped": true,
+        "processes": {
+          "server": {
+            "available": true,
+            "rss_bytes_before": 36724736,
+            "rss_bytes_after": 35782656,
+            "sampled_peak_rss_bytes": 43356160,
+            "lifetime_peak_rss_bytes_after": 90202112,
+            "cpu_seconds": 0.4200000000000017,
+            "minor_faults": 1774,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 0.011664470663927241,
+            "io_delta": {
+              "rchar": 749568,
+              "wchar": 3601,
+              "syscr": 183,
+              "syscw": 367,
+              "read_bytes": 110592,
+              "write_bytes": 143360,
+              "cancelled_write_bytes": 0
+            },
+            "sqlite_temporary_files": {
+              "samples": 35601,
+              "incomplete_samples": 0,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 0,
+              "sampled_peak_allocated_bytes": 0,
+              "sampling_seconds": 5.566533527337015,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00011904072016477585,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 19,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00025532301515340805,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "catalog_worker": {
+            "available": true,
+            "rss_bytes_before": 1081344,
+            "rss_bytes_after": 45404160,
+            "sampled_peak_rss_bytes": 294920192,
+            "lifetime_peak_rss_bytes_after": 294838272,
+            "cpu_seconds": 2689.64,
+            "minor_faults": 13704466,
+            "major_faults": 6,
+            "cpu_percent_of_one_core": 74.69815922982175,
+            "io_delta": {
+              "rchar": 105404043879,
+              "wchar": 360535387875,
+              "syscr": 25725147,
+              "syscw": 242918235,
+              "read_bytes": 27060379648,
+              "write_bytes": 415766978560,
+              "cancelled_write_bytes": 361330896896
+            },
+            "sqlite_temporary_files": {
+              "samples": 35601,
+              "incomplete_samples": 7,
+              "unavailable_samples": 0,
+              "sampled_peak_apparent_bytes": 2345470956,
+              "sampled_peak_allocated_bytes": 2345291776,
+              "sampling_seconds": 6.492791549302638,
+              "before": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 0,
+                "allocated_bytes": 0,
+                "unique_files": 0,
+                "deleted_open_files": 0,
+                "fd_entries_examined": 8,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 6.980076432228088e-05,
+                "totals_are_lower_bounds": false
+              },
+              "after": {
+                "available": true,
+                "complete": true,
+                "apparent_bytes": 1234079744,
+                "allocated_bytes": 1234092032,
+                "unique_files": 2,
+                "deleted_open_files": 2,
+                "fd_entries_examined": 29,
+                "duplicate_descriptors": 0,
+                "descriptor_races": 0,
+                "unreadable_descriptors": 0,
+                "fd_limit_reached": false,
+                "scan_budget_exhausted": false,
+                "reason": null,
+                "scan_seconds": 0.00020152144134044647,
+                "totals_are_lower_bounds": false
+              },
+              "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+              "allocation_unit_bytes": 512,
+              "deduplication": "device/inode per sample",
+              "non_atomic_sample": true
+            }
+          },
+          "harness": {
+            "available": true,
+            "rss_bytes_before": 143859712,
+            "rss_bytes_after": 143872000,
+            "sampled_peak_rss_bytes": 155308032,
+            "lifetime_peak_rss_bytes_after": 155164672,
+            "cpu_seconds": 59.239999999999995,
+            "minor_faults": 62081,
+            "major_faults": 0,
+            "cpu_percent_of_one_core": 1.6452458145977304,
+            "io_delta": {
+              "rchar": 987097479,
+              "wchar": 70935,
+              "syscr": 987167,
+              "syscw": 358,
+              "read_bytes": 73728,
+              "write_bytes": 520192,
+              "cancelled_write_bytes": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "workloads": [],
+  "first_after_restart": [],
+  "conditions": {
+    "dataset": "real, distinct, zero-byte synthetic regular files",
+    "transport": "loopback HTTP/1.1 keepalive; complete response body latency",
+    "load": "closed loop; bounded clients; no automatic request retries",
+    "cache": "OS caches are uncontrolled and heated by creation/indexing; no disk-cold claim",
+    "warm": "one warm-up per workload; normal directory TTL remains enabled",
+    "durability": "candidate SQLite and filesystem durability settings unchanged",
+    "worker": "continuous production catalog-worker; remains running during requests",
+    "environment": "constructed allowlist; no inherited NAS, SHNAS, proxy, or credential variables",
+    "affinity": "observed only; unchanged",
+    "data_creation_fsync": false,
+    "excluded": [
+      "file contents and transfer throughput",
+      "WAN/TLS/SMB",
+      "media/OCR/AV/mixed writes",
+      "encrypted pool comparison",
+      "competitor comparison",
+      "isolated hardware or production SLA"
+    ],
+    "rss": "sampled process RSS, not PSS; sums may count shared pages twice",
+    "cpu": "Linux /proc tick accounting; short cases are quantized; multiple threads may exceed one core",
+    "sqlite_temporary_files": "owned server/worker open regular-file FDs with SQLite etilqs prefix; device/inode deduplication includes unlinked open files; apparent and allocated bytes stay separate; no filenames are recorded",
+    "sqlite_temp_sampling_limits": "per-process best-effort, non-atomic FD observations; entry/time bounds and descriptor races are reported; peaks can miss short-lived files and are not guaranteed filesystem high-water marks",
+    "statistics": "repeated rounds on one corpus; no confidence interval or independent-host claim"
+  },
+  "host": {
+    "system": "Linux",
+    "release": "6.17.0-1019-oracle",
+    "machine": "aarch64",
+    "python": "3.12.3",
+    "logical_cpus": 4,
+    "affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "load_average_before": [
+      0.8154296875,
+      1.22412109375,
+      1.890625
+    ],
+    "load_average_after": [
+      1.48876953125,
+      1.66455078125,
+      1.74609375
+    ]
+  },
+  "binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+  "environment_keys": [
+    "LANG",
+    "LC_ALL",
+    "NAS_BOOTSTRAP_TOKEN",
+    "NAS_CONTROL_CACHE_TTL",
+    "NAS_DB",
+    "NAS_HOST",
+    "NAS_PORT",
+    "NAS_ROOT",
+    "NAS_SECRET",
+    "NAS_STATIC",
+    "NAS_TOTAL_QUOTA_BYTES",
+    "PATH",
+    "TMPDIR",
+    "TZ"
+  ],
+  "explicit_overrides": {
+    "NAS_TOTAL_QUOTA_BYTES": "0 (private read-only workload; no quota-admission claim)",
+    "NAS_CONTROL_CACHE_TTL": "1 (telemetry cache only; probes wait beyond its TTL)"
+  },
+  "runtime": {
+    "release": "r210-integration",
+    "schema": 83,
+    "source_revision": "candidate-dcdaa60e-deltaf89b7d4b",
+    "sqlite": "3.53.2",
+    "version": "2.2.3"
+  },
+  "filesystem_before": {
+    "free_bytes": 34456477696,
+    "free_inodes": 25172164,
+    "device": 2049,
+    "filesystem_type": "ext4",
+    "mount_options": "rw,relatime"
+  },
+  "dataset_headroom_estimate_bytes": 4096000000,
+  "dataset": {
+    "files_created": 1000000,
+    "flat_files": 100000,
+    "distributed_files": 900000,
+    "leaf_directories": 1801,
+    "bytes_per_file": 0,
+    "logical_content_bytes": 0,
+    "name_and_path_sha256": "1bc3fb02974c96b8ec2fce2b8b1dbd950443fad7883c4f32a6ba8185a1830de9",
+    "name_seed": 20261017,
+    "creation_order": "ascending stable index",
+    "files_per_distributed_leaf": 500,
+    "unicode_names": true,
+    "long_names": true,
+    "creation_seconds": 36.469029197469354
+  },
+  "error": "continuous worker did not settle within preparation deadline",
+  "failed_phase": "production-worker-initial-scan-and-full-projection",
+  "candidate_log_tails": {
+    "01-server.log": "ed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\nupload reconciliation failed: database is locked: Error code 5: database is locked\n",
+    "02-catalog_worker.log": "ror: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-job-error: database is locked\nquota-observation-error: database is locked\nfulltext-job-error: database is locked\ncatalog-error: catalog-observation-changed\n"
+  },
+  "retained_private_workspace": "/var/tmp/shnas-r210-catalog-8e9nlsap",
+  "cleanup": {
+    "owned_processes_stopped": true,
+    "workspace_removed": false
+  }
+}

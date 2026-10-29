@@ -1,0 +1,308 @@
+{
+  "v": 1,
+  "kind": "shnas-architecture-lint",
+  "passed": true,
+  "checks": [
+    {
+      "name": "shared-internal-http-client-only",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "no-request-time-full-tree-scan",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "parallel-upload-db-journal",
+      "passed": true,
+      "detail": {
+        "marker_write": false,
+        "upload_parts": true
+      }
+    },
+    {
+      "name": "schema54-core",
+      "passed": true,
+      "detail": 83
+    },
+    {
+      "name": "capability-dto-matches-server",
+      "passed": true,
+      "detail": {
+        "server": [
+          "calendar",
+          "comments",
+          "contacts",
+          "document_editing",
+          "document_preview",
+          "federation",
+          "fulltext_search",
+          "ldap",
+          "media",
+          "mentions",
+          "notifications",
+          "oidc",
+          "resumable_upload",
+          "sync_tokens",
+          "totp"
+        ],
+        "web": [
+          "calendar",
+          "comments",
+          "contacts",
+          "document_editing",
+          "document_preview",
+          "federation",
+          "fulltext_search",
+          "ldap",
+          "media",
+          "mentions",
+          "notifications",
+          "oidc",
+          "resumable_upload",
+          "sync_tokens",
+          "totp"
+        ]
+      }
+    },
+    {
+      "name": "desktop-sync-enrollment-boundary",
+      "passed": true,
+      "detail": 83
+    },
+    {
+      "name": "desktop-sync-secure-pairing-boundary",
+      "passed": true,
+      "detail": {
+        "hashed_user_code": true,
+        "client_secret_bound": true,
+        "encrypted_delivery": true,
+        "ack_after_vault": true,
+        "os_credential_vault": true,
+        "self_revoke": true
+      }
+    },
+    {
+      "name": "desktop-sync-native-manager-boundary",
+      "passed": true,
+      "detail": {
+        "native_gui_and_tray": true,
+        "paired_cli_only": true,
+        "secret_free_config": true,
+        "single_instance_and_private_state": true,
+        "worker_cancellation": true,
+        "native_package_pair": true,
+        "three_os_release_matrix": true
+      }
+    },
+    {
+      "name": "ldap-identity-security-boundary",
+      "passed": true,
+      "detail": {
+        "encrypted_transport": true,
+        "escaped_filter": true,
+        "stable_subject": true,
+        "auto_user_only": true,
+        "exact_search": true
+      }
+    },
+    {
+      "name": "direct-db-open-review-ceiling",
+      "passed": true,
+      "detail": {
+        "count": 423,
+        "ceiling": 431,
+        "top": [
+          [
+            "control.rs",
+            84
+          ],
+          [
+            "snapshots.rs",
+            47
+          ],
+          [
+            "workers.rs",
+            25
+          ],
+          [
+            "mutations.rs",
+            24
+          ],
+          [
+            "uploads.rs",
+            24
+          ],
+          [
+            "vault.rs",
+            23
+          ],
+          [
+            "google_calendar.rs",
+            18
+          ],
+          [
+            "auth.rs",
+            15
+          ],
+          [
+            "namespace_move_engine.rs",
+            15
+          ],
+          [
+            "antivirus.rs",
+            14
+          ]
+        ]
+      }
+    },
+    {
+      "name": "single-rust-runtime-image",
+      "passed": true,
+      "detail": [
+        "shnas-rust:all-features-20261012-r209-clean-ui"
+      ]
+    },
+    {
+      "name": "catalog-worker-deployed",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "webdav-loopback-ingress-only",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "maintenance-writer-set-matches-compose",
+      "passed": true,
+      "detail": {
+        "maintenance": [
+          "archive-dedup-worker",
+          "catalog-worker",
+          "media-worker",
+          "samba",
+          "web",
+          "webdav",
+          "worker"
+        ],
+        "compose": [
+          "archive-dedup-worker",
+          "catalog-worker",
+          "media-worker",
+          "samba",
+          "web",
+          "webdav",
+          "worker"
+        ]
+      }
+    },
+    {
+      "name": "maintenance-writer-control-uses-container-ids",
+      "passed": true,
+      "detail": {
+        "compose_control": false,
+        "id_control": true
+      }
+    },
+    {
+      "name": "ordinary-file-offload-default",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "artifact-offload-default",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "webdav-get-offload-default",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "webdav-keepalive-not-forced-closed",
+      "passed": true,
+      "detail": false
+    },
+    {
+      "name": "webdav-auth-cache-sharded",
+      "passed": true,
+      "detail": {
+        "legacy_uid_cache": false,
+        "snapshot_cache": true
+      }
+    },
+    {
+      "name": "webdav-auth-single-readonly-db-checkout",
+      "passed": true,
+      "detail": {
+        "db_open_count": 1,
+        "read_only": true,
+        "shared_connection": true
+      }
+    },
+    {
+      "name": "webdav-auth-minimal-profile-projection",
+      "passed": true,
+      "detail": {
+        "projection": "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0),session_epoch",
+        "neutral_unused_profile": true,
+        "current_session_epoch": true
+      }
+    },
+    {
+      "name": "webdav-auth-cache-hit-skips-password-verification",
+      "passed": true,
+      "detail": {
+        "current_credential_queries": true,
+        "epoch_and_credential_hmac": true,
+        "cache_epoch_and_stamp_guard": true,
+        "snapshot_db_binding": true,
+        "expensive_verification_after_cache_hit": true
+      }
+    },
+    {
+      "name": "webdav-scope-resolution-avoids-redundant-rw-db",
+      "passed": true,
+      "detail": {
+        "current_authorizer_chain": true,
+        "single_readonly_checkout": true,
+        "current_principal_epoch_and_grants": true
+      }
+    },
+    {
+      "name": "webdav-propfind-overlap-singleflight",
+      "passed": true,
+      "detail": {
+        "flight_map": true,
+        "shared_bytes": true,
+        "remove_after_flight": true
+      }
+    },
+    {
+      "name": "webdav-gateway-direct-to-dedicated-service",
+      "passed": true,
+      "detail": {
+        "direct_loopback": false,
+        "keepalive_loopback": true,
+        "https_forwarded": true,
+        "connection_reuse": true
+      }
+    },
+    {
+      "name": "optimized-production-profile",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "web-asset-tokens-match-service-worker-precache",
+      "passed": true,
+      "detail": {
+        "compared": 16,
+        "mismatched": {}
+      }
+    }
+  ]
+}

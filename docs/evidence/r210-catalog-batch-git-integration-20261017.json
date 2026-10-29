@@ -1,0 +1,39 @@
+{
+  "observed_at": "2026-10-17T16:36:10.899033+00:00",
+  "repository": "SeungHyeonBaek/shNAS",
+  "branch": "improve/20261017-plan",
+  "parent": "a8b078db6e759ececc0b9447a93417c37555302e",
+  "commit": "fb749d93f6ce810ee097488b5516aed5b04dc713",
+  "remote_head": "fb749d93f6ce810ee097488b5516aed5b04dc713",
+  "delta_sha256": "f56a75c0be18c9c11e7651bbc89c954b93faea825271062a51264b90246389ea",
+  "files": [
+    {
+      "path": "rust/src/catalog.rs",
+      "before_sha256": "0f8bec4a59296ff77a18558521c6b0a17b4f454cadcf1b4e7049b6ce3218bf16",
+      "after_sha256": "d3dfc945d7db2ce6b2a911f6761b4e608f26c6863ae8f6e6721f5b0e65a6b35d",
+      "mode": 420
+    },
+    {
+      "path": "rust/src/catalog_stage_tests.rs",
+      "before_sha256": "c54e3cfd5fc6c55b6eb85d6c43a470192607188fc4178db3e53a5e5bb4ed3f39",
+      "after_sha256": "87f99670c2c1614d5070a61fc9a40df7fb57732a6f20bf9e492426e286749491",
+      "mode": 420
+    },
+    {
+      "path": "rust/src/db.rs",
+      "before_sha256": "09ef5a3e77eb2a32908fd76c1b7b20fa4484a280dae399299267005fb6ae2b0e",
+      "after_sha256": "9f0a1413d01b8a865e4ac721c6213933b8149258c51a253235d59464cbea55d0",
+      "mode": 420
+    },
+    {
+      "path": "rust/src/db_temp_lifetime_tests.rs",
+      "before_sha256": "2ff6c7d0f7351558dd29f21af6a34d37926e8030ba9bbba3b35c54779afc8699",
+      "after_sha256": "e185d681fe6694370227585f0e7219c6fb7ae1c1601033d6833104317ef72d80",
+      "mode": 420
+    }
+  ],
+  "clean": true,
+  "candidate_unchanged": true,
+  "candidate_delta_applied": false,
+  "production_deployed": false
+}

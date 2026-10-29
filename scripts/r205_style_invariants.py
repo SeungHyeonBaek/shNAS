@@ -9,6 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 APPROVED_STYLESHEETS=(
  ('media-r212.css','2dfde0044058f4bfbda04a23f8e98be8afe693282cd717a7fc32a56ab1e9f1cf'),
  ('media-focus-r213.css','71cd5ffbde966405537b31202cec830467a796f88a21eadaf7eef7804f3775eb'),
+ ('storage-native.css','46e47b1ff34e39ad6777cbf7dbfc5f34b086fff76f157975235be29fce1ab81a'),
+ ('storage-moves.css','2d13427d27f99ac4fc9e3f77f49d494ebae3afd0c7342ac8b77f890692870d28'),
 )
 APPROVED_PREPEND=(("ui-system-r215.css","20edcad88b431d955824fe61f2e94b679b30a645932fbcfe56dd89743251e1e8"),)
 APPROVED_RETAINED=(("ui-system-r214.css","4911aaca1689dcd44917c91508c5be97aab3297ce2ea6ef161dae580a6dd61cf"),)

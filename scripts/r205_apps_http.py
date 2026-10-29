@@ -1,15 +1,77 @@
 #!/usr/bin/env python3
-"""Application authorization tests on private temporary fixtures and loopback only."""
+"""Application authorization tests on private temporary fixtures and loopback only.
+
+The bounded INSTREAM peer below is a protocol fixture, not a malware engine.
+The production AV worker must still copy, scan and seal the actual RTF bytes
+before the legacy Office session is allowed to delegate a public read.
+"""
 from pathlib import Path
-import argparse,contextlib,hashlib,json,os,signal,socket,sqlite3,subprocess,tempfile,time
+import argparse,contextlib,hashlib,json,os,signal,socket,sqlite3,subprocess,tempfile,threading,time
 import r203_http_regression as fixture
+
+DOCUMENT=b'{\\rtf1 synthetic document}'
 
 def freeport():
     with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
+
+@contextlib.contextmanager
+def clean_scanner(expected):
+    """Accept only the fixture payload, bounded to 32 streams of <=1 MiB each."""
+    state={'streams':0,'bytes':0,'errors':[],'kind':'synthetic INSTREAM protocol fixture; no malware detection'}
+    stop=threading.Event()
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1',0));listener.listen(4);listener.settimeout(.1)
+        state['endpoint']=f'127.0.0.1:{listener.getsockname()[1]}'
+        def read_exact(peer,length,deadline):
+            result=bytearray()
+            while len(result)<length:
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise TimeoutError('fixture-stream-deadline')
+                peer.settimeout(min(remaining,3))
+                data=peer.recv(length-len(result))
+                if not data:raise ValueError('fixture-truncated-stream')
+                result.extend(data)
+            return bytes(result)
+        def accept():
+            connections=0
+            while not stop.is_set():
+                try:peer,_=listener.accept()
+                except socket.timeout:continue
+                except OSError:
+                    if not stop.is_set():state['errors'].append('fixture-listener-error')
+                    return
+                with peer:
+                    connections+=1
+                    if connections>32:state['errors'].append('fixture-connection-limit');return
+                    try:
+                        deadline=time.monotonic()+10
+                        if read_exact(peer,10,deadline)!=b'zINSTREAM\0':raise ValueError('fixture-protocol-command')
+                        payload=bytearray()
+                        while True:
+                            length=int.from_bytes(read_exact(peer,4,deadline),'big')
+                            if length==0:break
+                            if length>32768 or len(payload)+length>1024*1024:raise ValueError('fixture-stream-size-limit')
+                            payload.extend(read_exact(peer,length,deadline))
+                        if bytes(payload)!=expected:raise ValueError('fixture-unexpected-payload')
+                        peer.sendall(b'stream: OK\0')
+                        state['streams']+=1;state['bytes']+=len(payload)
+                    except (OSError,ValueError) as error:
+                        # Never print payloads or credentials from failed requests.
+                        state['errors'].append(type(error).__name__)
+        thread=threading.Thread(target=accept,name='synthetic-instream',daemon=True);thread.start()
+        try:yield state
+        finally:
+            stop.set();thread.join(timeout=11)
+            if thread.is_alive():raise RuntimeError('fixture-scanner-shutdown-timeout')
+
+def environment(root,web,port):
+    env={k:v for k,v in os.environ.items() if not k.startswith(('NAS_','COMPOSE_','SHNAS_'))}
+    env.update(NAS_ROOT=str(root),NAS_DB=str(root/'.shnas.db'),NAS_STATIC=str(web),NAS_HOST='127.0.0.1',NAS_PORT=str(port),NAS_SECRET=fixture.SECRET,NAS_TOTAL_QUOTA_BYTES='0',NAS_OFFICE_INTERNAL_URL='http://office:8080',NAS_OFFICE_PUBLIC_URL='http://office:8080',NAS_OFFICE_CALLBACK_BASE='http://web:8000',NAS_OFFICE_JWT_SECRET='synthetic-office-signing-secret-not-production',NAS_DOCRENDER_URL='http://renderer:8090',NAS_DOCRENDER_SECRET='synthetic-render-only')
+    return env
+
 @contextlib.contextmanager
 def serve(binary,root,web,port):
-    env={k:v for k,v in os.environ.items() if not k.startswith(('NAS_','COMPOSE_'))}
-    env.update(NAS_ROOT=str(root),NAS_DB=str(root/'.shnas.db'),NAS_STATIC=str(web),NAS_HOST='127.0.0.1',NAS_PORT=str(port),NAS_SECRET=fixture.SECRET,NAS_TOTAL_QUOTA_BYTES='0',NAS_OFFICE_INTERNAL_URL='http://office:8080',NAS_OFFICE_PUBLIC_URL='http://office:8080',NAS_OFFICE_CALLBACK_BASE='http://web:8000',NAS_OFFICE_JWT_SECRET='synthetic-office-signing-secret-not-production',NAS_DOCRENDER_URL='http://renderer:8090',NAS_DOCRENDER_SECRET='synthetic-render-only')
+    env=environment(root,web,port)
     with tempfile.TemporaryFile() as log:
         p=subprocess.Popen([str(binary),'server'],env=env,stdout=log,stderr=log,start_new_session=True)
         try:
@@ -36,8 +98,8 @@ def main():
         with sqlite3.connect(root/'.shnas.db') as db:
             for ident,role in [('qa10-admin','admin'),('qa10-user','user')]:
                 db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,1073741824,'active',?,0,0)",(ident,ident,role,fixture.verifier(),int(time.time())))
-                home=root/'homes'/ident;home.mkdir(parents=True,exist_ok=True);(home/'test.rtf').write_text('{\\rtf1 synthetic document}')
-        with serve(binary,root,web,port) as anon,serve(binary,root,web,port2) as second:
+                home=root/'homes'/ident;home.mkdir(parents=True,exist_ok=True);(home/'test.rtf').write_bytes(DOCUMENT)
+        with clean_scanner(DOCUMENT) as scanner,serve(binary,root,web,port) as anon,serve(binary,root,web,port2) as second:
             admin=fixture.Client(anon.base);admin.login('qa10-admin');user=fixture.Client(anon.base);user.login('qa10-user');admin2=fixture.Client(second.base);admin2.login('qa10-admin')
             body={'v':1,'id':'rhwp','endpoint':'renderer:8090','granted':['documents.preview']}
             check('anonymous-app-plan-denied',anon.request('POST','/api/v2/admin/apps/plan',body)[0]==401)
@@ -61,7 +123,18 @@ def main():
             code,result=admin.request('POST','/api/v2/admin/apps/install',{**body,'expected_plan':(plan or {}).get('plan_id','stale')})
             check('stale-plan-rejected-without-reenable',code==400 and 'app-plan-changed' in json.dumps(result) and snapshot()==unchanged,{'status':code})
             office={'v':1,'scope':'home','path':'test.rtf','mode':'edit'}
-            check('legacy-adopted-office-session-works',admin2.request('POST','/api/v2/files/office-session',office)[0]==200)
+            code,result=admin2.request('POST','/api/v2/files/office-session',office)
+            check('office-without-scanner-fails-closed',code==503 and (result or {}).get('error',{}).get('code')=='antivirus-scan-unavailable',{'status':code})
+            code,_=admin.request('POST','/api/v2/admin/apps/install',{'v':1,'id':'clamav','endpoint':scanner['endpoint'],'granted':['scan.files']})
+            check('synthetic-scanner-installed-through-admin-api',code==200,{'status':code})
+            code,result=admin2.request('POST','/api/v2/files/office-session',office)
+            check('office-unscanned-source-fails-closed',code==503 and (result or {}).get('error',{}).get('code')=='antivirus-scan-pending',{'status':code})
+            worker=subprocess.run([str(binary),'catalog-worker-once'],env=environment(root,web,port),capture_output=True,timeout=120)
+            try:summary=json.loads(worker.stdout)
+            except (ValueError,UnicodeError):summary={}
+            check('production-worker-scans-the-synthetic-bytes',worker.returncode==0 and summary.get('antivirus_scans',0)>=1 and scanner['streams']>=1 and not scanner['errors'],{'exit':worker.returncode,'worker_scans':summary.get('antivirus_scans'),'instreams':scanner['streams'],'bytes':scanner['bytes'],'errors':list(scanner['errors'])})
+            code,result=admin2.request('POST','/api/v2/files/office-session',office)
+            check('legacy-adopted-office-session-works',code==200,{'status':code,'error':(result or {}).get('error',{}).get('code')})
             admin.request('POST','/api/v2/admin/apps/state',{'id':'onlyoffice','enabled':False})
             code,result=admin2.request('POST','/api/v2/files/office-session',office)
             check('disable-visible-in-another-process',code>=400 and 'office-disabled' in json.dumps(result),{'status':code})
@@ -73,6 +146,6 @@ def main():
             check('uninstalled-app-not-readopted-after-restart',entry['installed'] is False)
             check('uninstalled-office-blocked-after-restart',client.request('POST','/api/v2/files/office-session',office)[0]>=400)
         with sqlite3.connect(root/'.shnas.db') as db:check('database-integrity-preserved',db.execute('PRAGMA quick_check').fetchone()[0]=='ok' and not db.execute('PRAGMA foreign_key_check').fetchall())
-    result={'passed':all(c['passed'] for c in checks),'count':len(checks),'checks':checks,'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'runtime':json.loads(subprocess.check_output([str(binary),'version-info'])),'scope':'temporary synthetic data; two loopback processes; no production credentials or writes'}
+    result={'passed':all(c['passed'] for c in checks),'count':len(checks),'checks':checks,'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'runtime':json.loads(subprocess.check_output([str(binary),'version-info'])),'scanner':{k:v for k,v in scanner.items() if k!='endpoint'},'scope':'temporary synthetic data; two loopback processes; real AV worker and immutable clean artifact; bounded mock INSTREAM peer, not an actual malware engine; no production credentials or writes'}
     a.output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2));return 0 if result['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())

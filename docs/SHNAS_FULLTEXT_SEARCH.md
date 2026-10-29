@@ -1,5 +1,11 @@
 # Full-text document search candidate (schema58)
 
+Historical verification record (2026-08-28). The current implementation contract,
+including HWP/HWPX, page locations, explicit OCR consent, current ACL/version
+fencing and its remaining validation gates, is documented in
+[SEARCH_EXTRACTION.md](SEARCH_EXTRACTION.md). Evidence below applies only to
+the historical candidate identified here.
+
 Status: source candidate only. Exact production is r146i/schema62 since 2026-08-28. Schema58 is additive after the schema55 comments, schema56 OIDC, and schema57 desktop-sync-token candidates; none of these features is production until an explicit schema-changing promotion completes.
 
 ## Product boundary

@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION:i64=73;
+pub const SCHEMA_VERSION:i64=83;
 const FEATURE_NAMES: [&str; 9] = [
     "backup",
     "restore",
@@ -70,6 +70,17 @@ const RO_POOL_PER_DB:usize=16;
 const MAX_POOL_DATABASES:usize=8;
 
 pub struct DbConnection{conn:Option<Connection>,path:PathBuf,read_only:bool,poolable:bool}
+impl DbConnection{
+    /// Close this handle on drop instead of retaining its TEMP database in the pool.
+    pub(crate) fn retire(&mut self){self.poolable=false;}
+    /// Keep the observation's larger main-page cache out of the ordinary pool.
+    /// This is an advisory 16 MiB page-cache target, not a total memory limit.
+    pub(crate) fn prepare_catalog_observation(&mut self) -> Result<()> {
+        self.retire();
+        self.pragma_update(Some("main"), "cache_size", -16_384_i64)?;
+        Ok(())
+    }
+}
 impl Deref for DbConnection{type Target=Connection;fn deref(&self)->&Connection{self.conn.as_ref().expect("db connection present")}}
 impl DerefMut for DbConnection{fn deref_mut(&mut self)->&mut Connection{self.conn.as_mut().expect("db connection present")}}
 impl Drop for DbConnection{
@@ -1230,6 +1241,58 @@ fn migrate_72_to_73(conn: &mut Connection) -> Result<()> {
     tx.commit()?;Ok(())
 }
 
+fn migrate_73_to_74(conn: &mut Connection) -> Result<()> {
+    let tx=conn.transaction()?;
+    tx.execute_batch(crate::security_stepup::MIGRATION_SQL)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(74,?)",params![crate::auth::now()])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_76_to_77(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;crate::storage_backend::migrate_native_storage(&tx)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(77,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+fn migrate_77_to_78(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;crate::catalog::migrate_incremental(&tx)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(78,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+fn migrate_78_to_79(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;tx.execute_batch(include_str!("schema79_search.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(79,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+
+fn migrate_79_to_80(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;crate::namespace_move::migrate_namespace_moves(&tx)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(80,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+fn migrate_80_to_81(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;crate::sync_feed::migrate(&tx)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(81,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+fn migrate_81_to_82(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;tx.execute_batch(include_str!("schema82_sync_scopes.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(82,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+
+fn migrate_82_to_83(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;tx.execute_batch(include_str!("schema83_sync_bootstrap_completion.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(83,?)",params![crate::auth::now()])?;tx.commit()?;Ok(())
+}
+
+fn migrate_75_to_76(conn:&mut Connection)->Result<()> {
+    let tx=conn.transaction()?;
+    crate::jobs::migrate_scheduler(&tx)?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(76,strftime('%s','now'))",[])?;
+    tx.commit()?;Ok(())
+}
+
+fn migrate_74_to_75(conn: &mut Connection) -> Result<()> {
+    let tx=conn.transaction()?;
+    tx.execute_batch(include_str!("schema75_antivirus.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(75,?)",params![crate::auth::now()])?;
+    tx.commit()?;Ok(())
+}
+
 fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
     let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'", [], |r| r.get(0))?;
     if exists == 0 { return Ok(()); }
@@ -1264,6 +1327,16 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             70 => migrate_70_to_71(conn)?,
             71 => migrate_71_to_72(conn)?,
             72 => migrate_72_to_73(conn)?,
+            73 => migrate_73_to_74(conn)?,
+            74 => migrate_74_to_75(conn)?,
+            75 => migrate_75_to_76(conn)?,
+            76 => migrate_76_to_77(conn)?,
+            77 => migrate_77_to_78(conn)?,
+            78 => migrate_78_to_79(conn)?,
+            79 => migrate_79_to_80(conn)?,
+            80 => migrate_80_to_81(conn)?,
+            81 => migrate_81_to_82(conn)?,
+            82 => migrate_82_to_83(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }
@@ -1448,6 +1521,10 @@ fn prepare(config: &Config, bootstrap: bool) -> Result<()> {
 
 pub fn ensure_current_schema(config: &Config) -> Result<()> { prepare(config, false) }
 pub fn initialize(config: &Config) -> Result<()> { prepare(config, true) }
+
+#[cfg(test)]
+#[path = "db_temp_lifetime_tests.rs"]
+mod temp_lifetime_tests;
 
 #[cfg(test)]
 mod tests {

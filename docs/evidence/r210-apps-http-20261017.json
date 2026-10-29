@@ -1,0 +1,169 @@
+{
+  "passed": true,
+  "count": 25,
+  "checks": [
+    {
+      "name": "anonymous-app-plan-denied",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "nonadmin-app-plan-denied",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "csrf-required-for-plan",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "plan-returned-for-admin",
+      "passed": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "plan-has-no-install-or-audit-side-effects",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "reviewed-install-succeeds",
+      "passed": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "omitted-grants-update-preserves-restriction",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "user-catalog-no-internal-endpoints",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "admin-catalog-retains-endpoints",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "unsafe-app-endpoint-denied:169.254.169.254:80",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "unsafe-app-endpoint-denied:2130706433:80",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "unsafe-app-endpoint-denied:0x7f000001:80",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "unsafe-app-endpoint-denied:http://renderer:8090",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "stale-plan-rejected-without-reenable",
+      "passed": true,
+      "detail": {
+        "status": 400
+      }
+    },
+    {
+      "name": "office-without-scanner-fails-closed",
+      "passed": true,
+      "detail": {
+        "status": 503
+      }
+    },
+    {
+      "name": "synthetic-scanner-installed-through-admin-api",
+      "passed": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "office-unscanned-source-fails-closed",
+      "passed": true,
+      "detail": {
+        "status": 503
+      }
+    },
+    {
+      "name": "production-worker-scans-the-synthetic-bytes",
+      "passed": true,
+      "detail": {
+        "exit": 0,
+        "worker_scans": 1,
+        "instreams": 1,
+        "bytes": 26,
+        "errors": []
+      }
+    },
+    {
+      "name": "legacy-adopted-office-session-works",
+      "passed": true,
+      "detail": {
+        "status": 200,
+        "error": null
+      }
+    },
+    {
+      "name": "disable-visible-in-another-process",
+      "passed": true,
+      "detail": {
+        "status": 503
+      }
+    },
+    {
+      "name": "disabled-app-does-not-use-env-fallback",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "uninstall-succeeds",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "uninstalled-app-not-readopted-after-restart",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "uninstalled-office-blocked-after-restart",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "database-integrity-preserved",
+      "passed": true,
+      "detail": null
+    }
+  ],
+  "binary_sha256": "7aee75fe19cca763266be15cf03ad1834403cb1685f630f77216a295a3fb115b",
+  "runtime": {
+    "release": "r210-integration",
+    "schema": 83,
+    "source_revision": "uncommitted-candidate",
+    "sqlite": "3.53.2",
+    "version": "2.2.3"
+  },
+  "scanner": {
+    "streams": 1,
+    "bytes": 26,
+    "errors": [],
+    "kind": "synthetic INSTREAM protocol fixture; no malware detection"
+  },
+  "scope": "temporary synthetic data; two loopback processes; real AV worker and immutable clean artifact; bounded mock INSTREAM peer, not an actual malware engine; no production credentials or writes"
+}

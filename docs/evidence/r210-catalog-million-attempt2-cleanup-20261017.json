@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-owned-benchmark-cleanup",
+  "recorded_utc": "2026-10-17T16:52:43.364758+00:00",
+  "source_evidence_sha256": "97142bf48822137d1a6a526663fdd60060e1622ae155a67d0ab83ca542040852",
+  "source_benchmark": "/home/ubuntu/shnas-candidate-build-20261017/r210-catalog-million-f89b7d4b.json",
+  "retained_private_workspace": "/var/tmp/shnas-r210-catalog-8e9nlsap",
+  "owned_binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+  "owned_processes_absent_before_delete": true,
+  "post_stop_private_state": {
+    "catalog": [
+      [
+        "home:catalog-benchmark",
+        1,
+        4,
+        1,
+        1,
+        1792252793,
+        "healthy"
+      ],
+      [
+        "shared",
+        1,
+        5,
+        1,
+        1,
+        1792253817,
+        "healthy"
+      ]
+    ],
+    "sync": [
+      [
+        "home:catalog-benchmark",
+        0,
+        256
+      ],
+      [
+        "shared",
+        1,
+        0
+      ]
+    ],
+    "jobs": [
+      [
+        "catalog.reconcile",
+        "running",
+        1,
+        1,
+        1792255964,
+        1792255844,
+        null
+      ],
+      [
+        "quota.observe",
+        "queued",
+        1,
+        1,
+        0,
+        1792255459,
+        null
+      ],
+      [
+        "catalog.reconcile",
+        "queued",
+        0,
+        0,
+        0,
+        1792255216,
+        null
+      ]
+    ]
+  },
+  "workspace_removed": true,
+  "cleanup_seconds": 15.715885213576257,
+  "free_bytes_before": 22366371840,
+  "free_bytes_after": 34532569088,
+  "production_data_used": false
+}

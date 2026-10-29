@@ -1,0 +1,241 @@
+{
+  "v": 1,
+  "kind": "shnas-r210-github-ci-completed",
+  "recorded_utc": "2026-10-17T16:57:30.124323+00:00",
+  "commit": "fb749d93f6ce810ee097488b5516aed5b04dc713",
+  "core": {
+    "conclusion": "success",
+    "createdAt": "2026-10-17T16:36:11Z",
+    "event": "push",
+    "headBranch": "improve/20261017-plan",
+    "headSha": "fb749d93f6ce810ee097488b5516aed5b04dc713",
+    "jobs": [
+      {
+        "completedAt": "2026-10-17T16:57:03Z",
+        "conclusion": "success",
+        "databaseId": 117446834766,
+        "name": "core",
+        "startedAt": "2026-10-17T16:36:14Z",
+        "status": "completed",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run actions/checkout@v4",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run dtolnay/rust-toolchain@1.88.0",
+            "number": 3,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run actions/setup-node@v4",
+            "number": 4,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Install native build requirements",
+            "number": 5,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Check architecture and the architecture counter itself",
+            "number": 6,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Test the core, concurrent security boundaries and backup recovery",
+            "number": 7,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify restoration of distinct filesystem owners",
+            "number": 8,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Build the exact locked dependency graph",
+            "number": 9,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Build and verify public compression artifacts",
+            "number": 10,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run HTTP behavior against a disposable server",
+            "number": 11,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Check storage-unavailable versus actual quota exhaustion",
+            "number": 12,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Check FTS freshness and independent legacy search behavior",
+            "number": 13,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Parse web assets and run UI contract checks",
+            "number": 14,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify vault and administrator UI race boundaries",
+            "number": 15,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Gate uploads on preserved destinations and session isolation",
+            "number": 16,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Gate direct-upload transport on account and session isolation",
+            "number": 17,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify renderer readiness rejects missing extraction capability",
+            "number": 18,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify renderer resource test syntax",
+            "number": 19,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Validate resolved renderer byte-limit representation",
+            "number": 20,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify app permission lifecycle and signed extension plans",
+            "number": 21,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify recovery evidence, concurrent drill requests and fail-closed presentation",
+            "number": 22,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Test read-only catalog filesystem preflight",
+            "number": 23,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Compile the isolated LibreOfficeKit adapter",
+            "number": 24,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Gate step-up, scoped sync and native storage UI boundaries",
+            "number": 25,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Verify fresh authentication and passkey admission over HTTP",
+            "number": 26,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Test and build the official sync client",
+            "number": 27,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Exercise the real server and official client together",
+            "number": 28,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Gate authentication privacy and durable multi-dimensional throttling",
+            "number": 29,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Post Run actions/setup-node@v4",
+            "number": 57,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@v4",
+            "number": 58,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 59,
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39050127121/job/117446834766"
+      }
+    ],
+    "status": "completed",
+    "updatedAt": "2026-10-17T16:57:04Z",
+    "url": "https://github.com/SeungHyeonBaek/shNAS/actions/runs/39050127121",
+    "workflowName": "shNAS core regression"
+  },
+  "source_log": {
+    "path": "/home/ubuntu/shnas-candidate-build-20261017/r210-github-core-fb749d9.log",
+    "bytes": 960312,
+    "sha256": "c0e1e9008748e6aa48b019d41b5f59944a3062147f94d18e396ca5ceedd596f8",
+    "summary_and_ignored_lines": [
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:45:31.8758366Z test media::converter_tests::real_ffmpeg_still_and_short_video_preserve_the_thumbnail_contract ... ignored, requires actual ffmpeg and ffprobe; run explicitly in the media fixture environment",
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:46:00.1601468Z test renderer_sandbox::tests::kernel_blocks_input_mutation_other_files_network_and_process_group_escape ... ignored, requires Linux Landlock ABI 6; mandatory in the native renderer gate",
+      "core\tTest the core, concurrent security boundaries and backup recovery\t2026-10-17T16:46:57.1321981Z test result: ok. 898 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 209.84s",
+      "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:46:57.4447868Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 899 filtered out; finished in 0.01s",
+      "core\tVerify restoration of distinct filesystem owners\t2026-10-17T16:46:57.4632067Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 899 filtered out; finished in 0.01s",
+      "core\tTest and build the official sync client\t2026-10-17T16:54:17.9943867Z test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s"
+    ]
+  },
+  "scope_notes": [
+    "The core workflow is attributed only to the exact headSha.",
+    "The two ordinary-suite ignored tests are real FFmpeg conversion and Landlock kernel isolation.",
+    "Privileged backup owner restoration is a separate repetition of tests that are also in the ordinary suite.",
+    "ARM native and renderer evidence uses its separately named binary; this CI does not claim those hardware gates."
+  ]
+}

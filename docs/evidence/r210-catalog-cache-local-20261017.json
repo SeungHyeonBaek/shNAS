@@ -1,0 +1,849 @@
+{
+  "v": 1,
+  "kind": "shnas-temp-batch-and-scoped-main-cache-local-integration",
+  "recorded_utc": "2026-10-17T16:38:07.292734+00:00",
+  "passed": true,
+  "platform": "local Linux x86_64; private synthetic files and loopback HTTP",
+  "source_hashes": {
+    "rust/Cargo.lock": "5f82d0136b1eb986e9feea466e49c834e62e6d123cc4b5e03f56605e44e4197f",
+    "rust/Cargo.toml": "58240d7cd9d60bad8daaa8955ad324d49cf48a88e7d89cf18a6689ceef0a5c84",
+    "rust/src/antivirus.rs": "ad04c5ecdeb19b4a8fa4e2f02ef8e8bb177922c9a6aad2843533e26db4b108d9",
+    "rust/src/apps.rs": "aa724b343da5e1db52bd1f1a22419403258e07056d3e29a29d04f153bd474be8",
+    "rust/src/auth.rs": "3eca17f4ef499176094dcfd4f3f4f164b539e520d58ea822e3dad885f5472ca1",
+    "rust/src/backup.rs": "91ed62827f27a6452857b53417033cba72b9d50fb5665bfa6c25ba759ad75e6f",
+    "rust/src/buffer_pool.rs": "45bf1f75a3715e6634a1d748ed0ed06af86db2847f30c3a0f7ad7d6abab6bc1f",
+    "rust/src/catalog.rs": "d3dfc945d7db2ce6b2a911f6761b4e608f26c6863ae8f6e6721f5b0e65a6b35d",
+    "rust/src/catalog_rename_tests.rs": "2e6c471bd0f76a7ee2c2622137fd02b2e2f8406a7738b19275d4271a7c3060ad",
+    "rust/src/catalog_root_tests.rs": "b19ac375e514840663123993eebcd910ef986e851026cf54b86056e8be46e550",
+    "rust/src/catalog_stage_tests.rs": "87f99670c2c1614d5070a61fc9a40df7fb57732a6f20bf9e492426e286749491",
+    "rust/src/catalog_watcher.rs": "edd8f7f5aff48e9d0592cb4c4b8f362c587a6a963b4d40cf0e870e2691a74510",
+    "rust/src/comments.rs": "9e11ad52bec13858ccb611ae8550b67921981189b604c2a8ee06a222a12093ff",
+    "rust/src/config.rs": "ff7bfc3c0c8e75ed1305025696c55de3321e627d76af68940494fed2b2d63e87",
+    "rust/src/content_identity.rs": "67a6ce606718ab8121920bfc3c74a94b7483dbe3434b9d199540e889055981d4",
+    "rust/src/control.rs": "7a4de6392e8aa2cd14b8e3dcb63f20aec323cfc0b695e229b1050541a8605cdb",
+    "rust/src/db.rs": "9f0a1413d01b8a865e4ac721c6213933b8149258c51a253235d59464cbea55d0",
+    "rust/src/db_temp_lifetime_tests.rs": "e185d681fe6694370227585f0e7219c6fb7ae1c1601033d6833104317ef72d80",
+    "rust/src/derivative_cache.rs": "353dce6554d760c4835e1b99db3341acd51ebfdecbbc68da59f7432fd6b44764",
+    "rust/src/docrender.rs": "8b4e4d2c1791d6fcdf9abdccac2ab2fc32382a563ad7fe7c7631f796c1f6ca24",
+    "rust/src/document_extract.rs": "b2a65d6ce7f9b9d3977c1c22b69317c6308f2bf49bb85857a8bfdad698d85b62",
+    "rust/src/documents.rs": "70bfd7cffa9073d8c10132705b0146dfead51b01c6379cc83f0cb7a7c2bdd1f6",
+    "rust/src/editors.rs": "e308456e78ad5726746ba0e1ffabc06b9d0bc10d4e7b583c702c0ce4ef606582",
+    "rust/src/federation.rs": "a41e3f120b34cd95755ee07cdfcba33b3c33f0594169238c24b7898b61385d4f",
+    "rust/src/files.rs": "5dd701be0ada4524c78af769360b3cb1f5258d4af7426ef5df19d1314d2c2761",
+    "rust/src/fulltext.rs": "8f21f4be61803e4e70c9c1307410401e761b226fd2e5095c0ace97dabef491cb",
+    "rust/src/google_calendar.rs": "d66d39e3a175e8e1507f423f8aca3c5af271a9dfb3341eaa86208112d9861825",
+    "rust/src/hardening_tests.rs": "445deba1ed762598a39c26201cb1159ac9f591cf92e68c0f0ada4b9cf1816e1a",
+    "rust/src/http_clients.rs": "e51511e4e85a1c6f87c59b37e1f38179bda88286091b3a91931abdbccbc55907",
+    "rust/src/http_file.rs": "775d5d777c1b713fc13e4915e310602f14e52afda5f29c3c65df6093aae9cf5b",
+    "rust/src/jobs.rs": "9bd1c3c4250b7c9b03efadb5989f47b6e6d9da33415f55210f2862270bedad88",
+    "rust/src/ldap.rs": "3049a4413ed1b6eb8fb7d77184c05addc4aeed61820abaa9cddc34eb7f8be1ae",
+    "rust/src/lifecycle.rs": "24580fce16b42e79384959002fed55016c4a37ff1785738f0225e81de794dcb7",
+    "rust/src/main.rs": "c65aa3c59b687ba7f4df959446daa0d018e62988d098b44cd72ea733811b3a67",
+    "rust/src/maintenance.rs": "d3c39f82b01ad8950f49ce2e74191dbf6198bfa46ee04ab5ca3232b6e5501817",
+    "rust/src/media.rs": "8ef6d412872c805f63607b87ac88cbed74e804747dd43d82106178804065c7af",
+    "rust/src/mutations.rs": "40654a7d4795dcc523893a485da36f3d3a011015195eb1609b1c201377dd5db5",
+    "rust/src/namespace_move.rs": "0e3195ac489c8bddd738e15879dc3d7bd9b58fb891e7abe656e5a4366e629c10",
+    "rust/src/namespace_move_barrier.rs": "ade7f8629a87d1133cb85e798eea6f5bfefbc72fe82271fabd080c6343a08fd2",
+    "rust/src/namespace_move_engine.rs": "792200b5d870e9e9226148bb2e09be49f331c1a742894f6a808183ca426660a2",
+    "rust/src/namespace_move_engine_tests.rs": "d6303faed22d71f1df1077f9e8bd91912a856637cfa496c3715f1a4afb24c37f",
+    "rust/src/namespace_move_fs.rs": "2159795104877a33aab186e7e07bf868993d8c5afea42aaaa4a9cb242a303863",
+    "rust/src/namespace_move_http.rs": "129cb5d5c27f1467607cad40336cf696f838d1958aa5d4dcf117cd6350df2951",
+    "rust/src/namespace_move_integration_tests.rs": "e7238a370c32b76e85c3693339596d6d11001d66c657a16629602d6cd4871320",
+    "rust/src/namespace_move_jobs.rs": "db29b756944170660f97fa6f89bb70fec589f4672d01fbcc6b4e2b05e483ad05",
+    "rust/src/namespace_move_tests.rs": "6e55cdd8fb0a5a7dc8eb5fc9c3105738b4703c54ee5cafc0c9435190f5f6c6be",
+    "rust/src/oidc.rs": "08afe70314fd45d5817123dcd903cb28c3c6801dfe1edc6df4bbe8de4981a669",
+    "rust/src/operations.rs": "3bb970f5c1dba6414cba1aadac24f7d0e78f2073bfc5142082c05aacfba73335",
+    "rust/src/passkeys.rs": "b4d3202d7338aff83039e19dafe584ce3aa38fdd2e7d6b12afffa94d1f325384",
+    "rust/src/paths.rs": "4e97d956bff05861bd00485c849cfe02adb903798f56aa8047fa634c3bd517e3",
+    "rust/src/pdf_tools.rs": "fdfea1b8b727c3b1a505845b1a641fcfbba51dd79c3c6dec73388b2b0d6618d4",
+    "rust/src/perf.rs": "073d66e2da257c16bacb877cec2d59e3fe47880f7d1cfc87982eaf8bef3a7a21",
+    "rust/src/pimdav.rs": "90a099ad50ac13f599c5d5dedaf8d0c09e0027760f799c94ec22eef514684ca9",
+    "rust/src/public_contract_tests.rs": "b6d892397419d1d82ed648b0c8622c038eefe570482b9618de1858bafcfe960e",
+    "rust/src/public_files.rs": "e1de55a9d08a44a7e9fd71dd6ad52ff35b2f01956825e2d7053ff9fd40ea3490",
+    "rust/src/recovery_evidence.rs": "524625caff4a5dc2e551552afe1773817f5a75d59326e09b3378f6167b94e4b7",
+    "rust/src/render_process.rs": "ccf01750394a578e02e3538508dcb2bfaac6cf8eb3f49970748233585d5f2386",
+    "rust/src/renderer_sandbox.rs": "117d5dc84b5b125571b8d4aff2440681b31639c80495175cb3c60f642e486963",
+    "rust/src/resource_limits.rs": "f3b429372bf7627f77ac00bfccecabfee3bfd9c75b0e540711c64bbe735d2d7b",
+    "rust/src/scheduler.rs": "a99d0ce76b59abaa3221c47733144fd4380e647155e699b51482a8dd44e08a30",
+    "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+    "rust/src/schema75_antivirus.sql": "210e1d4d90a573b302e923162a3539ba67bffb87d08b3e2847f33572926d7746",
+    "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+    "rust/src/schema79_search.sql": "d5d0e95ab0ebcfd1705a7c5dfa02474c8dbe49df593888ff29380682317b35bc",
+    "rust/src/schema80_namespace_moves.sql": "954b29171144bf71ae81d28d6ae2ae750362bd9f6e9470d42229b54700e9bfdd",
+    "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+    "rust/src/schema82_sync_scopes.sql": "28418e59552c889238a8a3d9dfd22d23f614507e3a4d21a5f04d4567f55a51f6",
+    "rust/src/schema83_sync_bootstrap_completion.sql": "e9b33c790b4902c1e5ea3f8b23d3bdcdb3c513dd223506b789e32927989f3e2e",
+    "rust/src/security.rs": "3e08b74e9f4f406cd1b9facf6e3b770b8106f4e5ff82a3ff7ffe893898174be0",
+    "rust/src/security_stepup.rs": "63caf3bdb6888cb28905dd12eabc283218f4beddb51c3fdc00b092b9dfc780d4",
+    "rust/src/server.rs": "dcb3153d7f4d252ed0c1784927ac9262a5f6a1021380325746e0dc72b466763d",
+    "rust/src/shares.rs": "cd5a1724b715107295a07272af3abad4b5f743996fc9f5b137ee528c83b01546",
+    "rust/src/smtp.rs": "90fef2dbb081efcb44b96c5c52b156e54cb2dad3f3642c342cf2d1a142aa6ea7",
+    "rust/src/snapshots.rs": "1e57266f7d314c5f87ecca1aeb73100c85300a166ec720a2b82abb184ea3d79c",
+    "rust/src/storage_backend.rs": "717c5cdca6da7a191e63d63e0f8bff9d0c563d7492c74afac4138b4a8653fc0a",
+    "rust/src/storage_health.rs": "bd1bad99e98f2a7666d8ed8e4064deb4b7a42242a98ed56a60f5f2189949d5be",
+    "rust/src/storage_native.rs": "63935fd4573b509ac5b3875f5959d423572cf307b56cc6dddaca62082bd7675c",
+    "rust/src/storage_native_actions.rs": "2ccbec6b80b442b25f76acbbbe7f68ef6d8212cbbc2c94348b597bb735de17cf",
+    "rust/src/storage_native_jobs.rs": "792f6072edcbb0b1cc3d825e276fb1df3091ffb0c7be2df60c64564fe2517686",
+    "rust/src/storage_pools.rs": "64adad39d001e4572c684bc5072f48e207505f4180bc3b228938874665aefa07",
+    "rust/src/sync_catalog.rs": "bd41e477546b1997e3480112217525f5d161d5ddc982e30a9cb159e1693b5226",
+    "rust/src/sync_client.rs": "fd8ec0e8b013cd7edcc865a4f0ca1c330170b3a24b258959fa5e482eaa4657e1",
+    "rust/src/sync_client_binding.rs": "826690bc1263fb9b6cc99f44a1633dc28dfd6615f190900906b1659fe9edd661",
+    "rust/src/sync_client_deletion.rs": "a0b4aec883a723068d34e954b43e5f2d4a6333d5c5e1436b43ee1ce14234d05b",
+    "rust/src/sync_client_history.rs": "8402105483e35192786dbc9849c45dbfe33ef138e1a700f8d54b053b8a115837",
+    "rust/src/sync_client_legacy.rs": "235a87a9910df2d797033b1cf569ca716a2b2ddb1c2fa38831970aa294b68b89",
+    "rust/src/sync_client_v2.rs": "e75872835cd355a0e26db56e2dfc1d9916c7cac5ccb26256e902f216bdf54290",
+    "rust/src/sync_enrollment.rs": "fb6bc2a4312cdf085fa1766c7a4c9439c2c33f134f5b3be8a17f415e050d93b2",
+    "rust/src/sync_feed.rs": "0c1e95d10ab0dc32d915acb3a81cddda49707e2447c27148d2982150453b211a",
+    "rust/src/sync_replace.rs": "719d2cf01abdd5e879033b31ddff920f8e2d2c9659104792eba25146621b80d8",
+    "rust/src/sync_tokens.rs": "1097ebab0b6ee866d269edc23dcc642b84f6e163a493d96542da537ebed39485",
+    "rust/src/uploads.rs": "24cb725e0bcdbe9d4767b8561a249a1f328665493c061f0ae0ecb509f297a39d",
+    "rust/src/uploads_sync.rs": "9a3164e94daffa5ca9d5f5c775b0e497528fa4a58050d3e9fe6374f3bf5411ef",
+    "rust/src/vault.rs": "b740b82794096ba9716d8db2507e302f4814cca0fcf14f636d321f1d94b6ed66",
+    "rust/src/webdav.rs": "cd083653b56ac547a1c742fab46a882aaeb026f92b94a3fff6562b0e5ed00922",
+    "rust/src/webdav_propfind_cache.rs": "4ed3e522959347b9a797238924e369c707bfd6259aafe9d93d6850aa84b6e9d9",
+    "rust/src/webpush.rs": "c92125cdf365110f28e86824e131100913f5436dcc2b0f577292dcc308d4639f",
+    "rust/src/workers.rs": "273f5ec239f5f1eb436a494b5e2cd13582961c3a665579596d06c2b53bd289be"
+  },
+  "source_unchanged_through_smoke": true,
+  "source_integration": {
+    "commit": "fb749d93f6ce810ee097488b5516aed5b04dc713",
+    "parent": "a8b078db6e759ececc0b9447a93417c37555302e",
+    "branch": "improve/20261017-plan",
+    "changed_files_match_pushed_hashes": true,
+    "evidence": "r210-catalog-batch-git-integration-20261017.json"
+  },
+  "preceding_full_suite": {
+    "evidence": "r210-catalog-batch-local-20261017.json",
+    "test_count": 899,
+    "passed": 897,
+    "failed": 0,
+    "ignored": 2,
+    "scope": "TEMP batch before the subsequent main-cache source change"
+  },
+  "no_run": {
+    "passed": true,
+    "reported_elapsed_seconds": 68,
+    "profile": "test optimized",
+    "compiled_test_count": 900,
+    "log_name": "shnas-catalog-cache-compile.log",
+    "log_sha256": "330b3a9078ae006896e4891f126408b22a24a576564801783f0a9fc4e7efe7c3"
+  },
+  "targeted": {
+    "v": 1,
+    "kind": "shnas-scoped-catalog-main-cache-targeted-regression",
+    "status": "completed",
+    "started_utc": "2026-10-17T16:33:07.744435+00:00",
+    "source_hashes": {
+      "rust/Cargo.lock": "5f82d0136b1eb986e9feea466e49c834e62e6d123cc4b5e03f56605e44e4197f",
+      "rust/Cargo.toml": "58240d7cd9d60bad8daaa8955ad324d49cf48a88e7d89cf18a6689ceef0a5c84",
+      "rust/src/antivirus.rs": "ad04c5ecdeb19b4a8fa4e2f02ef8e8bb177922c9a6aad2843533e26db4b108d9",
+      "rust/src/apps.rs": "aa724b343da5e1db52bd1f1a22419403258e07056d3e29a29d04f153bd474be8",
+      "rust/src/auth.rs": "3eca17f4ef499176094dcfd4f3f4f164b539e520d58ea822e3dad885f5472ca1",
+      "rust/src/backup.rs": "91ed62827f27a6452857b53417033cba72b9d50fb5665bfa6c25ba759ad75e6f",
+      "rust/src/buffer_pool.rs": "45bf1f75a3715e6634a1d748ed0ed06af86db2847f30c3a0f7ad7d6abab6bc1f",
+      "rust/src/catalog.rs": "d3dfc945d7db2ce6b2a911f6761b4e608f26c6863ae8f6e6721f5b0e65a6b35d",
+      "rust/src/catalog_rename_tests.rs": "2e6c471bd0f76a7ee2c2622137fd02b2e2f8406a7738b19275d4271a7c3060ad",
+      "rust/src/catalog_root_tests.rs": "b19ac375e514840663123993eebcd910ef986e851026cf54b86056e8be46e550",
+      "rust/src/catalog_stage_tests.rs": "87f99670c2c1614d5070a61fc9a40df7fb57732a6f20bf9e492426e286749491",
+      "rust/src/catalog_watcher.rs": "edd8f7f5aff48e9d0592cb4c4b8f362c587a6a963b4d40cf0e870e2691a74510",
+      "rust/src/comments.rs": "9e11ad52bec13858ccb611ae8550b67921981189b604c2a8ee06a222a12093ff",
+      "rust/src/config.rs": "ff7bfc3c0c8e75ed1305025696c55de3321e627d76af68940494fed2b2d63e87",
+      "rust/src/content_identity.rs": "67a6ce606718ab8121920bfc3c74a94b7483dbe3434b9d199540e889055981d4",
+      "rust/src/control.rs": "7a4de6392e8aa2cd14b8e3dcb63f20aec323cfc0b695e229b1050541a8605cdb",
+      "rust/src/db.rs": "9f0a1413d01b8a865e4ac721c6213933b8149258c51a253235d59464cbea55d0",
+      "rust/src/db_temp_lifetime_tests.rs": "e185d681fe6694370227585f0e7219c6fb7ae1c1601033d6833104317ef72d80",
+      "rust/src/derivative_cache.rs": "353dce6554d760c4835e1b99db3341acd51ebfdecbbc68da59f7432fd6b44764",
+      "rust/src/docrender.rs": "8b4e4d2c1791d6fcdf9abdccac2ab2fc32382a563ad7fe7c7631f796c1f6ca24",
+      "rust/src/document_extract.rs": "b2a65d6ce7f9b9d3977c1c22b69317c6308f2bf49bb85857a8bfdad698d85b62",
+      "rust/src/documents.rs": "70bfd7cffa9073d8c10132705b0146dfead51b01c6379cc83f0cb7a7c2bdd1f6",
+      "rust/src/editors.rs": "e308456e78ad5726746ba0e1ffabc06b9d0bc10d4e7b583c702c0ce4ef606582",
+      "rust/src/federation.rs": "a41e3f120b34cd95755ee07cdfcba33b3c33f0594169238c24b7898b61385d4f",
+      "rust/src/files.rs": "5dd701be0ada4524c78af769360b3cb1f5258d4af7426ef5df19d1314d2c2761",
+      "rust/src/fulltext.rs": "8f21f4be61803e4e70c9c1307410401e761b226fd2e5095c0ace97dabef491cb",
+      "rust/src/google_calendar.rs": "d66d39e3a175e8e1507f423f8aca3c5af271a9dfb3341eaa86208112d9861825",
+      "rust/src/hardening_tests.rs": "445deba1ed762598a39c26201cb1159ac9f591cf92e68c0f0ada4b9cf1816e1a",
+      "rust/src/http_clients.rs": "e51511e4e85a1c6f87c59b37e1f38179bda88286091b3a91931abdbccbc55907",
+      "rust/src/http_file.rs": "775d5d777c1b713fc13e4915e310602f14e52afda5f29c3c65df6093aae9cf5b",
+      "rust/src/jobs.rs": "9bd1c3c4250b7c9b03efadb5989f47b6e6d9da33415f55210f2862270bedad88",
+      "rust/src/ldap.rs": "3049a4413ed1b6eb8fb7d77184c05addc4aeed61820abaa9cddc34eb7f8be1ae",
+      "rust/src/lifecycle.rs": "24580fce16b42e79384959002fed55016c4a37ff1785738f0225e81de794dcb7",
+      "rust/src/main.rs": "c65aa3c59b687ba7f4df959446daa0d018e62988d098b44cd72ea733811b3a67",
+      "rust/src/maintenance.rs": "d3c39f82b01ad8950f49ce2e74191dbf6198bfa46ee04ab5ca3232b6e5501817",
+      "rust/src/media.rs": "8ef6d412872c805f63607b87ac88cbed74e804747dd43d82106178804065c7af",
+      "rust/src/mutations.rs": "40654a7d4795dcc523893a485da36f3d3a011015195eb1609b1c201377dd5db5",
+      "rust/src/namespace_move.rs": "0e3195ac489c8bddd738e15879dc3d7bd9b58fb891e7abe656e5a4366e629c10",
+      "rust/src/namespace_move_barrier.rs": "ade7f8629a87d1133cb85e798eea6f5bfefbc72fe82271fabd080c6343a08fd2",
+      "rust/src/namespace_move_engine.rs": "792200b5d870e9e9226148bb2e09be49f331c1a742894f6a808183ca426660a2",
+      "rust/src/namespace_move_engine_tests.rs": "d6303faed22d71f1df1077f9e8bd91912a856637cfa496c3715f1a4afb24c37f",
+      "rust/src/namespace_move_fs.rs": "2159795104877a33aab186e7e07bf868993d8c5afea42aaaa4a9cb242a303863",
+      "rust/src/namespace_move_http.rs": "129cb5d5c27f1467607cad40336cf696f838d1958aa5d4dcf117cd6350df2951",
+      "rust/src/namespace_move_integration_tests.rs": "e7238a370c32b76e85c3693339596d6d11001d66c657a16629602d6cd4871320",
+      "rust/src/namespace_move_jobs.rs": "db29b756944170660f97fa6f89bb70fec589f4672d01fbcc6b4e2b05e483ad05",
+      "rust/src/namespace_move_tests.rs": "6e55cdd8fb0a5a7dc8eb5fc9c3105738b4703c54ee5cafc0c9435190f5f6c6be",
+      "rust/src/oidc.rs": "08afe70314fd45d5817123dcd903cb28c3c6801dfe1edc6df4bbe8de4981a669",
+      "rust/src/operations.rs": "3bb970f5c1dba6414cba1aadac24f7d0e78f2073bfc5142082c05aacfba73335",
+      "rust/src/passkeys.rs": "b4d3202d7338aff83039e19dafe584ce3aa38fdd2e7d6b12afffa94d1f325384",
+      "rust/src/paths.rs": "4e97d956bff05861bd00485c849cfe02adb903798f56aa8047fa634c3bd517e3",
+      "rust/src/pdf_tools.rs": "fdfea1b8b727c3b1a505845b1a641fcfbba51dd79c3c6dec73388b2b0d6618d4",
+      "rust/src/perf.rs": "073d66e2da257c16bacb877cec2d59e3fe47880f7d1cfc87982eaf8bef3a7a21",
+      "rust/src/pimdav.rs": "90a099ad50ac13f599c5d5dedaf8d0c09e0027760f799c94ec22eef514684ca9",
+      "rust/src/public_contract_tests.rs": "b6d892397419d1d82ed648b0c8622c038eefe570482b9618de1858bafcfe960e",
+      "rust/src/public_files.rs": "e1de55a9d08a44a7e9fd71dd6ad52ff35b2f01956825e2d7053ff9fd40ea3490",
+      "rust/src/recovery_evidence.rs": "524625caff4a5dc2e551552afe1773817f5a75d59326e09b3378f6167b94e4b7",
+      "rust/src/render_process.rs": "ccf01750394a578e02e3538508dcb2bfaac6cf8eb3f49970748233585d5f2386",
+      "rust/src/renderer_sandbox.rs": "117d5dc84b5b125571b8d4aff2440681b31639c80495175cb3c60f642e486963",
+      "rust/src/resource_limits.rs": "f3b429372bf7627f77ac00bfccecabfee3bfd9c75b0e540711c64bbe735d2d7b",
+      "rust/src/scheduler.rs": "a99d0ce76b59abaa3221c47733144fd4380e647155e699b51482a8dd44e08a30",
+      "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+      "rust/src/schema75_antivirus.sql": "210e1d4d90a573b302e923162a3539ba67bffb87d08b3e2847f33572926d7746",
+      "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+      "rust/src/schema79_search.sql": "d5d0e95ab0ebcfd1705a7c5dfa02474c8dbe49df593888ff29380682317b35bc",
+      "rust/src/schema80_namespace_moves.sql": "954b29171144bf71ae81d28d6ae2ae750362bd9f6e9470d42229b54700e9bfdd",
+      "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+      "rust/src/schema82_sync_scopes.sql": "28418e59552c889238a8a3d9dfd22d23f614507e3a4d21a5f04d4567f55a51f6",
+      "rust/src/schema83_sync_bootstrap_completion.sql": "e9b33c790b4902c1e5ea3f8b23d3bdcdb3c513dd223506b789e32927989f3e2e",
+      "rust/src/security.rs": "3e08b74e9f4f406cd1b9facf6e3b770b8106f4e5ff82a3ff7ffe893898174be0",
+      "rust/src/security_stepup.rs": "63caf3bdb6888cb28905dd12eabc283218f4beddb51c3fdc00b092b9dfc780d4",
+      "rust/src/server.rs": "dcb3153d7f4d252ed0c1784927ac9262a5f6a1021380325746e0dc72b466763d",
+      "rust/src/shares.rs": "cd5a1724b715107295a07272af3abad4b5f743996fc9f5b137ee528c83b01546",
+      "rust/src/smtp.rs": "90fef2dbb081efcb44b96c5c52b156e54cb2dad3f3642c342cf2d1a142aa6ea7",
+      "rust/src/snapshots.rs": "1e57266f7d314c5f87ecca1aeb73100c85300a166ec720a2b82abb184ea3d79c",
+      "rust/src/storage_backend.rs": "717c5cdca6da7a191e63d63e0f8bff9d0c563d7492c74afac4138b4a8653fc0a",
+      "rust/src/storage_health.rs": "bd1bad99e98f2a7666d8ed8e4064deb4b7a42242a98ed56a60f5f2189949d5be",
+      "rust/src/storage_native.rs": "63935fd4573b509ac5b3875f5959d423572cf307b56cc6dddaca62082bd7675c",
+      "rust/src/storage_native_actions.rs": "2ccbec6b80b442b25f76acbbbe7f68ef6d8212cbbc2c94348b597bb735de17cf",
+      "rust/src/storage_native_jobs.rs": "792f6072edcbb0b1cc3d825e276fb1df3091ffb0c7be2df60c64564fe2517686",
+      "rust/src/storage_pools.rs": "64adad39d001e4572c684bc5072f48e207505f4180bc3b228938874665aefa07",
+      "rust/src/sync_catalog.rs": "bd41e477546b1997e3480112217525f5d161d5ddc982e30a9cb159e1693b5226",
+      "rust/src/sync_client.rs": "fd8ec0e8b013cd7edcc865a4f0ca1c330170b3a24b258959fa5e482eaa4657e1",
+      "rust/src/sync_client_binding.rs": "826690bc1263fb9b6cc99f44a1633dc28dfd6615f190900906b1659fe9edd661",
+      "rust/src/sync_client_deletion.rs": "a0b4aec883a723068d34e954b43e5f2d4a6333d5c5e1436b43ee1ce14234d05b",
+      "rust/src/sync_client_history.rs": "8402105483e35192786dbc9849c45dbfe33ef138e1a700f8d54b053b8a115837",
+      "rust/src/sync_client_legacy.rs": "235a87a9910df2d797033b1cf569ca716a2b2ddb1c2fa38831970aa294b68b89",
+      "rust/src/sync_client_v2.rs": "e75872835cd355a0e26db56e2dfc1d9916c7cac5ccb26256e902f216bdf54290",
+      "rust/src/sync_enrollment.rs": "fb6bc2a4312cdf085fa1766c7a4c9439c2c33f134f5b3be8a17f415e050d93b2",
+      "rust/src/sync_feed.rs": "0c1e95d10ab0dc32d915acb3a81cddda49707e2447c27148d2982150453b211a",
+      "rust/src/sync_replace.rs": "719d2cf01abdd5e879033b31ddff920f8e2d2c9659104792eba25146621b80d8",
+      "rust/src/sync_tokens.rs": "1097ebab0b6ee866d269edc23dcc642b84f6e163a493d96542da537ebed39485",
+      "rust/src/uploads.rs": "24cb725e0bcdbe9d4767b8561a249a1f328665493c061f0ae0ecb509f297a39d",
+      "rust/src/uploads_sync.rs": "9a3164e94daffa5ca9d5f5c775b0e497528fa4a58050d3e9fe6374f3bf5411ef",
+      "rust/src/vault.rs": "b740b82794096ba9716d8db2507e302f4814cca0fcf14f636d321f1d94b6ed66",
+      "rust/src/webdav.rs": "cd083653b56ac547a1c742fab46a882aaeb026f92b94a3fff6562b0e5ed00922",
+      "rust/src/webdav_propfind_cache.rs": "4ed3e522959347b9a797238924e369c707bfd6259aafe9d93d6850aa84b6e9d9",
+      "rust/src/webpush.rs": "c92125cdf365110f28e86824e131100913f5436dcc2b0f577292dcc308d4639f",
+      "rust/src/workers.rs": "273f5ec239f5f1eb436a494b5e2cd13582961c3a665579596d06c2b53bd289be"
+    },
+    "test_binary_sha256": "312d6dfc7628f315b77ff807848767fc5ad1aecca0500bbd0637b1b15bec9e5f",
+    "compiled_test_count": 900,
+    "tests": [
+      {
+        "filter": "db::temp_lifetime_tests",
+        "command": [
+          "/workspace/scratch/9aeddb690089/shnas-build-target/debug/deps/shnas-046398512320906e",
+          "db::temp_lifetime_tests",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "elapsed_seconds": 0.017,
+        "expected_test_count": 2,
+        "result": {
+          "status": "ok",
+          "passed": 2,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered_out": 898,
+          "reported_seconds": 0.01
+        },
+        "output": "\nrunning 2 tests\ntest db::temp_lifetime_tests::catalog_observation_cache_is_private_and_preserves_temp_and_durability ... ok\ntest db::temp_lifetime_tests::retired_temp_connections_close_after_success_error_and_unwind ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 898 filtered out; finished in 0.01s\n\n",
+        "passed": true
+      },
+      {
+        "filter": "catalog::",
+        "command": [
+          "/workspace/scratch/9aeddb690089/shnas-build-target/debug/deps/shnas-046398512320906e",
+          "catalog::",
+          "--test-threads=1"
+        ],
+        "exit_code": 0,
+        "elapsed_seconds": 17.732,
+        "expected_test_count": 40,
+        "result": {
+          "status": "ok",
+          "passed": 40,
+          "failed": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered_out": 860,
+          "reported_seconds": 17.73
+        },
+        "output": "\nrunning 40 tests\ntest catalog::incremental_tests::empty_file_and_known_mutation_exclude_the_previous_body_immediately ... ok\ntest catalog::incremental_tests::exact_tokens_partial_names_and_korean_normalization_are_merged ... ok\ntest catalog::incremental_tests::observation_precedes_writer_lock_and_retries_a_newer_managed_commit ... ok\ntest catalog::incremental_tests::operation_replay_is_idempotent_and_records_a_content_version ... ok\ntest catalog::incremental_tests::rename_and_reordered_duplicate_notifications_retire_old_descendants ... ok\ntest catalog::incremental_tests::shadow_recovery_never_restores_text_from_before_a_newer_commit ... ok\ntest catalog::incremental_tests::unrelated_directory_mutation_preserves_signed_cursor_and_skips_full_recovery ... ok\ntest catalog::performance_regression_tests::concurrent_cold_listing_has_no_missing_file_errors ... ok\ntest catalog::performance_regression_tests::deep_directory_cursor_stays_compact_and_continues_correctly ... ok\ntest catalog::performance_regression_tests::metadata_change_invalidates_size_cursor_and_counts_remain_exact ... ok\ntest catalog::performance_regression_tests::old_offset_cursor_continues_and_upgrades_without_duplicate_rows ... ok\ntest catalog::performance_regression_tests::planner_uses_path_index_and_seek_index_without_temp_sort ... ok\ntest catalog::performance_regression_tests::refresh_keeps_newer_generation_committed_by_another_writer ... ok\ntest catalog::performance_regression_tests::seek_cursor_is_bound_to_namespace_directory_sort_and_signature ... ok\ntest catalog::performance_regression_tests::seek_pages_match_complete_order_for_every_sort_and_direction ... ok\ntest catalog::rename_tests::a_new_hardlink_does_not_borrow_an_existing_live_path_identity ... ok\ntest catalog::rename_tests::ambiguous_new_hardlinks_do_not_choose_a_tombstoned_identity ... ok\ntest catalog::rename_tests::home_legacy_identity_is_reused_by_directory_and_full_observation ... ok\ntest catalog::rename_tests::legacy_identity_does_not_cross_user_or_shared_namespace ... ok\ntest catalog::rename_tests::unique_rename_destination_preserves_the_tombstoned_file_identity ... ok\ntest catalog::root_tests::exact_path_observation_cannot_adopt_a_new_sequence_for_the_retained_old_root ... ok\ntest catalog::root_tests::missing_directory_observation_cannot_tombstone_a_new_root_after_cutover ... ok\ntest catalog::search_quality_tests::common_term_prefix_does_not_truncate_intersection ... ok\ntest catalog::search_quality_tests::literal_search_metacharacters_and_zero_limit ... ok\ntest catalog::stage_tests::batched_observation_rejects_newer_sequence_and_signed_root_publication ... ok\ntest catalog::stage_tests::disk_temp_batch_allows_main_writer_and_immediate_control_blocks_it ... ok\ntest catalog::stage_tests::failed_and_unwound_scans_leave_the_same_connection_ready_for_a_clean_retry ... ok\ntest catalog::stage_tests::one_real_connection_reconciles_multiple_namespaces_without_reusing_shadow_rows ... ok\ntest catalog::stage_tests::open_batch_errors_and_unwinds_clear_committed_shadows_before_connection_reuse ... ok\ntest catalog::stage_tests::term_statements_rotate_a_batch_and_rollback_only_the_uncommitted_tail ... ok\ntest catalog::tests::paged_listing_is_catalog_backed_and_generation_guarded ... ok\ntest catalog::tests::search_and_duplicate_candidates_use_persistent_catalog ... ok\ntest catalog::tests::stale_request_serves_catalog_and_defers_tree_scan_to_durable_job ... ok\ntest sync_catalog::tests::bounded_history_preserves_bootstrap_state_and_rejects_stale_incremental_cursor ... ok\ntest sync_catalog::tests::hardlink_rename_is_stable_only_when_inode_mapping_is_unambiguous ... ok\ntest sync_catalog::tests::literal_prefix_does_not_treat_percent_or_underscore_as_sql_wildcards ... ok\ntest sync_catalog::tests::optimistic_rename_and_delete_reject_stale_revision_and_keep_stable_id ... ok\ntest sync_catalog::tests::reconcile_emits_create_update_rename_delete_with_stable_id ... ok\ntest sync_catalog::tests::same_size_content_change_with_restored_mtime_advances_revision_and_etag ... ok\ntest sync_catalog::tests::top_level_internal_state_is_excluded_but_user_dotfiles_and_nested_names_are_visible ... ok\n\ntest result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 860 filtered out; finished in 17.73s\n\n",
+        "passed": true
+      }
+    ],
+    "finished_utc": "2026-10-17T16:33:25.549692+00:00",
+    "elapsed_seconds": 17.759,
+    "source_unchanged": true,
+    "changed_sources": [],
+    "test_binary_unchanged": true,
+    "passed": true,
+    "targeted_total": {
+      "passed": 42,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "general_build": {
+    "v": 1,
+    "status": "completed",
+    "started_utc": "2026-10-17T16:34:28.339897+00:00",
+    "command": [
+      "/workspace/scratch/9aeddb690089/cargo-toolchain/bin/cargo",
+      "build",
+      "--locked"
+    ],
+    "source_hashes": {
+      "rust/Cargo.lock": "5f82d0136b1eb986e9feea466e49c834e62e6d123cc4b5e03f56605e44e4197f",
+      "rust/Cargo.toml": "58240d7cd9d60bad8daaa8955ad324d49cf48a88e7d89cf18a6689ceef0a5c84",
+      "rust/src/antivirus.rs": "ad04c5ecdeb19b4a8fa4e2f02ef8e8bb177922c9a6aad2843533e26db4b108d9",
+      "rust/src/apps.rs": "aa724b343da5e1db52bd1f1a22419403258e07056d3e29a29d04f153bd474be8",
+      "rust/src/auth.rs": "3eca17f4ef499176094dcfd4f3f4f164b539e520d58ea822e3dad885f5472ca1",
+      "rust/src/backup.rs": "91ed62827f27a6452857b53417033cba72b9d50fb5665bfa6c25ba759ad75e6f",
+      "rust/src/buffer_pool.rs": "45bf1f75a3715e6634a1d748ed0ed06af86db2847f30c3a0f7ad7d6abab6bc1f",
+      "rust/src/catalog.rs": "d3dfc945d7db2ce6b2a911f6761b4e608f26c6863ae8f6e6721f5b0e65a6b35d",
+      "rust/src/catalog_rename_tests.rs": "2e6c471bd0f76a7ee2c2622137fd02b2e2f8406a7738b19275d4271a7c3060ad",
+      "rust/src/catalog_root_tests.rs": "b19ac375e514840663123993eebcd910ef986e851026cf54b86056e8be46e550",
+      "rust/src/catalog_stage_tests.rs": "87f99670c2c1614d5070a61fc9a40df7fb57732a6f20bf9e492426e286749491",
+      "rust/src/catalog_watcher.rs": "edd8f7f5aff48e9d0592cb4c4b8f362c587a6a963b4d40cf0e870e2691a74510",
+      "rust/src/comments.rs": "9e11ad52bec13858ccb611ae8550b67921981189b604c2a8ee06a222a12093ff",
+      "rust/src/config.rs": "ff7bfc3c0c8e75ed1305025696c55de3321e627d76af68940494fed2b2d63e87",
+      "rust/src/content_identity.rs": "67a6ce606718ab8121920bfc3c74a94b7483dbe3434b9d199540e889055981d4",
+      "rust/src/control.rs": "7a4de6392e8aa2cd14b8e3dcb63f20aec323cfc0b695e229b1050541a8605cdb",
+      "rust/src/db.rs": "9f0a1413d01b8a865e4ac721c6213933b8149258c51a253235d59464cbea55d0",
+      "rust/src/db_temp_lifetime_tests.rs": "e185d681fe6694370227585f0e7219c6fb7ae1c1601033d6833104317ef72d80",
+      "rust/src/derivative_cache.rs": "353dce6554d760c4835e1b99db3341acd51ebfdecbbc68da59f7432fd6b44764",
+      "rust/src/docrender.rs": "8b4e4d2c1791d6fcdf9abdccac2ab2fc32382a563ad7fe7c7631f796c1f6ca24",
+      "rust/src/document_extract.rs": "b2a65d6ce7f9b9d3977c1c22b69317c6308f2bf49bb85857a8bfdad698d85b62",
+      "rust/src/documents.rs": "70bfd7cffa9073d8c10132705b0146dfead51b01c6379cc83f0cb7a7c2bdd1f6",
+      "rust/src/editors.rs": "e308456e78ad5726746ba0e1ffabc06b9d0bc10d4e7b583c702c0ce4ef606582",
+      "rust/src/federation.rs": "a41e3f120b34cd95755ee07cdfcba33b3c33f0594169238c24b7898b61385d4f",
+      "rust/src/files.rs": "5dd701be0ada4524c78af769360b3cb1f5258d4af7426ef5df19d1314d2c2761",
+      "rust/src/fulltext.rs": "8f21f4be61803e4e70c9c1307410401e761b226fd2e5095c0ace97dabef491cb",
+      "rust/src/google_calendar.rs": "d66d39e3a175e8e1507f423f8aca3c5af271a9dfb3341eaa86208112d9861825",
+      "rust/src/hardening_tests.rs": "445deba1ed762598a39c26201cb1159ac9f591cf92e68c0f0ada4b9cf1816e1a",
+      "rust/src/http_clients.rs": "e51511e4e85a1c6f87c59b37e1f38179bda88286091b3a91931abdbccbc55907",
+      "rust/src/http_file.rs": "775d5d777c1b713fc13e4915e310602f14e52afda5f29c3c65df6093aae9cf5b",
+      "rust/src/jobs.rs": "9bd1c3c4250b7c9b03efadb5989f47b6e6d9da33415f55210f2862270bedad88",
+      "rust/src/ldap.rs": "3049a4413ed1b6eb8fb7d77184c05addc4aeed61820abaa9cddc34eb7f8be1ae",
+      "rust/src/lifecycle.rs": "24580fce16b42e79384959002fed55016c4a37ff1785738f0225e81de794dcb7",
+      "rust/src/main.rs": "c65aa3c59b687ba7f4df959446daa0d018e62988d098b44cd72ea733811b3a67",
+      "rust/src/maintenance.rs": "d3c39f82b01ad8950f49ce2e74191dbf6198bfa46ee04ab5ca3232b6e5501817",
+      "rust/src/media.rs": "8ef6d412872c805f63607b87ac88cbed74e804747dd43d82106178804065c7af",
+      "rust/src/mutations.rs": "40654a7d4795dcc523893a485da36f3d3a011015195eb1609b1c201377dd5db5",
+      "rust/src/namespace_move.rs": "0e3195ac489c8bddd738e15879dc3d7bd9b58fb891e7abe656e5a4366e629c10",
+      "rust/src/namespace_move_barrier.rs": "ade7f8629a87d1133cb85e798eea6f5bfefbc72fe82271fabd080c6343a08fd2",
+      "rust/src/namespace_move_engine.rs": "792200b5d870e9e9226148bb2e09be49f331c1a742894f6a808183ca426660a2",
+      "rust/src/namespace_move_engine_tests.rs": "d6303faed22d71f1df1077f9e8bd91912a856637cfa496c3715f1a4afb24c37f",
+      "rust/src/namespace_move_fs.rs": "2159795104877a33aab186e7e07bf868993d8c5afea42aaaa4a9cb242a303863",
+      "rust/src/namespace_move_http.rs": "129cb5d5c27f1467607cad40336cf696f838d1958aa5d4dcf117cd6350df2951",
+      "rust/src/namespace_move_integration_tests.rs": "e7238a370c32b76e85c3693339596d6d11001d66c657a16629602d6cd4871320",
+      "rust/src/namespace_move_jobs.rs": "db29b756944170660f97fa6f89bb70fec589f4672d01fbcc6b4e2b05e483ad05",
+      "rust/src/namespace_move_tests.rs": "6e55cdd8fb0a5a7dc8eb5fc9c3105738b4703c54ee5cafc0c9435190f5f6c6be",
+      "rust/src/oidc.rs": "08afe70314fd45d5817123dcd903cb28c3c6801dfe1edc6df4bbe8de4981a669",
+      "rust/src/operations.rs": "3bb970f5c1dba6414cba1aadac24f7d0e78f2073bfc5142082c05aacfba73335",
+      "rust/src/passkeys.rs": "b4d3202d7338aff83039e19dafe584ce3aa38fdd2e7d6b12afffa94d1f325384",
+      "rust/src/paths.rs": "4e97d956bff05861bd00485c849cfe02adb903798f56aa8047fa634c3bd517e3",
+      "rust/src/pdf_tools.rs": "fdfea1b8b727c3b1a505845b1a641fcfbba51dd79c3c6dec73388b2b0d6618d4",
+      "rust/src/perf.rs": "073d66e2da257c16bacb877cec2d59e3fe47880f7d1cfc87982eaf8bef3a7a21",
+      "rust/src/pimdav.rs": "90a099ad50ac13f599c5d5dedaf8d0c09e0027760f799c94ec22eef514684ca9",
+      "rust/src/public_contract_tests.rs": "b6d892397419d1d82ed648b0c8622c038eefe570482b9618de1858bafcfe960e",
+      "rust/src/public_files.rs": "e1de55a9d08a44a7e9fd71dd6ad52ff35b2f01956825e2d7053ff9fd40ea3490",
+      "rust/src/recovery_evidence.rs": "524625caff4a5dc2e551552afe1773817f5a75d59326e09b3378f6167b94e4b7",
+      "rust/src/render_process.rs": "ccf01750394a578e02e3538508dcb2bfaac6cf8eb3f49970748233585d5f2386",
+      "rust/src/renderer_sandbox.rs": "117d5dc84b5b125571b8d4aff2440681b31639c80495175cb3c60f642e486963",
+      "rust/src/resource_limits.rs": "f3b429372bf7627f77ac00bfccecabfee3bfd9c75b0e540711c64bbe735d2d7b",
+      "rust/src/scheduler.rs": "a99d0ce76b59abaa3221c47733144fd4380e647155e699b51482a8dd44e08a30",
+      "rust/src/schema46.sql": "54c3514466c6213f7279465d3e3899a4139ffd02407ed0dc86570a404edaa998",
+      "rust/src/schema75_antivirus.sql": "210e1d4d90a573b302e923162a3539ba67bffb87d08b3e2847f33572926d7746",
+      "rust/src/schema78_catalog.sql": "6dae372e735063e662436ed945b8a6fee2e7c24c9e926bac92b8fe5a33a4960e",
+      "rust/src/schema79_search.sql": "d5d0e95ab0ebcfd1705a7c5dfa02474c8dbe49df593888ff29380682317b35bc",
+      "rust/src/schema80_namespace_moves.sql": "954b29171144bf71ae81d28d6ae2ae750362bd9f6e9470d42229b54700e9bfdd",
+      "rust/src/schema81_sync.sql": "c2647eed049af637d48db13ffaddc3e8384fcac2458c8af2513cfdd45f30b6a2",
+      "rust/src/schema82_sync_scopes.sql": "28418e59552c889238a8a3d9dfd22d23f614507e3a4d21a5f04d4567f55a51f6",
+      "rust/src/schema83_sync_bootstrap_completion.sql": "e9b33c790b4902c1e5ea3f8b23d3bdcdb3c513dd223506b789e32927989f3e2e",
+      "rust/src/security.rs": "3e08b74e9f4f406cd1b9facf6e3b770b8106f4e5ff82a3ff7ffe893898174be0",
+      "rust/src/security_stepup.rs": "63caf3bdb6888cb28905dd12eabc283218f4beddb51c3fdc00b092b9dfc780d4",
+      "rust/src/server.rs": "dcb3153d7f4d252ed0c1784927ac9262a5f6a1021380325746e0dc72b466763d",
+      "rust/src/shares.rs": "cd5a1724b715107295a07272af3abad4b5f743996fc9f5b137ee528c83b01546",
+      "rust/src/smtp.rs": "90fef2dbb081efcb44b96c5c52b156e54cb2dad3f3642c342cf2d1a142aa6ea7",
+      "rust/src/snapshots.rs": "1e57266f7d314c5f87ecca1aeb73100c85300a166ec720a2b82abb184ea3d79c",
+      "rust/src/storage_backend.rs": "717c5cdca6da7a191e63d63e0f8bff9d0c563d7492c74afac4138b4a8653fc0a",
+      "rust/src/storage_health.rs": "bd1bad99e98f2a7666d8ed8e4064deb4b7a42242a98ed56a60f5f2189949d5be",
+      "rust/src/storage_native.rs": "63935fd4573b509ac5b3875f5959d423572cf307b56cc6dddaca62082bd7675c",
+      "rust/src/storage_native_actions.rs": "2ccbec6b80b442b25f76acbbbe7f68ef6d8212cbbc2c94348b597bb735de17cf",
+      "rust/src/storage_native_jobs.rs": "792f6072edcbb0b1cc3d825e276fb1df3091ffb0c7be2df60c64564fe2517686",
+      "rust/src/storage_pools.rs": "64adad39d001e4572c684bc5072f48e207505f4180bc3b228938874665aefa07",
+      "rust/src/sync_catalog.rs": "bd41e477546b1997e3480112217525f5d161d5ddc982e30a9cb159e1693b5226",
+      "rust/src/sync_client.rs": "fd8ec0e8b013cd7edcc865a4f0ca1c330170b3a24b258959fa5e482eaa4657e1",
+      "rust/src/sync_client_binding.rs": "826690bc1263fb9b6cc99f44a1633dc28dfd6615f190900906b1659fe9edd661",
+      "rust/src/sync_client_deletion.rs": "a0b4aec883a723068d34e954b43e5f2d4a6333d5c5e1436b43ee1ce14234d05b",
+      "rust/src/sync_client_history.rs": "8402105483e35192786dbc9849c45dbfe33ef138e1a700f8d54b053b8a115837",
+      "rust/src/sync_client_legacy.rs": "235a87a9910df2d797033b1cf569ca716a2b2ddb1c2fa38831970aa294b68b89",
+      "rust/src/sync_client_v2.rs": "e75872835cd355a0e26db56e2dfc1d9916c7cac5ccb26256e902f216bdf54290",
+      "rust/src/sync_enrollment.rs": "fb6bc2a4312cdf085fa1766c7a4c9439c2c33f134f5b3be8a17f415e050d93b2",
+      "rust/src/sync_feed.rs": "0c1e95d10ab0dc32d915acb3a81cddda49707e2447c27148d2982150453b211a",
+      "rust/src/sync_replace.rs": "719d2cf01abdd5e879033b31ddff920f8e2d2c9659104792eba25146621b80d8",
+      "rust/src/sync_tokens.rs": "1097ebab0b6ee866d269edc23dcc642b84f6e163a493d96542da537ebed39485",
+      "rust/src/uploads.rs": "24cb725e0bcdbe9d4767b8561a249a1f328665493c061f0ae0ecb509f297a39d",
+      "rust/src/uploads_sync.rs": "9a3164e94daffa5ca9d5f5c775b0e497528fa4a58050d3e9fe6374f3bf5411ef",
+      "rust/src/vault.rs": "b740b82794096ba9716d8db2507e302f4814cca0fcf14f636d321f1d94b6ed66",
+      "rust/src/webdav.rs": "cd083653b56ac547a1c742fab46a882aaeb026f92b94a3fff6562b0e5ed00922",
+      "rust/src/webdav_propfind_cache.rs": "4ed3e522959347b9a797238924e369c707bfd6259aafe9d93d6850aa84b6e9d9",
+      "rust/src/webpush.rs": "c92125cdf365110f28e86824e131100913f5436dcc2b0f577292dcc308d4639f",
+      "rust/src/workers.rs": "273f5ec239f5f1eb436a494b5e2cd13582961c3a665579596d06c2b53bd289be"
+    },
+    "finished_utc": "2026-10-17T16:35:10.753094+00:00",
+    "elapsed_seconds": 42.413,
+    "exit_code": 0,
+    "source_unchanged": true,
+    "changed_sources": [],
+    "log": {
+      "name": "shnas-catalog-cache-build.log",
+      "sha256": "27fc6c19c34d9f654a74b1c8cb4a776897b332e11766a7462d0be4e71c6476af",
+      "bytes": 47198
+    },
+    "passed": true,
+    "binary_sha256": "e592bcda67f9d62a5c4f191ba3074dcf035a0594392192ef4d6756b360bd59a5",
+    "version_info_exit_code": 0,
+    "version_info": {
+      "release": "r210-integration",
+      "schema": 83,
+      "source_revision": "uncommitted-candidate",
+      "sqlite": "3.53.2",
+      "version": "2.2.3"
+    }
+  },
+  "architecture_lint": {
+    "v": 1,
+    "kind": "shnas-architecture-lint",
+    "passed": true,
+    "checks": [
+      {
+        "name": "shared-internal-http-client-only",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "name": "no-request-time-full-tree-scan",
+        "passed": true,
+        "detail": []
+      },
+      {
+        "name": "parallel-upload-db-journal",
+        "passed": true,
+        "detail": {
+          "marker_write": false,
+          "upload_parts": true
+        }
+      },
+      {
+        "name": "schema54-core",
+        "passed": true,
+        "detail": 83
+      },
+      {
+        "name": "capability-dto-matches-server",
+        "passed": true,
+        "detail": {
+          "server": [
+            "calendar",
+            "comments",
+            "contacts",
+            "document_editing",
+            "document_preview",
+            "federation",
+            "fulltext_search",
+            "ldap",
+            "media",
+            "mentions",
+            "notifications",
+            "oidc",
+            "resumable_upload",
+            "sync_tokens",
+            "totp"
+          ],
+          "web": [
+            "calendar",
+            "comments",
+            "contacts",
+            "document_editing",
+            "document_preview",
+            "federation",
+            "fulltext_search",
+            "ldap",
+            "media",
+            "mentions",
+            "notifications",
+            "oidc",
+            "resumable_upload",
+            "sync_tokens",
+            "totp"
+          ]
+        }
+      },
+      {
+        "name": "desktop-sync-enrollment-boundary",
+        "passed": true,
+        "detail": 83
+      },
+      {
+        "name": "desktop-sync-secure-pairing-boundary",
+        "passed": true,
+        "detail": {
+          "hashed_user_code": true,
+          "client_secret_bound": true,
+          "encrypted_delivery": true,
+          "ack_after_vault": true,
+          "os_credential_vault": true,
+          "self_revoke": true
+        }
+      },
+      {
+        "name": "desktop-sync-native-manager-boundary",
+        "passed": true,
+        "detail": {
+          "native_gui_and_tray": true,
+          "paired_cli_only": true,
+          "secret_free_config": true,
+          "single_instance_and_private_state": true,
+          "worker_cancellation": true,
+          "native_package_pair": true,
+          "three_os_release_matrix": true
+        }
+      },
+      {
+        "name": "ldap-identity-security-boundary",
+        "passed": true,
+        "detail": {
+          "encrypted_transport": true,
+          "escaped_filter": true,
+          "stable_subject": true,
+          "auto_user_only": true,
+          "exact_search": true
+        }
+      },
+      {
+        "name": "direct-db-open-review-ceiling",
+        "passed": true,
+        "detail": {
+          "count": 426,
+          "ceiling": 431,
+          "top": [
+            [
+              "control.rs",
+              84
+            ],
+            [
+              "snapshots.rs",
+              47
+            ],
+            [
+              "workers.rs",
+              25
+            ],
+            [
+              "mutations.rs",
+              24
+            ],
+            [
+              "uploads.rs",
+              24
+            ],
+            [
+              "vault.rs",
+              23
+            ],
+            [
+              "google_calendar.rs",
+              18
+            ],
+            [
+              "auth.rs",
+              15
+            ],
+            [
+              "namespace_move_engine.rs",
+              15
+            ],
+            [
+              "antivirus.rs",
+              14
+            ]
+          ]
+        }
+      },
+      {
+        "name": "single-rust-runtime-image",
+        "passed": true,
+        "detail": [
+          "shnas-rust:all-features-20261012-r209-clean-ui"
+        ]
+      },
+      {
+        "name": "catalog-worker-deployed",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-loopback-ingress-only",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "maintenance-writer-set-matches-compose",
+        "passed": true,
+        "detail": {
+          "maintenance": [
+            "archive-dedup-worker",
+            "catalog-worker",
+            "media-worker",
+            "samba",
+            "web",
+            "webdav",
+            "worker"
+          ],
+          "compose": [
+            "archive-dedup-worker",
+            "catalog-worker",
+            "media-worker",
+            "samba",
+            "web",
+            "webdav",
+            "worker"
+          ]
+        }
+      },
+      {
+        "name": "maintenance-writer-control-uses-container-ids",
+        "passed": true,
+        "detail": {
+          "compose_control": false,
+          "id_control": true
+        }
+      },
+      {
+        "name": "ordinary-file-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "artifact-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-get-offload-default",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "webdav-keepalive-not-forced-closed",
+        "passed": true,
+        "detail": false
+      },
+      {
+        "name": "webdav-auth-cache-sharded",
+        "passed": true,
+        "detail": {
+          "legacy_uid_cache": false,
+          "snapshot_cache": true
+        }
+      },
+      {
+        "name": "webdav-auth-single-readonly-db-checkout",
+        "passed": true,
+        "detail": {
+          "db_open_count": 1,
+          "read_only": true,
+          "shared_connection": true
+        }
+      },
+      {
+        "name": "webdav-auth-minimal-profile-projection",
+        "passed": true,
+        "detail": {
+          "projection": "id,username,role,state,must_change_password,guest,coalesce((selectenabledfromfeature_flagswherename='webdav'),0),session_epoch",
+          "neutral_unused_profile": true,
+          "current_session_epoch": true
+        }
+      },
+      {
+        "name": "webdav-auth-cache-hit-skips-password-verification",
+        "passed": true,
+        "detail": {
+          "current_credential_queries": true,
+          "epoch_and_credential_hmac": true,
+          "cache_epoch_and_stamp_guard": true,
+          "snapshot_db_binding": true,
+          "expensive_verification_after_cache_hit": true
+        }
+      },
+      {
+        "name": "webdav-scope-resolution-avoids-redundant-rw-db",
+        "passed": true,
+        "detail": {
+          "current_authorizer_chain": true,
+          "single_readonly_checkout": true,
+          "current_principal_epoch_and_grants": true
+        }
+      },
+      {
+        "name": "webdav-propfind-overlap-singleflight",
+        "passed": true,
+        "detail": {
+          "flight_map": true,
+          "shared_bytes": true,
+          "remove_after_flight": true
+        }
+      },
+      {
+        "name": "webdav-gateway-direct-to-dedicated-service",
+        "passed": true,
+        "detail": {
+          "direct_loopback": false,
+          "keepalive_loopback": true,
+          "https_forwarded": true,
+          "connection_reuse": true
+        }
+      },
+      {
+        "name": "optimized-production-profile",
+        "passed": true,
+        "detail": true
+      },
+      {
+        "name": "web-asset-tokens-match-service-worker-precache",
+        "passed": true,
+        "detail": {
+          "compared": 16,
+          "mismatched": {}
+        }
+      }
+    ]
+  },
+  "measurement_source_hashes": {
+    "scripts/r210_catalog_benchmark.py": "cf99cd33427b766eca72f75bc190e9a422ece9ce2ab3115e2626be7aa39003e3",
+    "scripts/r210_catalog_sampler_test.py": "dc8291b1f5c4665fe86198351edc644361830bc0d2cbb5e63a9f87c5244a4999"
+  },
+  "http_smoke": {
+    "passed": true,
+    "evidence": "r210-catalog-cache-smoke-20261017.json",
+    "sha256": "af73d579cbdfbe17ae126f0700fe45648d029fe36f1092222ba637425711bb5f",
+    "binary_sha256": "e592bcda67f9d62a5c4f191ba3074dcf035a0594392192ef4d6756b360bd59a5",
+    "parameters": {
+      "files": 1200,
+      "flat_files": 120,
+      "repetitions": 2,
+      "requests_per_case": 16,
+      "concurrency": 2,
+      "page_size": 50,
+      "seed": 20261017,
+      "sample_interval_seconds": 0.1,
+      "sqlite_temp_max_fd_entries_per_sample": 512,
+      "sqlite_temp_scan_budget_seconds": 0.01
+    },
+    "workloads": 12,
+    "requests_completed": 192,
+    "errors": 0,
+    "final_verified_counts": {
+      "catalog_files": 1200,
+      "sync_objects": 1200,
+      "database_page_bytes": 10891264,
+      "wal_file_bytes": 8952792
+    },
+    "original_cursors_preserved_across_restarts": true,
+    "unchanged_sync_server_scope_scans": 0,
+    "resource_summary": {
+      "process_resource_records": 35,
+      "samples": 145,
+      "incomplete_samples": 0,
+      "unavailable_samples": 0,
+      "worker_initialization": {
+        "elapsed_seconds": 2.0124034190012026,
+        "cpu_seconds": 1.06,
+        "sampled_peak_rss_bytes": 65490944,
+        "io_delta": {
+          "rchar": 46435954,
+          "wchar": 67309295,
+          "syscr": 11378,
+          "syscw": 28021,
+          "read_bytes": 0,
+          "write_bytes": 64774144,
+          "cancelled_write_bytes": 15503360
+        },
+        "sqlite_temporary_files": {
+          "samples": 22,
+          "incomplete_samples": 0,
+          "unavailable_samples": 0,
+          "sampled_peak_apparent_bytes": 4942524,
+          "sampled_peak_allocated_bytes": 4947968,
+          "sampling_seconds": 0.0016950509962043725,
+          "before": {
+            "available": true,
+            "complete": true,
+            "apparent_bytes": 0,
+            "allocated_bytes": 0,
+            "unique_files": 0,
+            "deleted_open_files": 0,
+            "fd_entries_examined": 4,
+            "duplicate_descriptors": 0,
+            "descriptor_races": 0,
+            "unreadable_descriptors": 0,
+            "fd_limit_reached": false,
+            "scan_budget_exhausted": false,
+            "reason": null,
+            "scan_seconds": 2.7752001187764108e-05,
+            "totals_are_lower_bounds": false
+          },
+          "after": {
+            "available": true,
+            "complete": true,
+            "apparent_bytes": 0,
+            "allocated_bytes": 0,
+            "unique_files": 0,
+            "deleted_open_files": 0,
+            "fd_entries_examined": 18,
+            "duplicate_descriptors": 0,
+            "descriptor_races": 0,
+            "unreadable_descriptors": 0,
+            "fd_limit_reached": false,
+            "scan_budget_exhausted": false,
+            "reason": null,
+            "scan_seconds": 9.002599836094305e-05,
+            "totals_are_lower_bounds": false
+          },
+          "detection": "SQLite temporary prefix in owned process FDs; no filenames recorded",
+          "allocation_unit_bytes": 512,
+          "deduplication": "device/inode per sample",
+          "non_atomic_sample": true
+        }
+      }
+    },
+    "cleanup": {
+      "owned_processes_stopped": true,
+      "workspace_removed": true
+    },
+    "scale_contract_satisfied": false,
+    "plan_listing_conditions_satisfied": false
+  },
+  "scope_notes": [
+    "The 899-test full run is recorded for the preceding TEMP-batch source; this later source compiled all 900 tests and executed 42 targeted tests, not the full 900-test suite.",
+    "The current GitHub commit binds the four changed file hashes, but its future CI result is not claimed here.",
+    "General dev binary version-info reports source_revision uncommitted-candidate; preserve that actual string and use binary/input hashes for this local execution.",
+    "The 16 MiB main page-cache setting is advisory and applies only to the retired full-reconcile connection; it is not a total RSS bound.",
+    "TEMP batching counts SQL statements; 4 MiB estimated input and 250 ms checks are cooperative bounds.",
+    "The immutable Oracle candidate1324 million-file attempt and previous native/renderer runs are separate evidence; this local smoke is not a million-file or hardware performance result.",
+    "The benchmark and TEMP sampler source hashes, retry behavior, request timeout, TTLs, cursor checks and scale criteria are unchanged.",
+    "Logical rchar/wchar, physical write_bytes, cancelled_write_bytes, sampled RSS and TEMP file sizes are separate observations; no whole-application speedup or net-disk-write claim follows from this small smoke."
+  ]
+}

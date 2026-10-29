@@ -1,0 +1,150 @@
+{
+  "v": 1,
+  "integration_commit": "082fc41ea6ae06bfaacf4684c516bc079a8fd959",
+  "build_job_id": "job-20261018-004500-87f63d09",
+  "validation_job_id": "job-20261018-004736-e8d8edbe",
+  "production_deployed": false,
+  "build": {
+    "v": 1,
+    "stage": "docrender-staged-build",
+    "returncode": 0,
+    "seconds": 111.505,
+    "source_image": "sha256:e72e03e7806a48a27f8562db6ed7b00dec361911663e39a82597243d50f224ea",
+    "tag": "shnas-docrender-candidate:r210-f89b7d4b",
+    "inputs": {
+      "Dockerfile.docrender": "6398c56ddc07212fee5a2e5d2837b2345a31a384dc57fe1ee7de8e0c23914451",
+      "scripts/native/office_convert.c": "abd562835b057e5ea89f21c94ea14708fc08535f31df6c696ac179354d30f701",
+      "scripts/r205_renderer_health.py": "c67932d9e45712e14d2459b47261f3ddc18a39a4f8a06ec6aa5f4ea9bc59a875",
+      "third_party/libreofficekit/README.md": "798552262e3399d9414b5f014e7aff4278431a871d4f1d4709d62ea6b64d8c17",
+      "third_party/libreofficekit/COPYING.MPL": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+      "third_party/libreofficekit/LibreOfficeKit.h": "c98fd6e992a2f08c031568957322ecbca1be624720928457d22539243d404ac0",
+      "third_party/libreofficekit/LibreOfficeKitTypes.h": "6f321c9b328447ef6c39cbf132b1b7e8b519357b4a7705f45c60a83324e7d2d3"
+    },
+    "log": "/home/ubuntu/shnas-candidate-build-20261017/r210-docrender-staged-f89b7d4b.log",
+    "production_deployed": false,
+    "image_id": "sha256:2aa72f071bf30e4cbc0e1d5125314163026b1f9161e7316da20d9c758a8964f2"
+  },
+  "tests": [
+    {
+      "stage": "packaged-health",
+      "returncode": 0,
+      "seconds": 1.468,
+      "image_id": "sha256:2aa72f071bf30e4cbc0e1d5125314163026b1f9161e7316da20d9c758a8964f2",
+      "result": {
+        "passed": true,
+        "positive_returncode": 0,
+        "wrong_secret_returncode": 1,
+        "wrong_secret_seconds": 0.153,
+        "binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+        "packaged_health_sha256": "c67932d9e45712e14d2459b47261f3ddc18a39a4f8a06ec6aa5f4ea9bc59a875",
+        "runtime": {
+          "release": "r210-integration",
+          "schema": 83,
+          "source_revision": "candidate-dcdaa60e-deltaf89b7d4b",
+          "sqlite": "3.53.2",
+          "version": "2.2.3"
+        }
+      }
+    },
+    {
+      "stage": "renderer-contract",
+      "returncode": 0,
+      "seconds": 3.222,
+      "image_id": "sha256:2aa72f071bf30e4cbc0e1d5125314163026b1f9161e7316da20d9c758a8964f2",
+      "result": {
+        "passed": true,
+        "checks": [
+          {
+            "name": "text-startup",
+            "passed": true,
+            "detail": null
+          },
+          {
+            "name": "office-startup-preflight-validates-installed-engine",
+            "passed": true,
+            "detail": {
+              "status": 200,
+              "office": {
+                "available": true,
+                "engine": "libreofficekit",
+                "preflight": "synthetic-document-at-startup"
+              }
+            }
+          },
+          {
+            "name": "loopback-trap-positive-control",
+            "passed": true,
+            "detail": null
+          },
+          {
+            "name": "office-normal-document",
+            "passed": true,
+            "detail": {
+              "status": 200,
+              "bytes": 14252
+            }
+          },
+          {
+            "name": "office-linked-content-does-not-fetch",
+            "passed": true,
+            "detail": {
+              "status": 200,
+              "requests": 0
+            }
+          },
+          {
+            "name": "svg-linked-network-image-does-not-fetch",
+            "passed": true,
+            "detail": {
+              "status": 200,
+              "requests": 0
+            }
+          },
+          {
+            "name": "text-thumbnail-with-markup-characters",
+            "passed": true,
+            "detail": {
+              "status": 200,
+              "bytes": 3293
+            }
+          },
+          {
+            "name": "archive-remains-available",
+            "passed": true,
+            "detail": {
+              "status": 200
+            }
+          },
+          {
+            "name": "renderer-remains-available",
+            "passed": true,
+            "detail": null
+          }
+        ],
+        "binary_sha256": "1324c9ddebabcbd123a4ebe56984e7645918e3b7b4b592e9fc5849f3d5b78067",
+        "scope": "disposable loopback renderer and synthetic documents; converter policy checks, not full OS sandbox proof"
+      }
+    }
+  ],
+  "container_limits": {
+    "read_only_root": true,
+    "network": "none",
+    "capabilities": "all dropped",
+    "no_new_privileges": true,
+    "user": "1000:1000",
+    "cpus": 2,
+    "memory_bytes": 2147483648,
+    "pids": 256,
+    "tmpfs_bytes": 805306368,
+    "tmpfs_flags": [
+      "nosuid",
+      "nodev",
+      "noexec"
+    ]
+  },
+  "scope": "Fresh Dockerfile.docrender image from the reviewed seven source inputs and exact ARM candidate; packaged readiness and nine actual synthetic converter checks. Previous OS sandbox/FFmpeg evidence is separate.",
+  "fixture_notes": [
+    "The full candidate directory contained a root-owned private Python cache from native tests, so a seven-file hash-verified staging context was used without changing permissions of the earlier fixture.",
+    "The first health wrapper used a nonexistent runtime-info command after its probes; the wrapper was corrected to the actual version-info command and both packaged checks were rerun. Product source and image were unchanged."
+  ]
+}

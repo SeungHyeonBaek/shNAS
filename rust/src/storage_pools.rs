@@ -84,7 +84,7 @@ impl Level {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capacity {
-    /// Bytes available to the filesystem.
+    /// Estimated array bytes before metadata, alignment and filesystem overhead.
     pub usable: u64,
     /// Sum of all member sizes.
     pub raw: u64,
@@ -101,38 +101,55 @@ impl Capacity {
             "raw": self.raw,
             "redundancy": self.redundancy,
             "wasted": self.wasted,
+            "engine": "mdadm",
+            "estimated": true,
+            "measured": false,
+            "excluded_overhead": ["md-metadata", "partition-and-chunk-alignment", "filesystem-metadata", "reserved-space"],
         })
     }
 }
 
-/// Usable capacity for a set of member sizes.
-///
-/// mdadm sizes striped and parity arrays from the smallest member, so mixing a
-/// 4 TB disk into an array of 1 TB disks wastes 3 TB. Reporting that waste is
-/// the point of this function: the UI shows it before the operator commits,
-/// which is the behaviour people expect from a SHR-style wizard.
-pub fn capacity(level: Level, sizes: &[u64]) -> Capacity {
+/// An upper estimate using whole inventory-device sizes. The actual md array
+/// and filesystem capacity must be measured after creation. Linux md RAID0
+/// uses smaller stripe zones after a shorter member ends; unlike RAID5/6 it
+/// can use the remaining space on larger members (subject to chunk alignment).
+/// See drivers/md/raid0.c:raid0_size and the md(4) RAID0 section.
+pub fn capacity(level: Level, sizes: &[u64]) -> Result<Capacity, &'static str> {
     if sizes.is_empty() {
-        return Capacity { usable: 0, raw: 0, redundancy: 0, wasted: 0 };
+        return Ok(Capacity { usable: 0, raw: 0, redundancy: 0, wasted: 0 });
     }
-    let total: u64 = sizes.iter().copied().sum();
+    let total = sizes.iter().try_fold(0u64, |sum, size| sum.checked_add(*size)).ok_or(ERR_CAPACITY_OVERFLOW)?;
     let min = sizes.iter().copied().min().unwrap_or(0);
-    let n = sizes.len() as u64;
+    let n = u64::try_from(sizes.len()).map_err(|_| ERR_CAPACITY_OVERFLOW)?;
+    let uniform = min.checked_mul(n).ok_or(ERR_CAPACITY_OVERFLOW)?;
     let usable = match level {
-        // Concatenation is the only level that uses every byte of every member.
-        Level::Linear => total,
-        Level::Raid0 => min * n,
+        Level::Linear | Level::Raid0 => total,
         Level::Raid1 => min,
-        Level::Raid5 => min * n.saturating_sub(1),
-        Level::Raid6 => min * n.saturating_sub(2),
-        Level::Raid10 => min * (n / 2),
+        Level::Raid5 => min.checked_mul(n.saturating_sub(1)).ok_or(ERR_CAPACITY_OVERFLOW)?,
+        Level::Raid6 => min.checked_mul(n.saturating_sub(2)).ok_or(ERR_CAPACITY_OVERFLOW)?,
+        // The host agent creates the default two-copy near layout.
+        Level::Raid10 => min.checked_mul(n / 2).ok_or(ERR_CAPACITY_OVERFLOW)?,
     };
-    let wasted = match level {
-        Level::Linear => 0,
-        _ => total - min * n,
-    };
-    let redundancy = total.saturating_sub(usable).saturating_sub(wasted);
-    Capacity { usable, raw: total, redundancy, wasted }
+    let wasted = if matches!(level, Level::Linear | Level::Raid0) { 0 } else { total - uniform };
+    let redundancy = total - usable - wasted;
+    Ok(Capacity { usable, raw: total, redundancy, wasted })
+}
+
+/// Product support is distinct from an engine's theoretical capabilities.
+/// Existing ZFS datasets have native adapters, but this mdadm pool agent does
+/// not create/reshape a ZFS pool or implement an SHR-style allocator.
+pub fn support_matrix() -> Value {
+    json!({"v":1,"capacity_model":"whole-device-estimate-before-overhead","hardware_verified":false,
+        "engines":[
+            {"engine":"mdadm","implemented":true,"create_levels":["raid0","raid1","raid5","raid6","raid10","linear"],
+             "capacity_grow_levels":["raid5","raid6","linear"],"replacement":true,
+             "filesystems":["ext4","xfs","btrfs"],"filesystem_resize":["ext4","xfs","btrfs"],
+             "raid10_layout":"near-2-even-members","mixed_size":{"raid0":"strip-zones","linear":"concatenation","raid1_5_6_10":"smallest-member"},
+             "shr_allocator":false,"rollback_after_reshape":false,"execution_revalidates_devices":true},
+            {"engine":"zfs","implemented":false,"potential_levels":["stripe","mirror","raidz1","raidz2","raidz3"],
+             "create_levels":[],"capacity_grow_levels":[],"replacement":false,
+             "native_existing_dataset_adapter":true,"reason":"zpool-create-and-topology-agent-not-implemented"}
+        ]})
 }
 
 /// Rejection reasons. These strings are stable API error codes.
@@ -146,6 +163,8 @@ pub const ERR_DEVICE_IN_USE: &str = "storage-pool-device-in-use";
 pub const ERR_ALREADY_CLAIMED: &str = "storage-pool-device-claimed";
 pub const ERR_ZERO_SIZE: &str = "storage-pool-zero-size-device";
 pub const ERR_NAME_INVALID: &str = "storage-pool-invalid-name";
+pub const ERR_CAPACITY_OVERFLOW: &str = "storage-pool-capacity-overflow";
+pub const ERR_EXISTING_LAYOUT: &str = "storage-pool-invalid-existing-layout";
 
 /// A validated pool creation request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,7 +220,7 @@ pub fn plan_create(
     }
 
     let sizes: Vec<u64> = members.iter().map(|d| d.size_bytes).collect();
-    let capacity = capacity(level, &sizes);
+    let capacity = capacity(level, &sizes)?;
     Ok(Plan { name: name.to_owned(), level, members, capacity })
 }
 
@@ -303,11 +322,12 @@ pub fn plan_grow(
         added.push(found.clone());
     }
 
-    let before = capacity(level, existing_sizes);
+    if existing_sizes.len() < level.min_devices() || existing_sizes.contains(&0) { return Err(ERR_EXISTING_LAYOUT); }
+    let before = capacity(level, existing_sizes)?;
     let mut sizes = existing_sizes.to_vec();
     sizes.extend(added.iter().map(|d| d.size_bytes));
     if level.requires_even_members() && sizes.len() % 2 != 0 { return Err(ERR_ODD_MEMBERS); }
-    let after = capacity(level, &sizes);
+    let after = capacity(level, &sizes)?;
     if after.usable <= before.usable { return Err(ERR_GROW_NO_GAIN); }
 
     Ok(GrowPlan { level, member_count: sizes.len(), before, after, added })
@@ -642,6 +662,21 @@ mod tests {
     }
 
     #[test]
+    fn mixed_raid0_uses_remaining_stripe_zones_and_capacity_overflow_is_rejected() {
+        let mixed = capacity(Level::Raid0, &[1_000_000_000, 4_000_000_000]).unwrap();
+        assert_eq!(mixed.usable, 5_000_000_000);
+        assert_eq!(mixed.wasted, 0);
+        assert_eq!(mixed.redundancy, 0);
+        assert_eq!(mixed.to_json()["measured"], false);
+        for level in [Level::Raid0, Level::Raid1, Level::Raid5, Level::Raid6, Level::Raid10, Level::Linear] {
+            assert_eq!(capacity(level, &[u64::MAX, 1]), Err(ERR_CAPACITY_OVERFLOW));
+        }
+        let support = support_matrix();
+        assert_eq!(support["engines"][1]["implemented"], false);
+        assert_eq!(support["engines"][0]["shr_allocator"], false);
+    }
+
+    #[test]
     fn growing_a_degraded_pool_is_refused() {
         // A reshape is the longest window where a second failure is fatal, and a
         // degraded array has already spent its redundancy.
@@ -718,7 +753,7 @@ mod tests {
     }
     #[test]
     fn raid5_usable_capacity_excludes_one_member() {
-        let c = capacity(Level::Raid5, &[100, 100, 100]);
+        let c = capacity(Level::Raid5, &[100, 100, 100]).unwrap();
         assert_eq!(c.usable, 200);
         assert_eq!(c.raw, 300);
         assert_eq!(c.redundancy, 100);
@@ -729,7 +764,7 @@ mod tests {
     fn mixed_sizes_report_wasted_bytes() {
         // 1 TB + 1 TB + 4 TB in raid5: mdadm uses 1 TB per member, so 3 TB of
         // the large disk is unreachable. Operators must see this before commit.
-        let c = capacity(Level::Raid5, &[1000, 1000, 4000]);
+        let c = capacity(Level::Raid5, &[1000, 1000, 4000]).unwrap();
         assert_eq!(c.usable, 2000);
         assert_eq!(c.wasted, 3000);
         assert_eq!(c.redundancy, 1000);
@@ -738,7 +773,7 @@ mod tests {
 
     #[test]
     fn linear_uses_every_byte() {
-        let c = capacity(Level::Linear, &[1000, 2000, 3000]);
+        let c = capacity(Level::Linear, &[1000, 2000, 3000]).unwrap();
         assert_eq!(c.usable, 6000);
         assert_eq!(c.wasted, 0);
         assert_eq!(c.redundancy, 0);
@@ -749,7 +784,7 @@ mod tests {
         // 500 + 1000: mdadm mirrors 500, so each member spends 500. That leaves
         // 500 for the mirror copy (redundancy) and 500 stranded on the larger
         // disk (wasted). The three buckets must always reconstruct the raw total.
-        let c = capacity(Level::Raid1, &[500, 1000]);
+        let c = capacity(Level::Raid1, &[500, 1000]).unwrap();
         assert_eq!(c.usable, 500);
         assert_eq!(c.redundancy, 500);
         assert_eq!(c.wasted, 500);
@@ -758,7 +793,7 @@ mod tests {
 
     #[test]
     fn three_way_mirror_spends_two_members_on_redundancy() {
-        let c = capacity(Level::Raid1, &[100, 100, 100]);
+        let c = capacity(Level::Raid1, &[100, 100, 100]).unwrap();
         assert_eq!(c.usable, 100);
         assert_eq!(c.redundancy, 200);
         assert_eq!(c.wasted, 0);
@@ -772,7 +807,7 @@ mod tests {
             for sizes in sets {
                 if sizes.len() < level.min_devices() { continue; }
                 if level.requires_even_members() && sizes.len() % 2 != 0 { continue; }
-                let c = capacity(level, sizes);
+                let c = capacity(level, sizes).unwrap();
                 assert_eq!(
                     c.usable + c.redundancy + c.wasted,
                     c.raw,
@@ -787,21 +822,21 @@ mod tests {
 
     #[test]
     fn raid10_halves_member_count() {
-        let c = capacity(Level::Raid10, &[100, 100, 100, 100]);
+        let c = capacity(Level::Raid10, &[100, 100, 100, 100]).unwrap();
         assert_eq!(c.usable, 200);
         assert_eq!(c.redundancy, 200);
     }
 
     #[test]
     fn raid6_reserves_two_members() {
-        let c = capacity(Level::Raid6, &[100, 100, 100, 100]);
+        let c = capacity(Level::Raid6, &[100, 100, 100, 100]).unwrap();
         assert_eq!(c.usable, 200);
         assert_eq!(c.redundancy, 200);
     }
 
     #[test]
     fn capacity_of_empty_set_is_zero() {
-        let c = capacity(Level::Raid5, &[]);
+        let c = capacity(Level::Raid5, &[]).unwrap();
         assert_eq!(c.usable, 0);
         assert_eq!(c.raw, 0);
     }
