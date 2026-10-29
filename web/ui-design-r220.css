@@ -721,3 +721,23 @@
  #groupList article.lifecycle-row button{grid-column:auto!important;width:100%;max-width:none!important;min-height:44px;}
 }
 }
+/* Snapshot rows: a lock badge under the meta line and up to five commands. PC keeps one line; narrow screens put commands in a 2-up grid under the name.
+   The narrow rule sits in the first-declared layer so its !important outranks the two-column rule in shnas-ui215. */
+#snapshotList article.lifecycle-row{grid-template-columns:minmax(0,1fr) repeat(5,auto);}
+#snapshotList article.lifecycle-row.is-locked{grid-template-columns:minmax(0,1fr) repeat(4,auto);box-shadow:inset 3px 0 0 var(--sh-lime);}
+.snapshot-lock-badge{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:2px 10px;border-radius:999px;font-size:.78rem;line-height:1.6;font-weight:600;color:var(--sh-text);background:color-mix(in srgb,var(--sh-lime) 22%,transparent);border:1px solid color-mix(in srgb,var(--sh-lime) 55%,transparent);animation:shnas-surface-enter var(--sh-motion-enter) var(--design-ease,ease-out) both;}
+.snapshot-lock-badge::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--sh-lime);}
+@media (prefers-reduced-motion:reduce){.snapshot-lock-badge{animation:none}}
+@layer shnas-visibility220 {
+@media(max-width:900px){
+ #snapshotList article.lifecycle-row,#snapshotList article.lifecycle-row.is-locked,#snapshotScheduleList article.lifecycle-row{grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+ #snapshotList article.lifecycle-row>div,#snapshotScheduleList article.lifecycle-row>div{grid-column:1/-1!important;}
+ #snapshotList article.lifecycle-row button,#snapshotScheduleList article.lifecycle-row button{grid-column:auto!important;width:100%;max-width:none!important;min-height:44px;white-space:normal;}
+ #snapshotList article.lifecycle-row small,#snapshotScheduleList article.lifecycle-row small{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;}
+}
+}
+/* Checkbox options inside dialog forms: box and text on one line, left-aligned with the fields above. */
+@layer shnas-visibility220 {
+ #modal .form label:has(>input[type=checkbox]){display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:10px;min-height:44px;cursor:pointer;}
+ #modal .form label>input[type=checkbox]{flex:none!important;width:20px!important;min-width:20px!important;height:20px!important;min-height:20px!important;margin:0!important;}
+}

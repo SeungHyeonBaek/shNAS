@@ -849,7 +849,7 @@ async fn media_derivative_create(State(state):State<AppState>,headers:HeaderMap,
 fn snapshot_error(error:anyhow::Error)->Response{
     let code=error.to_string();let status=match code.as_str(){
         "snapshot-not-found"|"snapshot-path-not-found"|"snapshot-schedule-not-found"|"backup-schedule-not-found"=>StatusCode::NOT_FOUND,
-        "snapshot-limit-reached"|"snapshot-schedule-limit"|"backup-schedule-limit"|"snapshot-integrity-failed"|"snapshot-manifest-invalid"|"snapshot-staging-integrity-failed"|"snapshot-restore-conflict"|"snapshot-restore-in-progress"|"snapshot-restore-journal-invalid"|"snapshot-restore-journal-incomplete"|"snapshot-restore-live-integrity-failed"=>StatusCode::CONFLICT,
+        "snapshot-limit-reached"|"snapshot-schedule-limit"|"backup-schedule-limit"|"snapshot-integrity-failed"|"snapshot-manifest-invalid"|"snapshot-staging-integrity-failed"|"snapshot-restore-conflict"|"snapshot-restore-in-progress"|"snapshot-restore-journal-invalid"|"snapshot-restore-journal-incomplete"|"snapshot-restore-live-integrity-failed"|"snapshot-locked"|"snapshot-lock-shorten"=>StatusCode::CONFLICT,
         "backup-schedule-disabled"=>StatusCode::BAD_REQUEST,
         "forbidden"=>StatusCode::FORBIDDEN,
         _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
@@ -870,7 +870,10 @@ async fn snapshot_restore_path(State(state):State<AppState>,headers:HeaderMap,Js
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/restore-path"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");let path=field_str(&body,"path","");match snapshots::restore_path(&state.config,&user,id,path){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
 }
 async fn snapshot_schedule(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let enabled=body.get("enabled").and_then(Value::as_bool).unwrap_or(true);match snapshots::upsert_schedule(&state.config,&user,scope,interval,keep,enabled){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let enabled=body.get("enabled").and_then(Value::as_bool).unwrap_or(true);let lock_days=body.get("lock_days").and_then(Value::as_i64).unwrap_or(0);match snapshots::upsert_schedule(&state.config,&user,scope,interval,keep,enabled,lock_days){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_lock(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/lock"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");let Some(days)=body.get("days").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-lock",StatusCode::BAD_REQUEST)};match snapshots::lock(&state.config,&user,id,days){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
 }
 async fn snapshot_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::delete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
@@ -1599,7 +1602,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/media/derivatives/{id}/artifact",get(media_derivative_artifact))
         .route("/api/v2/media/derivatives/{id}",get(media_derivative_status))
         .route("/api/v2/snapshots",get(snapshots_list).post(snapshot_create))
-        .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/verify",post(snapshot_verify)).route("/api/v2/snapshots/restore-path",post(snapshot_restore_path)).route("/api/v2/snapshots/schedule",post(snapshot_schedule))
+        .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/verify",post(snapshot_verify)).route("/api/v2/snapshots/restore-path",post(snapshot_restore_path)).route("/api/v2/snapshots/schedule",post(snapshot_schedule)).route("/api/v2/snapshots/lock",post(snapshot_lock))
         .route("/api/v2/snapshots/schedule/{id}",delete(snapshot_schedule_delete)).route("/api/v2/snapshots/{id}",delete(snapshot_delete))
         .route("/api/v2/admin/backups",get(backups_list).post(backup_create))
         .route("/api/v2/admin/backups/toggle",post(backup_toggle)).route("/api/v2/admin/backups/run",post(backup_run)).route("/api/v2/admin/backups/restore",post(backup_restore)).route("/api/v2/admin/backups/drill",post(backup_drill))
