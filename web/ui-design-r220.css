@@ -662,3 +662,13 @@
   html:not([data-custom-theme="persona4"]) #app .archive-head {margin-bottom:4px!important}
  }
 }
+
+/* Local addon import uses the same surface, focus and spacing tokens. */
+.ac-manifest{display:block;box-sizing:border-box;width:100%;min-height:128px;resize:vertical;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.6 ui-monospace,monospace;}
+.ac-manifest:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px;}
+.ac-dialog input[type=file]{max-width:100%;min-height:44px;white-space:normal;}
+.ac-addon-preview{min-width:0;overflow-wrap:anywhere;}
+.ac-addon-preview .ac-note{white-space:pre-wrap;}
+.ac-hero>.ac-detail-actions{flex-wrap:wrap;flex-shrink:0;}
+.ac-hero button[hidden]{display:none;}
+@media(max-width:767px){.ac-hero>.ac-detail-actions{width:100%;}.ac-hero>.ac-detail-actions button{flex:1;}.ac-dialog-actions{flex-wrap:wrap;}}

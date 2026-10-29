@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Curated app lifecycle service. No arbitrary image, mounts or shell from HTTP."""
+"""App lifecycle service. Local addons use a strict, digest-pinned manifest."""
 from __future__ import annotations
 import argparse,asyncio,contextlib,hashlib,hmac,ipaddress,json,os,platform,re,secrets,shutil,sqlite3,subprocess,tarfile,time
 from pathlib import Path
 from urllib.parse import urlsplit
 from aiohttp import web,ClientSession,ClientTimeout,WSMsgType,DummyCookieJar
-VERSION='r217-app-center';MIB=1024**2
+VERSION='r223-local-addons';MIB=1024**2
 ID=re.compile(r'^[a-z][a-z0-9-]{1,31}$');DIGEST=re.compile(r'^sha256:[0-9a-f]{64}$');KEY=re.compile(r'^[A-Za-z0-9_-]{8,100}$')
 ERRORS={'invalid-request':400,'unknown-app':404,'app-busy':409,'plan-changed':409,'not-installed':409,'not-managed-container':409,'unsupported-platform':409,'permission-review-required':400,'insufficient-disk':507,'insufficient-memory':507,'queue-full':429,'image-pull-failed':502,'app-health-failed':502,'app-command-failed':502,'invalid-catalog':503,'unsafe-storage':503,'gateway-not-configured':409,'reauthentication-required':401,'forbidden':403,'csrf-invalid':403,'origin-invalid':403,'recovery-read-only':503,'backup-too-large':413,'idempotency-conflict':409}
+ERRORS.update({'invalid-manifest':400,'addon-conflict':409,'addon-limit':409,'version-not-newer':409,'addon-storage-changed':409})
 class Failure(Exception):
  def __init__(self,code):self.code=code;super().__init__(code)
 def fail(code):raise Failure(code)
@@ -32,6 +33,39 @@ def private_path(base,*parts):
  if any(not ID.fullmatch(p) for p in parts):fail('unsafe-storage')
  path=base.joinpath(*parts);clean_directory(path);return path
 
+MANIFEST_FIELDS={'v','id','name','version','summary','category','image','digests','port','user','memory_mb','cpu','volumes','env','homepage','docs','release_notes'}
+def version_tuple(value):
+ if not isinstance(value,str) or not re.fullmatch(r'(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})',value):fail('invalid-manifest')
+ return tuple(map(int,value.split('.')))
+def addon_manifest(value):
+ if not isinstance(value,dict) or set(value)-MANIFEST_FIELDS or type(value.get('v')) is not int or value['v']!=1 or len(canonical(value).encode())>24576:fail('invalid-manifest')
+ m=dict(value)
+ for key,limit in [('id',32),('name',80),('summary',400),('image',200),('user',20),('release_notes',4000),('homepage',500),('docs',500)]:
+  v=m.get(key,'' if key in ('release_notes','homepage','docs') else None)
+  if not isinstance(v,str) or len(v)>limit or (not v.strip() and key not in ('release_notes','homepage','docs')) or any(ord(c)<32 and not (key=='release_notes' and c=='\n') for c in v):fail('invalid-manifest')
+  m[key]=v
+ if not ID.fullmatch(m['id']) or m.get('category') not in ('media','productivity','knowledge','sharing','developer'):fail('invalid-manifest')
+ version_tuple(m.get('version'))
+ if not re.fullmatch(r'(docker\.io|ghcr\.io|docker\.gitea\.com)/[a-z0-9][a-z0-9/_.-]+',m['image']):fail('invalid-manifest')
+ if not re.fullmatch(r'[1-9][0-9]{0,5}:[1-9][0-9]{0,5}',m['user']):fail('invalid-manifest')
+ for key,lo,hi in [('port',80,65535),('memory_mb',64,4096)]:
+  if type(m.get(key)) is not int or not lo<=m[key]<=hi:fail('invalid-manifest')
+ if type(m.get('cpu')) not in (int,float) or not .1<=m['cpu']<=2:fail('invalid-manifest')
+ ds=m.get('digests')
+ if not isinstance(ds,dict) or not ds or set(ds)-{'arm64','amd64'} or any(not isinstance(v,str) or not DIGEST.fullmatch(v) for v in ds.values()):fail('invalid-manifest')
+ for key in ('homepage','docs'):
+  if m[key]:
+   try:u=urlsplit(m[key]);valid=u.scheme=='https' and u.hostname and not u.username and not u.password and u.port in (None,443)
+   except ValueError:valid=False
+   if not valid:fail('invalid-manifest')
+ volumes=m.setdefault('volumes',{});env=m.setdefault('env',{})
+ if not isinstance(volumes,dict) or len(volumes)>4 or any(not ID.fullmatch(k) or (not isinstance(v,str) or not re.fullmatch(r'/[a-zA-Z0-9_/-]{1,120}',v) or '..' in v.split('/') or not (v in ('/data','/config','/app/data') or v.startswith(('/home/app/','/var/lib/','/var/opt/','/opt/data/')))) for k,v in volumes.items()) or len(set(volumes.values()))!=len(volumes):fail('invalid-manifest')
+ if not isinstance(env,dict) or len(env)>32 or any(not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}',k) or not isinstance(v,str) or len(v)>2048 or any(c in v for c in '\r\n\0') for k,v in env.items()):fail('invalid-manifest')
+ return m
+def addon_recipe(m,slot):
+ app={**m,'index':slot,'readonly':True,'available':True,'validation':'local-manifest','source':'local-addon','upstream_version':m['version'],'setup':'이 NAS에만 등록한 로컬 애드온입니다. 제작자와 이미지 내용을 확인하세요.','internet_reason':'기본은 인터넷 차단입니다. 앱에 필요한 경우에만 허용하세요.'}
+ app['recipe_hash']=digest(app);return app
+
 class Engine:
  def __init__(self,cfg):
   self.cfg=cfg;self.root=Path(cfg['state_root']);clean_directory(self.root);self.library_root=Path(cfg['library_root']);clean_directory(self.library_root,0o755)
@@ -51,11 +85,36 @@ class Engine:
   self.db.executescript("""PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;
   CREATE TABLE IF NOT EXISTS installs(id TEXT PRIMARY KEY,state TEXT NOT NULL,revision INTEGER NOT NULL,recipe TEXT NOT NULL,options TEXT NOT NULL,container_id TEXT,version TEXT,updated INTEGER NOT NULL,error TEXT NOT NULL DEFAULT '',retained INTEGER NOT NULL DEFAULT 0,backup TEXT);
   CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,request_key TEXT NOT NULL UNIQUE,actor TEXT NOT NULL,app_id TEXT NOT NULL,action TEXT NOT NULL,body_hash TEXT NOT NULL,state TEXT NOT NULL,stage TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,error TEXT NOT NULL DEFAULT '');
+  CREATE TABLE IF NOT EXISTS addons(id TEXT PRIMARY KEY,manifest TEXT NOT NULL,slot INTEGER NOT NULL UNIQUE,updated INTEGER NOT NULL,actor TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,actor TEXT NOT NULL,app_id TEXT NOT NULL,action TEXT NOT NULL,job_id TEXT,created INTEGER NOT NULL);
   """);os.chmod(self.db_path,0o600)
   self.db.execute("UPDATE jobs SET state='failed',stage='interrupted',error='service-restarted',updated=? WHERE state IN ('queued','running')",(now(),))
   self.db.execute("UPDATE installs SET state='error',error='service-restarted',revision=revision+1 WHERE state IN ('installing','starting','stopping','updating','removing','backing-up')");self.db.commit()
+  self.curated_ids=set(self.apps)
+  for row in self.db.execute('SELECT * FROM addons ORDER BY slot'):
+   m=addon_manifest(json.loads(row['manifest']))
+   if m['id'] in self.apps or not 16<=row['slot']<36:fail('invalid-catalog')
+   self.apps[m['id']]=addon_recipe(m,row['slot'])
+  self.status_cache={};self.status_locks={};self.status_limit=asyncio.Semaphore(8)
   self.lock=asyncio.Lock();self.worker=asyncio.Semaphore(1);self.tasks=set();self.active={};self.health_cache={};self.closed=False
+ def addon_plan(self,value):
+  m=addon_manifest(value);ident=m['id'];old=self.db.execute('SELECT * FROM addons WHERE id=?',(ident,)).fetchone()
+  if ident in self.curated_ids:fail('addon-conflict')
+  if ident in self.active:fail('app-busy')
+  if not old and self.db.execute('SELECT COUNT(*) FROM addons').fetchone()[0]>=20:fail('addon-limit')
+  previous=json.loads(old['manifest']) if old else None
+  if previous and previous!=m:
+   if version_tuple(m['version'])<=version_tuple(previous['version']):fail('version-not-newer')
+   if any(m[k]!=previous[k] for k in ('volumes','user')):fail('addon-storage-changed')
+  slot=old['slot'] if old else next(i for i in range(16,36) if i not in {a['index'] for a in self.apps.values()})
+  result={'v':1,'manifest':m,'previous_version':previous['version'] if previous else None,'previous_hash':digest(previous) if previous else None,'slot':slot,'changes':sorted(k for k in MANIFEST_FIELDS if not previous or previous.get(k)!=m.get(k)),'scope':'this-nas-only','readonly':True,'internet_default':False,'host_access':False,'runtime_verified':False}
+  result['plan_id']=digest(result);return result
+ def save_addon(self,plan,actor):
+  m=plan['manifest'];ident=m['id']
+  with self.db:
+   self.db.execute('INSERT INTO addons(id,manifest,slot,updated,actor) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET manifest=excluded.manifest,updated=excluded.updated,actor=excluded.actor',(ident,canonical(m),plan['slot'],now(),actor))
+   self.db.execute('INSERT INTO audit(actor,app_id,action,created) VALUES(?,?,?,?)',(actor,ident,'register-addon',now()))
+  self.apps[ident]=addon_recipe(m,plan['slot']);self.status_cache.pop(ident,None)
  def recipe(self,ident):
   if not isinstance(ident,str) or ident not in self.apps:fail('unknown-app')
   return self.apps[ident]
@@ -134,7 +193,7 @@ class Engine:
     self.db.execute("INSERT INTO installs(id,state,revision,recipe,options,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state,revision=excluded.revision,updated=excluded.updated,error=''",(ident,state,plan['current_revision']+1,canonical(app),canonical(plan['options']),now()))
     self.db.execute("INSERT INTO jobs(id,request_key,actor,app_id,action,body_hash,state,stage,created,updated) VALUES(?,?,?,?,?,?,'queued','waiting',?,?)",(job,request_key,actor,ident,plan['action'],fingerprint,now(),now()))
     self.db.execute('INSERT INTO audit(actor,app_id,action,job_id,created) VALUES(?,?,?,?,?)',(actor,ident,plan['action'],job,now()))
-   self.active[ident]=job;t=asyncio.create_task(self.perform(job,app,plan,row,revalidate));self.tasks.add(t);t.add_done_callback(self.tasks.discard);return self.job(job)
+   self.status_cache.pop(ident,None);self.health_cache.pop(ident,None);self.active[ident]=job;t=asyncio.create_task(self.perform(job,app,plan,row,revalidate));self.tasks.add(t);t.add_done_callback(self.tasks.discard);return self.job(job)
  def job(self,ident):
   row=self.db.execute('SELECT id,app_id,action,state,stage,created,updated,error FROM jobs WHERE id=?',(ident,)).fetchone()
   if not row:fail('invalid-request')
@@ -225,7 +284,9 @@ class Engine:
   finally:
    with contextlib.suppress(FileNotFoundError):envfile.unlink()
  async def target(self,ident):
-  app=self.recipe(ident);c=await self.inspect(ident)
+  c=await self.inspect(ident);return self.container_target(ident,c)
+ def container_target(self,ident,c):
+  row=self.row(ident);app=json.loads(row['recipe']) if row else self.recipe(ident)
   if not c or not c['State']['Running']:fail('not-installed')
   network=c['NetworkSettings']['Networks'].get(self.prefix+ident,{})
   address=network.get('IPAddress','')
@@ -233,9 +294,9 @@ class Engine:
   except ValueError:fail('app-command-failed')
   if not ip.is_private or ip.is_loopback or ip.is_link_local:fail('app-command-failed')
   return f'http://{address}:{app["port"]}'
- async def probe(self,app):
+ async def probe(self,app,container=None):
   try:
-   url=await self.target(app['id'])
+   url=self.container_target(app['id'],container) if container is not None else await self.target(app['id'])
    async with ClientSession(timeout=ClientTimeout(total=3),trust_env=False) as c:
     async with c.get(url+app.get('health_path','/'),allow_redirects=False) as r:await r.content.read(2048);return 200<=r.status<400 or r.status in (401,403)
   except Exception:return False
@@ -301,23 +362,34 @@ class Engine:
    with self.db:
     self.db.execute('UPDATE installs SET state=?,error=?,container_id=?,updated=? WHERE id=?',(final,error,container_id,now(),ident))
     self.db.execute('UPDATE jobs SET state=?,stage=?,error=?,updated=? WHERE id=?',('failed' if error else 'completed','failed' if error else 'complete',error,now(),job))
-   self.active.pop(ident,None)
+   self.active.pop(ident,None);self.status_cache.pop(ident,None);self.health_cache.pop(ident,None)
+ async def runtime_status(self,app):
+  ident=app['id'];lock=self.status_locks.setdefault(ident,asyncio.Lock())
+  async with lock:
+   cached=self.status_cache.get(ident)
+   if cached and time.monotonic()-cached[0]<2:return dict(cached[1])
+   async with self.status_limit:
+    try:
+     c=await self.inspect(ident);value={'runtime_state':'missing' if not c else c['State']['Status']}
+     if c and c['State']['Running']:
+      cache=self.health_cache.get(ident)
+      if cache and time.monotonic()-cache[0]<5 and cache[2]==c['Id']:ok=cache[1]
+      else:
+       ok=await self.probe(app,c);self.health_cache[ident]=(time.monotonic(),ok,c['Id'])
+      value['health']='ok' if ok else 'unavailable'
+     else:value['health']='stopped'
+    except Failure:value={'health':'unmanaged-conflict'}
+   self.status_cache[ident]=(time.monotonic(),value);return dict(value)
  async def catalog(self,admin):
   apps=[]
+  statuses=dict(zip(self.apps,await asyncio.gather(*(self.runtime_status(app) if self.row(ident) and self.row(ident)['state']!='removed' and ident not in self.active else asyncio.sleep(0,result={}) for ident,app in self.apps.items()))))
   for app in self.apps.values():
    row=self.row(app['id']);installed=bool(row and row['state']!='removed');state=row['state'] if row else 'available'
-   d={k:app.get(k) for k in ['id','name','category','summary','homepage','docs','setup','internet_reason','memory_mb','cpu','readonly','validation','image_bytes','upstream_version']}
+   d={k:app.get(k) for k in ['id','name','category','summary','homepage','docs','setup','internet_reason','memory_mb','cpu','readonly','validation','image_bytes','upstream_version','source','release_notes']}
    d.update(available=bool(app.get('available') and self.arch in app.get('digests',{})),runtime='container',installed=installed,state=state,retained_data=bool(row and row['retained']),version=row['version'] if row else None,update_available=bool(installed and json.loads(row['recipe']).get('recipe_hash')!=app['recipe_hash']),supports_library=bool(app.get('library')))
    if admin:d.update(error=row['error'] if row else '',options=json.loads(row['options']) if row else {'internet':False,'library':False},image_digest=app.get('digests',{}).get(self.arch),publisher_image=app['image'],local_port=self.cfg.get('port_base',56800)+app['index'],library_path=str(self.library_root/app['id']) if app.get('library') else None,has_initial_password=bool(app.get('bootstrap_secret') and installed),backup=row['backup'] if row else None)
-   if installed and app['id'] not in self.active:
-    try:
-     c=await self.inspect(app['id']);d['runtime_state']='missing' if not c else c['State']['Status']
-     if c and c['State']['Running']:
-      cache=self.health_cache.get(app['id']);ok=cache[1] if cache and time.monotonic()-cache[0]<5 else await self.probe(app);self.health_cache[app['id']]=(time.monotonic(),ok);d['health']='ok' if ok else 'unavailable'
-     else:
-      d['health']='stopped'
-      if d['state']=='running':d['state']='stopped' if c else 'error'
-    except Failure:d['health']='unmanaged-conflict'
+   d.update(statuses.get(app['id'],{}))
+   if d.get('health')=='stopped' and d['state']=='running':d['state']='error' if d.get('runtime_state')=='missing' else 'stopped'
    apps.append(d)
   jobs=[dict(x) for x in self.db.execute('SELECT id,app_id,action,state,stage,created,updated,error FROM jobs ORDER BY created DESC LIMIT 30')] if admin else []
   return {'v':1,'revision':self.revision,'architecture':self.arch,'apps':apps,'jobs':jobs,'can_manage':admin,'disk_free_bytes':shutil.disk_usage(self.root).free if admin else None,'access':{'public_base':self.cfg.get('public_base',''),'configured':bool(self.cfg.get('public_base')),'mode':'separate-origin-gateway' if self.cfg.get('public_base') else 'private-only'},'data_policy':'remove-preserves-data'}
@@ -330,19 +402,25 @@ class Service:
   if host and (not re.fullmatch(r'[a-z0-9.-]+',host) or host.endswith('.trycloudflare.com')):fail('invalid-catalog')
  async def startup(self,app):
   self.client=ClientSession(timeout=ClientTimeout(total=10),trust_env=False,cookie_jar=DummyCookieJar());self.private_runners=[]
+  self.private_runners={}
   if self.cfg.get('private_listeners',True):
-   for ident,recipe in self.engine.apps.items():
-    async def private(request,ident=ident):
-     try:
-      port=self.cfg.get('port_base',56800)+self.engine.apps[ident]['index']
-      if request.host not in ('127.0.0.1:'+str(port),'localhost:'+str(port)):fail('origin-invalid')
-      if request.headers.get('Origin') and request.headers['Origin']!=request.scheme+'://'+request.host:fail('origin-invalid')
-      return await self.forward(request,ident,request.host)
-     except Exception:return web.Response(status=503,text='This app is not running. Open the shNAS App Center.',headers={'Cache-Control':'no-store'})
-    local=web.Application(client_max_size=512*MIB);local.router.add_route('*','/{tail:.*}',private);runner=web.AppRunner(local,access_log=None);await runner.setup();await web.TCPSite(runner,'127.0.0.1',self.cfg.get('port_base',56800)+recipe['index']).start();self.private_runners.append(runner)
+   for recipe in self.engine.apps.values():await self.start_private_listener(recipe)
+ async def start_private_listener(self,recipe):
+  ident=recipe['id'];port=self.cfg.get('port_base',56800)+recipe['index']
+  if not self.cfg.get('private_listeners',True) or ident in self.private_runners:return
+  async def private(request):
+   try:
+    if request.host not in ('127.0.0.1:'+str(port),'localhost:'+str(port)):fail('origin-invalid')
+    if request.headers.get('Origin') and request.headers['Origin']!=request.scheme+'://'+request.host:fail('origin-invalid')
+    return await self.forward(request,ident,request.host)
+   except Exception:return web.Response(status=503,text='This app is not running. Open the shNAS App Center.',headers={'Cache-Control':'no-store'})
+  local=web.Application(client_max_size=512*MIB);local.router.add_route('*','/{tail:.*}',private);runner=web.AppRunner(local,access_log=None);await runner.setup()
+  try:await web.TCPSite(runner,'127.0.0.1',port).start()
+  except BaseException:await runner.cleanup();raise
+  self.private_runners[ident]=runner
  async def cleanup(self,app):
   self.engine.closed=True
-  for runner in getattr(self,'private_runners',[]):await runner.cleanup()
+  for runner in getattr(self,'private_runners',{}).values():await runner.cleanup()
   for task in list(self.engine.tasks):task.cancel()
   if self.engine.tasks:await asyncio.gather(*self.engine.tasks,return_exceptions=True)
   await self.client.close();self.engine.db.close()
@@ -372,10 +450,31 @@ class Service:
    try:
     tail=request.path.removeprefix('/api/v2/app-center').strip('/');write=request.method=='POST';user,headers=await self.authenticate(request.headers,write,tail!='catalog')
     if request.method=='GET' and tail=='catalog':return self.json(await self.engine.catalog(user.get('role')=='admin'))
+    if request.method=='GET' and tail.startswith('addons/'):
+     ident=tail[7:]
+     if ident=='template':
+      app=self.engine.recipe('memos');m={k:app[k] for k in ('image','digests','port','user','memory_mb','cpu','volumes','env','homepage','docs')}
+      return self.json({'v':1,'id':'my-memos','name':'My Memos','version':'1.0.0','summary':'내 NAS에서 사용하는 메모 애드온','category':'productivity','release_notes':'첫 로컬 릴리스',**m})
+     row=self.engine.db.execute('SELECT manifest FROM addons WHERE id=?',(ident,)).fetchone()
+     if not row:fail('unknown-app')
+     return self.json(json.loads(row['manifest']))
     if request.method=='GET' and tail.startswith('jobs/'):return self.json(self.engine.job(tail[5:]))
     if not write or request.content_type!='application/json':fail('invalid-request')
     body=await request.json()
     if not isinstance(body,dict) or body.get('v')!=1:fail('invalid-request')
+    if tail in ('addons/preview','addons/register'):
+     if set(body)-{'v','manifest','expected_plan'}:fail('invalid-request')
+     async with self.engine.lock:
+      plan=self.engine.addon_plan(body.get('manifest'))
+      if tail=='addons/preview':return self.json(plan)
+      if not isinstance(body.get('expected_plan'),str) or not hmac.compare_digest(body['expected_plan'],plan['plan_id']):fail('plan-changed')
+      ident=plan['manifest']['id'];created=ident not in self.private_runners
+      await self.start_private_listener(addon_recipe(plan['manifest'],plan['slot']))
+      try:self.engine.save_addon(plan,user['id'])
+      except BaseException:
+       if created and ident in self.private_runners:await self.private_runners.pop(ident).cleanup()
+       raise
+      return self.json({'v':1,'id':ident,'registered':True,'scope':'this-nas-only'})
     if tail=='plan':
      if set(body)-{'v','id','action','options'}:fail('invalid-request')
      return self.json(self.engine.plan(body.get('id'),body.get('action'),body.get('options')))
@@ -481,7 +580,11 @@ def firewall():
  rule('INPUT',['-i','snapp+','-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
  for cidr in ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/4','240.0.0.0/4']:rule('DOCKER-USER',['-i','snapp+','-d',cidr,'-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
 def main():
- p=argparse.ArgumentParser();p.add_argument('--config',required=True,type=Path);p.add_argument('--firewall-only',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--check-manifest',type=Path);p.add_argument('--firewall-only',action='store_true');a=p.parse_args()
+ if a.check_manifest:
+  try:m=addon_manifest(json.loads(a.check_manifest.read_text()));print(json.dumps({'valid':True,'id':m['id'],'version':m['version']},ensure_ascii=False));return
+  except (Failure,ValueError,TypeError,KeyError):raise SystemExit('invalid addon manifest')
+ if not a.config and not a.firewall_only:p.error('--config is required')
  if a.firewall_only:firewall();return
  cfg=json.loads(a.config.read_text())
  if cfg.get('firewall',True):firewall()
