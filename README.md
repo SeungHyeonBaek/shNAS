@@ -14,7 +14,7 @@ shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 
 | `android/` | Android 클라이언트 |
 | `clients/` | 동기화 CLI와 데스크톱 동기화 앱 |
 | `deploy/` | 앱 카탈로그, systemd 유닛, nginx 설정, 릴리스 공개키 |
-| `docs/` | 설계 문서와 운영 런북 |
+| `docs/` | 설계 문서와 운영 런북. 기능 전체 정리는 [docs/wiki/Home.md](docs/wiki/Home.md) |
 
 ## 직접 실행
 
