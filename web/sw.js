@@ -7,7 +7,7 @@ SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-comp
 SHELL.push('/assets/behavior-r205.js?v=20260919-qa14-style-preserved');
 SHELL.push('/assets/shnas-image-viewer-r213.js?v=20261018-r213-media-focus','/assets/shnas-image-viewer.css?v=20261009-r208-media-viewer');
 SHELL.push('/assets/shnas-clean-r209.css?v=20261012-r209-clean-ui');
-SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261025-r222-shnas','/assets/media-navigation-r215.js?v=20261025-r222-shnas');
+SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261025-r222-shnas','/assets/media-navigation-r215.js?v=20261030-r231-vault-media');
 SHELL.push('/assets/ui-system-r215.css?v=20261019-r215-continuity','/assets/ui-details-r215.js?v=20261019-r215-continuity');
 SHELL.push('/assets/browse-position-r215.js?v=20261019-r215-continuity');
 SHELL.push('/assets/theme-assets-r215.js?v=20261019-r215-continuity');
