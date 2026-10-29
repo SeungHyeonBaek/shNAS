@@ -749,7 +749,7 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
         // Independent of the maintenance queue: a failed disk has to raise an
         // alert even when there is no backup or restore work to do.
         if let Err(error)=queue_pool_alerts(&config){eprintln!("storage pool alerting failed: {error:#}")}
-        if Instant::now()>=audit_due{audit_due=Instant::now()+Duration::from_secs(10);if let Err(error)=db::open(&config.db).and_then(|mut conn|crate::audit_chain::seal_pending(&config,&mut conn)){eprintln!("audit chain sealing failed: {error:#}")}}
+        if Instant::now()>=audit_due{audit_due=Instant::now()+Duration::from_secs(10);if let Err(error)=db::open(&config.db).and_then(|mut conn|crate::audit_chain::seal_pending(&config,&mut conn)){eprintln!("audit chain sealing failed: {error:#}")}if let Err(error)=crate::ransomware::scan(&config,auth::now()){eprintln!("ransomware guard failed: {error:#}")}}
         if Instant::now()>=maintenance_due{
             if let Some(_permit)=scheduler::try_work(&config,"maintenance.backup",Duration::from_secs(1)).await?{if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}}
             maintenance_due=Instant::now()+Duration::from_secs(poll());
