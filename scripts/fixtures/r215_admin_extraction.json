@@ -67,7 +67,7 @@
     },
     {
       "name": "loadAudit",
-      "sha256": "0cd572d3ed65d84eb64a6275ed63caff9464d22eddfba84bbc8056d2f730fcb8"
+      "sha256": "8bd1c2a24800354598f93099f0d01413be49179bf985dd5fd0a7c8df8b62f0f4"
     },
     {
       "name": "loadApps",
@@ -76,6 +76,14 @@
     {
       "name": "loadAntivirus",
       "sha256": "9e250d0d8ddf4d24ff1b2c9a5a8184a24412bce45b59d343b705f5d3a2ce6f58"
+    },
+    {
+      "name": "bindAudit",
+      "sha256": "c66e81cc8a181218e14296304ae41ae2e4fd14c7597daf6f1bc4537dda57d34f"
+    },
+    {
+      "name": "verifyAudit",
+      "sha256": "c6c67205705091e89dbc6d80701512cb90cfe7a566be0023ee9423ae5383d91c"
     }
   ]
 }
