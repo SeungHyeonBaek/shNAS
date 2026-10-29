@@ -1,4 +1,4 @@
-const VERSION='shnas-shell-v224-merge-20261029';
+const VERSION='shnas-shell-v224-vault-nav-20261030';
 const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261029-r224-merge';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/assets/ui-design-r220.css?v=20261026-r223-platform','/assets/app-center-r217.css?v=20261020-r217-appcenter','/assets/app-center-r217.js?v=20261026-r223-platform','/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app-ui-r217.js?v=20261029-r224-merge','/assets/shnas-player-r215.js?v=20261019-r215-continuity','/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
@@ -7,7 +7,7 @@ SHELL.push('/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-comp
 SHELL.push('/assets/behavior-r205.js?v=20260919-qa14-style-preserved');
 SHELL.push('/assets/shnas-image-viewer-r213.js?v=20261018-r213-media-focus','/assets/shnas-image-viewer.css?v=20261009-r208-media-viewer');
 SHELL.push('/assets/shnas-clean-r209.css?v=20261012-r209-clean-ui');
-SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261025-r222-shnas','/assets/media-navigation-r215.js?v=20261025-r222-shnas');
+SHELL.push('/assets/media-r212.css?v=20261018-r213-media-focus','/assets/media-focus-r213.css?v=20261018-r213-media-focus','/assets/media-focus-r213.js?v=20261025-r222-shnas','/assets/media-navigation-r215.js?v=20261030-r224-vault-nav');
 SHELL.push('/assets/ui-system-r215.css?v=20261019-r215-continuity','/assets/ui-details-r215.js?v=20261019-r215-continuity');
 SHELL.push('/assets/browse-position-r215.js?v=20261019-r215-continuity');
 SHELL.push('/assets/theme-assets-r215.js?v=20261019-r215-continuity');
