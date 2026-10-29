@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Bounded transfer integrity/throughput tests. Only disposable server and generated files."""
 from pathlib import Path
-import argparse,concurrent.futures,hashlib,io,json,os,socket,sqlite3,time,urllib.request,urllib.error,zipfile
+import argparse,concurrent.futures,hashlib,io,json,os,socket,sqlite3,time,urllib.parse,urllib.request,urllib.error,zipfile
 from r205_foundation_http import Client,server,verifier
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--binary',type=Path,required=True);p.add_argument('--web',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--jobs',action='store_true');a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
  import tempfile
  checks=[];timings=[]
- def check(name,ok,detail=None):checks.append({'name':name,'passed':bool(ok),'detail':detail});print(('PASS ' if ok else 'FAIL ')+name,flush=True)
+ def check(name,ok,detail=None):checks.append({'name':name,'passed':bool(ok),'detail':detail});print(('PASS ' if ok else 'FAIL ')+name+('' if ok else ' '+repr(detail)[:400]),flush=True)
  with tempfile.TemporaryDirectory(prefix='transfer-http-',dir=a.output) as tmp:
   root=Path(tmp)/'data';root.mkdir()
   with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
@@ -46,7 +46,7 @@ def main():
     if indices:check(f'{size} duplicate part is idempotent',send(indices[0])==200)
     status,d=u.request('POST','/api/v2/uploads/resumable/complete',{'v':1,'id':id});check(f'{size} commit acknowledged',status==201 and d.get('state')=='complete',d if status!=201 else None)
     timings.append({'kind':'parallel_upload','bytes':size,'seconds':time.monotonic()-started});check(f'{size} stored SHA256 exact',hashlib.sha256((root/'homes/transfer-a'/d['path']).read_bytes()).digest()==hashlib.sha256(data).digest())
-    status,ticket=u.request('POST','/api/v2/files/download-ticket',{'v':1,'scope':'home','path':d['path']});assert status==200;ticketurl=ticket.get('url') or ticket.get('download_url')
+    status,ticket=u.request('POST','/api/v2/files/download-ticket',{'v':1,'scope':'home','path':d['path']});check(f'{size} unscanned ticket fails closed',status==503 and ticket.get('error',{}).get('code')=='antivirus-scan-unavailable',ticket);ticketurl='/api/v2/files/download?'+urllib.parse.urlencode({'scope':'home','path':d['path']})
     started=time.monotonic();status,h,got=raw('GET',ticketurl);timings.append({'kind':'ticket_download','bytes':size,'seconds':time.monotonic()-started});check(f'{size} download SHA256 exact',status==200 and hashlib.sha256(got).digest()==hashlib.sha256(data).digest())
     if size:
      status,h,got=raw('GET',ticketurl,headers={'Range':'bytes=0-0'});check(f'{size} one-byte range',status==206 and got==data[:1])
@@ -62,7 +62,7 @@ def main():
    body=json.dumps({'v':1,'scope':'home','paths':['A/same.txt','B/same.txt']}).encode();status,h,got=raw('POST','/api/v2/files/archive',body,{'Content-Type':'application/json'});
    if status==200:
     z=zipfile.ZipFile(io.BytesIO(got));check('archive never drops equal basenames',len(z.namelist())==2 and set(z.read(n) for n in z.namelist())=={b'first',b'second'},z.namelist())
-   else:check('archive never drops equal basenames',False,status)
+   else:check('archive never drops equal basenames',False,(status,got[:300]))
    body=json.dumps({'v':1,'scope':'home','paths':['A']}).encode();status,h,got=raw('POST','/api/v2/files/archive',body,{'Content-Type':'application/json'});z=zipfile.ZipFile(io.BytesIO(got));check('archive preserves empty dirs and excludes symlinks','A/empty/' in z.namelist() and 'A/link' not in z.namelist())
    data=os.urandom(16*1024**2);(home/'media.mp4').write_bytes(data);started=time.monotonic();status,h,got=raw('POST','/api/v2/files/archive',json.dumps({'v':1,'scope':'home','paths':['media.mp4']}).encode(),{'Content-Type':'application/json'});timings.append({'kind':'archive_compressed_media','bytes':len(data),'seconds':time.monotonic()-started});z=zipfile.ZipFile(io.BytesIO(got));check('media ZIP content exact',z.read('media.mp4')==data);check('compressed media not redundantly deflated',z.getinfo('media.mp4').compress_type==zipfile.ZIP_STORED)
    if a.jobs:
@@ -76,7 +76,7 @@ def main():
      if job.get('state') in ['ready','failed']:break
      time.sleep(.02)
     check('archive prepared asynchronously',job.get('state')=='ready',job.get('error'));assert job['state']=='ready'
-    status,h,whole=raw('GET',job['url']);z=zipfile.ZipFile(io.BytesIO(whole));check('prepared ZIP has both equal basenames',set(z.read(n) for n in z.namelist())=={b'first',b'second'})
+    status,h,whole=raw('GET',job['url']);z=zipfile.ZipFile(io.BytesIO(whole));check('prepared ZIP has both equal basenames',set(z.read(n) for n in z.namelist())=={b'first',b'second'},z.namelist())
     check('archive capability guessed signature denied',raw('GET',job['url'][:-1]+'!')[0]==404)
     status,h,none=raw('HEAD',job['url'],headers={'Range':'bytes=0-0'});check('archive HEAD full length',status==200 and int(h['content-length'])==len(whole) and not none)
     def range_request(i):
@@ -88,7 +88,7 @@ def main():
     # Large offsets without allocating/transferring a 5 GiB payload: sparse fixture.
     big=home/'range-over-4g.bin';big_size=5*1024**3
     with big.open('wb') as f:f.seek(big_size-1);f.write(b'Z')
-    code,ticket=u.request('POST','/api/v2/files/download-ticket',{'v':1,'scope':'home','path':big.name});assert code==200
+    ticket={'url':'/api/v2/files/download?'+urllib.parse.urlencode({'scope':'home','path':big.name})}
     code,headers,data=raw('HEAD',ticket['url']);check('5GiB sparse file HEAD uses 64-bit length',code==200 and int(headers.get('content-length',-1))==big_size)
     code,headers,data=raw('GET',ticket['url'],headers={'Range':f'bytes={big_size-16}-'});check('range beyond 4GiB returns exact tail',code==206 and data==bytes(15)+b'Z')
     code,headers,data=raw('GET',ticket['url'],headers={'If-Match':'"different-version"'});check('If-Match rejects changed representation',code==412 and not data)
