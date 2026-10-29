@@ -1,5 +1,5 @@
 const VERSION='shnas-shell-v224-merge-20261029';
-const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261020-r217-appcenter';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
+const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261029-r224-merge';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/assets/ui-design-r220.css?v=20261026-r223-platform','/assets/app-center-r217.css?v=20261020-r217-appcenter','/assets/app-center-r217.js?v=20261026-r223-platform','/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app-ui-r217.js?v=20261029-r224-merge','/assets/shnas-player-r215.js?v=20261019-r215-continuity','/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
 SHELL.push('/assets/operations-r203.js?v=20260918-r205-qa11','/assets/operations-r203.css?v=20260917-r205-quality','/assets/quality-r205.css?v=20260918-r205-qa11');
@@ -18,6 +18,7 @@ SHELL.push('/assets/transfer-download-r216.js?v=20261019-r216-transfers');
 SHELL.push('/assets/transfer-upload-r216.js?v=20261019-r216-transfers');
 SHELL.push('/assets/storage-native.js?v=20261017-native-v1','/assets/storage-native.css?v=20261017-native-v1');
 SHELL.push('/assets/storage-moves.js?v=20261017-moves-v1','/assets/storage-moves.css?v=20261017-moves-v1');
+SHELL.push('/assets/ui-overlays-r221.js?v=20261025-r222-shnas');
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('shnas-shell-')&&key!==VERSION).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
@@ -312,4 +313,3 @@ self.addEventListener('fetch',event=>{
  event.respondWith(caches.match(request,{ignoreSearch:false}).then(cached=>cached||fetch(request)));
 });
 
-SHELL.push('/assets/ui-overlays-r221.js?v=20261025-r222-shnas');
