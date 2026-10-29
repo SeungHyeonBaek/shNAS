@@ -10,7 +10,7 @@ def sample(catalog):
  a=next(a for a in json.loads(catalog.read_text())['apps'] if a['id']=='memos')
  return {'v':1,'id':'local-notes','name':'Local notes','version':'1.0.0','summary':'Synthetic local addon','category':'productivity',**{k:a[k] for k in ('image','digests','port','user','memory_mb','cpu','volumes','env','homepage','docs')}}
 async def main():
- p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',type=Path,required=True);a=p.parse_args();source=Path(__file__).resolve().parents[1];catalog=source/'deploy/app-center/catalog.json';checks=[]
+ p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',type=Path,help='previous app_center.py for the before/after benchmark; omit to run only the checks');a=p.parse_args();source=Path(__file__).resolve().parents[1];catalog=source/'deploy/app-center/catalog.json';checks=[]
  def check(name,ok):checks.append({'name':name,'passed':bool(ok)});print(('PASS ' if ok else 'FAIL ')+name,flush=True);assert ok,name
  with tempfile.TemporaryDirectory(prefix='r223-',dir=a.output.parent) as tmp:
   cfg={'state_root':tmp+'/state','library_root':tmp+'/library','catalog':str(catalog),'origin':'https://shnas.cloud','backend':'http://127.0.0.1:56534','private_listeners':False,'container_prefix':'shnas-r223-missing-','namespace':'shnas-r223-missing'}
@@ -43,6 +43,8 @@ async def main():
    async with c.get(server.make_url('/api/v2/app-center/addons/'+m['id']),headers={'X-Fixture':'admin'}) as r:check('manifest export',r.status==200 and (await r.json())['version']=='1.1.0')
   await server.close();e=Engine(cfg);check('restart preserves addon and slot',e.apps[m['id']]['index']==16 and e.apps[m['id']]['version']=='1.1.0');e.db.close()
   # Same input and real local Docker CLI, interleaved before/after trials.
+  if not a.baseline:
+   a.output.write_text(json.dumps({'passed':all(x['passed'] for x in checks),'checks':checks},indent=2));return
   spec=importlib.util.spec_from_file_location('before',a.baseline);old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
   engines=[]
   for label,cls in [('before',old.Engine),('after',Engine)]:
