@@ -1,5 +1,7 @@
 # shNAS master engineering roadmap
 
+> 현재 계획은 [SHNAS_PLAN_2026-11.md](SHNAS_PLAN_2026-11.md)를 따른다. 이 문서는 이전 로드맵 기록이다.
+
 Last updated: 2026-08-28
 
 This is the single execution index for shNAS. Detailed rationale remains in SHNAS_COMPETITIVE_PERFORMANCE_STRATEGY.md, implementation ordering remains in SHNAS_SOFTWARE_OPTIMIZATION_ROADMAP.md, and release evidence lives under .ops-backups.
@@ -90,7 +92,7 @@ search, LDAP/AD, secure sync pairing, Calendar/Contacts with CalDAV/CardDAV, and
 server-to-server federation over Open Cloud Mesh), plus the X-Accel offload fix,
 the openssl 3.5.8-r0 CVE upgrade, the r146 UI refinement pass and complete
 removal of the dragonball theme. The canonical execution checklist stays
-`docs/SHNAS_R145_CANDIDATE_PLAN.md`; federation design is in
+`docs/history/SHNAS_R145_CANDIDATE_PLAN.md`; federation design is in
 `docs/SHNAS_FEDERATION.md`.
 
 Candidate image: `shnas-rust:all-features-20260828-r146i-conditional`
@@ -159,7 +161,7 @@ All accumulated source-only work (schema 55 through 61: comments/mentions, OIDC,
 scoped sync tokens, document full-text search, LDAP/AD, secure sync pairing, and
 Calendar/Contacts with CalDAV/CardDAV) is consolidated into one release
 candidate. The canonical execution checklist is
-`docs/SHNAS_R145_CANDIDATE_PLAN.md`.
+`docs/history/SHNAS_R145_CANDIDATE_PLAN.md`.
 
 Candidate image: `shnas-rust:all-features-20260828-r145b-pim-depthfix`
 (`sha256:cd191259972c0db69b60863d8515af1af81474d54c767d4e41b1a55cd522941a`),

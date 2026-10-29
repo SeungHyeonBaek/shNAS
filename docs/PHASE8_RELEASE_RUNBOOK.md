@@ -86,7 +86,7 @@ If schema changes, automatic image rollback is blocked by default. A schema-chan
 
 ## 8. Client/server compatibility gate
 
-Run `scripts/compatibility_check.py` against `docs/PHASE8_COMPATIBILITY.json` for every client profile the release plans to advertise.
+Run `scripts/compatibility_check.py` against `docs/history/PHASE8_COMPATIBILITY.json` for every client profile the release plans to advertise.
 
 Do not claim Windows Sync or Android Auto Media support from schema47 r90/r95. Phase9 must build one combined server and rerun both native client suites before claiming those profiles together.
 
