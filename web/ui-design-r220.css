@@ -711,3 +711,13 @@
 .admin-mfa-gate button{flex:none;min-height:40px;white-space:nowrap}
 @media (max-width:640px){.admin-mfa-gate{flex-direction:column;align-items:stretch}.admin-mfa-gate button{min-height:44px;width:100%}}
 @media (prefers-reduced-motion:reduce){.admin-mfa-gate{animation:none}}
+/* Group rows carry three commands (members, limit, delete): one line on PC, a 3-up command row under the name on mobile.
+   The mobile rule sits in the first-declared layer so its !important outranks the two-column rule in shnas-ui215. */
+#groupList article.lifecycle-row{grid-template-columns:minmax(0,1fr) repeat(3,auto);}
+@layer shnas-visibility220 {
+@media(max-width:767px){
+ #groupList article.lifecycle-row{grid-template-columns:repeat(3,minmax(0,1fr))!important;}
+ #groupList article.lifecycle-row>div{grid-column:1/-1!important;}
+ #groupList article.lifecycle-row button{grid-column:auto!important;width:100%;max-width:none!important;min-height:44px;}
+}
+}

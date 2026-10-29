@@ -103,6 +103,25 @@ async function loadPasswordResets(){
  }
 }
 
+function groupCapacity(g){
+ const used=fmt(Math.max(0,Number(g.usage_bytes)||0));
+ return g.quota_bytes?`${used} / ${fmt(g.quota_bytes)}`:t('folder.unlimitedUsage',used);
+}
+function openGroupQuota(g){
+ if(!g)return;
+ const current=g.quota_bytes?Math.round(g.quota_bytes/1024**3*100)/100:0;
+ modal(`<h2 id="modalTitle">${esc(g.name)}</h2><p class="muted">${esc(t('group.limitHint'))}</p>`
+  +`<form id="groupQuotaForm" class="form"><label><span>${esc(t('folder.limitGb'))}</span>`
+  +`<input name="gb" type="number" min="0" step="0.01" inputmode="decimal" value="${current}" autofocus></label>`
+  +`<p class="muted">${esc(t('folder.currentUsage',fmt(Math.max(0,Number(g.usage_bytes)||0))))}</p>`
+  +`<button class="lime">${esc(t('action.save'))}</button></form><p id="groupQuotaError" class="error" role="alert"></p>`);
+ $('#groupQuotaForm').onsubmit=async event=>{
+  event.preventDefault();const gb=Number(event.currentTarget.gb.value);
+  if(!Number.isFinite(gb)||gb<0){$('#groupQuotaError').textContent=t('error.invalid-group-quota');return}
+  try{await post('/api/v2/admin/groups/quota',{v:1,group_id:g.id,quota_bytes:Math.round(gb*1024**3/1024)*1024});$('#modal').close();toast(t('settings.saved'));loadGroups();}
+  catch(e){$('#groupQuotaError').textContent=e.message}
+ };
+}
 async function loadGroups(){
  const status=$('#groupStatus');
  try{
@@ -110,12 +129,14 @@ async function loadGroups(){
   adminGroups=Array.isArray(groups.groups)?groups.groups:[];
   adminUsers=Array.isArray(users.users)?users.users:[];
   rowList('#groupList',adminGroups,g=>`<article class="lifecycle-row"><div><b>${esc(g.name)}</b>`
-   +`<small>${esc(t('admin.memberCount',g.members.length))}</small></div>`
+   +`<small>${esc(t('admin.memberCount',g.members.length))} · ${esc(groupCapacity(g))}</small></div>`
    +`<button data-members="${esc(g.id)}">${esc(t('admin.members'))}</button>`
+   +`<button data-group-quota="${esc(g.id)}">${esc(t('folder.limit'))}</button>`
    +`<button class="quiet danger" data-drop-group="${esc(g.id)}">${esc(t('admin.delete'))}</button></article>`);
   $('#groupEmpty').classList.toggle('hidden',!!adminGroups.length);
   if(status)status.textContent='';
   $$('[data-members]').forEach(b=>b.onclick=()=>openGroupMembers(b.dataset.members));
+  $$('[data-group-quota]').forEach(b=>b.onclick=()=>openGroupQuota(adminGroups.find(g=>g.id===b.dataset.groupQuota)));
   $$('[data-drop-group]').forEach(b=>b.onclick=async()=>{
    try{await request('/api/v2/admin/groups/'+b.dataset.dropGroup,{method:'DELETE'});toast(t('admin.groupDeleted'));loadGroups();loadFolders()}
    catch(e){toast(e.message,true)}

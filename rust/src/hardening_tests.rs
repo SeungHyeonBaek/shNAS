@@ -78,6 +78,30 @@ fn team_quota_counts_pending_reservations_before_bytes_arrive() {
 }
 
 #[test]
+fn group_quota_caps_combined_member_storage() {
+    let (_temp,mut config)=fixture();config.total_quota_bytes=0;
+    let conn=db::open(&config.db).unwrap();
+    conn.execute("UPDATE users SET quota_bytes=1000 WHERE id='audit-user'",[]).unwrap();
+    conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest) VALUES('peer','peer','user','x',1000,'active',1,0)",[]).unwrap();
+    conn.execute("INSERT INTO groups(id,name,created,owner_id,quota_bytes) VALUES('g','Team',1,'audit-user',100)",[]).unwrap();
+    conn.execute("INSERT INTO group_members(group_id,user_id,added) VALUES('g','audit-user',1),('g','peer',1)",[]).unwrap();drop(conn);
+    let own=config.root.join("homes/audit-user");let peer=config.root.join("homes/peer");fs::create_dir_all(&peer).unwrap();
+    fs::write(peer.join("a"),[0u8;70]).unwrap();
+    // 70 bytes held by another member leave 30 for the group.
+    assert_eq!(mutations::check_quota(&config,Some("audit-user"),&own,"home",40).unwrap_err().to_string(),"group-quota-exceeded");
+    let ok=mutations::check_quota(&config,Some("audit-user"),&own,"home",20).unwrap();assert!(ok.is_some());
+    // The admin view counts the same bytes, including the pending 20.
+    assert_eq!(mutations::group_usage(&config,"g").unwrap(),90);
+    // A pending reservation from one member counts for the others too.
+    assert_eq!(mutations::check_quota(&config,Some("peer"),&peer,"home",20).unwrap_err().to_string(),"group-quota-exceeded");
+    mutations::release_quota(&config,ok.as_deref());
+    // Personal quota still applies first, and a zero group ceiling means unlimited.
+    db::open(&config.db).unwrap().execute("UPDATE groups SET quota_bytes=0",[]).unwrap();
+    assert!(mutations::check_quota(&config,Some("peer"),&peer,"home",500).unwrap().is_some());
+    assert_eq!(mutations::check_quota(&config,Some("peer"),&peer,"home",2000).unwrap_err().to_string(),"quota-exceeded");
+}
+
+#[test]
 fn completed_external_write_is_seen_after_reservation_disappears() {
     let (_temp,mut config)=fixture();config.total_quota_bytes=0;let root=config.root.join("homes/audit-user");
     fs::write(root.join("before"),[0u8;50]).unwrap();assert_eq!(files::enforcement_quota_usage(&root),50);
