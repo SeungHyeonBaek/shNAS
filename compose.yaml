@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:r223-platform-87b205cb58e2
+    image: shnas-rust:r224-merge-b1b1f50f2164
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -222,7 +222,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -259,7 +259,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # The published port is loopback-only and is consumed by the TLS-terminating host nginx.
   worker:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -290,7 +290,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -314,7 +314,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     container_name: shnas-maintenance-controller
     restart: unless-stopped
     command: ["shnas", "maintenance"]
@@ -369,7 +369,7 @@ services:
       - maintenance-authority:/run/shnas-maintenance
     # Only this controller has Docker and writable maintenance-proof authority.
   catalog-worker:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     labels:
       com.shnas.writer: "true"
     container_name: shnas-catalog-worker
@@ -403,7 +403,7 @@ services:
       - catalog-sqlite-temp:/var/tmp
 
   media-worker:
-    image: shnas-rust:all-features-20261012-r209-clean-ui
+    image: shnas-rust:r224-merge-b1b1f50f2164
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
