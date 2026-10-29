@@ -125,7 +125,8 @@ def apply_release(m,repo,state):
 def publish(a):
  out=a.output.resolve();out.mkdir(parents=True,exist_ok=True);art=out/'artifacts';art.mkdir(exist_ok=True)
  info=json.loads(run(['docker','image','inspect',a.image]))[0];stem='r'+str(a.sequence);tag=info['RepoTags'][0]
- image=art/(stem+'-'+info['Architecture']+'.docker.tar.gz')
+ # The image id is part of the immutable name; a rebuilt image never reuses a stale archive.
+ image=art/(stem+'-'+info['Architecture']+'-'+info['Id'].split(':',1)[1][:16]+'.docker.tar.gz')
  if not image.exists():
   fd,tmp=tempfile.mkstemp(prefix='.image-',dir=art)
   try:
