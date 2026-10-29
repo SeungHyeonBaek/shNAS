@@ -7,7 +7,7 @@ function loadUIFeature(name){
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
  if(ready())return Promise.resolve();
- const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v=20261019-r215-continuity';script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
+ const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r227-sessions':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -792,7 +792,7 @@ function loadSettings(){
  if(me){
   $('#settingsUser').textContent=me.username;
   $('#settingsRole').textContent=t('role.'+(me.role==='admin'?'admin':'user'));
-  $('#settingsQuota').textContent=me.quota_bytes?`${fmt(me.usage_bytes)} / ${fmt(me.quota_bytes)}`:'—';
+  $('#settingsQuota').textContent=me.quota_bytes?`${Number.isFinite(me.usage_bytes)?fmt(me.usage_bytes):'—'} / ${fmt(me.quota_bytes)}`:'—';
  }
  // applyLocale() rewrites every [data-i18n] node, so the key has to move with the
  // heading rather than being assigned as text.
