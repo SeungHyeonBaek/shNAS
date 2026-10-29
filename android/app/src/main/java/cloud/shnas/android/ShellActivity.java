@@ -86,6 +86,9 @@ public final class ShellActivity extends FragmentActivity {
     private final Object pickedLock = new Object();
     private final ArrayList<Uri> pickedUris = new ArrayList<>();
     private WebView web;
+    private MediaFullscreenController mediaFullscreen;
+    private boolean backPending;
+    private long backSequence;
     private ValueCallback<Uri[]> fileCallback;
     private volatile boolean trustedPage;
     private volatile String browserCookies = "";
@@ -129,6 +132,7 @@ public final class ShellActivity extends FragmentActivity {
         safeRoot.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(safeRoot);
+        mediaFullscreen = new MediaFullscreenController(this, web);
 
         // Keep the normal WebView layout unchanged. Only the video viewer
         // needs the Android navigation-bar inset; moving the whole page would
@@ -156,8 +160,10 @@ public final class ShellActivity extends FragmentActivity {
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -168,6 +174,8 @@ public final class ShellActivity extends FragmentActivity {
         web.addJavascriptInterface(new NativeBridge(), "ShNASAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                backPending = false; backSequence++;
+                if (mediaFullscreen != null) mediaFullscreen.hide(false);
                 trustedPage = trustedUri(Uri.parse(url));
                 if (!trustedPage) clearNativeSecrets();
             }
@@ -189,6 +197,19 @@ public final class ShellActivity extends FragmentActivity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (!trustedPage || !appUnlocked || isFinishing()) {
+                    if (callback != null) callback.onCustomViewHidden();
+                    return;
+                }
+                mediaFullscreen.show(view, callback);
+                applyWebNavigationInset();
+            }
+            @Override public void onHideCustomView() {
+                mediaFullscreen.hide(appUnlocked && appBackgroundAt == 0L);
+                applyWebNavigationInset();
+            }
+
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 Log.d(TAG, "WebView file chooser requested mode=" + (params == null ? -1 : params.getMode()));
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -390,7 +411,8 @@ public final class ShellActivity extends FragmentActivity {
 
     private void applyWebNavigationInset() {
         if (web == null) return;
-        String value = Math.max(0, navigationBottomInset) + "px";
+        int inset = mediaFullscreen != null && mediaFullscreen.isActive() ? 0 : navigationBottomInset;
+        String value = MediaViewport.cssPixels(inset, getResources().getDisplayMetrics().density) + "px";
         web.evaluateJavascript("document.documentElement.style.setProperty('--shnas-android-nav-bottom','" + value + "')", null);
     }
 
@@ -1986,7 +2008,39 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private void handleBack() {
-        if (web != null && web.canGoBack()) web.goBack(); else finish();
+        if (mediaFullscreen != null && mediaFullscreen.isActive()) {
+            mediaFullscreen.hide(appUnlocked && appBackgroundAt == 0L);
+            applyWebNavigationInset(); return;
+        }
+        if (backPending) return;
+        if (web != null && trustedPage && appUnlocked) {
+            backPending = true;
+            final WebView current = web;
+            final long request = ++backSequence;
+            current.evaluateJavascript("(function(){return typeof window.shnasHandleMediaBack==='function' && window.shnasHandleMediaBack()===true})()", result -> {
+                if (request != backSequence) return;
+                backPending = false;
+                if (current != web || isFinishing() || "true".equals(result)) return;
+                if (current.canGoBack()) current.goBack(); else finish();
+            });
+            // A renderer crash must not permanently consume the Android Back key.
+            current.postDelayed(() -> { if (request == backSequence) { backPending = false; backSequence++; } }, 1000L);
+        } else if (web != null && web.canGoBack()) web.goBack(); else finish();
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        getWindow().getDecorView().requestApplyInsets();
+        if (web != null) web.post(this::applyWebNavigationInset);
+    }
+
+    @Override protected void onPause() {
+        if (mediaFullscreen != null) mediaFullscreen.hide(false);
+        if (web != null) {
+            if (trustedPage) web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})", null);
+            web.onPause();
+        }
+        super.onPause();
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -2005,6 +2059,7 @@ public final class ShellActivity extends FragmentActivity {
                 web.setVisibility(View.VISIBLE);
             }
         }
+        if (web != null) { web.onResume(); if (appUnlocked) web.setVisibility(View.VISIBLE); }
         if (appUnlocked && openSecuritySettings) loadShell();
     }
 
@@ -2025,6 +2080,7 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     @Override protected void onDestroy() {
+        if (mediaFullscreen != null) mediaFullscreen.hide(false);
         if (passkeySignal != null) passkeySignal.cancel();
         passkeyIo.shutdownNow();
         clearNativeSecrets();

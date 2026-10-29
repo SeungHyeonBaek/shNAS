@@ -1,0 +1,802 @@
+{
+  "passed": true,
+  "release": "r217-appcenter",
+  "baseline": "638a6e5f5db70e8f65df1f730b382b3520c3df7a",
+  "catalog_packages": [
+    "navidrome",
+    "jellyfin",
+    "audiobookshelf",
+    "memos",
+    "actual-budget",
+    "trilium",
+    "linkding",
+    "pairdrop",
+    "it-tools",
+    "cyberchef",
+    "gitea",
+    "syncthing"
+  ],
+  "runtime": {
+    "passed": true,
+    "apps": [
+      {
+        "id": "navidrome",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 6.84,
+        "passed": true
+      },
+      {
+        "id": "jellyfin",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 20.88,
+        "passed": true
+      },
+      {
+        "id": "audiobookshelf",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 7.09,
+        "passed": true
+      },
+      {
+        "id": "memos",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 4.09,
+        "passed": true
+      },
+      {
+        "id": "actual-budget",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 9.09,
+        "passed": true
+      },
+      {
+        "id": "trilium",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 5.09,
+        "passed": true
+      },
+      {
+        "id": "linkding",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 22.22,
+        "passed": true
+      },
+      {
+        "id": "pairdrop",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 4.13,
+        "passed": true
+      },
+      {
+        "id": "it-tools",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 1.91,
+        "passed": true
+      },
+      {
+        "id": "cyberchef",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 1.88,
+        "passed": true
+      },
+      {
+        "id": "gitea",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 4.15,
+        "passed": true
+      },
+      {
+        "id": "syncthing",
+        "checks": [
+          {
+            "name": "install-and-http-ready",
+            "passed": true,
+            "error": ""
+          },
+          {
+            "name": "runtime-policy-and-no-NAS-mount",
+            "passed": true
+          },
+          {
+            "name": "stop",
+            "passed": true
+          },
+          {
+            "name": "start",
+            "passed": true
+          },
+          {
+            "name": "remove-preserves-data",
+            "passed": true
+          }
+        ],
+        "seconds": 4.61,
+        "passed": true
+      }
+    ],
+    "production_data_used": false,
+    "physical_device_test": false
+  },
+  "integration": {
+    "passed": true,
+    "count": 23,
+    "checks": [
+      {
+        "name": "memos installed",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "pairdrop installed",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "private loopback listener serves real Memos",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "private listener rejects DNS rebinding host",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "private listener rejects foreign origin",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "app data backup completes",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "backup contains exact file bytes",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "backup uses relative app-local paths",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "backup restarts previously-running app",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "reviewed recreation includes backup",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "recreated app retains data",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "uninstall retains private data",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "reinstall starts retained data",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "default-isolated blocks host and metadata TCP",
+        "passed": true,
+        "detail": [
+          {
+            "name": "host-dummy",
+            "connected": false
+          },
+          {
+            "name": "cloud-metadata",
+            "connected": false
+          }
+        ]
+      },
+      {
+        "name": "default-isolated never publishes host ports",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "default-isolated IPv6 not silently enabled",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "internet permission requires reviewed recreation",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "internet grant creates non-internal network",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "internet-enabled blocks host and metadata TCP",
+        "passed": true,
+        "detail": [
+          {
+            "name": "host-dummy",
+            "connected": false
+          },
+          {
+            "name": "cloud-metadata",
+            "connected": false
+          }
+        ]
+      },
+      {
+        "name": "internet-enabled never publishes host ports",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "internet-enabled IPv6 not silently enabled",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "memos final cleanup removes only fixture runtime",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "pairdrop final cleanup removes only fixture runtime",
+        "passed": true,
+        "detail": null
+      }
+    ],
+    "scope": "real pinned Memos/PairDrop containers, synthetic app data, private proxy, blocked TCP only; no production user data or external metadata read"
+  },
+  "security": {
+    "passed": true,
+    "count": 35,
+    "checks": [
+      {
+        "name": "anonymous catalogue denied",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "ordinary account can browse",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "ordinary account cannot see admin fields",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "catalogue never cached",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "ordinary account install denied",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "wrong CSRF denied",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "foreign origin denied",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "admin reviewed plan available",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "arbitrary image parameter refused",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "arbitrary host mount refused",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "permission types checked",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "unsupported library grant refused",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "path traversal app ID refused",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "unreviewed plan rejected",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "reviewed job queued",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "double click creates one job",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "same request key cannot change operation",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "ordinary account cannot inspect management jobs",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "admin sees persisted failure state",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "container inspection cannot resolve networks",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "launch returns separate app origin",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "one-use launch exchanges into session",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "gateway cookie secure host scoped",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "launch ticket cannot be replayed",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "gateway streams exact bytes",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "upstream cannot widen cookie Domain",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "app cannot emit nginx internal redirect",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "NAS cookie and gateway session not forwarded",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "app own CSRF and credentials preserved",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "session confined to selected app",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "app cross-origin write refused",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "websocket bidirectional relay",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "revoked admin cannot reuse app session",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "revoked NAS session cannot manage apps",
+        "passed": true,
+        "detail": null
+      },
+      {
+        "name": "storage symlink rejected",
+        "passed": true,
+        "detail": null
+      }
+    ],
+    "scope": "actual disposable NAS authentication; controlled Docker boundary; real HTTP/WebSocket upstream; no production accounts"
+  },
+  "e2e": {
+    "passed": true,
+    "count": 12,
+    "checks": [
+      {
+        "name": "daemon refuses unauthenticated request",
+        "passed": true
+      },
+      {
+        "name": "real admin sees install catalogue",
+        "passed": true
+      },
+      {
+        "name": "missing public gateway disclosed",
+        "passed": true
+      },
+      {
+        "name": "authenticated install completed",
+        "passed": true
+      },
+      {
+        "name": "real install has no host port or Docker socket",
+        "passed": true
+      },
+      {
+        "name": "real app is unprivileged and readonly",
+        "passed": true
+      },
+      {
+        "name": "private app page actually renders",
+        "passed": true
+      },
+      {
+        "name": "authenticated stop completed",
+        "passed": true
+      },
+      {
+        "name": "authenticated start completed",
+        "passed": true
+      },
+      {
+        "name": "authenticated backup completed",
+        "passed": true
+      },
+      {
+        "name": "authenticated remove completed",
+        "passed": true
+      },
+      {
+        "name": "removed data retained and recent jobs visible",
+        "passed": true
+      }
+    ],
+    "scope": "actual disposable NAS admin session, restricted systemd daemon, real pinned IT-Tools; no production data"
+  },
+  "ui_checks": {
+    "app_center": 210,
+    "existing_suites": [
+      {
+        "suite": "ui",
+        "code": 0,
+        "passed": true,
+        "count": 640,
+        "errors": []
+      },
+      {
+        "suite": "media",
+        "code": 0,
+        "passed": true,
+        "count": 454,
+        "errors": []
+      },
+      {
+        "suite": "continuity",
+        "code": 0,
+        "passed": true,
+        "count": 270,
+        "errors": []
+      },
+      {
+        "suite": "virtual",
+        "code": 0,
+        "passed": true,
+        "count": 9,
+        "errors": []
+      }
+    ]
+  },
+  "guard_checks": 11,
+  "quick_commands": 15,
+  "agent_sources": {
+    "scripts/app_center.py": "15f3d29ade3c93bf03d1a58c2d35ee79afef6262faab0a48984ee0bcf5d5ba00",
+    "deploy/app-center/catalog.json": "5fe8aa9ca8efe9cef9d9d336987a164ac89c9f54b9310f0e1b281b897abbacba",
+    "deploy/app-center/config.example.json": "23307444ce1e0ae6ac5a46e622c5910f9672802940bb599bb109121c226e7980",
+    "deploy/app-center/shnas-app-center.service": "5da9c39d7390b934abb80c907faf17bd53051e27781b8293168df1508b999a27",
+    "deploy/app-center/nginx-control.conf": "91ba5fc1807233f48aa034722640cbf7c361af799fbb9ee9d627182a6a4d9d28"
+  },
+  "web_sources": {
+    "app-center-r217.js": "1d5916536327b4c782bb83d8e3ec0fa05a7d39b4fc0d27d602c43e893b624e06",
+    "app-center-r217.css": "1bdaac8de5a569b8c98c844d58726185f25efb04dc7f22fb9b22af550070f4a0",
+    "app-ui-r217.js": "87c0c92eaf94229016b5ac306f8a0782e599a44a84e1db959a73e537300d0250",
+    "index.html": "232537068721cf42069f204e48379fef8df40f79223e261bd6cf1f6e62ad284b",
+    "sw.js": "c9e65cde0fa73baa3b950a526ff01c10231fd1d9fbcc469a63af071a4212360f"
+  },
+  "access": "private-only",
+  "public_app_dns_changed": false,
+  "auto_installed_apps": 0,
+  "physical_device_test": false,
+  "local_pc_files_written": false,
+  "backend_change": false,
+  "limitations": [
+    "public per-app DNS/TLS/tunnel not connected",
+    "app accounts separate from NAS login",
+    "media library explicit private directory, not automatic NAS import",
+    "no automatic data-schema rollback or GUI restore",
+    "native filesystem quotas for app volumes not implemented",
+    "ARM64 lifecycle verified, not every upstream feature tested"
+  ]
+}

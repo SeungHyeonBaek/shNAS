@@ -232,7 +232,7 @@ SQLite는 개인/가정용 NAS metadata DB로 충분히 적합하다. PostgreSQL
 - `PROJECT_STATUS.md` — 현재 제품 상태
 - `DESIGN.md` — UI/UX 설계 규칙
 - `SHNAS_SYNC.md` — sync client 사용법
-- `docs/PHASE8_COMPATIBILITY.json` — release compatibility 기계 판독 데이터
+- `docs/history/PHASE8_COMPATIBILITY.json` — release compatibility 기계 판독 데이터
 - `docs/PHASE8_HOST_UPDATE_RUNBOOK.md` — 운영 절차
 - `docs/PHASE8_RELEASE_RUNBOOK.md` — release 절차
 - `docs/PHASE8_SECRET_ROTATION_RUNBOOK.md` — secret rotation

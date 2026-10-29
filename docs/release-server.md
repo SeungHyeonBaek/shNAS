@@ -1,0 +1,67 @@
+# shnas.cloud 중앙 업데이트 서버
+
+shNAS 공식 업데이트는 `https://shnas.cloud/updates/` 한 곳에서만 나간다. 각 NAS는 `stable.json`을 받아 내장 공개키(`deploy/releases/official-ed25519.pem`)로 서명을 확인한 뒤에만 설치한다. 다른 주소, 서명이 틀린 파일, 만료된 릴리스, 지금보다 낮은 순번은 모두 거부한다.
+
+## 구성 (Oracle 서버)
+
+| 항목 | 위치 |
+| --- | --- |
+| 공개 디렉터리 | `/var/www/shnas-updates/` (`stable.json`, `rNNN.json`, `artifacts/`) |
+| nginx | `/etc/nginx/conf.d/shnas-gateway.conf`의 `location ^~ /updates/` (GET·HEAD만, 목록 보기 금지) |
+| 서명 개인키 | `/etc/shnas/releases/official-ed25519.key` (root 전용 0600, Git에 넣지 않음) |
+
+개인키를 잃으면 새 릴리스를 낼 수 없다. 오프라인 백업을 한 부 따로 보관한다.
+
+## 일상 운영
+
+```sh
+cd /home/ubuntu/shnas-r223-platform
+sudo python3 scripts/release_admin.py status      # 배포 중인 버전, 만료일, 최근 업데이트 확인 수
+python3 scripts/release_admin.py list             # 보관 중인 릴리스
+```
+
+## 새 릴리스 게시
+
+1. 후보 이미지를 만들고 회귀·보안 테스트를 통과시킨다.
+2. 게시한다.
+
+```sh
+sudo python3 scripts/official_update.py publish \
+  --image shnas-rust:<태그> --sequence <이전+1> \
+  --compatible-from <현재 운영 이미지 ID> \
+  --agent scripts/app_center.py \
+  --apk <apk 경로> --apk-version <버전> --apk-code <versionCode> \
+  --notes <노트 파일> --key /etc/shnas/releases/official-ed25519.key \
+  --output /var/www/shnas-updates
+```
+
+3. `python3 scripts/official_update.py check`로 공개 주소에서 서명이 확인되는지 본다.
+
+## 서명 갱신
+
+서명은 최대 95일 유효하다. 만료되면 NAS들이 업데이트를 받지 않는다(이미 설치된 버전은 계속 동작). `status`에서 21일 미만이 남으면 갱신한다.
+
+```sh
+sudo python3 scripts/release_admin.py renew --days 90
+```
+
+## 문제 있는 릴리스 내리기
+
+```sh
+sudo python3 scripts/release_admin.py withdraw --to r222
+```
+
+`stable.json`이 지정한 이전 릴리스를 가리키게 된다. 아직 받지 않은 NAS는 문제 릴리스를 받지 않는다. 이미 설치한 NAS는 더 낮은 순번을 설치하지 않으므로, 고친 릴리스를 더 높은 순번으로 다시 게시한다.
+
+## 정리
+
+```sh
+sudo python3 scripts/release_admin.py prune --keep 3        # 지울 목록만 출력
+sudo python3 scripts/release_admin.py prune --keep 3 --yes  # 실제 삭제
+```
+
+최근 3개와 현재 stable, 그리고 그것들이 쓰는 파일은 지우지 않는다.
+
+## 애드온과의 관계
+
+사용자가 만든 앱은 중앙 서버를 거치지 않는다. 각자 자기 NAS 앱센터에 매니페스트로 등록하고 그 NAS에서만 쓴다([addons.md](addons.md)).

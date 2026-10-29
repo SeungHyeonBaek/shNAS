@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install native build requirements
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography node-acorn
       - name: Check architecture and the architecture counter itself
         run: |
           python3 scripts/rust_source.py
@@ -39,6 +39,14 @@ jobs:
                   for case in ('backup::tests::format_v2_fixture_remains_verifiable_and_restorable', 'backup::tests::format_v3_restores_empty_directories_and_authenticated_metadata'):
                       subprocess.run(['sudo', artifact['executable'], '--exact', case, '--test-threads=1'], check=True)
           PYTHON
+      - name: Check App Center addon manifests and security boundaries
+        run: |
+          python3 -m pip install --user aiohttp==3.14.3
+          cd scripts
+          python3 r223_addon_test.py --output ../addon-checks.json
+          for m in ../docs/examples/addons/*.shnas.json; do python3 app_center.py --check-manifest "$m"; done
+          cargo build --manifest-path ../rust/Cargo.toml --locked
+          python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output ../app-security.json
       - name: Build the exact locked dependency graph
         run: cargo build --manifest-path rust/Cargo.toml --locked
       - name: Build and verify public compression artifacts
@@ -54,8 +62,29 @@ jobs:
       - name: Check FTS freshness and independent legacy search behavior
         run: python3 scripts/r205_fulltext_http.py --binary rust/target/debug/shnas --web web --output fulltext-http.json
       - name: Parse web assets and run UI contract checks
+        env:
+          NODE_PATH: /usr/share/nodejs
         run: |
           node --check web/app.js
+          node --check web/app-media-r213.js
+          node --check web/app-ui-r214.js
+          node --check web/ui-details-r214.js
+          node scripts/r214_ui_contract_test.js
+          for asset in web/*r215.js; do node --check "$asset"; done
+          node scripts/r215_unit_test.js
+          node scripts/r215_admin_extraction_test.js
+          node scripts/r215_sw_cache_test.js
+          python3 scripts/r205_style_invariants.py
+          python3 scripts/test_style_invariants.py
+          SHNAS_TEST_APP=web/app-ui-r215.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_transport_race_test.js web/app-ui-r215.js
+          node --check web/media-focus-r213.js
+          node --check web/media-navigation-r213.js
+          node scripts/r213_navigation_test.js
+          node --check web/app-ui-r216.js
+          node --check web/transfer-upload-r216.js
+          node --check web/transfer-download-r216.js
+          node scripts/r216_transfer_unit_test.js
           node --check web/sw.js
           node scripts/r201_vault_gallery_shared_test.js
       - name: Verify vault and administrator UI race boundaries
@@ -64,11 +93,11 @@ jobs:
           node scripts/r205_operations_regression.js
           node scripts/r205_vault_regression.js
       - name: Gate uploads on preserved destinations and session isolation
-        run: node scripts/r205_upload_intent_test.js
+        run: SHNAS_TEST_APP=web/app-ui-r216.js node scripts/r205_upload_intent_test.js
 
       - name: Gate direct-upload transport on account and session isolation
         run: |
-          node scripts/r205_transport_race_test.js
+          node scripts/r205_transport_race_test.js web/app-ui-r216.js
           node scripts/r210_download_ui_test.js
       - name: Verify renderer readiness rejects missing extraction capability
         run: |
@@ -116,3 +145,19 @@ jobs:
         run: |
           python3 scripts/r206_security_http.py --binary rust/target/debug/shnas --web web --output security-http.json
           node scripts/r206_recovery_ui_test.js
+
+      - name: Gate transfer integrity and prepared ZIP lifecycles
+        run: python3 scripts/r216_transfer_http.py --binary rust/target/debug/shnas --web web --jobs --output transfer-http
+
+      - name: App Center syntax and exact scoped UI additions
+        run: |
+          node --check web/app-ui-r217.js
+          node --check web/app-center-r217.js
+          SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_transport_race_test.js web/app-ui-r217.js
+          python3 -m py_compile scripts/app_center.py scripts/official_update.py scripts/release_admin.py scripts/r217_app_security_test.py scripts/r217_app_guard_test.py scripts/r217_app_e2e_test.py
+      - name: App Center input and NAS authentication boundary
+        run: |
+          python3 -m pip install -r deploy/app-center/requirements.txt
+          python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
+          python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json

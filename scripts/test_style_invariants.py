@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 import unittest
 
-from r205_style_invariants import APPROVED_STYLESHEETS, evaluate, normalized_visible
+from r205_style_invariants import APPROVED_STYLESHEETS, APPROVED_PREPEND, APPROVED_RETAINED, APPROVED_MARKUP, evaluate, normalized_visible
 
 
 def digest(raw):
@@ -127,12 +127,45 @@ class StyleInvariantTests(unittest.TestCase):
         collision = (('app.css', self.css['app.css']),) + self.approved
         self.assertFalse(evaluate(self.css, self.html, self.expected, collision)['passed'])
 
+    def test_first_layer_requires_exact_content_and_location(self):
+        specs = (('ui-system-r214.css', digest('.component{color:green}')),)
+        tag = '<link rel="stylesheet" href="/assets/ui-system-r214.css?v=RELEASE">'
+        css = {**self.css, **dict(specs)}
+        html = self.html.replace(self.tags[0], tag + self.tags[0])
+        report = lambda content: evaluate(css, content, self.expected, self.approved, prepend=specs)
+        self.assertTrue(report(html)['passed'])
+        for bad in [self.html.replace('</head>', tag+'</head>'), html+tag,
+                    html.replace(tag, tag.replace('<link ', '<link media="print" ')),
+                    self.html.replace('</body>', tag+'</body>')]:
+            self.assertFalse(report(bad)['passed'])
+        css['ui-system-r214.css'] = digest('body{display:none}')
+        self.assertFalse(report(html)['passed'])
+
     def test_real_reviewed_component_bytes_match_the_explicit_allowlist(self):
         root = Path(__file__).resolve().parents[1] / 'web'
-        for name, expected in APPROVED_STYLESHEETS:
+        for name, expected in APPROVED_STYLESHEETS + APPROVED_PREPEND + APPROVED_RETAINED:
             with self.subTest(asset=name):
                 self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
 
+    def test_optional_theme_and_select_label_are_exact_scoped_exceptions(self):
+        import json
+        from r205_style_invariants import ROOT
+        expected=json.loads((ROOT/'scripts/fixtures/r209_style_baseline.json').read_text())
+        css={str(p.relative_to(ROOT/'web')):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'web').rglob('*.css')}
+        html=(ROOT/'web/index.html').read_text()
+        def valid(value):
+            reviewed=json.loads((ROOT/'scripts/fixtures/r217_appcenter_style.json').read_text())
+            refinement=json.loads((ROOT/'scripts/fixtures/r218_ui_style.json').read_text())
+            design=json.loads((ROOT/'scripts/fixtures/r219_ui_style.json').read_text())
+            alignment=json.loads((ROOT/'scripts/fixtures/r220_ui_style.json').read_text())
+            return evaluate(css,value,expected,prepend=((alignment['stylesheet'],alignment['sha256']),(reviewed['stylesheet'],reviewed['sha256']))+APPROVED_PREPEND,retained=APPROVED_RETAINED+((refinement['stylesheet'],refinement['sha256']),(design['stylesheet'],design['sha256'])),markup=tuple(tuple(x) for x in alignment['markup'])+tuple(tuple(x) for x in design['markup'])+APPROVED_MARKUP+tuple(tuple(x) for x in reviewed['markup']))['passed']
+        self.assertTrue(valid(html))
+        self.assertFalse(valid(html.replace('id="appCenterHeading"','id="unreviewedHeading"')))
+        self.assertFalse(valid(html.replace('data-page="appcenter"','data-page="admin"')))
+        for old,new in [('name="shnas-optional-theme"','name="other"'),('class="file-select"><input id="selectAll"','class="wrong"><input id="selectAll"'),('content="persona4"','content="unreviewed"')]:
+            self.assertFalse(valid(html.replace(old,new)))
+        self.assertFalse(valid(html.replace(APPROVED_MARKUP[0][0],'')+APPROVED_MARKUP[0][0]))
+        self.assertFalse(valid(html.replace('data-i18n-label="files.selectAll"','data-i18n-label="files.notAll"')))
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -1,0 +1,18 @@
+{
+  "stylesheet": "ui-design-r220.css",
+  "sha256": "61201090a6ddafcc5c4b291b2666c5704d2754dcd47bca2e8354317a93e6004d",
+  "markup": [
+    [
+      "<form id=\"loginForm\" class=\"panel\">",
+      "<figure class=\"design-auth-art design-art\" data-design-art><img src=\"/assets/vault-art-r219.webp\" width=\"1120\" height=\"1400\" alt=\"\" decoding=\"async\"><figcaption><span class=\"design-eyebrow\">YOUR PERSONAL SPACE</span><h2 data-design-copy=\"artTitle\">소중한 파일을,<br>당신의 공간에.</h2><p data-design-copy=\"artBody\">일상의 기록부터 다음 아이디어까지.</p></figcaption></figure><form id=\"loginForm\" class=\"panel\">"
+    ],
+    [
+      "</nav><button type=\"button\" id=\"designQuickStart\" class=\"design-quickstart\" aria-haspopup=\"dialog\" aria-controls=\"designCommand\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><use href=\"#i-search\"/></svg><span data-design-copy=\"quick\">빠른 실행</span><kbd aria-hidden=\"true\">Ctrl K</kbd></button></aside>",
+      "</nav><button type=\"button\" id=\"designQuickStart\" class=\"design-quickstart design-art\" data-design-art><img src=\"/assets/vault-art-r219.webp\" width=\"1120\" height=\"1400\" alt=\"\" loading=\"lazy\" decoding=\"async\"><span class=\"design-quick-copy\"><b data-design-copy=\"quick\">빠른 실행</b><small data-design-copy=\"quickHint\">찾고, 이동하고, 시작하세요.</small></span><span class=\"design-quick-arrow\" aria-hidden=\"true\">↗</span></button></aside>"
+    ],
+    [
+      "<header class=\"ac-hero\">",
+      "<header class=\"ac-hero design-art\" data-design-art><img class=\"design-app-art\" src=\"/assets/vault-art-r219.webp\" width=\"1120\" height=\"1400\" alt=\"\" loading=\"lazy\" decoding=\"async\">"
+    ]
+  ]
+}

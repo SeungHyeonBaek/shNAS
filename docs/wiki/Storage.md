@@ -1,0 +1,34 @@
+# 저장소
+
+관련 모듈: `storage_backend.rs`, `storage_pools.rs`, `storage_health.rs`, `resource_limits.rs`. 호스트 스크립트: `scripts/storage_pool_agent.py`, `scripts/storage_health_collector.py`.
+
+## 파일시스템 백엔드
+
+서버는 데이터 경로의 파일시스템을 `statfs`로 알아내고 기능을 정합니다.
+
+| 파일시스템 | 기본 스냅샷 | reflink | 체크섬·스크럽 |
+| --- | --- | --- | --- |
+| btrfs | 예 | 예 | 예 |
+| ZFS | 예 | 예 | 예 |
+| XFS | 아니요 | 예 | 아니요 |
+| ext4 | 아니요 | 아니요 | 아니요 |
+
+btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`PrivilegedPlan`)으로 만들고, `NAS_STORAGE_PRIVILEGED_EXEC=1`이며 root인 호스트 측 프로세스만 실행합니다. API 컨테이너는 권한 없이 동작합니다.
+
+## RAID 풀
+
+`storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다. 설계는 [SHNAS_STORAGE_POOLS.md](../SHNAS_STORAGE_POOLS.md)에 있습니다.
+
+## 디스크 상태
+
+`shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 `scripts/install-storage-health.sh`로 합니다.
+
+## 네이티브 스냅샷과 이름공간 이동
+
+`storage_native.rs`는 btrfs·zfs 스냅샷 같은 네이티브 저장소 작업을 관리자 API(`/api/v2/admin/storage/native/*`)로 받아 준비(prepare)와 작업(job) 두 단계로 실행합니다. 실제 실행은 root 권한의 호스트 작업자가 맡고, 실행 직전에 마운트된 데이터셋을 다시 확인합니다. 같은 풀 안의 스냅샷은 독립 백업이 아니므로 별도 백업이 필요합니다.
+
+`namespace_move*.rs`는 사용자·공유 폴더의 물리 위치를 다른 디스크로 옮깁니다(`/api/v2/admin/storage/moves/*`). 이름공간 ID는 그대로 두고 검증이 끝난 새 루트로 전환하며, 커널 수준에서 원본 쓰기를 막은 뒤에만 전환합니다. 원본은 전환 후에도 남겨 두고 삭제 API는 없습니다. 두 작업 모두 재인증이 필요합니다. 웹 화면은 `storage-native.js`, `storage-moves.js`입니다.
+
+## 미리보기 캐시
+
+`derivative_cache.rs`는 공개 미리보기 결과물을 용량 한도 안에서 보관합니다. 읽는 쪽이 파일 설명자를 잠그므로 정리 작업이 전송 중인 파일을 먼저 지우지 않습니다. 미리보기 요청은 `scheduler::work`의 `interactive.preview` 예산을 쓰고, 요청이 취소돼도 변환이 끝날 때까지 자리를 반납하지 않습니다.

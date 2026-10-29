@@ -248,6 +248,7 @@ public final class ApiClient {
         if (direct && uploadPlane && !"upload.shnas.cloud".equalsIgnoreCase(url.getHost())) {
             throw new IOException("허용되지 않은 직접 업로드 주소입니다.");
         }
+        if (!TransferChecks.trusted(url,direct)) throw new IOException("허용되지 않은 NAS 서버 주소입니다.");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(20_000);
@@ -283,7 +284,7 @@ public final class ApiClient {
                 JSONObject root = new JSONObject(text), error = root.optJSONObject("error");
                 if (error != null) { code = error.optString("code", code); message = error.optString("message", code); }
             } catch (Exception ignored) {}
-            throw new ApiException(status, code, message);
+            throw new ApiException(status, code, message, TransferChecks.retryAfter(connection.getHeaderField("Retry-After"),System.currentTimeMillis()));
         }
         return text;
     }

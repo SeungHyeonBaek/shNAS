@@ -60,14 +60,30 @@ fn metadata_delete_tx(conn:&Connection, owner:&str, scope:&str, path:&str) -> Re
 }
 
 pub fn internal_dir(root:&Path,name:&str)->Result<PathBuf>{
+    use std::os::unix::fs::DirBuilderExt;
     let path=root.join(name);
-    match fs::symlink_metadata(&path){
+    let created=match fs::symlink_metadata(&path){
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir()=>bail!("internal-storage-invalid"),
-        Ok(_)=>{},
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>{fs::create_dir(&path)?;fs::set_permissions(&path,fs::Permissions::from_mode(0o770))?;},
+        Ok(_)=>false,
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{
+            match fs::DirBuilder::new().mode(0o700).create(&path){
+                Ok(())=>true,
+                // Parallel upload parts may create the same directory. Accept
+                // the race only after the same no-symlink/type checks below.
+                Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>false,
+                Err(e)=>return Err(e.into()),
+            }
+        },
         Err(e)=>return Err(e.into()),
+    };
+    if created{
+        // Change permissions on an opened directory, never on a possibly
+        // retargeted path. Existing directories keep their original mode.
+        let dir=fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC).open(&path)?;
+        dir.set_permissions(fs::Permissions::from_mode(0o770))?;
     }
-    if fs::symlink_metadata(&path)?.file_type().is_symlink(){bail!("internal-storage-invalid")}
+    let meta=fs::symlink_metadata(&path)?;
+    if meta.file_type().is_symlink()||!meta.is_dir(){bail!("internal-storage-invalid")}
     Ok(path)
 }
 

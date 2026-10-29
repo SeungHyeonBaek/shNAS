@@ -416,6 +416,7 @@ async fn download_ticket_create(State(state):State<AppState>,headers:HeaderMap,J
 }
 
 async fn download_ticket_get(State(state):State<AppState>,AxumPath(token):AxumPath<String>,headers:HeaderMap,method:Method)->Response{
+    if token.starts_with("a1."){return crate::archive_jobs::download(&state.config,&token,&headers,&method).await;}
     if token.len()>8192{return invalid_download_ticket()}
     let parts=token.split('.').collect::<Vec<_>>();if parts.len()!=3||parts[0]!="d2"{return invalid_download_ticket()}
     let mut signed=b"shnas/download-ticket/v2\0".to_vec();signed.extend_from_slice(parts[1].as_bytes());let expected=URL_SAFE_NO_PAD.encode(security::hmac_sha256(state.config.secret.as_ref().as_slice(),&signed));
@@ -672,12 +673,13 @@ fn etag_list_matches(raw:&str,current:&str)->bool{
     raw.split(',').any(|candidate|{let candidate=candidate.trim();candidate=="*"||normalize(candidate)==target})
 }
 
+/// Open once: response validators and bytes refer to the same regular file.
 async fn private_file(path:&Path,label:&str,headers:&HeaderMap,method:&Method,content_type:Option<&str>)->Response{
     private_file_with_etag(path,label,headers,method,content_type,None).await
 }
 
 async fn private_file_with_etag(path:&Path,label:&str,headers:&HeaderMap,method:&Method,content_type:Option<&str>,etag:Option<&str>)->Response{
-    let mut options=fs::OpenOptions::new();options.read(true).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC);
+    let mut options=fs::OpenOptions::new();options.read(true).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC|libc::O_NONBLOCK);
     let file=match options.open(path){Ok(v)=>v,Err(_)=>return StatusCode::NOT_FOUND.into_response()};
     crate::http_file::serve_opened(file,label,headers,method,content_type,etag,None).await
 }
@@ -778,6 +780,7 @@ async fn file_archive_member(State(state):State<AppState>,headers:HeaderMap,meth
     match result{Ok((path,label))=>{let ct=mime_guess::from_path(&label).first_raw().unwrap_or("application/octet-stream");let mut response=managed_private_file(&state.config,&path,&label,&headers,&method,Some(ct),download).await;if !download{response.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("inline; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(&label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());}response},Err(e)=>document_error(e)}
 }
 async fn file_archive_create(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let _archive_permit=match crate::archive_jobs::try_build(){Ok(p)=>p,Err(_)=>return auth::v2_error("archive-capacity-exceeded",StatusCode::TOO_MANY_REQUESTS)};
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/archive"){Ok(v)=>v,Err(r)=>return r};
     let obj=match body.as_object(){Some(v) if v.len()==3&&body.get("v").and_then(Value::as_i64)==Some(1)=>v,_=>return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};
     let scope=field_str(&body,"scope","home").to_owned();let Some(paths)=obj.get("paths").and_then(Value::as_array).and_then(|a|a.iter().map(|v|v.as_str().map(ToOwned::to_owned)).collect::<Option<Vec<_>>>())else{return auth::v2_error("invalid-archive-dto",StatusCode::BAD_REQUEST)};
@@ -1583,6 +1586,8 @@ pub async fn run()->Result<()> {
         .route("/api/v2/files/archive-member",get(file_archive_member))
         .route("/api/v2/files/pdf-tool",post(file_pdf_tool))
         .route("/api/v2/files/archive",post(file_archive_create))
+        .route("/api/v2/files/archive-jobs",post(crate::archive_jobs::create).get(crate::archive_jobs::lookup))
+        .route("/api/v2/files/archive-jobs/{id}",get(crate::archive_jobs::status).delete(crate::archive_jobs::status))
         .route("/api/v2/files/extract",post(file_extract))
         .route("/api/v2/media/gallery",get(media_gallery))
         .route("/api/v2/media/index",post(media_index)).route("/api/v2/media/derivatives",post(media_derivative_create))
