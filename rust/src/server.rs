@@ -164,7 +164,7 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r207-upload-security","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r224","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
@@ -444,7 +444,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r207-upload-security","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r224","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
