@@ -34,7 +34,7 @@ pbkdf2 = "0.12"
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
 hkdf = "0.12.4"
 percent-encoding = "2"
-quick-xml = { version = "0.38", features = ["serialize"] }
+quick-xml = { version = "0.41", features = ["serialize"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream"] }
@@ -60,7 +60,7 @@ webauthn-rs = "=0.5.5"
 dashmap = "6"
 data-encoding = "2"
 sha1 = "0.10"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 zeroize = "1"
 
 # Exercise cryptography and large-file checks at realistic speed in CI.
