@@ -503,7 +503,17 @@ pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:b
     if csrf_required && headers.get("x-csrf-token").and_then(|v|v.to_str().ok()).map_or(true,|v|!bool::from(v.as_bytes().ct_eq(csrf.as_bytes()))){return Err(v2_error("csrf-invalid",StatusCode::FORBIDDEN))}
     if files&&(restricted!=0||must_change!=0||state=="password_change_required"){return Err(v2_error("password-change-required",StatusCode::FORBIDDEN))}
     if guest!=0&&!guest_may_call(path){return Err(v2_error("guest-scope-forbidden",StatusCode::FORBIDDEN))}
+    if role=="admin"&&path.starts_with("/api/v2/admin/")&&!(path=="/api/v2/admin/security/mfa-policy"&&!csrf_required)&&admin_mfa_missing(&conn,&id).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?{return Err(v2_error("admin-mfa-required",StatusCode::FORBIDDEN))}
     Ok(SessionUser{id,username,role,state,quota_bytes:quota,must_change_password:must_change!=0,session_epoch,guest:guest!=0,created,password_changed,privacy_mode:privacy!=0,csrf,sid,restricted:restricted!=0,device_id,display_name,email,timezone,locale})
+}
+
+/// Administrators must hold a strong factor (TOTP or passkey) before using admin
+/// APIs when the admin_mfa_required setting is on. New installs turn it on.
+pub(crate) fn admin_mfa_missing(conn:&rusqlite::Connection,user_id:&str)->rusqlite::Result<bool>{
+    let required=conn.query_row("SELECT value FROM settings WHERE name='admin_mfa_required'",[],|r|r.get::<_,String>(0)).optional()?.is_some_and(|v|v=="1");
+    if !required{return Ok(false)}
+    let present:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM security_credentials WHERE user_id=?1 AND totp_secret IS NOT NULL) OR EXISTS(SELECT 1 FROM passkeys WHERE user_id=?1 AND revoked=0)",params![user_id],|r|r.get(0))?;
+    Ok(!present)
 }
 
 pub fn issue_upload_token(config:&Config,user:&SessionUser,requested_ttl:i64)->Result<Value>{
@@ -637,6 +647,16 @@ mod device_identity_tests {
         // An untrusted peer must never be able to choose its own client address.
         let outside="203.0.113.9:41000".parse::<std::net::SocketAddr>().unwrap();
         assert_eq!(remote_ip(outside,&headers,&config),"203.0.113.9".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn admin_mfa_policy_requires_a_strong_factor_only_when_enabled(){
+        let(_tmp,config,user)=setup();let conn=db::open(&config.db).unwrap();
+        assert!(!admin_mfa_missing(&conn,&user.id).unwrap());
+        conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','1') ON CONFLICT(name) DO UPDATE SET value='1'",[]).unwrap();
+        assert!(admin_mfa_missing(&conn,&user.id).unwrap());
+        conn.execute("INSERT INTO security_credentials(user_id,totp_secret,created) VALUES(?,x'00',1)",params![user.id]).unwrap();
+        assert!(!admin_mfa_missing(&conn,&user.id).unwrap());
     }
 
     #[test]

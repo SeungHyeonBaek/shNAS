@@ -694,3 +694,20 @@
 #rgList .lifecycle-row b,#rgList .lifecycle-row small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;}
 #rgForm input[type=number]{max-width:160px;}
 @media(max-width:767px){#rgList .lifecycle-row{grid-template-columns:1fr;}#rgList .lifecycle-row button{width:100%;min-height:44px;}#rgForm input[type=number]{max-width:none;}}
+
+/* User list: session count and two-factor state sit under the name and wrap on phones. */
+.user-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.user-badge{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;line-height:1;white-space:nowrap;color:var(--muted,inherit);}
+.user-badge[data-tone=ok]{color:var(--ui-accent);border-color:color-mix(in srgb,var(--ui-accent) 40%,var(--line));}
+.user-badge[data-tone=warn]{color:#e5484d;border-color:color-mix(in srgb,#e5484d 45%,var(--line));}
+#revokeUserSessions{margin-top:8px;}
+@media(max-width:767px){#revokeUserSessions{width:100%;min-height:44px;}}
+
+/* Admin two-factor gate: one clear message instead of an error in every panel. */
+#adminPage.admin-mfa-gated>.admin-section:not(#mfaPolicySection),#adminPage.admin-mfa-gated>#systemDashboard,#adminPage.admin-mfa-gated #createUser{display:none}
+.admin-mfa-gate{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 16px;padding:16px 20px;border:1px solid color-mix(in srgb,var(--sh-error) 40%,transparent);border-left-width:4px;border-radius:var(--sh-surface-radius);background:color-mix(in srgb,var(--sh-error) 8%,var(--sh-surface-soft));animation:shnas-surface-enter var(--sh-motion-enter) var(--design-ease,ease-out) both}
+.admin-mfa-gate h3{margin:0 0 4px;font-size:1rem;line-height:1.35;color:var(--sh-text)}
+.admin-mfa-gate p{margin:0;color:var(--sh-secondary);line-height:1.5}
+.admin-mfa-gate button{flex:none;min-height:40px;white-space:nowrap}
+@media (max-width:640px){.admin-mfa-gate{flex-direction:column;align-items:stretch}.admin-mfa-gate button{min-height:44px;width:100%}}
+@media (prefers-reduced-motion:reduce){.admin-mfa-gate{animation:none}}

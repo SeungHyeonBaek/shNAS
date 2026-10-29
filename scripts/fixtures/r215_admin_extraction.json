@@ -11,7 +11,7 @@
     },
     {
       "name": "loadUsers",
-      "sha256": "90070b024e266c4a3206069384793343aa58b2bfa8c61679a815969b7f9a8414"
+      "sha256": "656b3f7fd760440c2153e5f687f0205033be739e678f791c400eef71f772b2c8"
     },
     {
       "name": "loadSignups",
@@ -75,7 +75,7 @@
     },
     {
       "name": "loadAntivirus",
-      "sha256": "6945f72cf1b2fae59cdcd1b47c511c2202b723745ad0127c87c97251f3d1a5ab"
+      "sha256": "958df9b591628ccc4b469ea565a8a2a5315cdc2528dda68f4382cdbe3e3f5ffe"
     },
     {
       "name": "bindAudit",
@@ -92,6 +92,22 @@
     {
       "name": "loadRansomware",
       "sha256": "21252172a8a6b067e2e75672fa26d2a20ea64fb26b731c06c4c15a1d6dc622c2"
+    },
+    {
+      "name": "userBadges",
+      "sha256": "2a8eb90178853bc623209300e834b55a2869383a507c33e201614339be9dd445"
+    },
+    {
+      "name": "ensureMfaPolicySection",
+      "sha256": "d07198600beafdb51496422b457327d43ea0e7d28b6e0ea0b12f9f0f6a5fb975"
+    },
+    {
+      "name": "loadMfaPolicy",
+      "sha256": "c77ed86a4a700e75085bcb714953671055be44d6fa44a5761f3f12c5d28bf02f"
+    },
+    {
+      "name": "setAdminMfaGate",
+      "sha256": "bc71d9d18d4ec23e02cf22c02dfe27d5156df2d2025d1470275125f7df7da4b3"
     }
   ]
 }

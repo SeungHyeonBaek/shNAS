@@ -1511,6 +1511,9 @@ pub async fn run()->Result<()> {
     let mut recovery=if existing_db{lifecycle::boot_check(&config)?}else{json!({"v":1,"read_only":false,"bootstrap":true})};
     if recovery["read_only"].as_bool()!=Some(true){
         db::initialize(&config)?;
+        // A brand-new appliance requires admins to enrol TOTP or a passkey before
+        // admin APIs open. Upgraded appliances keep their current policy.
+        if !existing_db{db::open(&config.db)?.execute("INSERT OR IGNORE INTO settings(name,value) VALUES('admin_mfa_required','1')",[])?;}
         // Sidecars wired by environment on an earlier build become visible installs,
         // so the app store reflects what is actually running on this appliance.
         match crate::apps::adopt_environment(&config){Ok(n)if n>0=>eprintln!("apps: adopted {n} environment-configured sidecar(s)"),Err(failure)=>eprintln!("apps: adoption skipped: {failure}"),_=>{}}

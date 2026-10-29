@@ -19,7 +19,7 @@ async function loadLdapAdmin(){
  }catch(error){section.classList.remove('hidden');$('#ldapAdminStatus').textContent=error.message}
 }
 
-async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small></div><div>${esc(u.role)}</div><div>${esc(quotaBytesToGb(u.quota_bytes))} GB</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
+async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small>${userBadges(u)}</div><div>${esc(u.role)}</div><div>${esc(quotaBytesToGb(u.quota_bytes))} GB</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
 
 async function loadSignups(){
  const status=$('#signupStatus');
@@ -610,6 +610,7 @@ async function loadApps(){
 async function loadAntivirus(){
  if(!ensureAppsSection())return;
  loadRansomware();
+ loadMfaPolicy();
  const status=$('#avStatus'),form=$('#avRescanForm');
  try{
   const data=await json('/api/v2/admin/antivirus');
@@ -633,6 +634,92 @@ async function loadAntivirus(){
    '<small class="muted">'+esc(dateTime(row.scanned))+(row.quarantined?' · '+esc(t('av.quarantined')):'')+'</small></div></article>');
   $('#avEmpty').classList.toggle('hidden',!!rows.length);
  }catch(failure){status.textContent=failure.message}
+}
+
+const ADMIN_SECURITY_TEXT={
+ ko:{'error.admin-mfa-required':'관리자 기능을 쓰려면 먼저 내 보안 설정에서 인증 앱이나 패스키를 등록하세요.','error.admin-mfa-enroll-first':'정책을 켜기 전에 내 계정에 인증 앱이나 패스키를 먼저 등록하세요.'},
+ en:{'error.admin-mfa-required':'Register an authenticator app or passkey in your security settings before using admin tools.','error.admin-mfa-enroll-first':'Register an authenticator app or passkey on your own account before turning this on.'}
+};
+for(const lang of Object.keys(ADMIN_SECURITY_TEXT))if(STRINGS[lang])Object.assign(STRINGS[lang],ADMIN_SECURITY_TEXT[lang]);
+
+function userBadges(u){
+ const ko=locale==='ko',items=[];
+ if(typeof u.sessions==='number')items.push('<span class="user-badge">'+esc(ko?'세션 '+u.sessions:u.sessions+' session'+(u.sessions===1?'':'s'))+'</span>');
+ if(typeof u.mfa==='boolean')items.push('<span class="user-badge" data-tone="'+(u.mfa?'ok':'warn')+'">'+esc(u.mfa?(ko?'2단계 인증':'2FA on'):(ko?'2단계 인증 없음':'No 2FA'))+'</span>');
+ return items.length?'<span class="user-badges">'+items.join('')+'</span>':'';
+}
+
+if(typeof userActions==='function'){
+ const baseUserActions=userActions;
+ userActions=function(u){
+  baseUserActions(u);
+  if(!u||me?.role!=='admin')return;
+  const ko=locale==='ko',button=document.createElement('button');
+  button.type='button';button.id='revokeUserSessions';button.className='danger';
+  button.textContent=ko?'모든 기기에서 로그아웃':'Sign out everywhere';
+  $('#modalBody')?.append(button);
+  button.onclick=async()=>{
+   const self=u.id===me?.id;
+   if(!await confirmAction(ko?(self?'이 기기를 포함해 내 모든 세션을 끊습니다.':u.username+' 님의 모든 세션을 끊습니다.'):(self?'End every session, including this one?':'End every session for '+u.username+'?')))return;
+   button.disabled=true;
+   try{const d=await post('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/sessions/revoke',{v:1});$('#modal').close();toast(ko?'세션 '+Number(d.revoked||0)+'개를 끊었습니다.':'Ended '+Number(d.revoked||0)+' session(s).');if(self)showLogin();else loadUsers()}
+   catch(failure){button.disabled=false;toast(failure.message,true)}
+  };
+ };
+}
+
+function ensureMfaPolicySection(){
+ if($('#mfaPolicySection'))return true;
+ const anchor=$('#avSection');if(!anchor)return false;
+ const ko=locale==='ko';
+ anchor.insertAdjacentHTML('afterend','<section id="mfaPolicySection" class="admin-section" aria-labelledby="mfaPolicyHeading">'+
+  '<div class="admin-top"><div><h3 id="mfaPolicyHeading">'+esc(ko?'관리자 2단계 인증':'Admin two-factor')+'</h3>'+
+  '<p class="muted">'+esc(ko?'켜면 인증 앱이나 패스키가 없는 관리자는 관리자 기능을 쓸 수 없습니다. 새로 설치한 shNAS는 기본으로 켜집니다.':'When on, admins without an authenticator app or passkey cannot use admin tools. New installs start with this on.')+'</p></div></div>'+
+  '<p id="mfaPolicyState" class="audit-chain" data-state="idle" role="status"></p>'+
+  '<form id="mfaPolicyForm" class="filter-bar"><label><input type="checkbox" name="required"> <span>'+esc(ko?'관리자에게 2단계 인증 요구':'Require two-factor for admins')+'</span></label>'+
+  '<button>'+esc(ko?'저장':'Save')+'</button></form></section>');
+ $('#mfaPolicyForm').onsubmit=async event=>{
+  event.preventDefault();const form=event.currentTarget,submit=form.querySelector('button');submit.disabled=true;
+  try{await post('/api/v2/admin/security/mfa-policy',{v:1,required:form.required.checked});toast(ko?'저장했습니다.':'Saved.');loadMfaPolicy()}
+  catch(failure){toast(failure.message,true);loadMfaPolicy()}finally{submit.disabled=false}
+ };
+ return true;
+}
+
+async function loadMfaPolicy(){
+ if(!ensureMfaPolicySection())return;
+ const ko=locale==='ko',box=$('#mfaPolicyState'),form=$('#mfaPolicyForm');
+ try{
+  const data=await json('/api/v2/admin/security/mfa-policy');
+  if(data?.v!==1||!Array.isArray(data.admins_without_mfa))throw Error(t('error.badResponse',ko?'관리자 2단계 인증':'Admin two-factor'));
+  form.required.checked=!!data.required;
+  const missing=data.admins_without_mfa;
+  box.dataset.state=missing.length?(data.required?'bad':'idle'):'ok';
+  box.textContent=missing.length?(ko?'2단계 인증이 없는 관리자: ':'Admins without two-factor: ')+missing.join(', '):(ko?'모든 관리자가 2단계 인증을 쓰고 있습니다.':'Every admin uses two-factor.');
+  setAdminMfaGate(!!data.required&&missing.includes(me?.username));
+ }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
+}
+
+function setAdminMfaGate(on){
+ const page=$('#adminPage');if(!page)return;
+ page.classList.toggle('admin-mfa-gated',on);
+ let gate=$('#adminMfaGate');
+ if(!on){gate?.remove();return}
+ if(gate)return;
+ const ko=locale==='ko';
+ page.querySelector('.admin-top')?.insertAdjacentHTML('afterend','<section id="adminMfaGate" class="admin-mfa-gate" role="alert">'+
+  '<div><h3>'+esc(ko?'2단계 인증을 먼저 등록하세요':'Set up two-factor first')+'</h3>'+
+  '<p>'+esc(t('error.admin-mfa-required'))+'</p></div>'+
+  '<button type="button" class="lime" id="adminMfaGateGo">'+esc(ko?'보안 설정 열기':'Open security settings')+'</button></section>');
+ $('#adminMfaGateGo').onclick=()=>{setPage('settings');setTimeout(()=>$('#securityHeading')?.scrollIntoView({block:'start',behavior:'smooth'}),300)};
+}
+
+if(typeof toast==='function'){
+ const baseToast=toast;
+ toast=function(text,bad=false){
+  if(bad&&$('#adminPage')?.classList.contains('admin-mfa-gated')&&String(text).includes(t('error.admin-mfa-required')))return null;
+  return baseToast(text,bad);
+ };
 }
 
 function ensureRansomwareSection(){
@@ -686,5 +773,5 @@ async function loadRansomware(){
  }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
 }
 
-window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware});
+window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware,loadMfaPolicy,setAdminMfaGate});
 })();
