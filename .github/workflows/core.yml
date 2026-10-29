@@ -62,6 +62,8 @@ jobs:
       - name: Check FTS freshness and independent legacy search behavior
         run: python3 scripts/r205_fulltext_http.py --binary rust/target/debug/shnas --web web --output fulltext-http.json
       - name: Parse web assets and run UI contract checks
+        env:
+          NODE_PATH: /usr/share/nodejs
         run: |
           node --check web/app.js
           node --check web/app-media-r213.js
