@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {decodePreferences:d,swipeDirection:s,adjacentIndex:a}=require('../web/media-navigation-r213.js');
+const {decodePreferences:d,swipeDirection:s,adjacentIndex:a}=require('../web/media-navigation-r215.js');
 let count=0;function test(name,fn){fn();count++;console.log('PASS '+name);}
 test('buttons opt in, swipe independent',()=>assert.deepEqual(d(null),{buttons:false,swipe:true}));
 test('stored true and false are retained',()=>assert.deepEqual(d('{"v":1,"buttons":true,"swipe":false}'),{buttons:true,swipe:false}));

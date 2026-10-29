@@ -112,6 +112,6 @@ def main():
     finally:ctx.close()
    browser.close()
   server.shutdown();server.server_close()
- names=['app-ui-r215.js','browse-position-r215.js','gallery-r215.js','media-navigation-r215.js','shnas-player-r215.js','media-experience-r215.js','file-actions-r215.js','ui-details-r215.js','ui-system-r215.css','interaction-back-r215.js','admin-panels-r215.js','theme-assets-r215.js','index.html','sw.js']
+ names=['app-ui-r217.js','browse-position-r215.js','gallery-r215.js','media-navigation-r215.js','shnas-player-r215.js','media-experience-r215.js','file-actions-r215.js','ui-details-r215.js','ui-system-r215.css','interaction-back-r215.js','admin-panels-r215.js','theme-assets-r215.js','index.html','sw.js']
  result={'passed':not errors and all(c['passed'] for c in checks),'count':len(checks),'checks':checks,'errors':errors,'scope':'Real frontend against synthetic loopback fixtures; no real user, device or production write','source_sha256':{n:hashlib.sha256((web/n).read_bytes()).hexdigest() for n in names},'gallery_requests':[x for x in requests if x.startswith('/api/v2/media/gallery')],'physical_device_test':False};(out/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2));print(json.dumps({'passed':result['passed'],'count':result['count'],'errors':errors},ensure_ascii=False));return 0 if result['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
