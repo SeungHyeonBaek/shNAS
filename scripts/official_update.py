@@ -86,10 +86,10 @@ def apply_release(m,repo,state):
   before=json.loads(run(['docker','inspect','shnas-web']))[0]
   if before['Image'] not in spec['compatible_from']:raise ValueError('current image is not in the tested upgrade paths')
   if run(['docker','exec','shnas-web','sha256sum','/usr/local/bin/shnas']).decode().split()[0]!=spec['backend_sha256']:raise ValueError('backend migration gate required')
-  compose=repo/'compose.yaml';oldcompose=compose.read_bytes();agent=Path('/usr/local/libexec/shnas/app-center/app_center.py');oldagent=agent.read_bytes()
+  compose=repo/'compose.yaml';oldcompose=compose.read_bytes();agent=Path('/usr/local/libexec/shnas/app-center/app_center.py');oldagent=agent.read_bytes();helper=agent.with_name('app_center_manifest.py');oldhelper=helper.read_bytes() if helper.exists() else None
   cfg=json.loads(Path('/etc/shnas/app-center/config.json').read_text());data=next(Path(x['Source']) for x in before['Mounts'] if x['Destination']=='/data');check_quiet(data,cfg['state_root'])
   if shutil.disk_usage(state).free<3*1024**3:raise ValueError('need 3 GiB free space')
-  imagefile=download(m,'server-image',state/'downloads');agentfile=download(m,'app-center',state/'downloads')
+  imagefile=download(m,'server-image',state/'downloads');agentfile=download(m,'app-center',state/'downloads');helperfile=download(m,'app-center-manifest',state/'downloads') if 'app-center-manifest' in m['artifacts'] else None
   run(['docker','load','--input',str(imagefile)])
   loaded=json.loads(run(['docker','image','inspect',spec['image_tag']]))[0]
   if loaded['Id']!=spec['image_id'] or loaded['Architecture']!=arch:raise ValueError('loaded image mismatch')
@@ -100,11 +100,13 @@ def apply_release(m,repo,state):
   if count!=1:raise ValueError('unrecognized compose web layout')
   composecmd=['docker','compose','--project-directory',str(repo),'-f',str(compose)]
   backup=state/('rollback-'+str(m['sequence'])+'-'+str(time.time_ns()));backup.mkdir(mode=0o700);atomic(backup/'compose.yaml',oldcompose);atomic(backup/'app_center.py',oldagent)
+  if oldhelper is not None:atomic(backup/'app_center_manifest.py',oldhelper)
   check_quiet(data,cfg['state_root']);switched=False
   def identity(c):return {'env':sorted(c['Config']['Env']),'user':c['Config']['User'],'mounts':sorted((x['Source'],x['Destination'],x['RW']) for x in c['Mounts']),'readonly':c['HostConfig']['ReadonlyRootfs'],'caps':c['HostConfig']['CapDrop'],'security':c['HostConfig']['SecurityOpt'],'ports':c['HostConfig']['PortBindings']}
   try:
    run(['systemctl','stop','shnas-app-center.service']);switched=True
    with sqlite3.connect(f"file:{cfg['state_root']}/state.sqlite?mode=ro",uri=True) as src,sqlite3.connect(backup/'app-center.sqlite') as dst:src.backup(dst)
+   if helperfile:atomic(helper,helperfile.read_bytes(),0o644)
    atomic(agent,agentfile.read_bytes(),0o644);atomic(compose,text.encode(),compose.stat().st_mode&0o777)
    run(composecmd+['config','--quiet']);run(['systemctl','start','shnas-app-center.service'])
    run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','--timeout','60','web'],timeout=180)
@@ -114,7 +116,10 @@ def apply_release(m,repo,state):
    atomic(receipt,json.dumps({'sequence':m['sequence'],'image':after['Image'],'backup':str(backup),'installed_at':int(time.time())},indent=2).encode());print('Installed '+m['version']+'; rollback saved in '+str(backup))
   except BaseException:
    if switched:
-    atomic(agent,oldagent,0o644);atomic(compose,oldcompose,0o644);run(['systemctl','restart','shnas-app-center.service']);run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','web'],timeout=180)
+    atomic(agent,oldagent,0o644)
+    if oldhelper is None:helper.unlink(missing_ok=True)
+    else:atomic(helper,oldhelper,0o644)
+    atomic(compose,oldcompose,0o644);run(['systemctl','restart','shnas-app-center.service']);run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','web'],timeout=180)
    raise
 
 def publish(a):
@@ -132,8 +137,8 @@ def publish(a):
   finally:
    with contextlib.suppress(FileNotFoundError):os.unlink(tmp)
  artifacts={}
- for name,path in [('server-image',image),('app-center',a.agent),('android-apk',a.apk),('updater',Path(__file__)),('public-key',KEY)]:
-  filename={'app-center':stem+'-app-center.py','android-apk':'android-'+str(a.apk_code)+'.apk','updater':stem+'-official-update.py','public-key':'official-ed25519.pem'}.get(name,path.name);dest=art/filename
+ for name,path in [('server-image',image),('app-center',a.agent),('app-center-manifest',a.agent.with_name('app_center_manifest.py')),('android-apk',a.apk),('updater',Path(__file__)),('public-key',KEY)]:
+  filename={'app-center':stem+'-app-center.py','app-center-manifest':stem+'-app-center-manifest.py','android-apk':'android-'+str(a.apk_code)+'.apk','updater':stem+'-official-update.py','public-key':'official-ed25519.pem'}.get(name,path.name);dest=art/filename
   if dest!=path:
    if dest.exists() and sha(dest)!=sha(path):raise ValueError('immutable artifact already differs: '+filename)
    if not dest.exists():atomic(dest,path.read_bytes(),0o644)
@@ -154,6 +159,6 @@ def main():
  m=fetch()
  if a.command=='check':print(json.dumps({k:m[k] for k in ('version','sequence','notes','server','android')},ensure_ascii=False,indent=2))
  elif a.command=='download':
-  for name in (['android-apk'] if a.component=='android' else ['server-image','app-center']):print(download(m,name,a.output))
+  for name in (['android-apk'] if a.component=='android' else [n for n in ('server-image','app-center','app-center-manifest') if n in m['artifacts']]):print(download(m,name,a.output))
  else:apply_release(m,a.repo,a.state)
 if __name__=='__main__':main()
