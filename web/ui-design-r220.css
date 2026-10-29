@@ -741,3 +741,10 @@
  #modal .form label:has(>input[type=checkbox]){display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:10px;min-height:44px;cursor:pointer;}
  #modal .form label>input[type=checkbox]{flex:none!important;width:20px!important;min-width:20px!important;height:20px!important;min-height:20px!important;margin:0!important;}
 }
+
+/* r230 command palette: settings results and the section it opens. */
+.design-command-action small{margin-left:auto;color:var(--muted,#8b8f86);font-size:12px;font-weight:600;white-space:nowrap}
+.design-command-action span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes shnas-command-target{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ui-accent,#c6f432) 70%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
+.design-command-target{animation:shnas-command-target 1.2s cubic-bezier(.2,.7,.2,1) 1;scroll-margin-top:84px}
+@media (prefers-reduced-motion:reduce){.design-command-target{animation:none;outline:2px solid var(--ui-accent,#c6f432);outline-offset:4px}}
