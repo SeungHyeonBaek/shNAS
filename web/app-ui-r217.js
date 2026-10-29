@@ -5502,8 +5502,14 @@ function folderPicker(mode,paths){
   if(!alive())return;const sequence=++browseSequence;browseAbort?.abort();const controller=browseAbort=new AbortController();current=next;drawCrumbs();
   statusNode.textContent=t('picker.loading');
   try{
-   const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(next)}`,{signal:controller.signal,sessionGeneration:generation});if(!alive()||sequence!==browseSequence)return;
-   const folders=(d.items||[]).filter(item=>item.directory);
+   // Paged listings return folders first, so stop at the first file instead of
+   // asking the server to count every entry of every child folder.
+   const folders=[];let cursor='';
+   do{
+    const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(next)}&paged=1&limit=500&sort=name&ascending=1${cursor?'&cursor='+encodeURIComponent(cursor):''}`,{signal:controller.signal,sessionGeneration:generation});if(!alive()||sequence!==browseSequence)return;
+    const items=d.items||[];for(const item of items)if(item.directory)folders.push(item);
+    cursor=items.length&&items[items.length-1].directory?String(d.next_cursor||''):'';
+   }while(cursor);
    listNode.innerHTML=folders.length?folders.map(folder=>
     `<button type="button" class="picker-row" data-open="${esc(folder.path)}" ${blocked(folder.path)?'disabled':''}>`
     +`<span class="type folder" aria-hidden="true">${fileIconSvg('folder')}</span><b>${esc(folder.name)}</b></button>`).join(''):'';
