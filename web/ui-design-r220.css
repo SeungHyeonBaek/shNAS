@@ -678,3 +678,27 @@
 #app #calendarPage #calendarRange {display:flex!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;margin:0!important;padding-block:0!important;line-height:1.2!important;text-align:center!important}
 /* The list toolbar owns the CSS tooltip fallback; keep it above the sticky column header in every theme. */
 #app #filesPage .archive-head {position:relative!important;z-index:8!important}
+
+  /* Persona4: list utility controls wrapper (added after the theme was written). */
+  html[data-custom-theme="persona4"] #app #filesPage .design-list-controls{display:flex!important;align-items:center!important;gap:8px!important;margin-left:auto!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density{position:relative!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary{display:flex!important;align-items:center!important;gap:6px!important;height:36px!important;padding:0 10px!important;border:2px solid var(--p4-black)!important;background:var(--p4-paper)!important;color:var(--p4-black)!important;font-size:11px!important;font-weight:900!important;line-height:1!important;letter-spacing:.04em!important;white-space:nowrap!important;list-style:none!important;cursor:pointer!important;box-shadow:2px 2px 0 var(--p4-black)!important;transition:transform .12s ease,box-shadow .12s ease,background-color .12s ease!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary::-webkit-details-marker{display:none}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary svg{width:16px!important;height:16px!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary:hover{transform:translate(-1px,-1px)!important;box-shadow:3px 3px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density[open]>summary{background:var(--p4-yellow)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density::before{display:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density{margin:0!important;flex-direction:column!important;padding:0!important;background:var(--p4-paper)!important;box-shadow:3px 3px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density>button{width:100%!important;min-height:40px!important;border-right:0!important;border-bottom:1px solid var(--p4-black)!important;text-align:left!important;padding:0 12px!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch{display:flex!important;align-items:center!important;gap:0!important;border:2px solid var(--p4-black)!important;background:var(--p4-paper)!important;box-shadow:2px 2px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button{width:36px!important;height:32px!important;min-width:36px!important;min-height:32px!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button+button{border-left:1px solid var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button[aria-pressed="true"]{background:var(--p4-yellow)!important;color:var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-list-controls>#capacityToggle{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important}
+  @media (max-width:760px){
+    html[data-custom-theme="persona4"] #app #filesPage .design-density>summary{width:44px!important;height:44px!important;padding:0!important;justify-content:center!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-density>summary span{display:none!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button{width:44px!important;height:40px!important;min-width:44px!important;min-height:40px!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-list-controls>#capacityToggle{display:none!important}
+  }
+
