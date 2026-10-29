@@ -10,6 +10,14 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from app_center_manifest import (VERSION,MIB,ID,DIGEST,KEY,IMAGE,ERRORS,MANIFEST_FIELDS,Failure,fail,canonical,digest,now,
  clean_directory,private_path,version_tuple,addon_manifest,addon_recipe)
 
+def permission_summary(app,opts):
+ """Human-reviewable grant list shown before install/register; part of the hashed plan."""
+ library=bool(opts.get('library') and app.get('library'))
+ return {'network':'internet' if opts.get('internet') else 'none','lan':False,'docker_control':False,'host_ports':False,'exposure':'gateway-or-loopback',
+  'volumes':[{'path':v,'access':'rw','scope':'app-private'} for v in app.get('volumes',{}).values()],
+  'library':{'path':app['library'],'access':'ro'} if library else None,
+  'rootfs':'readonly' if app.get('readonly') else 'writable','capabilities':[],'no_new_privileges':True,'user':app.get('user',''),
+  'env_count':len(app.get('env',{})),'generated_secret':bool(app.get('bootstrap_secret'))}
 class Engine:
  def __init__(self,cfg):
   self.cfg=cfg;self.root=Path(cfg['state_root']);clean_directory(self.root);self.library_root=Path(cfg['library_root']);clean_directory(self.library_root,0o755)
@@ -51,7 +59,7 @@ class Engine:
    if version_tuple(m['version'])<=version_tuple(previous['version']):fail('version-not-newer')
    if any(m[k]!=previous[k] for k in ('volumes','user')):fail('addon-storage-changed')
   slot=old['slot'] if old else next(i for i in range(16,36) if i not in {a['index'] for a in self.apps.values()})
-  result={'v':1,'manifest':m,'previous_version':previous['version'] if previous else None,'previous_hash':digest(previous) if previous else None,'slot':slot,'changes':sorted(k for k in MANIFEST_FIELDS if not previous or previous.get(k)!=m.get(k)),'scope':'this-nas-only','readonly':True,'internet_default':False,'host_access':False,'runtime_verified':False}
+  result={'v':1,'manifest':m,'previous_version':previous['version'] if previous else None,'previous_hash':digest(previous) if previous else None,'slot':slot,'changes':sorted(k for k in MANIFEST_FIELDS if not previous or previous.get(k)!=m.get(k)),'scope':'this-nas-only','readonly':True,'internet_default':False,'host_access':False,'runtime_verified':False,'permissions':permission_summary({**m,'readonly':True},{})}
   result['plan_id']=digest(result);return result
  def save_addon(self,plan,actor):
   m=plan['manifest'];ident=m['id']
@@ -116,7 +124,7 @@ class Engine:
   opts=self.options(app,options,row)
   if action not in ('install','update') and row and opts!=json.loads(row['options']):fail('invalid-request')
   resources=self.limits(app,action)
-  value={'v':1,'id':ident,'action':action,'options':opts,'recipe_hash':app['recipe_hash'],'current_revision':row['revision'] if row else 0,'image':app['image']+'@'+app['digests'][self.arch],'memory_mb':app['memory_mb'],'cpu':app['cpu'],'readonly_rootfs':app['readonly'],'mounts':list(app['volumes'].values()),'library':str(self.library_root/ident) if opts['library'] else None,'data_preserved':True,'update_backup':action=='update'}
+  value={'v':1,'id':ident,'action':action,'options':opts,'recipe_hash':app['recipe_hash'],'current_revision':row['revision'] if row else 0,'image':app['image']+'@'+app['digests'][self.arch],'memory_mb':app['memory_mb'],'cpu':app['cpu'],'readonly_rootfs':app['readonly'],'mounts':list(app['volumes'].values()),'library':str(self.library_root/ident) if opts['library'] else None,'data_preserved':True,'update_backup':action=='update','permissions':permission_summary(app,opts)}
   value['plan_id']=digest(value);value['resources']=resources;return value
  async def submit(self,body,actor,revalidate=None):
   if not isinstance(body,dict) or set(body)-{'v','id','action','options','expected_plan','request_id'} or body.get('v')!=1:fail('invalid-request')
