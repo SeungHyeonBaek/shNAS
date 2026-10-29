@@ -359,16 +359,16 @@ pub fn create(config:&Config,user:&SessionUser,scope:&str,label:&str)->Result<Va
     audit(&conn,&user.id,"snapshot.created",label,json!({"snapshot_id":id,"scope":scope,"files":files_n,"bytes":bytes,"storage_mode":"incremental-hardlink","reused_files":reused,"copied_files":files_n.saturating_sub(reused)}))?;
     Ok(json!({"id":id,"label":label,"scope":scope,"files":files_n,"bytes":bytes,"state":"ready","created":now,"storage_mode":"incremental-hardlink","reused_files":reused,"copied_files":files_n.saturating_sub(reused)}))
 }
-pub fn list(config:&Config,user:&SessionUser,scope:Option<&str>)->Result<Vec<Value>>{let conn=db::open(&config.db)?;let mut out=Vec::new();if let Some(scope)=scope{let mut s=conn.prepare("SELECT id,label,scope,files,bytes,state,created FROM snapshots WHERE owner_id=? AND scope=? AND state='ready' ORDER BY created DESC,id")?;for row in s.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"scope":r.get::<_,String>(2)?,"files":r.get::<_,i64>(3)?,"bytes":r.get::<_,i64>(4)?,"state":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?})))?{out.push(row?)}}else{let mut s=conn.prepare("SELECT id,label,scope,files,bytes,state,created FROM snapshots WHERE owner_id=? AND state='ready' ORDER BY created DESC,id")?;for row in s.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"scope":r.get::<_,String>(2)?,"files":r.get::<_,i64>(3)?,"bytes":r.get::<_,i64>(4)?,"state":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?})))?{out.push(row?)}}Ok(out)}
+pub fn list(config:&Config,user:&SessionUser,scope:Option<&str>)->Result<Vec<Value>>{let conn=db::open_readonly(&config.db)?;let mut out=Vec::new();if let Some(scope)=scope{let mut s=conn.prepare("SELECT id,label,scope,files,bytes,state,created FROM snapshots WHERE owner_id=? AND scope=? AND state='ready' ORDER BY created DESC,id")?;for row in s.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"scope":r.get::<_,String>(2)?,"files":r.get::<_,i64>(3)?,"bytes":r.get::<_,i64>(4)?,"state":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?})))?{out.push(row?)}}else{let mut s=conn.prepare("SELECT id,label,scope,files,bytes,state,created FROM snapshots WHERE owner_id=? AND state='ready' ORDER BY created DESC,id")?;for row in s.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"scope":r.get::<_,String>(2)?,"files":r.get::<_,i64>(3)?,"bytes":r.get::<_,i64>(4)?,"state":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?})))?{out.push(row?)}}Ok(out)}
 pub fn health(config:&Config,user:&SessionUser)->Result<Value>{
-    let snapshots_root=root(config)?;let conn=db::open(&config.db)?;let rows={let mut statement=conn.prepare("SELECT storage,state FROM snapshots WHERE owner_id=? ORDER BY created,id")?;statement.query_map(params![user.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let snapshots_root=root(config)?;let conn=db::open_readonly(&config.db)?;let rows={let mut statement=conn.prepare("SELECT storage,state FROM snapshots WHERE owner_id=? ORDER BY created,id")?;statement.query_map(params![user.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
     let mut ready=0usize;let mut failed=0usize;let mut legacy=0usize;let mut invalid=0usize;
     for(storage,state)in rows{match state.as_str(){"ready"=>{ready+=1;let path=snapshots_root.join(storage);match read_manifest(&path){Some(manifest)if snapshot_dir(&path)=>{if manifest.version==SNAPSHOT_MANIFEST_LEGACY_VERSION||!manifest.directories_complete{legacy+=1}},_=>invalid+=1}},"failed"=>failed+=1,_=>{}}}
     let status=if invalid>0{"critical"}else if legacy>0{"warning"}else{"ok"};
     Ok(json!({"status":status,"backend":snapshot_backend().profile(),"ready":ready,"failed":failed,"legacy":legacy,"invalid":invalid}))
 }
 #[derive(Clone)]struct Snap{id:String,scope:String,label:String,storage:String}
-fn owned(config:&Config,user:&SessionUser,id:&str)->Result<Snap>{let conn=db::open(&config.db)?;let row=conn.query_row("SELECT id,scope,label,storage FROM snapshots WHERE id=? AND owner_id=? AND state='ready'",params![id,user.id],|r|Ok(Snap{id:r.get(0)?,scope:r.get(1)?,label:r.get(2)?,storage:r.get(3)?})).optional()?.context("snapshot-not-found")?;if !valid_storage_name(&row.storage){bail!("snapshot-storage-invalid")}Ok(row)}
+fn owned(config:&Config,user:&SessionUser,id:&str)->Result<Snap>{let conn=db::open_readonly(&config.db)?;let row=conn.query_row("SELECT id,scope,label,storage FROM snapshots WHERE id=? AND owner_id=? AND state='ready'",params![id,user.id],|r|Ok(Snap{id:r.get(0)?,scope:r.get(1)?,label:r.get(2)?,storage:r.get(3)?})).optional()?.context("snapshot-not-found")?;if !valid_storage_name(&row.storage){bail!("snapshot-storage-invalid")}Ok(row)}
 
 const SNAPSHOT_RESTORE_JOURNAL_VERSION:u8=1;
 const SNAPSHOT_PATH_RESTORE_JOURNAL_VERSION:u8=1;
@@ -462,7 +462,7 @@ fn apply_path_restore_journal(config:&Config,journal:&SnapshotPathRestoreJournal
     if journal.version!=SNAPSHOT_PATH_RESTORE_JOURNAL_VERSION||!valid_manifest_key(&journal.path){bail!("snapshot-restore-journal-invalid")}
     let user=load_user(config,&journal.owner_id)?;let row=owned(config,&user,&journal.snapshot_id)?;if row.scope!=journal.scope{bail!("snapshot-restore-journal-invalid")}
     let snapshots_root=root(config)?;let snapshot_storage=snapshots_root.join(&row.storage);let source_integrity=verify_snapshot_tree(&snapshot_storage)?;if source_integrity["status"]=="corrupt"{bail!("snapshot-integrity-failed")}
-    let manifest=read_manifest(&snapshot_storage).context("snapshot-manifest-invalid")?;let live=auth::scope_root(config,&user,&journal.scope)?;let target=paths::safe_path(&live,&journal.path)?;let staged=internal_restore_path(&snapshots_root,&journal.staged,".path-restore-")?;
+    let manifest=read_manifest(&snapshot_storage).context("snapshot-manifest-invalid")?;let live=auth::scope_write_root(config,&user,&journal.scope)?;let target=paths::safe_path(&live,&journal.path)?;let staged=internal_restore_path(&snapshots_root,&journal.staged,".path-restore-")?;
     publish_path_restore(&snapshot_storage,&target,&staged,&journal.path,&manifest,journal.had_target,journal.before_fingerprint.as_deref())?;
     if !manifest.directories_complete{mutations::cooperative_permissions(&target)?}restore_shared_owners(config,&user.id,&journal.scope,&manifest,Some(&journal.path))?;
     if path_exists(&staged){remove_path(&staged)?;sync_dir(&snapshots_root)}
@@ -473,7 +473,7 @@ fn apply_restore_journal(config:&Config,journal:&SnapshotRestoreJournal)->Result
     if journal.version!=SNAPSHOT_RESTORE_JOURNAL_VERSION{bail!("snapshot-restore-journal-invalid")}
     let user=load_user(config,&journal.owner_id)?;let row=owned(config,&user,&journal.snapshot_id)?;if row.scope!=journal.scope{bail!("snapshot-restore-journal-invalid")}
     let snapshot_root=root(config)?;let source=snapshot_root.join(&row.storage);let source_integrity=verify_snapshot_tree(&source)?;if source_integrity["status"]=="corrupt"{bail!("snapshot-integrity-failed")}
-    let live=auth::scope_root(config,&user,&journal.scope)?;let staged=internal_restore_path(&snapshot_root,&journal.staged,".restore-stage-")?;let old=internal_restore_path(&snapshot_root,&journal.old,".restore-old-")?;
+    let live=auth::scope_write_root(config,&user,&journal.scope)?;let staged=internal_restore_path(&snapshot_root,&journal.staged,".restore-stage-")?;let old=internal_restore_path(&snapshot_root,&journal.old,".restore-old-")?;
     if !snapshot_dir(&staged)||!snapshot_dir(&old){bail!("snapshot-restore-journal-incomplete")}
     apply_visible_restore(&live,&staged,&old,&journal.desired)?;
     let manifest=read_manifest(&source).context("snapshot-manifest-invalid")?;let live_integrity=verify_scope_tree_with_manifest(&live,&manifest)?;if live_integrity["status"]=="corrupt"{bail!("snapshot-restore-live-integrity-failed")}
@@ -547,10 +547,10 @@ pub fn delete(config:&Config,user:&SessionUser,id:&str)->Result<Value>{let row=o
 
 fn schedule_limits()->Result<(i64,i64)>{Ok((snapshot_setting("NAS_SNAPSHOT_MIN_INTERVAL",3600,3600,2_592_000,"invalid-snapshot-min-interval")?,snapshot_setting("NAS_SNAPSHOT_SCHEDULE_MAX",10,1,10_000,"invalid-snapshot-schedule-limit")?))}
 pub fn upsert_schedule(config:&Config,user:&SessionUser,scope:&str,interval:i64,keep:i64,enabled:bool)->Result<Value>{let(min,max_s)=schedule_limits()?;if interval<min||interval>2592000{bail!("invalid-snapshot-interval")};if keep<1||keep>max_snapshots()?{bail!("invalid-snapshot-keep")};snapshot_scope_root(config,user,scope)?;let now=auth::now();let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let existing:Option<String>=tx.query_row("SELECT id FROM snapshot_schedules WHERE owner_id=? AND scope=?",params![user.id,scope],|r|r.get(0)).optional()?;if existing.is_none()&&tx.query_row("SELECT count(*) FROM snapshot_schedules WHERE owner_id=?",params![user.id],|r|r.get::<_,i64>(0))?>=max_s{bail!("snapshot-schedule-limit")};let id=existing.unwrap_or_else(||uuid::Uuid::new_v4().to_string());if tx.execute("UPDATE snapshot_schedules SET interval_seconds=?,keep_count=?,enabled=?,next_run=? WHERE id=?",params![interval,keep,enabled as i64,now+interval,id])?==0{tx.execute("INSERT INTO snapshot_schedules(id,owner_id,scope,interval_seconds,keep_count,enabled,next_run,created) VALUES(?,?,?,?,?,?,?,?)",params![id,user.id,scope,interval,keep,enabled as i64,now+interval,now])?;}audit(&tx,&user.id,"snapshot.schedule.saved",scope,json!({"schedule_id":id,"interval":interval,"keep":keep,"enabled":enabled}))?;tx.commit()?;Ok(json!({"id":id,"scope":scope,"interval_seconds":interval,"keep_count":keep,"enabled":enabled,"next_run":now+interval}))}
-pub fn schedules(config:&Config,user:&SessionUser)->Result<Vec<Value>>{let conn=db::open(&config.db)?;let mut s=conn.prepare("SELECT id,scope,interval_seconds,keep_count,enabled,last_run,last_state,next_run FROM snapshot_schedules WHERE owner_id=? ORDER BY created")?;Ok(s.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"scope":r.get::<_,String>(1)?,"interval_seconds":r.get::<_,i64>(2)?,"keep_count":r.get::<_,i64>(3)?,"enabled":r.get::<_,i64>(4)?!=0,"last_run":r.get::<_,Option<i64>>(5)?,"last_state":r.get::<_,Option<String>>(6)?,"next_run":r.get::<_,i64>(7)?})))?.filter_map(Result::ok).collect())}
+pub fn schedules(config:&Config,user:&SessionUser)->Result<Vec<Value>>{let conn=db::open_readonly(&config.db)?;let mut s=conn.prepare("SELECT id,scope,interval_seconds,keep_count,enabled,last_run,last_state,next_run FROM snapshot_schedules WHERE owner_id=? ORDER BY created")?;Ok(s.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"scope":r.get::<_,String>(1)?,"interval_seconds":r.get::<_,i64>(2)?,"keep_count":r.get::<_,i64>(3)?,"enabled":r.get::<_,i64>(4)?!=0,"last_run":r.get::<_,Option<i64>>(5)?,"last_state":r.get::<_,Option<String>>(6)?,"next_run":r.get::<_,i64>(7)?})))?.filter_map(Result::ok).collect())}
 pub fn delete_schedule(config:&Config,user:&SessionUser,id:&str)->Result<Value>{let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let scope:Option<String>=tx.query_row("SELECT scope FROM snapshot_schedules WHERE id=? AND owner_id=?",params![id,user.id],|r|r.get(0)).optional()?;let Some(scope)=scope else{bail!("snapshot-schedule-not-found")};tx.execute("DELETE FROM snapshot_schedules WHERE id=?",params![id])?;audit(&tx,&user.id,"snapshot.schedule.deleted",&scope,json!({"schedule_id":id}))?;tx.commit()?;Ok(json!({"v":1,"id":id,"deleted":true}))}
 #[derive(Clone)]pub struct DueSnapshot{pub id:String,pub owner:String,pub scope:String,pub interval:i64,pub keep:i64}
-pub fn due_schedules(config:&Config,now:i64)->Result<Vec<DueSnapshot>>{let conn=db::open(&config.db)?;let mut s=conn.prepare("SELECT id,owner_id,scope,interval_seconds,keep_count FROM snapshot_schedules WHERE enabled=1 AND next_run<=? ORDER BY next_run,id")?;Ok(s.query_map(params![now],|r|Ok(DueSnapshot{id:r.get(0)?,owner:r.get(1)?,scope:r.get(2)?,interval:r.get(3)?,keep:r.get(4)?}))?.filter_map(Result::ok).collect())}
+pub fn due_schedules(config:&Config,now:i64)->Result<Vec<DueSnapshot>>{let conn=db::open_readonly(&config.db)?;let mut s=conn.prepare("SELECT id,owner_id,scope,interval_seconds,keep_count FROM snapshot_schedules WHERE enabled=1 AND next_run<=? ORDER BY next_run,id")?;Ok(s.query_map(params![now],|r|Ok(DueSnapshot{id:r.get(0)?,owner:r.get(1)?,scope:r.get(2)?,interval:r.get(3)?,keep:r.get(4)?}))?.filter_map(Result::ok).collect())}
 #[derive(Clone,Debug)]struct AutoSnapshot{id:String,storage:String,created:i64}
 fn tiered_retention_indices(rows:&[AutoSnapshot],keep:usize)->HashSet<usize>{
     let budget=keep.min(rows.len());let mut selected=HashSet::new();
@@ -569,7 +569,8 @@ fn prune_auto(config:&Config,owner:&str,scope:&str,keep:i64)->Result<usize>{
     let mut removed=0usize;for row in &stale{if remove_storage(config,&row.storage).is_err(){continue}let conn=db::open(&config.db)?;conn.execute("DELETE FROM snapshots WHERE id=?",params![row.id])?;removed+=1;}
     Ok(removed)
 }
-fn load_user(config:&Config,id:&str)->Result<SessionUser>{let conn=db::open(&config.db)?;conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,password_changed,privacy_mode,display_name,email,timezone,locale FROM users WHERE id=?",params![id],|r|Ok(SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)}
+fn load_user(config:&Config,id:&str)->Result<SessionUser>{let conn=db::open_readonly(&config.db)?;load_user_in(&conn,id)}
+fn load_user_in(conn:&Connection,id:&str)->Result<SessionUser>{conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,password_changed,privacy_mode,display_name,email,timezone,locale FROM users WHERE id=?",params![id],|r|Ok(SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)}
 pub fn run_schedule(config:&Config,s:&DueSnapshot,now:i64)->Result<Value>{let user=load_user(config,&s.owner)?;let mut state="succeeded";let mut snapshot=None;if user.state!="active"{state="skipped"}else{let label=format!("auto {}",chrono::Local::now().format("%Y-%m-%d %H:%M"));match create(config,&user,&s.scope,&label){Ok(v)=>{snapshot=v.get("id").and_then(Value::as_str).map(ToOwned::to_owned);let _=prune_auto(config,&s.owner,&s.scope,s.keep);},Err(_)=>{let _=prune_auto(config,&s.owner,&s.scope,(s.keep-1).max(1));match create(config,&user,&s.scope,&label){Ok(v)=>snapshot=v.get("id").and_then(Value::as_str).map(ToOwned::to_owned),Err(_)=>state="failed"}}}}let conn=db::open(&config.db)?;conn.execute("UPDATE snapshot_schedules SET last_run=?,last_state=?,next_run=? WHERE id=?",params![now,state,now+s.interval,s.id])?;Ok(json!({"id":s.id,"state":state,"snapshot_id":snapshot}))}
 pub fn run_due(config:&Config,now:i64)->Result<Vec<Value>>{let mut out=Vec::new();for s in due_schedules(config,now)?{if let Ok(v)=run_schedule(config,&s,now){out.push(v)}}Ok(out)}
 
@@ -858,9 +859,25 @@ fn backup_setting(name:&str,default:i64,min:i64,max:i64,error:&'static str)->Res
 fn backup_min()->Result<i64>{backup_setting("NAS_BACKUP_MIN_INTERVAL",3600,3600,MAX_BACKUP_INTERVAL_SECONDS,"invalid-backup-min-interval")}
 fn backup_max_schedules()->Result<i64>{backup_setting("NAS_BACKUP_MAX_SCHEDULES",20,1,MAX_BACKUP_SCHEDULES,"invalid-backup-schedule-limit")}
 pub fn backup_scope_root(config:&Config,owner_id:&str,scope:&str)->Result<PathBuf>{
-    let root=if scope=="system"{config.root.clone()}else if scope=="vaults"{config.root.join(".vaults")}else if scope=="shared"{config.root.join("shared")}else if let Some(folder_id)=scope.strip_prefix("team:"){let conn=db::open(&config.db)?;let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder_id],|row|row.get(0)).optional()?.context("backup-team-scope-not-cataloged")?;let path=Path::new(&storage);let mut components=path.components();if !matches!(components.next(),Some(Component::Normal(_)))||components.next().is_some(){bail!("backup-team-storage-invalid")};config.root.join("teams").join(storage)}else if scope=="home"{let user=load_user(config,owner_id)?;if !matches!(user.state.as_str(),"active"|"password_change_required"){bail!("backup-source-owner-unavailable")}auth::scope_root(config,&user,"home")?}else{bail!("invalid-backup-scope")};
-    let meta=fs::symlink_metadata(&root).map_err(|_|anyhow::anyhow!("backup-source-unavailable"))?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("backup-source-unavailable")}Ok(root)
+    let conn=db::open_readonly(&config.db)?;backup_scope_root_in(config,&conn,owner_id,scope)
 }
+pub fn backup_scope_root_in(config:&Config,conn:&Connection,owner_id:&str,scope:&str)->Result<PathBuf>{
+    let root=if scope=="system"{config.root.clone()}else if scope=="vaults"{config.root.join(".vaults")}else if scope=="home"{
+        let user=load_user_in(conn,owner_id)?;
+        if !matches!(user.state.as_str(),"active"|"password_change_required"){bail!("backup-source-owner-unavailable")}
+        crate::namespace_move::namespace_root_in(conn,config,&format!("home:{owner_id}"),false)?
+    }else if scope=="shared"{
+        crate::namespace_move::namespace_root_in(conn,config,scope,false)?
+    }else if let Some(folder_id)=scope.strip_prefix("team:"){
+        let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder_id],|row|row.get(0)).optional()?.context("backup-team-scope-not-cataloged")?;
+        let path=Path::new(&storage);let mut components=path.components();
+        if !matches!(components.next(),Some(Component::Normal(_)))||components.next().is_some(){bail!("backup-team-storage-invalid")}
+        crate::namespace_move::namespace_root_in(conn,config,scope,false)?
+    }else{bail!("invalid-backup-scope")};
+    let meta=fs::symlink_metadata(&root).map_err(|_|anyhow::anyhow!("backup-source-unavailable"))?;
+    if meta.file_type().is_symlink()||!meta.is_dir(){bail!("backup-source-unavailable")}Ok(root)
+}
+
 pub fn backup_logical_metadata(config:&Config,scope:&str)->Result<Value>{
     if scope!="shared"{return Ok(json!({}))}let conn=db::open(&config.db)?;let mut statement=conn.prepare("SELECT path,owner_id FROM shared_path_owners ORDER BY path")?;let mut owners=serde_json::Map::new();for row in statement.query_map([],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?)))?{let(path,owner)=row?;if valid_manifest_key(&path)&&!owner.is_empty(){owners.insert(path,json!(owner));}}Ok(json!({"shared_owners":owners}))
 }
@@ -871,7 +888,7 @@ fn validate_backup_schedule_source(config:&Config,conn:&Connection,scope:&str,so
         let state:Option<String>=conn.query_row("SELECT state FROM users WHERE id=?",params![source_owner_id],|row|row.get(0)).optional()?;
         if !matches!(state.as_deref(),Some("active"|"password_change_required")){bail!("backup-source-owner-unavailable")}
     }
-    let _=backup_scope_root(config,source_owner_id,scope)?;
+    let _=backup_scope_root_in(config,conn,source_owner_id,scope)?;
     Ok(())
 }
 fn backup_manifest_visible_paths(manifest:&Value)->Result<BTreeSet<String>>{
@@ -886,8 +903,22 @@ pub fn reconcile_backup_logical_metadata(config:&Config,actor:Option<&str>,scope
     if !complete{for path in allowed.iter().filter(|path|!existing.contains_key(*path)){tx.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id",params![path,actor,auth::now()])?;}}tx.commit()?;Ok(())
 }
 pub fn restore_scope_root(config:&Config,source_owner_id:&str,scope:&str)->Result<PathBuf>{
-    let conn=db::open(&config.db)?;let root=if matches!(scope,"system"|"vaults"){bail!("system-restore-requires-recovery-mode")}else if scope=="home"{let exists:i64=conn.query_row("SELECT count(*) FROM users WHERE id=?",params![source_owner_id],|row|row.get(0))?;if exists==0{bail!("backup-source-owner-not-cataloged")};config.root.join("homes").join(source_owner_id)}else if scope=="shared"{config.root.join("shared")}else if let Some(folder_id)=scope.strip_prefix("team:"){let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder_id],|row|row.get(0)).optional()?.context("backup-team-scope-not-cataloged")?;let path=Path::new(&storage);let mut components=path.components();if !matches!(components.next(),Some(Component::Normal(_)))||components.next().is_some(){bail!("backup-team-storage-invalid")};config.root.join("teams").join(storage)}else{bail!("invalid-backup-scope")};let meta=fs::symlink_metadata(&root).map_err(|_|anyhow::anyhow!("backup-restore-scope-unavailable"))?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("backup-restore-scope-unavailable")}Ok(root)
+    let conn=db::open_readonly(&config.db)?;restore_scope_root_in(config,&conn,source_owner_id,scope)
 }
+pub fn restore_scope_root_in(config:&Config,conn:&Connection,source_owner_id:&str,scope:&str)->Result<PathBuf>{
+    let namespace=if matches!(scope,"system"|"vaults"){bail!("system-restore-requires-recovery-mode")}else if scope=="home"{
+        let exists:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE id=?)",params![source_owner_id],|row|row.get(0))?;
+        if !exists{bail!("backup-source-owner-not-cataloged")}format!("home:{source_owner_id}")
+    }else if scope=="shared"{scope.into()}else if let Some(folder_id)=scope.strip_prefix("team:"){
+        let storage:String=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![folder_id],|row|row.get(0)).optional()?.context("backup-team-scope-not-cataloged")?;
+        let path=Path::new(&storage);let mut components=path.components();
+        if !matches!(components.next(),Some(Component::Normal(_)))||components.next().is_some(){bail!("backup-team-storage-invalid")}scope.into()
+    }else{bail!("invalid-backup-scope")};
+    let root=crate::namespace_move::namespace_root_in(conn,config,&namespace,true)?;
+    let meta=fs::symlink_metadata(&root).map_err(|_|anyhow::anyhow!("backup-restore-scope-unavailable"))?;
+    if meta.file_type().is_symlink()||!meta.is_dir(){bail!("backup-restore-scope-unavailable")}Ok(root)
+}
+
 pub fn backup_create(config:&Config,admin:&SessionUser,scope:&str,target:&str,interval:i64,keep:i64)->Result<Value>{
     if !valid_target(target){bail!("invalid-backup-target")};let min_interval=backup_min()?;if !(min_interval..=MAX_BACKUP_INTERVAL_SECONDS).contains(&interval){bail!("invalid-backup-interval")};if !(1..=365).contains(&keep){bail!("invalid-backup-retention")};let(canonical_scope,source_owner_id)=if matches!(scope,"system"|"vaults"){(scope.to_owned(),admin.id.clone())}else if scope=="home"{("home".to_owned(),admin.id.clone())}else if let Some(user_id)=scope.strip_prefix("home:"){let re=Regex::new(r"^[A-Za-z0-9._-]{1,128}$").unwrap();if !re.is_match(user_id){bail!("invalid-backup-scope")};("home".to_owned(),user_id.to_owned())}else if scope=="shared"{("shared".to_owned(),admin.id.clone())}else if scope.starts_with("team:"){(scope.to_owned(),admin.id.clone())}else{bail!("invalid-backup-scope")};let _source=backup_scope_root(config,&source_owner_id,&canonical_scope)?;
     let max=backup_max_schedules()?;let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;if tx.query_row("SELECT count(*) FROM backup_schedules WHERE deleted=0",[],|r|r.get::<_,i64>(0))?>=max{bail!("backup-schedule-limit")};

@@ -2,9 +2,9 @@ use crate::config::Config;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::Write,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::{fd::AsRawFd, unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt}},
     path::{Path, PathBuf},
     process::Command,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -265,9 +265,303 @@ pub fn reconcile(config: &Config) -> Result<()> {
     Ok(())
 }
 
+const WORK_MEMORY_UNIT: u64 = 128 * MIB;
+
+#[derive(Clone, Copy, Debug)]
+struct WorkBudget {
+    cpu: usize,
+    memory: usize,
+    io: usize,
+    reserve_cpu: usize,
+    reserve_memory: usize,
+    reserve_io: usize,
+}
+
+impl WorkBudget {
+    fn defaults() -> Self {
+        let cpu = env_u64("NAS_WORK_CPU_SLOTS", 2).clamp(1, 32) as usize;
+        let memory = env_u64("NAS_WORK_MEMORY_BYTES", 8 * GIB).clamp(WORK_MEMORY_UNIT, 64 * GIB).div_ceil(WORK_MEMORY_UNIT) as usize;
+        let io = env_u64("NAS_WORK_IO_SLOTS", 4).clamp(1, 32) as usize;
+        Self { cpu, memory, io, reserve_cpu: usize::from(cpu > 1),
+            reserve_memory: (memory / 4).max(1).min(memory.saturating_sub(1)), reserve_io: usize::from(io > 1) }
+    }
+}
+
+/// Persistent capacity avoids different container environments independently
+/// deciding how much shared capacity exists. Change it with a reviewed config
+/// migration; admission settings describe reservations, not observed RSS.
+pub fn migrate_work_budget(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    tx.execute_batch("CREATE TABLE work_resource_budget(singleton INTEGER PRIMARY KEY CHECK(singleton=1),cpu_slots INTEGER NOT NULL CHECK(cpu_slots BETWEEN 1 AND 32),memory_units INTEGER NOT NULL CHECK(memory_units BETWEEN 1 AND 512),io_slots INTEGER NOT NULL CHECK(io_slots BETWEEN 1 AND 32),reserve_cpu INTEGER NOT NULL CHECK(reserve_cpu>=0 AND reserve_cpu<cpu_slots),reserve_memory INTEGER NOT NULL CHECK(reserve_memory>=0 AND reserve_memory<memory_units),reserve_io INTEGER NOT NULL CHECK(reserve_io>=0 AND reserve_io<io_slots));")?;
+    let budget = WorkBudget::defaults();
+    tx.execute("INSERT INTO work_resource_budget(singleton,cpu_slots,memory_units,io_slots,reserve_cpu,reserve_memory,reserve_io) VALUES(1,?,?,?,?,?,?)",
+        rusqlite::params![budget.cpu as i64,budget.memory as i64,budget.io as i64,budget.reserve_cpu as i64,budget.reserve_memory as i64,budget.reserve_io as i64])?;
+    Ok(())
+}
+
+fn work_budget(config: &Config) -> Result<WorkBudget> {
+    let conn = crate::db::open_readonly(&config.db)?;
+    Ok(conn.query_row("SELECT cpu_slots,memory_units,io_slots,reserve_cpu,reserve_memory,reserve_io FROM work_resource_budget WHERE singleton=1", [], |row| {
+        Ok(WorkBudget { cpu: row.get::<_,i64>(0)? as usize, memory: row.get::<_,i64>(1)? as usize,
+            io: row.get::<_,i64>(2)? as usize, reserve_cpu: row.get::<_,i64>(3)? as usize,
+            reserve_memory: row.get::<_,i64>(4)? as usize, reserve_io: row.get::<_,i64>(5)? as usize })
+    })?)
+}
+
+#[derive(Clone, Copy)]
+struct WorkRequest { interactive: bool, cpu: usize, memory: usize, io: usize }
+
+fn work_request(kind: &str) -> Result<WorkRequest> {
+    // These are admission estimates. Each native converter also
+    // receives its own hard process limits; container RSS/PID caps remain the
+    // outer enforcement boundary, especially for delegated renderer services.
+    let (interactive, cpu, memory, io) = match kind {
+        "media.derivative" | "interactive.preview" => (true, 1, 4, 1),
+        "fulltext.extract" => (false, 1, 4, 1),
+        "catalog.reconcile" | "media.index" | "quota.observe" => (false, 0, 2, 1),
+        "antivirus.scan" => (false, 1, 4, 1),
+        "storage.native" | "storage.move" => (false, 1, 8, 1),
+        "archive.dedup" | "maintenance.backup" => (false, 1, 4, 1),
+        "maintenance.snapshot" => (false, 0, 2, 1),
+        _ => bail!("resource-budget-invalid-work"),
+    };
+    Ok(WorkRequest { interactive, cpu, memory, io })
+}
+
+fn work_lock_root(config: &Config) -> Result<PathBuf> {
+    let mut directory = config.db.as_os_str().to_os_string(); directory.push(".work-budget");
+    let directory = PathBuf::from(directory);
+    let created = match fs::DirBuilder::new().mode(0o700).create(&directory) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Err(error) => return Err(error.into()),
+    };
+    let owner = fs::symlink_metadata(&config.db)?;
+    if created && unsafe { libc::geteuid() } == 0 {
+        // Administrative commands can run as root against a NAS-owned DB.
+        // Their first wake/snapshot must not strand workers behind a root-only
+        // directory. Inherit the DB owner; never broaden directory access.
+        let handle = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&directory)?;
+        if unsafe { libc::fchown(handle.as_raw_fd(), owner.uid(), owner.gid()) } != 0 { return Err(std::io::Error::last_os_error().into()); }
+    }
+    let metadata = fs::symlink_metadata(&directory)?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() || metadata.permissions().mode() & 0o077 != 0 { bail!("resource-budget-unsafe-directory"); }
+    if metadata.uid() != owner.uid() { bail!("resource-budget-owner-mismatch"); }
+    Ok(directory)
+}
+
+fn lock_file(directory: &Path, name: &str) -> Result<File> {
+    let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(directory.join(name))?;
+    let owner = fs::symlink_metadata(directory)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 || metadata.permissions().mode() & 0o077 != 0 { bail!("resource-budget-unsafe-lock"); }
+    if metadata.uid() != owner.uid() {
+        if unsafe { libc::geteuid() } != 0 || metadata.uid() != 0 { bail!("resource-budget-owner-mismatch"); }
+        if unsafe { libc::fchown(file.as_raw_fd(), owner.uid(), owner.gid()) } != 0 { return Err(std::io::Error::last_os_error().into()); }
+    }
+    Ok(file)
+}
+
+fn lock_nonblocking(file: &File) -> Result<bool> {
+    let code = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if code == 0 { return Ok(true); }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock { return Ok(false); }
+    Err(error.into())
+}
+
+/// Kernel-owned advisory locks are held for the complete task. They are not
+/// freed just because a wall-clock lease expired: a paused but live worker must
+/// continue consuming capacity. Closing the descriptors or process death frees
+/// the reservation automatically, without a stale JSON lease or cleanup timer.
+pub struct WorkPermit { _locks: Vec<File> }
+
+fn take_slots(directory: &Path, locks: &mut Vec<File>, name: &str, total: usize, reserve: usize, needed: usize, interactive: bool) -> Result<()> {
+    let common = total.saturating_sub(reserve);
+    let available = if interactive { total } else { common };
+    if needed > available { bail!("resource-budget-too-small"); }
+    let order = if interactive { (common..total).chain(0..common).collect::<Vec<_>>() } else { (0..common).collect::<Vec<_>>() };
+    let mut acquired = 0;
+    for slot in order {
+        if acquired == needed { break; }
+        let file = lock_file(directory, &format!("{name}-{slot}.lock"))?;
+        if lock_nonblocking(&file)? { locks.push(file); acquired += 1; }
+    }
+    if acquired != needed { bail!("resource-budget-busy"); }
+    Ok(())
+}
+
+fn try_work_request(config: &Config, budget: WorkBudget, request: WorkRequest) -> Result<WorkPermit> {
+    let directory = work_lock_root(config)?;
+    let allocator = lock_file(&directory, "allocator.lock")?;
+    if !lock_nonblocking(&allocator)? { bail!("resource-budget-busy"); }
+    let mut locks = Vec::new();
+    // Partial acquisitions are dropped together on failure while the short
+    // allocator lock prevents two workers holding disjoint partial budgets.
+    take_slots(&directory, &mut locks, "cpu", budget.cpu, budget.reserve_cpu, request.cpu, request.interactive)?;
+    take_slots(&directory, &mut locks, "memory", budget.memory, budget.reserve_memory, request.memory, request.interactive)?;
+    take_slots(&directory, &mut locks, "io", budget.io, budget.reserve_io, request.io, request.interactive)?;
+    drop(allocator);
+    Ok(WorkPermit { _locks: locks })
+}
+
+pub async fn acquire_work(config: &Config, kind: &str, wait: Duration) -> Result<WorkPermit> {
+    let request = work_request(kind)?;
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        let config = config.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let budget = work_budget(&config)?;
+            try_work_request(&config, budget, request)
+        }).await.context("resource-budget-worker-failed")?;
+        match result {
+            Ok(permit) => return Ok(permit),
+            Err(error) if error.to_string() == "resource-budget-busy" => {},
+            Err(error) => return Err(error),
+        }
+        if tokio::time::Instant::now() >= deadline { bail!("resource-budget-busy"); }
+        tokio::time::sleep_until((tokio::time::Instant::now() + Duration::from_millis(25)).min(deadline)).await;
+    }
+}
+
+pub fn work_snapshot(config: &Config) -> Result<Value> {
+    let budget = work_budget(config)?;
+    let directory = work_lock_root(config)?;
+    let occupied = |name: &str, count: usize| -> Result<usize> {
+        let mut active = 0;
+        for slot in 0..count {
+            let file = lock_file(&directory, &format!("{name}-{slot}.lock"))?;
+            if !lock_nonblocking(&file)? { active += 1; }
+        }
+        Ok(active)
+    };
+    Ok(json!({"v":1,"scope":"shared-database-workers","enforcement":"cross-process-admission",
+        "kernel_rss_enforcement":false,"cpu_slots":{"capacity":budget.cpu,"active":occupied("cpu",budget.cpu)?,"interactive_reserved":budget.reserve_cpu},
+        "memory_reservations":{"capacity_bytes":budget.memory as u64*WORK_MEMORY_UNIT,"active_bytes":occupied("memory",budget.memory)? as u64*WORK_MEMORY_UNIT,"interactive_reserved_bytes":budget.reserve_memory as u64*WORK_MEMORY_UNIT},
+        "io_slots":{"capacity":budget.io,"active":occupied("io",budget.io)?,"interactive_reserved":budget.reserve_io}}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn work_fixture() -> (tempfile::TempDir, Config, WorkBudget) {
+        let directory=tempfile::tempdir().unwrap();let config=Config::test(directory.path());crate::db::initialize(&config).unwrap();
+        let budget=WorkBudget{cpu:2,memory:8,io:2,reserve_cpu:1,reserve_memory:4,reserve_io:1};
+        crate::db::open(&config.db).unwrap().execute("UPDATE work_resource_budget SET cpu_slots=2,memory_units=8,io_slots=2,reserve_cpu=1,reserve_memory=4,reserve_io=1 WHERE singleton=1",[]).unwrap();
+        (directory,config,budget)
+    }
+
+    #[test]
+    fn background_saturation_preserves_interactive_cpu_memory_and_io() {
+        let (_directory,config,budget)=work_fixture();
+        let background=try_work_request(&config,budget,work_request("fulltext.extract").unwrap()).unwrap();
+        assert!(try_work_request(&config,budget,work_request("antivirus.scan").unwrap()).is_err());
+        let interactive=try_work_request(&config,budget,work_request("interactive.preview").unwrap()).unwrap();
+        let snapshot=work_snapshot(&config).unwrap();
+        assert_eq!(snapshot["cpu_slots"]["active"],2);
+        assert_eq!(snapshot["memory_reservations"]["active_bytes"],8*WORK_MEMORY_UNIT);
+        assert_eq!(snapshot["io_slots"]["active"],2);
+        assert_eq!(snapshot["kernel_rss_enforcement"],false);
+        assert!(try_work_request(&config,budget,work_request("interactive.preview").unwrap()).is_err());
+        drop(background);
+        let next=try_work_request(&config,budget,work_request("antivirus.scan").unwrap()).unwrap();
+        drop((interactive,next));
+        assert_eq!(work_snapshot(&config).unwrap()["memory_reservations"]["active_bytes"],0);
+    }
+
+    #[test]
+    fn a_later_memory_failure_rolls_back_the_already_acquired_cpu_slots() {
+        let (_directory,config,_)=work_fixture();
+        let budget=WorkBudget{cpu:2,memory:4,io:1,reserve_cpu:0,reserve_memory:0,reserve_io:0};
+        let blocker=try_work_request(&config,budget,WorkRequest{interactive:false,cpu:0,memory:4,io:0}).unwrap();
+        assert!(try_work_request(&config,budget,WorkRequest{interactive:false,cpu:1,memory:1,io:1}).is_err());
+        let all_cpu=try_work_request(&config,budget,WorkRequest{interactive:false,cpu:2,memory:0,io:0}).unwrap();
+        drop((blocker,all_cpu));
+        assert!(try_work_request(&config,budget,WorkRequest{interactive:false,cpu:2,memory:4,io:1}).is_ok());
+    }
+
+    #[tokio::test]
+    async fn cancelled_waiters_do_not_leak_slots_and_cancelled_joins_do_not_free_live_work() {
+        let (_directory,config,_)=work_fixture();
+        let permit=acquire_work(&config,"fulltext.extract",Duration::from_secs(1)).await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(40),acquire_work(&config,"antivirus.scan",Duration::from_secs(2))).await.is_err());
+        let (release,receive)=std::sync::mpsc::channel();
+        let (started,ready)=tokio::sync::oneshot::channel();
+        let (finished,done)=tokio::sync::oneshot::channel();
+        let task=tokio::task::spawn_blocking(move|| {
+            let _permit=permit;
+            let _=started.send(());
+            let _=receive.recv();
+            drop(_permit);
+            let _=finished.send(());
+        });
+        ready.await.unwrap();
+        task.abort();drop(task);
+        assert!(acquire_work(&config,"antivirus.scan",Duration::from_millis(30)).await.is_err(),"aborting a join must not free a still-running converter reservation");
+        release.send(()).unwrap();done.await.unwrap();
+        assert!(acquire_work(&config,"antivirus.scan",Duration::from_secs(1)).await.is_ok());
+    }
+
+    /// This helper runs only when explicitly re-executed by the process-death
+    /// test below. A fresh test process avoids doing Rust/SQLite work after
+    /// fork from a multithreaded test harness.
+    #[test]
+    fn work_budget_process_helper() {
+        let Some(root)=std::env::var_os("SHNAS_TEST_BUDGET_ROOT") else {return};
+        let config=Config::test(Path::new(&root));
+        let _permit=try_work_request(&config,work_budget(&config).unwrap(),work_request("fulltext.extract").unwrap()).unwrap();
+        let job=crate::jobs::claim(&config,"fulltext.extract","process-holder",60).unwrap().unwrap();
+        fs::write(Path::new(&root).join("holder-ready.tmp"),job.fence.to_string()).unwrap();
+        fs::rename(Path::new(&root).join("holder-ready.tmp"),Path::new(&root).join("holder-ready")).unwrap();
+        let mut byte=[0u8;1];
+        let _=std::io::Read::read(&mut std::io::stdin(),&mut byte);
+    }
+
+    #[test]
+    fn expired_job_lease_does_not_release_a_paused_process_budget_but_process_death_does() {
+        let (directory,config,budget)=work_fixture();
+        let id=crate::jobs::enqueue(&config,"fulltext.extract",None,&json!({"namespace":"home:a"}),3).unwrap();
+        struct Holder(std::process::Child);
+        impl Drop for Holder {fn drop(&mut self){let _=self.0.kill();let _=self.0.wait();}}
+        let mut holder=Holder(Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","resource_limits::tests::work_budget_process_helper","--test-threads=1"])
+            .env("SHNAS_TEST_BUDGET_ROOT",directory.path())
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+        let ready=directory.path().join("holder-ready");
+        let deadline=std::time::Instant::now()+Duration::from_secs(5);
+        while !ready.exists() {
+            assert!(holder.0.try_wait().unwrap().is_none(),"budget holder exited before acquiring its reservation");
+            assert!(std::time::Instant::now()<deadline,"budget holder did not become ready");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let old_fence=fs::read_to_string(&ready).unwrap().parse::<i64>().unwrap();
+        let pid=i32::try_from(holder.0.id()).unwrap();
+        assert_eq!(unsafe{libc::kill(pid,libc::SIGSTOP)},0);
+        crate::db::open(&config.db).unwrap().execute("UPDATE core_jobs SET lease_expires=0 WHERE id=?",rusqlite::params![id]).unwrap();
+        assert_eq!(crate::jobs::recover(&config).unwrap(),1);
+        assert!(try_work_request(&config,budget,work_request("fulltext.extract").unwrap()).is_err(),"lease expiry must not overcommit a paused native task");
+        holder.0.kill().unwrap();holder.0.wait().unwrap();
+        let _reclaimed=try_work_request(&config,budget,work_request("fulltext.extract").unwrap()).expect("kernel must release all dead-process reservations without a cleanup timer");
+        crate::db::open(&config.db).unwrap().execute("UPDATE core_jobs SET retry_at=0 WHERE id=?",rusqlite::params![id]).unwrap();
+        let retry=crate::jobs::claim(&config,"fulltext.extract","replacement",60).unwrap().unwrap();
+        assert!(retry.fence>old_fence);
+        assert!(crate::jobs::succeed(&config,&retry,"replacement").unwrap());
+    }
+
+    #[test]
+    fn resource_lock_symlinks_and_hardlinks_are_rejected() {
+        let (directory,config,budget)=work_fixture();
+        let locks=work_lock_root(&config).unwrap();
+        let outside=directory.path().join("unrelated");fs::write(&outside,"must stay unchanged").unwrap();
+        std::os::unix::fs::symlink(&outside,locks.join("allocator.lock")).unwrap();
+        assert!(try_work_request(&config,budget,work_request("fulltext.extract").unwrap()).is_err());
+        fs::remove_file(locks.join("allocator.lock")).unwrap();
+        fs::hard_link(&outside,locks.join("allocator.lock")).unwrap();
+        assert!(try_work_request(&config,budget,work_request("fulltext.extract").unwrap()).is_err());
+        assert_eq!(fs::read_to_string(&outside).unwrap(),"must stay unchanged");
+    }
+
     #[test] fn tiers_are_monotonic(){for service in [PDF,OFFICE]{assert!(base_bytes(service)<=medium_bytes(service));assert!(medium_bytes(service)<=max_bytes(service));}}
     #[test] fn pdf_heavy_scales(){assert!(pdf_request_bytes(8*MIB,"merge")<pdf_request_bytes(8*MIB,"ocr"));assert!(pdf_request_bytes(600*MIB,"merge")>pdf_request_bytes(80*MIB,"merge"));assert!(pdf_request_bytes(3*GIB,"ocr")>3*GIB);}
     #[test] fn office_scales(){assert_eq!(office_request_bytes(8*MIB,false),base_bytes(OFFICE));assert!(office_request_bytes(8*MIB,true)>=2*GIB);assert!(office_request_bytes(300*MIB,false)>office_request_bytes(80*MIB,false));assert!(office_request_bytes(2*GIB,true)>2*GIB);}

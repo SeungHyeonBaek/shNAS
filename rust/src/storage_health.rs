@@ -122,10 +122,12 @@ pub fn backend_profile(
     } else if source.contains("/mapper/") || source_name.starts_with("dm-") {
         format!("device-mapper-{filesystem}")
     } else if native {
-        format!("{filesystem}-native")
+        format!("{filesystem}-filesystem")
     } else {
         format!("{filesystem}-single-block-volume")
     };
+    let mut capabilities=crate::storage_backend::profile_for_filesystem(filesystem);
+    capabilities["capabilities"]["smart"]=json!(smart_capability);
     json!({
         "profile":profile,
         "filesystem":filesystem,
@@ -133,15 +135,10 @@ pub fn backend_profile(
         "device_chain":data_chain,
         "raid":raid_name,
         "raid_level":raid_level,
-        "capabilities":{
-            "native_snapshot":native,
-            "native_checksum":native,
-            "native_scrub":native,
-            "reflink":matches!(filesystem,"btrfs"|"xfs"|"bcachefs"),
-            "send_receive":matches!(filesystem,"btrfs"|"zfs"),
-            "self_healing":if native {"conditional"} else {"unavailable"},
-            "smart":smart_capability,
-        }
+        "capabilities":capabilities["capabilities"],
+        "potential":capabilities["potential"],
+        "implemented":capabilities["implemented"],
+        "features":capabilities["features"],
     })
 }
 
@@ -335,7 +332,9 @@ mod tests {
     fn backend_profile_exposes_native_scrub_capability() {
         let btrfs = backend_profile("btrfs", "/dev/sda1", &["sda1".into(), "sda".into()], &[], "available");
         let ext4 = backend_profile("ext4", "/dev/sda1", &["sda1".into(), "sda".into()], &[], "available");
-        assert_eq!(btrfs["capabilities"]["native_scrub"], true);
+        assert_eq!(btrfs["potential"]["native_scrub"], true);
+        assert_eq!(btrfs["capabilities"]["native_scrub"], false);
+        assert_eq!(btrfs["features"]["native_scrub"]["reason"], "namespace-not-configured");
         assert_eq!(ext4["capabilities"]["native_scrub"], false);
     }
 

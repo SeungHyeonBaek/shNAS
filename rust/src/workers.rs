@@ -1,4 +1,4 @@
-use crate::{auth,backup,buffer_pool,catalog,catalog_watcher,config::Config,db,fulltext,http_clients,jobs,lifecycle,maintenance,media,paths,resource_limits,scheduler,snapshots};
+use crate::{auth,backup,buffer_pool,catalog,catalog_watcher,config::Config,db,files,fulltext,http_clients,jobs,lifecycle,maintenance,media,paths,resource_limits,scheduler,snapshots};
 use anyhow::{bail,Context,Result};
 use rusqlite::{params,Connection,OptionalExtension};
 use serde_json::{json,Value};
@@ -345,30 +345,185 @@ pub async fn run_notification()->Result<()> {
     loop{crate::operations::progress("notification-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let result=notification_once(&config,&owner).await?;if result.is_none(){sleep(Duration::from_secs(poll())).await}}
 }
 
-pub async fn run_media()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let imported=media::migrate_legacy_jobs(&config)?;if imported>0{eprintln!("media: imported {imported} legacy jobs into core_jobs")};let owner=worker_owner("media");loop{crate::operations::progress("media-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let mut worked=false;
-    if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{if media::process_index_outbox(&config,64)?>0{worked=true}}
-    for _ in 0..64{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};if media_once(&config,&owner)?.is_none(){break}worked=true}
-    if !worked{sleep(Duration::from_secs(poll())).await}
-}}
-pub async fn run_archive_dedup()->Result<()>{let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("archive");loop{crate::operations::progress("archive-dedup-worker")?;if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await else{sleep(Duration::from_secs(1)).await;continue};if archive_once(&config,&owner)?.is_none(){sleep(Duration::from_secs(poll())).await}}}
-
-pub async fn run_catalog()->Result<()> {
-    let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("catalog");let interval=std::env::var("NAS_CATALOG_RECONCILE_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(900).clamp(60,86_400);
-    let initial=config.clone();let _=tokio::task::spawn_blocking(move||catalog::reconcile_all(&initial)).await;
-    let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(watcher){eprintln!("catalog-watcher-error: {error:#}")}});
-    let mut next_full=Instant::now()+Duration::from_secs(interval);
-    loop{crate::operations::progress("catalog-worker")?;if lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await;continue}let mut worked=false;if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();let owner=owner.clone();match tokio::task::spawn_blocking(move||catalog::process_jobs(&cfg,&owner,32)).await{Ok(Ok(n))if n>0=>worked=true,Ok(Ok(_))=>{},Ok(Err(error))=>eprintln!("catalog-job-error: {error}"),Err(error)=>eprintln!("catalog-job-join-error: {error}")}}
-        for _ in 0..4{let Ok(_permit)=scheduler::background_cpu(Duration::from_secs(1)).await else{break};match fulltext::process_one(&config,&owner).await{Ok(Some(_))=>worked=true,Ok(None)=>break,Err(error)=>{eprintln!("fulltext-job-error: {error}");break}}}
-        if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{match crate::antivirus::process_queue(&config,16).await{Ok(n)if n>0=>worked=true,Ok(_)=>{},Err(error)=>eprintln!("antivirus-job-error: {error}")}}
-        if Instant::now()>=next_full{if let Ok(_permit)=scheduler::background_io(Duration::from_secs(1)).await{let cfg=config.clone();match tokio::task::spawn_blocking(move||catalog::reconcile_all(&cfg)).await{Ok(Ok(summary))=>eprintln!("catalog-reconcile: {}",serde_json::to_string(&summary).unwrap_or_default()),Ok(Err(error))=>eprintln!("catalog-error: {error}"),Err(error)=>eprintln!("catalog-worker-join-error: {error}")}}next_full=Instant::now()+Duration::from_secs(interval);worked=true}
-        if !worked{sleep(Duration::from_secs(1)).await}
+pub async fn run_media()->Result<()> {
+    let config=Config::load()?;
+    while lifecycle::is_read_only(&config) {
+        if lifecycle::needs_external_quiesce(&config) { let _=maintenance::set_ungated_read_only(true); }
+        sleep(Duration::from_secs(1)).await;
+    }
+    db::ensure_current_schema(&config)?;
+    let imported=media::migrate_legacy_jobs(&config)?;
+    if imported>0 { eprintln!("media: imported {imported} legacy jobs into core_jobs"); }
+    let owner=worker_owner("media");
+    let mut wake=jobs::WakeListener::new(&config);
+    loop {
+        crate::operations::progress("media-worker")?;
+        if lifecycle::is_read_only(&config) {
+            if lifecycle::needs_external_quiesce(&config) { let _=maintenance::set_ungated_read_only(true); }
+            wake.wait(Duration::from_secs(1)).await;
+            continue;
+        }
+        let mut worked=false;
+        if let Some(permit)=scheduler::try_work(&config,"media.index",Duration::from_millis(100)).await? {
+            let cfg=config.clone();
+            match tokio::task::spawn_blocking(move|| {
+                let _permit=permit;
+                media::process_index_outbox(&cfg,16)
+            }).await {
+                Ok(Ok(n)) if n>0 => worked=true,
+                Ok(Ok(_)) => {},
+                Ok(Err(error)) => eprintln!("media-index-error: {error}"),
+                Err(error) => eprintln!("media-index-join-error: {error}"),
+            }
+        }
+        for _ in 0..scheduler::quantum("media.derivative") {
+            let Some(permit)=scheduler::try_work(&config,"media.derivative",Duration::from_millis(100)).await? else { break; };
+            let cfg=config.clone();let owner=owner.clone();
+            // The permit lives with the conversion even if the join waiter is
+            // cancelled. Native work never blocks the Tokio reactor thread.
+            match tokio::task::spawn_blocking(move|| {
+                let _permit=permit;
+                media_once(&cfg,&owner)
+            }).await {
+                Ok(Ok(Some(_))) => worked=true,
+                Ok(Ok(None)) => break,
+                Ok(Err(error)) => { eprintln!("media-job-error: {error}");break; },
+                Err(error) => { eprintln!("media-job-join-error: {error}");break; },
+            }
+        }
+        if !worked { wake.wait(Duration::from_secs(poll())).await; }
+    }
+}
+pub async fn run_archive_dedup()->Result<()> {
+    let config=Config::load()?;
+    while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}
+    db::ensure_current_schema(&config)?;let owner=worker_owner("archive");let mut wake=jobs::WakeListener::new(&config);
+    loop {
+        crate::operations::progress("archive-dedup-worker")?;
+        if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}wake.wait(Duration::from_secs(1)).await;continue}
+        let Some(permit)=scheduler::try_work(&config,"archive.dedup",Duration::from_secs(1)).await? else{wake.wait(Duration::from_secs(1)).await;continue};
+        let cfg=config.clone();let owner=owner.clone();
+        let state=tokio::task::spawn_blocking(move||{let _permit=permit;archive_once(&cfg,&owner)}).await??;
+        if state.is_none(){wake.wait(Duration::from_secs(poll())).await}
     }
 }
 
-pub async fn run_catalog_once()->Result<()> {let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("catalog-once");let summary=catalog::reconcile_all(&config)?;let catalog_jobs=catalog::process_jobs(&config,&owner,128)?;let mut fulltext_jobs=0usize;while fulltext_jobs<128&&fulltext::process_one(&config,&owner).await?.is_some(){fulltext_jobs+=1}let antivirus_scans=crate::antivirus::process_queue(&config,128).await.unwrap_or(0);println!("{}",serde_json::to_string(&json!({"reconcile":summary,"catalog_jobs":catalog_jobs,"fulltext_jobs":fulltext_jobs,"antivirus_scans":antivirus_scans}))?);Ok(())}
+pub async fn run_catalog()->Result<()> {
+    let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("catalog");let interval=std::env::var("NAS_CATALOG_RECONCILE_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(900).clamp(60,86_400);
+    let initial=config.clone();
+    if let Err(error)=scheduler::run_blocking(&config,"catalog.reconcile",Duration::from_secs(30),move||catalog::reconcile_all(&initial)).await {eprintln!("catalog-initial-reconcile: {error}");}
+    let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(watcher){eprintln!("catalog-watcher-error: {error:#}")}});
+    let mut next_full=Instant::now()+Duration::from_secs(interval);
+    let mut wake=jobs::WakeListener::new(&config);
+    loop {
+        crate::operations::progress("catalog-worker")?;
+        if lifecycle::is_read_only(&config) { wake.wait(Duration::from_secs(1)).await;continue; }
+        let mut worked=false;
+        if let Some(permit)=scheduler::try_work(&config,"catalog.reconcile",Duration::from_millis(100)).await? {
+            let cfg=config.clone();let owner=owner.clone();
+            match tokio::task::spawn_blocking(move|| {
+                let _permit=permit;
+                let jobs=catalog::process_jobs(&cfg,&owner,scheduler::quantum("catalog.reconcile"))?;let projected=crate::sync_feed::project_pending(&cfg,None,256)?;Ok::<usize,anyhow::Error>(jobs+projected)
+            }).await {
+                Ok(Ok(n)) if n>0 => worked=true,
+                Ok(Ok(_)) => {},
+                Ok(Err(error)) => eprintln!("catalog-job-error: {error}"),
+                Err(error) => eprintln!("catalog-job-join-error: {error}"),
+            }
+        }
+        if let Some(permit)=scheduler::try_work(&config,"quota.observe",Duration::from_millis(100)).await? {
+            let cfg=config.clone();let owner=owner.clone();
+            match tokio::task::spawn_blocking(move|| {
+                let _permit=permit;
+                files::process_usage_observations(&cfg,&owner,scheduler::quantum("quota.observe"))
+            }).await {
+                Ok(Ok(n)) if n>0 => worked=true,
+                Ok(Ok(_)) => {},
+                Ok(Err(error)) => eprintln!("quota-observation-error: {error}"),
+                Err(error) => eprintln!("quota-observation-join-error: {error}"),
+            }
+        }
+        for _ in 0..scheduler::quantum("fulltext.extract") {
+            let Some(permit)=scheduler::try_work(&config,"fulltext.extract",Duration::from_millis(100)).await? else { break; };
+            let cfg=config.clone();let owner=owner.clone();
+            match tokio::spawn(async move {
+                let _permit=permit;
+                fulltext::process_one(&cfg,&owner).await
+            }).await {
+                Ok(Ok(Some(_))) => worked=true,
+                Ok(Ok(None)) => break,
+                Ok(Err(error)) => { eprintln!("fulltext-job-error: {error}");break; },
+                Err(error) => { eprintln!("fulltext-job-join-error: {error}");break; },
+            }
+        }
+        if let Some(permit)=scheduler::try_work(&config,"antivirus.scan",Duration::from_millis(100)).await? {
+            let cfg=config.clone();
+            match tokio::spawn(async move {
+                let _permit=permit;
+                crate::antivirus::process_queue(&cfg,scheduler::quantum("antivirus.scan")).await
+            }).await {
+                Ok(Ok(n)) if n>0 => worked=true,
+                Ok(Ok(_)) => {},
+                Ok(Err(error)) => eprintln!("antivirus-job-error: {error}"),
+                Err(error) => eprintln!("antivirus-job-join-error: {error}"),
+            }
+        }
+        if Instant::now()>=next_full {
+            if let Some(permit)=scheduler::try_work(&config,"catalog.reconcile",Duration::from_millis(100)).await? {
+                let cfg=config.clone();
+                match tokio::task::spawn_blocking(move|| {
+                    let _permit=permit;
+                    catalog::reconcile_all(&cfg)
+                }).await {
+                    Ok(Ok(summary)) => eprintln!("catalog-reconcile: {}",serde_json::to_string(&summary).unwrap_or_default()),
+                    Ok(Err(error)) => eprintln!("catalog-error: {error}"),
+                    Err(error) => eprintln!("catalog-worker-join-error: {error}"),
+                }
+                next_full=Instant::now()+Duration::from_secs(interval);
+                worked=true;
+            }
+        }
+        if !worked { wake.wait(next_full.saturating_duration_since(Instant::now()).max(Duration::from_millis(50))).await; }
+    }
+}
 
-pub async fn run_media_once()->Result<()> {let config=Config::load()?;let state=media_once(&config,&worker_owner("media-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
-pub async fn run_archive_once()->Result<()> {let config=Config::load()?;let state=archive_once(&config,&worker_owner("archive-once"))?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
+pub async fn run_catalog_once()->Result<()> {
+    let config=Config::load()?;db::ensure_current_schema(&config)?;let owner=worker_owner("catalog-once");
+    let cfg=config.clone();let summary=scheduler::run_blocking(&config,"catalog.reconcile",Duration::from_secs(30),move||catalog::reconcile_all(&cfg)).await?;
+    let(mut catalog_jobs,mut quota_observations,mut fulltext_jobs,mut antivirus_scans)=(0usize,0usize,0usize,0usize);
+    for _ in 0..128 {
+        let mut worked=false;
+        let cfg=config.clone();let who=owner.clone();
+        let n=scheduler::run_blocking(&config,"catalog.reconcile",Duration::from_secs(30),move||{let jobs=catalog::process_jobs(&cfg,&who,scheduler::quantum("catalog.reconcile"))?;Ok(jobs+crate::sync_feed::project_pending(&cfg,None,256)?)}).await?;
+        catalog_jobs+=n;worked|=n>0;
+        let cfg=config.clone();let who=owner.clone();
+        let n=scheduler::run_blocking(&config,"quota.observe",Duration::from_secs(30),move||files::process_usage_observations(&cfg,&who,scheduler::quantum("quota.observe"))).await?;
+        quota_observations+=n;worked|=n>0;
+        {
+            let _permit=scheduler::work(&config,"fulltext.extract",Duration::from_secs(30)).await?;
+            if fulltext::process_one(&config,&owner).await?.is_some(){fulltext_jobs+=1;worked=true;}
+        }
+        {
+            let _permit=scheduler::work(&config,"antivirus.scan",Duration::from_secs(30)).await?;
+            let n=crate::antivirus::process_queue(&config,scheduler::quantum("antivirus.scan")).await?;
+            antivirus_scans+=n;worked|=n>0;
+        }
+        if !worked {break;}
+    }
+    println!("{}",serde_json::to_string(&json!({"reconcile":summary,"catalog_jobs":catalog_jobs,"quota_observations":quota_observations,"fulltext_jobs":fulltext_jobs,"antivirus_scans":antivirus_scans}))?);Ok(())
+}
+
+pub async fn run_media_once()->Result<()> {
+    let config=Config::load()?;db::ensure_current_schema(&config)?;let cfg=config.clone();
+    let state=scheduler::run_blocking(&config,"media.derivative",Duration::from_secs(30),move||media_once(&cfg,&worker_owner("media-once"))).await?;
+    println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())
+}
+pub async fn run_archive_once()->Result<()> {
+    let config=Config::load()?;db::ensure_current_schema(&config)?;let cfg=config.clone();
+    let state=scheduler::run_blocking(&config,"archive.dedup",Duration::from_secs(30),move||archive_once(&cfg,&worker_owner("archive-once"))).await?;
+    println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())
+}
+
 pub async fn run_notification_once()->Result<()> {let config=Config::load()?;let state=notification_once(&config,&worker_owner("notification-once")).await?;println!("{}",serde_json::to_string(&json!({"state":state}))?);Ok(())}
 
 fn restore_retry_seconds()->i64{std::env::var("NAS_RESTORE_RETRY_SECONDS").ok().and_then(|v|v.parse::<i64>().ok()).unwrap_or(60).clamp(10,3600)}
@@ -552,8 +707,15 @@ fn run_snapshot_schedules_at(config:&Config,now:i64)->Result<Vec<Value>>{snapsho
 pub fn run_snapshot_schedules_once(config:&Config)->Result<Vec<Value>>{run_snapshot_schedules_at(config,auth::now())}
 fn spawn_snapshot_scheduler(config:Config)->Result<()> {
     let interval=Duration::from_secs(poll());
+    let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     std::thread::Builder::new().name("shnas-snapshot-scheduler".into()).spawn(move||loop{
-        if !lifecycle::is_read_only(&config){if let Err(error)=run_snapshot_schedules_once(&config){eprintln!("snapshot schedule run failed: {error:#}")}}
+        if !lifecycle::is_read_only(&config) {
+            match runtime.block_on(scheduler::try_work(&config,"maintenance.snapshot",Duration::from_secs(1))) {
+                Ok(Some(_permit)) => if let Err(error)=run_snapshot_schedules_once(&config){eprintln!("snapshot schedule run failed: {error:#}")},
+                Ok(None) => {},
+                Err(error) => eprintln!("snapshot schedule admission failed: {error:#}"),
+            }
+        }
         std::thread::sleep(interval);
     })?;
     Ok(())
@@ -588,11 +750,11 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
         // alert even when there is no backup or restore work to do.
         if let Err(error)=queue_pool_alerts(&config){eprintln!("storage pool alerting failed: {error:#}")}
         if Instant::now()>=maintenance_due{
-            if let Ok(_permit)=scheduler::maintenance(Duration::from_secs(1)).await{if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}}
+            if let Some(_permit)=scheduler::try_work(&config,"maintenance.backup",Duration::from_secs(1)).await?{if maintenance_once(&config,&owner).await?{maintenance_due=Instant::now();continue}}
             maintenance_due=Instant::now()+Duration::from_secs(poll());
         }
         if Instant::now()>=drill_due{
-            if backup_drill_work_pending(&config)?{if let Ok(_permit)=scheduler::maintenance(Duration::from_secs(1)).await{let _=backup_drill_once(&config,&owner).await?;drill_due=Instant::now();continue}}
+            if backup_drill_work_pending(&config)?{if let Some(_permit)=scheduler::try_work(&config,"maintenance.backup",Duration::from_secs(1)).await?{let _=backup_drill_once(&config,&owner).await?;drill_due=Instant::now();continue}}
             drill_due=Instant::now()+Duration::from_secs(poll());
         }
         sleep(Duration::from_secs(1)).await;

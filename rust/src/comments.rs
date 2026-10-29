@@ -189,6 +189,7 @@ mod tests{
     fn comment_thread_mentions_read_state_permissions_and_rename_are_consistent(){
         let temp=tempfile::tempdir().unwrap();let config=Config::test(temp.path());db::initialize(&config).unwrap();
         let conn=db::open(&config.db).unwrap();let(admin_id,admin_name):(String,String)=conn.query_row("SELECT id,username FROM users WHERE role='admin' LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        conn.execute("UPDATE users SET state='active',must_change_password=0 WHERE id=?",params![admin_id]).unwrap();
         conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('alice-id','alice','user','x',0,'active',1)",[]).unwrap();drop(conn);fs::create_dir_all(config.root.join("homes/alice-id")).unwrap();fs::write(config.root.join("shared/report.txt"),b"report").unwrap();
         let admin=user(&admin_id,&admin_name,"admin");let alice=user("alice-id","alice","user");
         let created=create(&config,&admin,"shared","report.txt","Please review @Alice.",None).unwrap();let id=created["comment"]["id"].as_str().unwrap().to_owned();assert_eq!(created["comment"]["mentions"],json!(["alice"]));

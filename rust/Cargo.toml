@@ -11,6 +11,7 @@ async-stream = "0.3"
 axum = { version = "0.8", features = ["http1", "http2", "json", "macros", "multipart", "ws"] }
 base64 = "0.22"
 bytes = "1"
+cfb = "=0.15.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 cookie = "0.18"
 flate2 = "1"
@@ -19,6 +20,7 @@ hex = "0.4"
 hmac = "0.12"
 http = "1"
 http-body-util = "0.1"
+icu_normalizer = { version = "=2.2.0", default-features = false, features = ["compiled_data"] }
 ipnet = "2"
 jsonwebtoken = { version = "=11.0.0", default-features = false, features = ["rust_crypto"] }
 ldap3 = { version = "=0.12.1", default-features = false, features = ["tls-rustls-ring"] }

@@ -1,6 +1,6 @@
 //! Bounded archive preparation; no user file bytes are buffered in the browser.
 //! Receipts are memory-only, session-scoped, cancellable, and expire automatically.
-use crate::{auth,config::Config,documents,server::{self,AppState},security};
+use crate::{auth,config::Config,documents,server::AppState,security};
 use axum::{extract::{State,Path,Query},http::{HeaderMap,Method,StatusCode},response::Response,Json};
 use once_cell::sync::Lazy;
 use serde::Deserialize;
@@ -82,7 +82,7 @@ pub(crate) async fn download(config:&Config,token:&str,headers:&HeaderMap,method
  // Reopen our own descriptor for an independent file offset. try_clone/dup alone
  // would share offsets and corrupt concurrent range downloads of the same ZIP.
  let path=format!("/proc/self/fd/{}",file.as_raw_fd());let independent=match File::open(path){Ok(v)=>v,Err(_)=>return missing()};
- let mut response=server::opened_private_file(independent,&name,headers,method,Some("application/zip")).await;
+ let mut response=crate::http_file::serve_opened(independent,&name,headers,method,Some("application/zip"),None,None).await;
  if let Some(value)=response.headers().get("content-disposition").and_then(|h|h.to_str().ok()).and_then(|s|s.replacen("inline;","attachment;",1).parse().ok()){response.headers_mut().insert("content-disposition",value);}
  response
 }

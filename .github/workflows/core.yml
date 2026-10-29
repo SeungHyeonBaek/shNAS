@@ -1,9 +1,9 @@
 name: shNAS core regression
 on:
   push:
-    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile', '.github/workflows/core.yml']
+    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
   pull_request:
-    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile', '.github/workflows/core.yml']
+    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -94,7 +94,9 @@ jobs:
         run: SHNAS_TEST_APP=web/app-ui-r216.js node scripts/r205_upload_intent_test.js
 
       - name: Gate direct-upload transport on account and session isolation
-        run: node scripts/r205_transport_race_test.js web/app-ui-r216.js
+        run: |
+          node scripts/r205_transport_race_test.js web/app-ui-r216.js
+          node scripts/r210_download_ui_test.js
       - name: Verify renderer readiness rejects missing extraction capability
         run: |
           python3 scripts/test_renderer_health.py
@@ -114,7 +116,29 @@ jobs:
           node scripts/r205_recovery_ui_test.js
           python3 scripts/r205_recovery_http.py --binary rust/target/debug/shnas --web web --output recovery-http.json
       - name: Test read-only catalog filesystem preflight
-        run: python3 scripts/test_catalog_access_preflight.py
+        run: |
+          python3 scripts/test_catalog_access_preflight.py
+          python3 scripts/test_catalog_temp_config.py
+          python3 scripts/r210_catalog_sampler_test.py
+      - name: Compile the isolated LibreOfficeKit adapter
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Ithird_party/libreofficekit scripts/native/office_convert.c -ldl -o shnas-office-convert
+      - name: Gate step-up, scoped sync and native storage UI boundaries
+        run: |
+          node scripts/r210_stepup_ui_test.js
+          node scripts/r210_sync_ui_test.js
+          node scripts/storage_native_ui_test.js
+          node scripts/storage_moves_ui_test.js
+          python3 scripts/r211_smb_policy.py
+          python3 -m py_compile scripts/sec05_renderer_contract.py scripts/native_storage_contract.py scripts/namespace_move_contract.py
+      - name: Verify fresh authentication and passkey admission over HTTP
+        run: python3 scripts/r210_security_http.py --binary rust/target/debug/shnas --web web --output stepup-http.json
+      - name: Test and build the official sync client
+        run: |
+          cargo test --manifest-path clients/sync-cli/Cargo.toml --locked
+          cargo build --manifest-path clients/sync-cli/Cargo.toml --locked
+      - name: Exercise the real server and official client together
+        run: python3 scripts/r210_sync_http.py --binary rust/target/debug/shnas --cli clients/sync-cli/target/debug/shnas-sync --web web --output sync-http.json
       - name: Gate authentication privacy and durable multi-dimensional throttling
         run: |
           python3 scripts/r206_security_http.py --binary rust/target/debug/shnas --web web --output security-http.json

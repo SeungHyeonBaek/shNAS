@@ -14,6 +14,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub fn migrate_incremental(tx:&rusqlite::Transaction<'_>)->Result<()>{
+    tx.execute_batch(include_str!("schema78_catalog.sql"))?;Ok(())
+}
+
 #[derive(Clone)]
 struct Entry {
     path: String,
@@ -28,6 +32,7 @@ struct Entry {
     inode: u64,
     mime: String,
     search_text: String,
+    text_state: String,
 }
 
 fn ns_time(sec: i64, nsec: i64) -> i64 {
@@ -35,7 +40,7 @@ fn ns_time(sec: i64, nsec: i64) -> i64 {
 }
 
 fn visible_path(path: &Path) -> bool {
-    !path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+    !paths::reserved_scope_path(path)
 }
 
 fn text_limit() -> u64 { std::env::var("NAS_CATALOG_TEXT_LIMIT").ok().and_then(|v|v.parse().ok()).unwrap_or(65_536).clamp(4096,262_144) }
@@ -48,13 +53,21 @@ fn text_searchable(path: &Path, size: u64) -> bool {
     )
 }
 
-fn search_text(path: &Path, size: u64) -> String {
-    if !text_searchable(path, size) { return String::new(); }
-    let Ok(mut file) = File::open(path) else { return String::new(); };
-    let limit=text_limit();
-    let mut data = Vec::with_capacity(size.min(limit) as usize);
-    if (&mut file).take(limit).read_to_end(&mut data).is_err() { return String::new(); }
-    String::from_utf8_lossy(&data).to_lowercase()
+pub(crate) fn fold_text(value:&str)->String{
+    icu_normalizer::ComposingNormalizer::new_nfc().normalize(value).to_lowercase()
+}
+fn search_text(path:&Path,expected:&fs::Metadata)->(String,String){
+    if !text_searchable(path,expected.len()){return (String::new(),"unread".into())}
+    let result=(||->Result<String>{
+        let file=content_identity::open_nofollow(path)?;
+        if !content_identity::same_metadata(expected,&file.metadata()?){bail!("catalog-source-changed")}
+        let mut data=Vec::with_capacity(expected.len().min(text_limit()) as usize);
+        (&file).take(text_limit().saturating_add(1)).read_to_end(&mut data)?;
+        if data.len() as u64!=expected.len()||!content_identity::same_metadata(expected,&file.metadata()?)
+            ||!content_identity::same_metadata(expected,&fs::symlink_metadata(path)?){bail!("catalog-source-changed")}
+        Ok(fold_text(&String::from_utf8_lossy(&data)))
+    })();
+    match result{Ok(text)=>{let state=if text.is_empty(){"empty"}else{"ready"};(text,state.into())},Err(_)=>(String::new(),"error".into())}
 }
 
 fn entry(path: &Path, root: &Path, include_text: bool) -> Result<Entry> {
@@ -66,10 +79,11 @@ fn entry(path: &Path, root: &Path, include_text: bool) -> Result<Entry> {
     let modified_ns = ns_time(meta.mtime(), meta.mtime_nsec());
     let ctime_ns = ns_time(meta.ctime(), meta.ctime_nsec());
     let mime = if meta.is_dir() { "inode/directory".to_owned() } else { files::mime_for(&name) };
+    let (body,text_state)=if include_text&&meta.is_file(){search_text(path,&meta)}else{(String::new(),"unread".into())};
     Ok(Entry {
         path: relative,
         parent,
-        name_fold: name.to_lowercase(),
+        name_fold: fold_text(&name),
         name,
         directory: meta.is_dir(),
         size: if meta.is_file() { meta.len() } else { 0 },
@@ -78,32 +92,36 @@ fn entry(path: &Path, root: &Path, include_text: bool) -> Result<Entry> {
         device: meta.dev(),
         inode: meta.ino(),
         mime,
-        search_text: if include_text && meta.is_file() { search_text(path, meta.len()) } else { String::new() },
+        search_text: body,
+        text_state,
     })
 }
 
 fn terms(row:&Entry)->Vec<String>{
-    let mut terms=std::collections::BTreeSet::new();for source in [&row.name_fold,row.path.as_str(),row.search_text.as_str()]{for token in source.split(|c:char|!c.is_alphanumeric()).filter(|v|v.chars().count()>=2){terms.insert(token.to_lowercase());if terms.len()>=256{return terms.into_iter().collect()}}}terms.into_iter().collect()
+    let mut terms=std::collections::BTreeSet::new();for source in [&row.name_fold,row.path.as_str(),row.search_text.as_str()]{for token in source.split(|c:char|!c.is_alphanumeric()).filter(|v|v.chars().count()>=2){terms.insert(fold_text(token));if terms.len()>=256{return terms.into_iter().collect()}}}terms.into_iter().collect()
 }
 
-fn upsert(tx: &rusqlite::Transaction<'_>, namespace: &str, row: &Entry, now: i64) -> Result<()> {
-    tx.prepare_cached(
-        "INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
-         ON CONFLICT(namespace,path) DO UPDATE SET
-           parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,
-           size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,
-           device=excluded.device,inode=excluded.inode,mime=excluded.mime,
-           search_text=CASE WHEN excluded.search_text<>'' THEN excluded.search_text ELSE file_catalog.search_text END,
-           deleted=0,updated=excluded.updated")?.execute(
-        params![
-            namespace, row.path, row.parent, row.name, row.name_fold, row.directory as i64,
-            i64::try_from(row.size)?, row.modified_ns, row.ctime_ns,
-            i64::try_from(row.device)?, i64::try_from(row.inode)?, row.mime, row.search_text, now,
-        ],
-    )?;
+fn upsert(tx:&rusqlite::Transaction<'_>,namespace:&str,row:&Entry,now:i64,allow_restore:bool)->Result<()>{
+    // One logical object keeps its ID across replacement writes. A previously
+    // tombstoned inode can recover that ID after a rename/restore; hardlinks at
+    // two live paths remain two entries. Versions conservatively include ctime.
+    let previous=tx.query_row("SELECT file_id,content_version,size,modified_ns,ctime_ns,device,inode,directory,search_text,search_text_state,deleted,content_pending FROM file_catalog WHERE namespace=? AND path=?",params![namespace,row.path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?,r.get::<_,bool>(7)?,r.get::<_,String>(8)?,r.get::<_,String>(9)?,r.get::<_,bool>(10)?,r.get::<_,bool>(11)?))).optional()?;
+    let same=previous.as_ref().is_some_and(|p|!p.10&&p.2==row.size as i64&&p.3==row.modified_ns&&p.4==row.ctime_ns&&p.5==row.device as i64&&p.6==row.inode as i64&&p.7==row.directory);
+    let restored=if previous.is_none()&&allow_restore{tx.query_row("SELECT file_id,MAX(content_version) FROM file_catalog old WHERE namespace=? AND device=? AND inode=? AND size=? AND modified_ns=? AND directory=? AND deleted=1 AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=old.namespace AND live.file_id=old.file_id AND live.deleted=0) HAVING COUNT(DISTINCT file_id)=1",params![namespace,row.device as i64,row.inode as i64,row.size as i64,row.modified_ns,row.directory],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?}else{None};
+    let legacy=if previous.is_none(){
+        if let Some(owner)=namespace.strip_prefix("home:"){
+            tx.prepare_cached("SELECT file_id FROM sync_objects WHERE owner_id=? AND scope='home' AND path=? AND deleted=0")?
+                .query_row(params![owner,row.path],|r|r.get::<_,String>(0)).optional()?
+        }else{None}
+    }else{None};let id=previous.as_ref().map(|p|p.0.clone()).or(legacy).or_else(||restored.as_ref().map(|p|p.0.clone())).filter(|v|!v.is_empty()).unwrap_or_else(||crate::security::random_token(16));
+    let version=previous.as_ref().map(|p|if same||p.11{p.1}else{p.1.saturating_add(1)}).or_else(||restored.map(|p|p.1.saturating_add(1))).unwrap_or(1);
+    let (body,state)=if same&&row.text_state=="unread"{let p=previous.as_ref().unwrap();(p.8.clone(),p.9.clone())}else{(row.search_text.clone(),row.text_state.clone())};
+    let sequence=tx.query_row("SELECT change_seq FROM catalog_state WHERE namespace=?",params![namespace],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0);
+    tx.prepare_cached("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,search_text_state,file_id,content_version,observed_seq,deleted,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
+        ON CONFLICT(namespace,path) DO UPDATE SET parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,search_text=excluded.search_text,search_text_state=excluded.search_text_state,file_id=excluded.file_id,content_version=excluded.content_version,observed_seq=excluded.observed_seq,content_pending=0,deleted=0,updated=excluded.updated")?
+        .execute(params![namespace,row.path,row.parent,row.name,row.name_fold,row.directory as i64,i64::try_from(row.size)?,row.modified_ns,row.ctime_ns,i64::try_from(row.device)?,i64::try_from(row.inode)?,row.mime,body,state,id,version,sequence,now])?;
     tx.prepare_cached("DELETE FROM catalog_terms WHERE namespace=? AND path=?")?.execute(params![namespace,row.path])?;
-    if !row.directory{for token in terms(row){tx.prepare_cached("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) VALUES(?,?,?)")?.execute(params![namespace,token,row.path])?;}}
+    if !row.directory{let mut indexed=row.clone();indexed.search_text=if state=="ready"{body}else{String::new()};for token in terms(&indexed){tx.prepare_cached("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) VALUES(?,?,?)")?.execute(params![namespace,token,row.path])?;}}
     Ok(())
 }
 
@@ -112,113 +130,381 @@ fn directory_ttl() -> i64 {
 }
 
 fn scope_ttl() -> i64 {
-    std::env::var("NAS_CATALOG_SCOPE_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(30).clamp(5, 3600)
+    std::env::var("NAS_CATALOG_SCOPE_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(3600).clamp(300, 86400)
 }
 
 static REFRESH_LOCKS:Lazy<[Mutex<()>;64]>=Lazy::new(||std::array::from_fn(|_|Mutex::new(())));
 
-pub fn refresh_directory(config: &Config, namespace: &str, root: &Path, directory: &Path) -> Result<i64> {
-    let mut hash=std::collections::hash_map::DefaultHasher::new();
-    config.db.hash(&mut hash);namespace.hash(&mut hash);directory.hash(&mut hash);
-    let _singleflight=REFRESH_LOCKS[(hash.finish()%64) as usize].lock().map_err(|_|anyhow::anyhow!("catalog-busy"))?;
-    let meta = fs::symlink_metadata(directory)?;
-    if meta.file_type().is_symlink() || !meta.is_dir() { bail!("not-directory"); }
-    let key = files::rel(directory, root)?;
-    let mtime_ns = ns_time(meta.mtime(), meta.mtime_nsec());
-    let now = auth::now();
-    let mut conn = db::open(&config.db)?;
-    let recorded = conn.query_row(
-        "SELECT generation,last_scan,mtime_ns FROM catalog_directories WHERE namespace=? AND path=?",
-        params![namespace,key],
-        |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)),
-    ).optional()?;
-    if let Some((generation,last_scan,known_mtime)) = recorded {
-        if known_mtime == mtime_ns && last_scan >= now-directory_ttl() { return Ok(generation); }
-    }
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // The pre-lock observation is only a fast-read hint. Another process may
-    // publish a newer generation while BEGIN IMMEDIATE waits for its writer.
-    // Re-read inside the transaction so an older observation cannot roll back
-    // a cursor generation or overwrite freshly published directory counts.
-    let recorded = tx.query_row(
-        "SELECT generation,last_scan,mtime_ns FROM catalog_directories WHERE namespace=? AND path=?",
-        params![namespace,key],
-        |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)),
-    ).optional()?;
-    if let Some((generation,last_scan,known_mtime))=recorded {
-        if known_mtime==mtime_ns&&last_scan>=now-directory_ttl(){tx.commit()?;return Ok(generation)}
-    }
-    let previous_generation = recorded.map(|(generation,_,_)|generation).unwrap_or(0);
-    // The generation stamps list cursors, so bumping it invalidates every page
-    // a client is currently walking. A TTL lapse alone is not a change in
-    // ordering, so only a directory whose contents actually moved earns a new
-    // generation; an unchanged directory keeps its cursors valid.
-    let unchanged_mtime = recorded.is_some_and(|(_,_,known_mtime)|known_mtime==mtime_ns);
-    // Rewriting every child on every refresh is what made large directories
-    // slow: a 10k-entry folder cost 10k row rewrites plus a delete-and-reinsert
-    // of each row's search tokens every time the 3 s directory TTL lapsed, so a
-    // repeated browse of one big folder was dominated by catalog writes rather
-    // than by the read it was serving. Load the rows already recorded for this
-    // parent, then write only the entries whose identity actually changed.
-    // Unchanged entries keep their existing row and their token rows untouched.
-    let mut known:std::collections::HashMap<String,(i64,i64,i64,i64,i64,bool)>=std::collections::HashMap::new();
-    {
-        // Restrict to live rows: a tombstoned row must be rewritten (which
-        // clears `deleted`) rather than treated as already correct.
-        let mut statement=tx.prepare("SELECT path,size,modified_ns,ctime_ns,device,inode,directory FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0")?;
-        let mut rows=statement.query(params![namespace,key])?;
-        while let Some(row)=rows.next()?{
-            known.insert(row.get::<_,String>(0)?,(row.get::<_,i64>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,i64>(6)?!=0));
-        }
-    }
-    let mut present:std::collections::HashSet<String>=std::collections::HashSet::with_capacity(known.len());
-    let mut entries=0usize;let mut folders=0usize;let mut changed=0usize;
-    for child in fs::read_dir(directory)?{
-        let child=child?;let name=child.file_name().to_string_lossy().into_owned();if name.starts_with('.'){continue}
-        let ty=child.file_type()?;if ty.is_symlink(){continue}
-        if !(ty.is_file()||ty.is_dir()){continue}
-        let row=entry(&child.path(),root,false)?;
-        entries=entries.saturating_add(1);if row.directory{folders+=1;}
-        let identity=(i64::try_from(row.size).unwrap_or(-1),row.modified_ns,row.ctime_ns,i64::try_from(row.device).unwrap_or(-1),i64::try_from(row.inode).unwrap_or(-1),row.directory);
-        let unchanged=known.get(&row.path).is_some_and(|current|*current==identity);
-        present.insert(row.path.clone());
-        if unchanged{continue}
-        changed+=1;
-        upsert(&tx,namespace,&row,now)?;
-    }
-    // Only children that disappeared need tombstoning, so a steady-state
-    // refresh of an unchanged directory writes nothing to file_catalog at all.
-    // `upsert` already clears `deleted` for every child it wrote, so a row that
-    // was tombstoned and is present again was necessarily rewritten above.
-    let mut vanished=0usize;
-    for gone in known.keys().filter(|path|!present.contains(path.as_str())){
-        tx.execute("UPDATE file_catalog SET deleted=1,updated=? WHERE namespace=? AND path=? AND deleted=0",params![now,namespace,gone])?;
-        vanished=vanished.saturating_add(1);
-    }
-    let appeared=present.iter().filter(|path|!known.contains_key(path.as_str())).count();
-    let membership_changed=vanished>0||appeared>0;
-    let generation=if unchanged_mtime&&!membership_changed&&changed==0{previous_generation.max(1)}else{previous_generation.saturating_add(1)};
-    perf::catalog_directory_scan(entries);
-    tx.execute(
-        "INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,updated,item_count,folder_count) VALUES(?,?,?,?,?,?,?,?)
-         ON CONFLICT(namespace,path) DO UPDATE SET generation=excluded.generation,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,updated=excluded.updated,item_count=excluded.item_count,folder_count=excluded.folder_count",
-        params![namespace,key,generation,now,mtime_ns,now,i64::try_from(entries)?,i64::try_from(folders)?],
-    )?;
-    tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,'catalog.directory-refreshed',?,'{}',?)", params![namespace,key,now])?;
-    perf::core_event();
-    tx.commit()?;
-    Ok(generation)
+fn change_sequence(conn:&rusqlite::Connection,namespace:&str)->Result<i64>{
+    Ok(conn.query_row("SELECT change_seq FROM catalog_state WHERE namespace=?",params![namespace],|r|r.get(0)).optional()?.unwrap_or(0))
+}
+// Authorization remains the caller's responsibility. This check binds an
+// observation to the authenticated current namespace location and propagates
+// every invalid/activating/changed-root error instead of retrying an old path.
+fn assert_observation_root(conn:&rusqlite::Connection,config:&Config,namespace:&str,root:&Path)->Result<()>{
+    let current=crate::namespace_move::resolve_root(conn,config,namespace,root,false)?;
+    if current!=root{bail!("namespace-location-changed")}
+    Ok(())
 }
 
-pub fn reconcile_namespace(config: &Config, namespace: &str, root: &Path) -> Result<usize> {
-    if !root.is_dir(){return Ok(0)}let now=auth::now();let mut conn=db::open(&config.db)?;
-    conn.execute_batch("DROP TABLE IF EXISTS temp.catalog_stage;DROP TABLE IF EXISTS temp.catalog_term_stage;CREATE TEMP TABLE catalog_stage(path TEXT PRIMARY KEY,parent TEXT NOT NULL,name TEXT NOT NULL,name_fold TEXT NOT NULL,directory INTEGER NOT NULL,size INTEGER NOT NULL,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,mime TEXT NOT NULL,search_text TEXT NOT NULL);CREATE TEMP TABLE catalog_term_stage(token TEXT NOT NULL,path TEXT NOT NULL,PRIMARY KEY(token,path));")?;
-    let mut count=0usize;for item in walkdir::WalkDir::new(root).min_depth(1).follow_links(false).into_iter(){let item=item?;let rel=item.path().strip_prefix(root)?;if !visible_path(rel){continue}if item.file_type().is_symlink()||(!item.file_type().is_file()&&!item.file_type().is_dir()){continue}let row=entry(item.path(),root,true)?;conn.execute("INSERT OR REPLACE INTO temp.catalog_stage(path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",params![row.path,row.parent,row.name,row.name_fold,row.directory as i64,i64::try_from(row.size)?,row.modified_ns,row.ctime_ns,i64::try_from(row.device)?,i64::try_from(row.inode)?,row.mime,row.search_text])?;if !row.directory{for token in terms(&row){conn.execute("INSERT OR IGNORE INTO temp.catalog_term_stage(token,path) VALUES(?,?)",params![token,row.path])?;}}count=count.saturating_add(1)}perf::catalog_scope_scan(count);
-    let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;tx.execute("UPDATE file_catalog SET deleted=1,updated=? WHERE namespace=? AND deleted=0",params![now,namespace])?;
-    tx.execute("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated) SELECT ?,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,0,? FROM temp.catalog_stage WHERE 1 ON CONFLICT(namespace,path) DO UPDATE SET parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,search_text=excluded.search_text,deleted=0,updated=excluded.updated",params![namespace,now])?;
-    tx.execute("DELETE FROM catalog_terms WHERE namespace=?",params![namespace])?;tx.execute("INSERT INTO catalog_terms(namespace,token,path) SELECT ?,token,path FROM temp.catalog_term_stage",params![namespace])?;
-    let generation=tx.query_row("SELECT generation FROM catalog_state WHERE namespace=?",params![namespace],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0).saturating_add(1);tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,?,?,0,?) ON CONFLICT(namespace) DO UPDATE SET generation=excluded.generation,last_scan=excluded.last_scan,dirty=0,updated=excluded.updated",params![namespace,generation,now,now])?;
-    tx.execute("UPDATE catalog_directories SET generation=generation+1,last_scan=0,updated=? WHERE namespace=?",params![now,namespace])?;tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,'catalog.scope-reconciled','.',?,?)",params![namespace,json!({"entries":count}).to_string(),now])?;perf::core_event();tx.execute("DELETE FROM core_events WHERE created<? OR seq<(SELECT COALESCE(MAX(seq),0)-100000 FROM core_events)",params![now-30*86400])?;tx.commit()?;conn.execute_batch("DROP TABLE IF EXISTS temp.catalog_stage;DROP TABLE IF EXISTS temp.catalog_term_stage;")?;fulltext::schedule_namespace(config,namespace)?;Ok(count)
+fn dirty_directory_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,sequence:i64,recursive:bool)->Result<()>{
+    tx.execute("INSERT INTO catalog_dirty_directories(namespace,path,sequence,recursive) VALUES(?,?,?,?) ON CONFLICT(namespace,path) DO UPDATE SET sequence=MAX(sequence,excluded.sequence),recursive=MAX(recursive,excluded.recursive)",params![namespace,path,sequence,recursive as i64])?;
+    tx.execute("UPDATE catalog_directories SET last_scan=0 WHERE namespace=? AND path=?",params![namespace,path])?;Ok(())
+}
+fn tombstone_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,now:i64)->Result<usize>{
+    let lower=format!("{path}/");let upper=format!("{path}0");
+    let changed=tx.execute("UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=? WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![now,namespace,path,lower,upper])?;
+    tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
+    tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
+    tx.execute("DELETE FROM catalog_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
+    tx.execute("DELETE FROM catalog_dirty_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;Ok(changed)
+}
+fn snapshot_directory(root:&Path,directory:&Path)->Result<(fs::Metadata,Vec<Entry>)>{
+    let before=fs::symlink_metadata(directory)?;if !before.is_dir()||before.file_type().is_symlink(){bail!("not-directory")}
+    let mut rows=Vec::new();
+    for child in fs::read_dir(directory)?{
+        let child=child?;if !visible_path(child.path().strip_prefix(root)?) {continue}
+        let kind=child.file_type()?;if kind.is_symlink()||(!kind.is_file()&&!kind.is_dir()){continue}
+        rows.push(entry(&child.path(),root,false)?);
+    }
+    let after=fs::symlink_metadata(directory)?;
+    if !content_identity::same_metadata(&before,&after){bail!("catalog-observation-changed")}
+    Ok((after,rows))
+}
+pub fn refresh_directory(config:&Config,namespace:&str,root:&Path,directory:&Path)->Result<i64>{
+    refresh_directory_observed(config,namespace,root,directory,||Ok(()))
+}
+pub(crate) fn refresh_directory_observed(config:&Config,namespace:&str,root:&Path,directory:&Path,observed:impl FnMut()->Result<()>)->Result<i64>{
+    refresh_directory_inner(config,namespace,root,directory,None,observed)
+}
+fn refresh_directory_inner(config:&Config,namespace:&str,root:&Path,directory:&Path,lease:Option<(&jobs::Job,&str)>,mut observed:impl FnMut()->Result<()>)->Result<i64>{
+    let mut hash=std::collections::hash_map::DefaultHasher::new();config.db.hash(&mut hash);namespace.hash(&mut hash);directory.hash(&mut hash);
+    let _singleflight=REFRESH_LOCKS[(hash.finish()%64) as usize].lock().map_err(|_|anyhow::anyhow!("catalog-busy"))?;
+    let key=files::rel(directory,root)?;
+    for _ in 0..4{
+        let meta=fs::symlink_metadata(directory)?;if !meta.is_dir()||meta.file_type().is_symlink(){bail!("not-directory")}
+        let now=auth::now();let mut conn=db::open(&config.db)?;assert_observation_root(&conn,config,namespace,root)?;let sequence=change_sequence(&conn,namespace)?;
+        let recorded=conn.query_row("SELECT generation,last_scan,mtime_ns,ctime_ns,device,inode FROM catalog_directories WHERE namespace=? AND path=?",params![namespace,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?))).optional()?;
+        if let Some((generation,last,mtime,ctime,device,inode))=recorded{
+            if last>=now-directory_ttl()&&mtime==ns_time(meta.mtime(),meta.mtime_nsec())&&ctime==ns_time(meta.ctime(),meta.ctime_nsec())&&device==meta.dev() as i64&&inode==meta.ino() as i64{return Ok(generation)}
+        }
+        // Every directory enumeration and stat completes before BEGIN IMMEDIATE.
+        let (meta,rows)=match snapshot_directory(root,directory){Ok(value)=>value,Err(error) if error.to_string()=="catalog-observation-changed"=>continue,Err(error)=>return Err(error)};
+        observed()?;
+        let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;assert_job_lease(&tx,lease)?;
+        assert_observation_root(&tx,config,namespace,root)?;
+        let recursive:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM catalog_dirty_directories WHERE namespace=? AND path=? AND recursive=1)",params![namespace,key],|row|row.get(0))?;
+        let changed_after_snapshot:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM catalog_dirty_directories WHERE namespace=? AND sequence>? AND (path=? OR (recursive=1 AND (path='.' OR (?>=path||'/' AND ?<path||'0')))))",params![namespace,sequence,key,key,key],|r|r.get(0))?;
+        if changed_after_snapshot{continue}
+        let previous=tx.query_row("SELECT generation,observed_seq FROM catalog_directories WHERE namespace=? AND path=?",params![namespace,key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?.unwrap_or((0,0));
+        if previous.1>sequence{continue}
+        let mut known=std::collections::HashMap::new();
+        {let mut statement=tx.prepare("SELECT path,size,modified_ns,ctime_ns,device,inode,directory,content_pending FROM file_catalog WHERE namespace=? AND parent=? AND deleted=0")?;
+            for result in statement.query_map(params![namespace,key],|r|Ok((r.get::<_,String>(0)?,(r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,bool>(6)?,r.get::<_,bool>(7)?))))?{let(path,identity)=result?;known.insert(path,identity);}}
+        let present=rows.iter().map(|row|row.path.as_str()).collect::<std::collections::HashSet<_>>();
+        let mut changes=0usize;
+        // Retire vanished directory descendants too; a renamed parent cannot
+        // leave searchable children under its previous path.
+        for gone in known.keys().filter(|path|!present.contains(path.as_str())){changes+=tombstone_in(&tx,namespace,gone,now)?;}
+        // Count potential rename destinations once. Scanning every observed
+        // child for each new row made a first 100k-entry listing quadratic.
+        // Keep the original identity and exclude already-known paths so an
+        // ambiguous pair of new hardlinks cannot claim a tombstoned file ID.
+        let mut rename_targets=std::collections::HashMap::new();
+        for row in rows.iter().filter(|row|!known.contains_key(&row.path)){
+            *rename_targets.entry((row.device,row.inode,row.size,row.modified_ns)).or_insert(0usize)+=1;
+        }
+        for row in &rows{
+            let identity=(row.size as i64,row.modified_ns,row.ctime_ns,row.device as i64,row.inode as i64,row.directory,false);
+            if row.directory&&(recursive||!known.contains_key(&row.path)){dirty_directory_in(&tx,namespace,&row.path,sequence,true)?;}
+            if known.get(&row.path)==Some(&identity){continue}
+            let targets=rename_targets.get(&(row.device,row.inode,row.size,row.modified_ns)).copied().unwrap_or(0);
+            upsert(&tx,namespace,row,now,targets<=1)?;changes+=1;
+        }
+        let folders=rows.iter().filter(|row|row.directory).count();
+        let generation=if changes==0{previous.0.max(1)}else{previous.0.saturating_add(1)};
+        tx.execute("INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,ctime_ns,device,inode,observed_seq,updated,item_count,folder_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,path) DO UPDATE SET generation=excluded.generation,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,observed_seq=excluded.observed_seq,updated=excluded.updated,item_count=excluded.item_count,folder_count=excluded.folder_count",params![namespace,key,generation,now,ns_time(meta.mtime(),meta.mtime_nsec()),ns_time(meta.ctime(),meta.ctime_nsec()),meta.dev() as i64,meta.ino() as i64,sequence,now,rows.len() as i64,folders as i64])?;
+        tx.execute("DELETE FROM catalog_dirty_directories WHERE namespace=? AND path=? AND sequence<=?",params![namespace,key,sequence])?;
+        if changes>0{tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,'catalog.directory-refreshed',?,?,?)",params![namespace,key,json!({"changes":changes,"generation":generation,"observed_seq":sequence}).to_string(),now])?;perf::core_event();}
+        assert_job_lease(&tx,lease)?;tx.commit()?;perf::catalog_directory_scan(rows.len());return Ok(generation)
+    }
+    bail!("catalog-busy")
+}
+
+fn assert_job_lease(tx:&rusqlite::Transaction<'_>,lease:Option<(&jobs::Job,&str)>)->Result<()>{
+    if let Some((job,owner))=lease{
+        let owns:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>MAX(?,CAST(strftime('%s','now') AS INTEGER)))",params![job.id,owner,job.fence,auth::now()],|row|row.get(0))?;
+        if !owns{bail!("catalog-job-lease-lost")}
+    }Ok(())
+}
+
+pub fn reconcile_namespace(config:&Config,namespace:&str,root:&Path)->Result<usize>{
+    reconcile_namespace_observed(config,namespace,root,None,||Ok(()))
+}
+pub(crate) fn reconcile_namespace_observed(config:&Config,namespace:&str,root:&Path,lease:Option<(&jobs::Job,&str)>,observed:impl FnMut()->Result<()>)->Result<usize>{
+    let mut conn=db::open(&config.db)?;
+    conn.prepare_catalog_observation()?;
+    reconcile_namespace_reusing(&mut conn,config,namespace,root,lease,observed)
+}
+
+const CATALOG_STAGE_CLEAR:&str="DROP TABLE IF EXISTS temp.catalog_stage;DROP TABLE IF EXISTS temp.catalog_term_stage;DROP TABLE IF EXISTS temp.catalog_dir_stage;DROP TABLE IF EXISTS temp.catalog_changed;DROP TABLE IF EXISTS temp.catalog_affected;";
+const CATALOG_STAGE_CREATE:&str="CREATE TEMP TABLE catalog_stage(path TEXT PRIMARY KEY,parent TEXT NOT NULL,name TEXT NOT NULL,name_fold TEXT NOT NULL,directory INTEGER NOT NULL,size INTEGER NOT NULL,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,mime TEXT NOT NULL,search_text TEXT NOT NULL,text_state TEXT NOT NULL);CREATE INDEX temp.catalog_stage_parent_idx ON catalog_stage(parent);CREATE TEMP TABLE catalog_term_stage(token TEXT NOT NULL,path TEXT NOT NULL,PRIMARY KEY(path,token));CREATE TEMP TABLE catalog_dir_stage(path TEXT PRIMARY KEY,modified_ns INTEGER NOT NULL,ctime_ns INTEGER NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL);CREATE TEMP TABLE catalog_changed(path TEXT PRIMARY KEY);CREATE TEMP TABLE catalog_affected(path TEXT PRIMARY KEY);";
+const CATALOG_STAGE_BATCH_STATEMENTS: usize = 1024;
+const CATALOG_STAGE_BATCH_BYTES: usize = 4 * 1024 * 1024;
+const CATALOG_STAGE_BATCH_AGE: std::time::Duration = std::time::Duration::from_millis(250);
+
+enum CatalogStageInsert {
+    Directory,
+    Entry,
+    Term,
+}
+impl CatalogStageInsert {
+    fn sql(&self) -> &'static str {
+        match self {
+            Self::Directory => "INSERT INTO temp.catalog_dir_stage VALUES(?,?,?,?,?)",
+            Self::Entry => "INSERT INTO temp.catalog_stage VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            Self::Term => "INSERT OR IGNORE INTO temp.catalog_term_stage VALUES(?,?)",
+        }
+    }
+}
+
+// Only these TEMP statements can run through the batch. BEGIN IMMEDIATE would
+// also reserve the main writer; DEFERRED leaves it free during the filesystem
+// walk. The borrowed connection cannot be used for main queries until finish
+// and drop, and Transaction's default drop rolls back errors and unwinds.
+struct CatalogStageBatch<'a> {
+    conn: &'a rusqlite::Connection,
+    transaction: Option<rusqlite::Transaction<'a>>,
+    statements: usize,
+    input_bytes: usize,
+    started: std::time::Instant,
+}
+impl<'a> CatalogStageBatch<'a> {
+    fn new(conn: &'a mut rusqlite::Connection) -> Result<Self> {
+        if !conn.is_autocommit() {
+            bail!("catalog-stage-transaction-active")
+        }
+        Ok(Self {
+            conn,
+            transaction: None,
+            statements: 0,
+            input_bytes: 0,
+            started: std::time::Instant::now(),
+        })
+    }
+    fn insert(
+        &mut self,
+        kind: CatalogStageInsert,
+        parameters: impl rusqlite::Params,
+        input_bytes: usize,
+    ) -> Result<()> {
+        if self.transaction.is_some()
+            && (self.input_bytes.saturating_add(input_bytes) > CATALOG_STAGE_BATCH_BYTES
+                || self.started.elapsed() >= CATALOG_STAGE_BATCH_AGE)
+        {
+            self.finish()?;
+        }
+        if self.transaction.is_none() {
+            self.transaction = Some(rusqlite::Transaction::new_unchecked(
+                self.conn,
+                rusqlite::TransactionBehavior::Deferred,
+            )?);
+            self.started = std::time::Instant::now();
+        }
+        self.transaction
+            .as_ref()
+            .unwrap()
+            .prepare_cached(kind.sql())?
+            .execute(parameters)?;
+        self.statements += 1;
+        self.input_bytes = self.input_bytes.saturating_add(input_bytes);
+        // Count every term insert, not just files. Input/time limits are
+        // cooperative; a single already-bounded source value stays intact.
+        if self.statements >= CATALOG_STAGE_BATCH_STATEMENTS
+            || self.input_bytes >= CATALOG_STAGE_BATCH_BYTES
+        {
+            self.finish()?;
+        }
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<()> {
+        if let Some(transaction) = self.transaction.take() {
+            transaction.commit()?;
+        }
+        self.statements = 0;
+        self.input_bytes = 0;
+        Ok(())
+    }
+}
+
+struct CatalogStage<'a>{conn:&'a mut rusqlite::Connection,clean:bool}
+impl CatalogStage<'_>{
+    fn clear(&mut self)->Result<()>{self.conn.execute_batch(CATALOG_STAGE_CLEAR)?;self.clean=true;Ok(())}
+}
+impl Drop for CatalogStage<'_>{
+    fn drop(&mut self){if !self.clean{let _=self.clear();}}
+}
+fn reconcile_namespace_reusing(conn:&mut rusqlite::Connection,config:&Config,namespace:&str,root:&Path,lease:Option<(&jobs::Job,&str)>,observed:impl FnMut()->Result<()>)->Result<usize>{
+    if !conn.is_autocommit(){bail!("catalog-stage-transaction-active")}
+    // A pooled connection may retain a shadow from an earlier version or a
+    // failed/unwound observation. Never reuse rows across namespaces.
+    let mut stage=CatalogStage{conn,clean:false};
+    stage.clear()?;stage.clean=false;
+    let result=reconcile_namespace_staged(&mut *stage.conn,config,namespace,root,lease,observed);
+    let cleanup=stage.clear();
+    match(result,cleanup){
+        (Ok(value),Ok(()))=>Ok(value),
+        (Err(error),_)=>Err(error),
+        (Ok(_),Err(error))=>Err(error.context("catalog-stage-cleanup-failed")),
+    }
+}
+fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,namespace:&str,root:&Path,lease:Option<(&jobs::Job,&str)>,mut observed:impl FnMut()->Result<()>)->Result<usize>{
+    assert_observation_root(conn,config,namespace,root)?;
+    let root_meta=fs::symlink_metadata(root)?;
+    if !root_meta.is_dir()||root_meta.file_type().is_symlink(){bail!("not-directory")}
+    let sequence=change_sequence(conn,namespace)?;
+    // Recovery is deliberately separate from normal dirty-directory work. The
+    // on-disk shadow tables bound RAM and cannot expose a half-scanned namespace.
+    conn.pragma_update(None,"temp_store","FILE")?;
+    conn.execute_batch(CATALOG_STAGE_CREATE)?;
+    let mut count=0usize;let mut text_budget=std::env::var("NAS_CATALOG_RECOVERY_TEXT_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(64*1024*1024).min(256*1024*1024);
+    let mut heartbeat=std::time::Instant::now();
+    {
+        let mut batch = CatalogStageBatch::new(conn)?;
+        for item in walkdir::WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|item| {
+                item.depth() == 0 || item.path().strip_prefix(root).is_ok_and(visible_path)
+            })
+        {
+            let item = item?;
+            if item.file_type().is_symlink()
+                || (!item.file_type().is_file() && !item.file_type().is_dir())
+            {
+                continue;
+            }
+            if item.file_type().is_dir() {
+                let metadata = fs::symlink_metadata(item.path())?;
+                let path = files::rel(item.path(), root)?;
+                batch.insert(
+                    CatalogStageInsert::Directory,
+                    params![
+                        path,
+                        ns_time(metadata.mtime(), metadata.mtime_nsec()),
+                        ns_time(metadata.ctime(), metadata.ctime_nsec()),
+                        metadata.dev() as i64,
+                        metadata.ino() as i64
+                    ],
+                    path.len().saturating_add(32),
+                )?;
+            }
+            if item.depth() == 0 {
+                continue;
+            }
+            let row = entry(item.path(), root, text_budget >= text_limit())?;
+            text_budget = text_budget.saturating_sub(row.search_text.len() as u64);
+            let input_bytes = [
+                row.path.len(),
+                row.parent.len(),
+                row.name.len(),
+                row.name_fold.len(),
+                row.mime.len(),
+                row.search_text.len(),
+                row.text_state.len(),
+            ]
+            .into_iter()
+            .fold(48usize, usize::saturating_add);
+            batch.insert(
+                CatalogStageInsert::Entry,
+                params![
+                    row.path,
+                    row.parent,
+                    row.name,
+                    row.name_fold,
+                    row.directory as i64,
+                    i64::try_from(row.size)?,
+                    row.modified_ns,
+                    row.ctime_ns,
+                    i64::try_from(row.device)?,
+                    i64::try_from(row.inode)?,
+                    row.mime,
+                    row.search_text,
+                    row.text_state
+                ],
+                input_bytes,
+            )?;
+            if !row.directory {
+                for token in terms(&row) {
+                    batch.insert(
+                        CatalogStageInsert::Term,
+                        params![token, row.path],
+                        token.len().saturating_add(row.path.len()),
+                    )?;
+                }
+            }
+            count = count.saturating_add(1);
+            if heartbeat.elapsed().as_secs() >= 1 {
+                batch.finish()?;
+                if let Some((job, owner)) = lease {
+                    if !jobs::heartbeat(config, job, owner, 120)? {
+                        bail!("catalog-job-lease-lost")
+                    }
+                }
+                heartbeat = std::time::Instant::now();
+            }
+        }
+        batch.finish()?;
+    }
+    // A lost watcher event during enumeration still cannot silently publish a
+    // structurally torn snapshot. In-place writes remain observed versions and
+    // are checked again before a search snippet is returned.
+    {let mut statement=conn.prepare("SELECT path,modified_ns,ctime_ns,device,inode FROM temp.catalog_dir_stage")?;
+        for result in statement.query_map([],|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?)))?{
+            let(path,modified,ctime,device,inode)=result?;let metadata=fs::symlink_metadata(if path=="."{root.to_path_buf()}else{root.join(path)})?;
+            if !metadata.is_dir()||metadata.file_type().is_symlink()||ns_time(metadata.mtime(),metadata.mtime_nsec())!=modified||ns_time(metadata.ctime(),metadata.ctime_nsec())!=ctime||metadata.dev() as i64!=device||metadata.ino() as i64!=inode{bail!("catalog-observation-changed")}
+        }}
+    observed()?;perf::catalog_scope_scan(count);
+    let now=auth::now();let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;assert_job_lease(&tx,lease)?;
+    if change_sequence(&tx,namespace)?!=sequence{bail!("catalog-observation-changed")}
+    assert_observation_root(&tx,config,namespace,root)?;
+    tx.execute("INSERT INTO temp.catalog_changed SELECT s.path FROM temp.catalog_stage s LEFT JOIN file_catalog f ON f.namespace=? AND f.path=s.path WHERE f.path IS NULL OR f.deleted=1 OR f.file_id='' OR f.content_pending=1 OR f.size<>s.size OR f.modified_ns<>s.modified_ns OR f.ctime_ns<>s.ctime_ns OR f.device<>s.device OR f.inode<>s.inode OR f.directory<>s.directory OR f.name_fold<>s.name_fold OR (s.text_state<>'unread' AND (f.search_text_state<>s.text_state OR f.search_text<>s.search_text))",params![namespace])?;
+    tx.execute("INSERT OR IGNORE INTO temp.catalog_affected SELECT f.parent FROM file_catalog f WHERE f.namespace=? AND f.deleted=0 AND NOT EXISTS(SELECT 1 FROM temp.catalog_stage s WHERE s.path=f.path)",params![namespace])?;
+    tx.execute_batch("INSERT OR IGNORE INTO temp.catalog_affected SELECT s.parent FROM temp.catalog_stage s JOIN temp.catalog_changed c ON c.path=s.path;")?;
+    tx.execute("UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=? WHERE namespace=? AND deleted=0 AND NOT EXISTS(SELECT 1 FROM temp.catalog_stage s WHERE s.path=file_catalog.path)",params![now,namespace])?;
+    tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path IN (SELECT path FROM temp.catalog_changed) OR NOT EXISTS(SELECT 1 FROM temp.catalog_stage s WHERE s.path=catalog_terms.path))",params![namespace])?;
+    // Diff application is SQL-to-SQL: no filesystem operation or per-file commit
+    // occurs while holding the writer. Tombstoned inode lookup preserves rename
+    // identity, while a replacement at an existing path keeps that logical ID.
+    let legacy_owner=namespace.strip_prefix("home:");
+    tx.execute("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,search_text_state,file_id,content_version,content_pending,observed_seq,deleted,updated)
+      SELECT ?,s.path,s.parent,s.name,s.name_fold,s.directory,s.size,s.modified_ns,s.ctime_ns,s.device,s.inode,s.mime,
+       CASE WHEN s.text_state='unread' AND f.deleted=0 AND f.content_pending=0 AND f.size=s.size AND f.modified_ns=s.modified_ns AND f.ctime_ns=s.ctime_ns AND f.device=s.device AND f.inode=s.inode THEN f.search_text ELSE s.search_text END,
+       CASE WHEN s.text_state='unread' AND f.deleted=0 AND f.content_pending=0 AND f.size=s.size AND f.modified_ns=s.modified_ns AND f.ctime_ns=s.ctime_ns AND f.device=s.device AND f.inode=s.inode THEN f.search_text_state ELSE s.text_state END,
+       COALESCE(NULLIF(f.file_id,''),CASE WHEN ? IS NOT NULL THEN (SELECT prior.file_id FROM sync_objects prior WHERE prior.owner_id=? AND prior.scope='home' AND prior.path=s.path AND prior.deleted=0) END,(SELECT NULLIF(old.file_id,'') FROM file_catalog old WHERE old.namespace=? AND old.deleted=1 AND old.device=s.device AND old.inode=s.inode AND old.size=s.size AND old.modified_ns=s.modified_ns AND old.directory=s.directory
+ AND NOT EXISTS(SELECT 1 FROM temp.catalog_stage existing WHERE existing.path=old.path)
+ AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=old.namespace AND live.file_id=old.file_id AND live.deleted=0)
+ AND (SELECT COUNT(DISTINCT candidate.file_id) FROM file_catalog candidate WHERE candidate.namespace=old.namespace AND candidate.deleted=1 AND candidate.device=s.device AND candidate.inode=s.inode AND candidate.size=s.size AND candidate.modified_ns=s.modified_ns AND candidate.directory=s.directory AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=candidate.namespace AND live.file_id=candidate.file_id AND live.deleted=0))=1
+ AND (SELECT COUNT(*) FROM temp.catalog_stage target LEFT JOIN file_catalog current ON current.namespace=old.namespace AND current.path=target.path AND current.deleted=0 WHERE current.path IS NULL AND target.device=s.device AND target.inode=s.inode AND target.size=s.size AND target.modified_ns=s.modified_ns)=1
+ ORDER BY old.updated DESC,old.path LIMIT 1),lower(hex(randomblob(16)))),
+       CASE WHEN f.path IS NOT NULL THEN CASE WHEN f.content_pending=1 OR (f.deleted=0 AND f.size=s.size AND f.modified_ns=s.modified_ns AND f.ctime_ns=s.ctime_ns AND f.device=s.device AND f.inode=s.inode AND f.directory=s.directory) THEN f.content_version ELSE f.content_version+1 END ELSE COALESCE((SELECT old.content_version+1 FROM file_catalog old WHERE old.namespace=? AND old.deleted=1 AND old.device=s.device AND old.inode=s.inode AND old.size=s.size AND old.modified_ns=s.modified_ns AND old.directory=s.directory
+ AND NOT EXISTS(SELECT 1 FROM temp.catalog_stage existing WHERE existing.path=old.path)
+ AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=old.namespace AND live.file_id=old.file_id AND live.deleted=0)
+ AND (SELECT COUNT(DISTINCT candidate.file_id) FROM file_catalog candidate WHERE candidate.namespace=old.namespace AND candidate.deleted=1 AND candidate.device=s.device AND candidate.inode=s.inode AND candidate.size=s.size AND candidate.modified_ns=s.modified_ns AND candidate.directory=s.directory AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=candidate.namespace AND live.file_id=candidate.file_id AND live.deleted=0))=1
+ AND (SELECT COUNT(*) FROM temp.catalog_stage target LEFT JOIN file_catalog current ON current.namespace=old.namespace AND current.path=target.path AND current.deleted=0 WHERE current.path IS NULL AND target.device=s.device AND target.inode=s.inode AND target.size=s.size AND target.modified_ns=s.modified_ns)=1
+ ORDER BY old.updated DESC,old.path LIMIT 1),1) END,
+       0,?,0,? FROM temp.catalog_stage s JOIN temp.catalog_changed c ON c.path=s.path LEFT JOIN file_catalog f ON f.namespace=? AND f.path=s.path WHERE 1
+      ON CONFLICT(namespace,path) DO UPDATE SET parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,search_text=excluded.search_text,search_text_state=excluded.search_text_state,file_id=excluded.file_id,content_version=excluded.content_version,content_pending=0,observed_seq=excluded.observed_seq,deleted=0,updated=excluded.updated",params![namespace,legacy_owner,legacy_owner,namespace,namespace,sequence,now,namespace])?;
+    tx.execute("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) SELECT ?,t.token,t.path FROM temp.catalog_term_stage t JOIN temp.catalog_changed c ON c.path=t.path",params![namespace])?;
+    tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND NOT EXISTS(SELECT 1 FROM file_catalog f WHERE f.namespace=fulltext_documents.namespace AND f.path=fulltext_documents.path AND f.deleted=0 AND f.directory=0 AND f.content_pending=0 AND f.content_version=fulltext_documents.content_version)",params![namespace])?;
+    tx.execute("DELETE FROM catalog_directories WHERE namespace=? AND NOT EXISTS(SELECT 1 FROM temp.catalog_dir_stage s WHERE s.path=catalog_directories.path)",params![namespace])?;
+    tx.execute("INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,ctime_ns,device,inode,observed_seq,updated,item_count,folder_count) SELECT ?,d.path,1,?,d.modified_ns,d.ctime_ns,d.device,d.inode,?,?,COALESCE(c.items,0),COALESCE(c.folders,0) FROM temp.catalog_dir_stage d LEFT JOIN (SELECT parent,count(*) items,SUM(directory) folders FROM temp.catalog_stage GROUP BY parent) c ON c.parent=d.path WHERE 1 ON CONFLICT(namespace,path) DO UPDATE SET generation=catalog_directories.generation+CASE WHEN excluded.path IN (SELECT path FROM temp.catalog_affected) THEN 1 ELSE 0 END,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,observed_seq=excluded.observed_seq,updated=excluded.updated,item_count=excluded.item_count,folder_count=excluded.folder_count",params![namespace,now,sequence,now])?;
+    tx.execute("DELETE FROM catalog_dirty_directories WHERE namespace=? AND sequence<=?",params![namespace,sequence])?;
+    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated,change_seq,applied_seq,full_required) VALUES(?,1,?,0,?,?,?,0) ON CONFLICT(namespace) DO UPDATE SET generation=generation+1,last_scan=excluded.last_scan,dirty=0,updated=excluded.updated,applied_seq=excluded.applied_seq,full_required=0",params![namespace,now,now,sequence,sequence])?;
+    tx.execute("INSERT INTO catalog_consumers(namespace,consumer,checkpoint,updated) VALUES(?,'catalog',?,?) ON CONFLICT(namespace,consumer) DO UPDATE SET checkpoint=excluded.checkpoint,updated=excluded.updated",params![namespace,sequence,now])?;
+    let changed:i64=tx.query_row("SELECT count(*) FROM temp.catalog_changed",[],|row|row.get(0))?;
+    tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,'catalog.scope-reconciled','.',?,?)",params![namespace,json!({"entries":count,"changed":changed,"observed_seq":sequence}).to_string(),now])?;
+    assert_job_lease(&tx,lease)?;tx.commit()?;perf::core_event();fulltext::schedule_namespace(config,namespace)?;Ok(count)
 }
 
 pub fn ensure_scope_fresh(config: &Config, namespace: &str, _root: &Path) -> Result<()> {
@@ -230,34 +516,75 @@ pub fn ensure_scope_fresh(config: &Config, namespace: &str, _root: &Path) -> Res
     Ok(())
 }
 
-/// Intersect terms in SQLite before applying the result limit. Truncating each
-/// posting list first can silently lose a valid match beyond a common prefix.
-pub fn search_paths(config:&Config,namespace:&str,root:&Path,query:&str,limit:usize)->Result<Vec<String>> {
-    if limit==0{return Ok(Vec::new())}
-    if query.len()>4096{bail!("invalid-search-query")}
-    ensure_scope_fresh(config,namespace,root)?;
-    let q=query.to_lowercase();
-    let terms=q.split(|c:char|!c.is_alphanumeric())
-        .filter(|v|v.chars().count()>=2).collect::<std::collections::BTreeSet<_>>()
-        .into_iter().collect::<Vec<_>>();
-    if terms.len()>32{bail!("invalid-search-query")}
-    let conn=db::open_readonly(&config.db)?;
-    if !terms.is_empty(){
-        let mut sql=String::from("SELECT t.path FROM catalog_terms t JOIN file_catalog f ON f.namespace=t.namespace AND f.path=t.path WHERE t.namespace=? AND t.token=? AND f.deleted=0 AND f.directory=0");
-        let mut values:Vec<rusqlite::types::Value>=vec![namespace.to_owned().into(),terms[0].to_owned().into()];
-        for term in terms.iter().skip(1){
-            sql.push_str(" AND EXISTS(SELECT 1 FROM catalog_terms x WHERE x.namespace=t.namespace AND x.path=t.path AND x.token=?)");
-            values.push((*term).to_owned().into());
-        }
-        sql.push_str(" ORDER BY t.path LIMIT ?");values.push(i64::try_from(limit)?.into());
-        let result=conn.prepare_cached(&sql)?.query_map(rusqlite::params_from_iter(values.iter()),|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        if !result.is_empty(){return Ok(result)}
-    }
-    // Escape the escape character first, otherwise literal backslashes can turn
-    // percent/underscore escaping into a different search expression.
-    let pattern=format!("%{}%",q.replace('\\',"\\\\").replace('%',"\\%").replace('_',"\\_"));
-    let mut statement=conn.prepare_cached("SELECT path FROM file_catalog WHERE namespace=? AND deleted=0 AND directory=0 AND (?='' OR name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\') ORDER BY name_fold,path LIMIT ?")?;
-    Ok(statement.query_map(params![namespace,q,pattern,pattern,pattern,i64::try_from(limit)?],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+/// Search metadata and scope rights are part of every candidate query, before
+/// pagination. Scope-level rights use live principals and live group grants.
+#[derive(Clone,Copy)]
+pub(crate) struct SearchFilter<'a>{pub user:&'a auth::SessionUser,pub scope:&'a str,pub tag:&'a str,pub favorite:bool}
+#[derive(Clone,Debug)]
+pub(crate) struct SearchCandidate{pub path:String,pub file_id:String,pub content_version:i64}
+pub(crate) fn append_search_filter(sql:&mut String,values:&mut Vec<rusqlite::types::Value>,filter:Option<&SearchFilter<'_>>)->Result<()>{
+    let Some(filter)=filter else{return Ok(())};if filter.tag.len()>256{bail!("invalid-search-query")}
+    sql.push_str(" AND f.namespace=? AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.session_epoch=? AND u.guest=? AND u.state='active' AND u.must_change_password=0");
+    values.extend([namespace(filter.user,filter.scope).into(),filter.user.id.clone().into(),filter.user.session_epoch.into(),i64::from(filter.user.guest).into()]);
+    // Keep the original scope spelling: `home:<self>` is an administrator
+    // capability, while `home` is the current user's personal namespace.
+    // Administrators receive no implicit team grant. This is the same allow
+    // table as auth::scope_root_checked, applied before counts and LIMIT.
+    if filter.scope=="shared"{
+        sql.push_str(" AND f.namespace='shared' AND (u.guest=0 OR EXISTS(SELECT 1 FROM settings guest_policy WHERE guest_policy.name='guest_access' AND guest_policy.value='1'))");
+    }else if filter.scope=="home"{
+        sql.push_str(" AND u.guest=0 AND f.namespace='home:'||u.id");
+    }else if filter.scope.starts_with("home:"){
+        sql.push_str(" AND u.guest=0 AND u.role='admin' AND EXISTS(SELECT 1 FROM users target WHERE 'home:'||target.id=f.namespace)");
+    }else if filter.scope.starts_with("team:"){
+        sql.push_str(" AND u.guest=0 AND EXISTS(SELECT 1 FROM team_folders team WHERE 'team:'||team.id=f.namespace AND (team.created_by=u.id OR EXISTS(SELECT 1 FROM folder_grants grant_row WHERE grant_row.folder_id=team.id AND grant_row.access IN ('read','write','manage') AND ((grant_row.subject_kind='user' AND grant_row.subject_id=u.id) OR (grant_row.subject_kind='group' AND EXISTS(SELECT 1 FROM group_members member WHERE member.group_id=grant_row.subject_id AND member.user_id=u.id))))))");
+    }else{sql.push_str(" AND 0");}
+    sql.push(')');
+    if filter.favorite||!filter.tag.is_empty(){
+        sql.push_str(" AND EXISTS(SELECT 1 FROM file_metadata metadata WHERE metadata.owner_id=? AND metadata.scope=? AND metadata.path=f.path");values.extend([filter.user.id.clone().into(),filter.scope.to_owned().into()]);
+        if filter.favorite{sql.push_str(" AND metadata.favorite=1");}
+        if !filter.tag.is_empty(){sql.push_str(" AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(metadata.tags) AND json_type(metadata.tags)='array' THEN metadata.tags ELSE '[]' END) tag WHERE tag.type='text' AND tag.value=?)");values.push(filter.tag.to_owned().into());}
+        sql.push(')');
+    }Ok(())
+}
+pub(crate) fn search_authorized(config:&Config,filter:&SearchFilter<'_>)->Result<()>{
+    let conn=db::open_readonly(&config.db)?;auth::scope_root_checked(&conn,config,filter.user,filter.scope,false)?;
+    let mut sql="SELECT count(*) FROM (SELECT ? AS namespace,'' AS path) f WHERE 1".to_owned();let mut values=vec![namespace(filter.user,filter.scope).into()];
+    let rights=SearchFilter{tag:"",favorite:false,..*filter};append_search_filter(&mut sql,&mut values,Some(&rights))?;
+    let allowed:i64=conn.query_row(&sql,rusqlite::params_from_iter(values),|row|row.get(0))?;
+    if allowed!=1{bail!("forbidden")}Ok(())
+}
+fn like_literal(value:&str)->String{value.replace('\\',"\\\\").replace('%',"\\%").replace('_',"\\_")}
+pub(crate) fn search_candidates_in(conn:&rusqlite::Connection,namespace:&str,query:&str,filter:Option<&SearchFilter<'_>>,limit:usize,offset:usize)->Result<Vec<SearchCandidate>>{
+    if limit==0{return Ok(Vec::new())}if query.len()>4096{bail!("invalid-search-query")}
+    let q=fold_text(query);let words=q.split(|c:char|!c.is_alphanumeric()).filter(|word|word.chars().count()>=2).collect::<std::collections::BTreeSet<_>>();if words.len()>32{bail!("invalid-search-query")}
+    let pattern=format!("%{}%",like_literal(&q));
+    let mut sql="SELECT f.path,f.file_id,f.content_version FROM file_catalog f WHERE f.namespace=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0".to_owned();let mut values:Vec<rusqlite::types::Value>=vec![namespace.to_owned().into()];
+    append_search_filter(&mut sql,&mut values,filter)?;
+    sql.push_str(" AND (?='' OR f.name_fold LIKE ? ESCAPE '\\' OR lower(f.path) LIKE ? ESCAPE '\\' OR (f.search_text_state='ready' AND f.search_text LIKE ? ESCAPE '\\')");values.extend([q.clone().into(),pattern.clone().into(),pattern.clone().into(),pattern.into()]);
+    if !words.is_empty(){sql.push_str(" OR (");for (index,word) in words.iter().enumerate(){if index>0{sql.push_str(" AND ")}sql.push_str("EXISTS(SELECT 1 FROM catalog_terms t WHERE t.namespace=f.namespace AND t.path=f.path AND t.token=?)");values.push((*word).to_owned().into());}sql.push(')');}
+    // Partial filenames are merged even when exact token hits exist. Names are
+    // NFC + Unicode lower case; percent, underscore and slash escapes are literal.
+    sql.push_str(") ORDER BY CASE WHEN f.name_fold=? THEN 0 ELSE 1 END,f.name_fold,f.path LIMIT ? OFFSET ?");values.extend([q.into(),i64::try_from(limit)?.into(),i64::try_from(offset)?.into()]);
+    Ok(conn.prepare_cached(&sql)?.query_map(rusqlite::params_from_iter(values),|row|Ok(SearchCandidate{path:row.get(0)?,file_id:row.get(1)?,content_version:row.get(2)?}))?.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+pub fn search_paths(config:&Config,namespace:&str,root:&Path,query:&str,limit:usize)->Result<Vec<String>>{
+    if limit==0{return Ok(Vec::new())}ensure_scope_fresh(config,namespace,root)?;
+    let conn=db::open_readonly(&config.db)?;Ok(search_candidates_in(&conn,namespace,query,None,limit,0)?.into_iter().map(|row|row.path).collect())
+}
+/// Recheck live ACL and the observed file identity before emitting a snippet.
+/// The held descriptor supplies metadata; no second mutable-path stat creates a
+/// body/version mismatch. A caller invalidates any rejected stale observation.
+pub(crate) fn validate_search_candidate(config:&Config,namespace:&str,root:&Path,candidate:&SearchCandidate,filter:&SearchFilter<'_>)->Result<Option<Value>>{
+    let target=match paths::user_path(root,&candidate.path){Ok(value)=>value,Err(_)=>bail!("catalog-search-source-changed")};
+    let file=match content_identity::open_nofollow(&target){Ok(value)=>value,Err(_)=>bail!("catalog-search-source-changed")};let metadata=file.metadata()?;
+    let mut sql="SELECT f.name,f.size,f.modified_ns,f.ctime_ns,f.device,f.inode,f.mime FROM file_catalog f WHERE f.namespace=? AND f.path=? AND f.file_id=? AND f.content_version=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0".to_owned();
+    let mut values=vec![namespace.to_owned().into(),candidate.path.clone().into(),candidate.file_id.clone().into(),candidate.content_version.into()];append_search_filter(&mut sql,&mut values,Some(filter))?;
+    let observed=db::open_readonly(&config.db)?.query_row(&sql,rusqlite::params_from_iter(values),|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,String>(6)?))).optional()?;
+    let Some((name,size,modified,ctime,device,inode,mime))=observed else{return Ok(None)};
+    if !metadata.is_file()||metadata.len() as i64!=size||ns_time(metadata.mtime(),metadata.mtime_nsec())!=modified||ns_time(metadata.ctime(),metadata.ctime_nsec())!=ctime||metadata.dev() as i64!=device||metadata.ino() as i64!=inode||!content_identity::same_metadata(&metadata,&file.metadata()?){bail!("catalog-search-source-changed")}
+    let current=match content_identity::open_nofollow(&target){Ok(value)=>value,Err(_)=>bail!("catalog-search-source-changed")};if !content_identity::same_metadata(&metadata,&current.metadata()?){bail!("catalog-search-source-changed")}
+    Ok(Some(json!({"name":name,"path":candidate.path,"directory":false,"size":size,"modified":modified/1_000_000_000,"revision":modified.to_string(),"type":mime,"file_id":candidate.file_id,"content_version":candidate.content_version})))
 }
 
 pub fn duplicate_candidates(config: &Config, namespace: &str, root: &Path, minimum: u64, maximum: usize) -> Result<(Vec<(u64,Vec<String>)>,usize)> {
@@ -387,49 +714,169 @@ pub fn mark_dirty(config: &Config, namespace: &str, path: &str, kind: &str, old_
 /// is published. Deleting that row separately is another commit, so another
 /// fsync, on the critical path of every upload. Callers that are about to
 /// release a reservation anyway can hand it over here and pay one sync total.
-pub fn mark_dirty_releasing(config: &Config, namespace: &str, path: &str, kind: &str, old_path: Option<&str>, reservation: Option<&str>) -> Result<()> {
-    let now = auth::now();
-    let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,0,0,1,?) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated",params![namespace,now])?;
-    tx.execute("INSERT INTO core_events(namespace,kind,path,old_path,detail,created) VALUES(?,?,?,?,?,?)",params![namespace,kind,path,old_path,"{}",now])?;
-    if let Some(id)=reservation{tx.execute("DELETE FROM quota_reservations WHERE id=?",params![id])?;}
-    let queued = jobs::enqueue_in(&tx,"catalog.reconcile",Some(namespace),&json!({"namespace":namespace}),8)?;
-    // Every write path lands here, so this is the one place that can offer a new
-    // or changed file to the scanner without each caller remembering to. It rides
-    // the transaction that is already being committed, so a write pays no extra
-    // fsync for it. Deletes and whole-namespace marks are not scan candidates,
-    // and with no scanner installed nothing is written at all.
-    if path != "." && !kind.contains("delete") && crate::antivirus::enabled(config) {
-        crate::antivirus::enqueue_in(&tx, namespace, path, "upload", now)?;
-    }
+pub fn mark_dirty_releasing(config:&Config,namespace:&str,path:&str,kind:&str,old_path:Option<&str>,reservation:Option<&str>)->Result<()>{
+    mark_dirty_operation(config,namespace,path,kind,old_path,reservation,&crate::security::random_token(20),"",0)?;Ok(())
+}
+/// Callers with a durable mutation ID can replay delivery without advancing the
+/// content version twice. The event, invalidation, reservation release and wake
+/// job are committed together. Existing callers receive a fresh operation ID.
+pub fn mark_dirty_operation(config:&Config,namespace:&str,path:&str,kind:&str,old_path:Option<&str>,reservation:Option<&str>,operation_id:&str,actor_id:&str,permission_epoch:i64)->Result<bool>{
+    let queue_antivirus=path!="."&&!kind.contains("delete")&&crate::antivirus::enabled(config);
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let(changed,queued)=mark_dirty_operation_in(&tx,namespace,path,kind,old_path,reservation,operation_id,actor_id,permission_epoch,queue_antivirus)?;
     tx.commit()?;
-    perf::core_event();
-    if queued { perf::job_enqueued(); }
-    Ok(())
+    if changed{perf::core_event();if queued{perf::job_enqueued();}jobs::wake(config);}
+    Ok(changed)
+}
+
+/// Publish a root change and invalidate every prior observation in the caller's
+/// transaction. The same journal as ordinary mutations fences late directory
+/// scans and FTS publication. Call jobs::wake after committing the root mapping;
+/// the durable queue also survives a crash before that notification.
+pub(crate) fn invalidate_root_in(tx:&rusqlite::Transaction<'_>,namespace:&str,operation_id:&str)->Result<bool>{
+    let(changed,_queued)=mark_dirty_operation_in(tx,namespace,".","namespace.root-changed",None,None,operation_id,"",0,false)?;
+    Ok(changed)
+}
+
+fn mark_dirty_operation_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,kind:&str,old_path:Option<&str>,reservation:Option<&str>,operation_id:&str,actor_id:&str,permission_epoch:i64,queue_antivirus:bool)->Result<(bool,bool)>{
+    if operation_id.is_empty()||operation_id.len()>160{bail!("invalid-operation-id")}
+    for raw in std::iter::once(path).chain(old_path){if raw.is_empty()||Path::new(raw).is_absolute()||Path::new(raw).components().any(|part|matches!(part,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("invalid-path")}}
+    let now=auth::now();
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace=? AND operation_id=?)",params![namespace,operation_id],|row|row.get::<_,bool>(0))?{return Ok((false,false))}
+    let identity=tx.query_row("SELECT file_id,content_version FROM file_catalog WHERE namespace=? AND path=? AND deleted=0",params![namespace,old_path.unwrap_or(path)],|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?))).optional()?;
+    tx.execute("INSERT INTO core_events(namespace,kind,path,old_path,object_id,detail,created,operation_id,old_content_version,content_version,actor_id,permission_epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",params![namespace,kind,path,old_path,identity.as_ref().map(|value|value.0.as_str()),"{}",now,operation_id,identity.as_ref().map(|value|value.1),identity.as_ref().map(|value|value.1.saturating_add(1)),actor_id,permission_epoch])?;
+    let sequence=tx.last_insert_rowid();let full=path==".";
+    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated,change_seq,full_required) VALUES(?,0,0,1,?,?,1) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated,change_seq=excluded.change_seq,full_required=MAX(full_required,?)",params![namespace,now,sequence,full as i64])?;
+    for affected in std::iter::once(path).chain(old_path).collect::<std::collections::BTreeSet<_>>(){
+        if affected=="."{
+            tx.execute("UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE namespace=? AND deleted=0",params![namespace])?;
+            tx.execute("DELETE FROM catalog_terms WHERE namespace=?",params![namespace])?;tx.execute("DELETE FROM fulltext_documents WHERE namespace=?",params![namespace])?;
+            dirty_directory_in(&tx,namespace,".",sequence,true)?;tx.execute("UPDATE catalog_directories SET generation=generation+1,last_scan=0 WHERE namespace=?",params![namespace])?;
+        }else{
+            let parent=Path::new(affected).parent().filter(|value|!value.as_os_str().is_empty()).and_then(Path::to_str).unwrap_or(".");
+            let lower=format!("{affected}/");let upper=format!("{affected}0");
+            // A known mutation excludes the old body immediately, including
+            // descendants of renamed/deleted folders. No old worker can publish
+            // it while the new filesystem observation is still pending.
+            tx.execute("UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
+            tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
+            tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
+            dirty_directory_in(&tx,namespace,parent,sequence,false)?;
+            tx.execute("UPDATE catalog_directories SET generation=generation+1,last_scan=0 WHERE namespace=? AND path=?",params![namespace,parent])?;
+            let directory:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM file_catalog WHERE namespace=? AND path=? AND directory=1 AND deleted=0)",params![namespace,affected],|row|row.get(0))?;
+            if directory{dirty_directory_in(&tx,namespace,affected,sequence,true)?;}
+        }
+    }
+    tx.execute("UPDATE quota_shadow SET state='dirty' WHERE namespace=? OR namespace='appliance'",params![namespace])?;
+    if let Some(id)=reservation{tx.execute("DELETE FROM quota_reservations WHERE id=?",params![id])?;}
+    let queued=jobs::enqueue_in(&tx,"catalog.reconcile",Some(namespace),&json!({"namespace":namespace}),8)?;
+    if queue_antivirus{crate::antivirus::enqueue_in(&tx,namespace,path,"upload",now)?;}
+    Ok((true,queued))
 }
 
 pub(crate) fn namespace_root(config:&Config,namespace:&str)->Result<PathBuf>{
-    if namespace=="shared"{return Ok(config.root.join("shared"))}
-    if let Some(owner)=namespace.strip_prefix("home:"){return Ok(config.root.join("homes").join(owner))}
-    if let Some(team)=namespace.strip_prefix("team:"){let conn=db::open_readonly(&config.db)?;let storage=conn.query_row("SELECT storage FROM team_folders WHERE id=?",params![team],|r|r.get::<_,String>(0)).optional()?.context("catalog-namespace-missing")?;return Ok(config.root.join("teams").join(storage))}
-    bail!("catalog-namespace-missing")
+    crate::namespace_move::namespace_root(config,namespace,false)
+}
+fn process_namespace(config:&Config,namespace:&str,root:&Path,job:&jobs::Job,owner:&str)->Result<usize>{
+    process_namespace_observed(config,namespace,root,job,owner,||Ok(()))
+}
+fn process_namespace_observed(config:&Config,namespace:&str,root:&Path,job:&jobs::Job,owner:&str,mut observed:impl FnMut()->Result<()>)->Result<usize>{
+    let state_conn=db::open_readonly(&config.db)?;assert_observation_root(&state_conn,config,namespace,root)?;
+    let state=state_conn.query_row("SELECT full_required,last_scan FROM catalog_state WHERE namespace=?",params![namespace],|row|Ok((row.get::<_,bool>(0)?,row.get::<_,i64>(1)?))).optional()?;
+    if state.is_none_or(|(full,last)|full||last<auth::now()-scope_ttl()){
+        return reconcile_namespace_observed(config,namespace,root,Some((job,owner)),||Ok(()));
+    }
+    let maximum=std::env::var("NAS_CATALOG_DIR_BATCH").ok().and_then(|value|value.parse::<usize>().ok()).unwrap_or(128).clamp(1,1024);
+    let mut processed=0;
+    while processed<maximum{
+        if !jobs::heartbeat(config,job,owner,120)?{bail!("catalog-job-lease-lost")}
+        let next=db::open_readonly(&config.db)?.query_row("SELECT path,sequence FROM catalog_dirty_directories WHERE namespace=? ORDER BY sequence,path LIMIT 1",params![namespace],|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?))).optional()?;
+        let Some((path,sequence))=next else{break};
+        let target=if path=="."{root.to_path_buf()}else{root.join(&path)};
+        match paths::safe_path(root,&path).and_then(|safe|Ok(fs::symlink_metadata(safe)?)){
+            Ok(metadata) if metadata.is_dir()&&!metadata.file_type().is_symlink()=>{refresh_directory_inner(config,namespace,root,&target,Some((job,owner)),||Ok(()))?;}
+            Err(error) if !error.downcast_ref::<std::io::Error>().is_some_and(|io|io.kind()==std::io::ErrorKind::NotFound)&&!matches!(error.to_string().as_str(),"not-found"|"symlink-not-allowed"|"invalid-path")=>return Err(error),
+            _=>{
+                // A removed/renamed dirty directory retires its descendants. The
+                // sequence predicate leaves a newer recreation for its own pass.
+                observed()?;
+                let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;assert_job_lease(&tx,Some((job,owner)))?;
+                assert_observation_root(&tx,config,namespace,root)?;
+                let current=tx.query_row("SELECT sequence FROM catalog_dirty_directories WHERE namespace=? AND path=?",params![namespace,path],|row|row.get::<_,i64>(0)).optional()?;
+                if current!=Some(sequence){continue}
+                if path=="."{bail!("catalog-namespace-missing")}
+                tombstone_in(&tx,namespace,&path,auth::now())?;tx.commit()?;
+            }
+        }
+        processed+=1;
+    }Ok(processed)
 }
 pub fn process_jobs(config:&Config,owner:&str,limit:usize)->Result<usize>{
-    let _=jobs::recover(config)?;let mut processed=0usize;for _ in 0..limit{let Some(job)=jobs::claim(config,"catalog.reconcile",owner,120)? else{break};let namespace=job.payload.get("namespace").and_then(Value::as_str).unwrap_or("").to_owned();let result=namespace_root(config,&namespace).and_then(|root|reconcile_namespace(config,&namespace,&root));match result{Ok(_)=>{let _=jobs::succeed(config,&job,owner)?;}Err(error)=>{let _=jobs::fail(config,&job,owner,&error.to_string())?;}}processed+=1;}let _=jobs::prune(config)?;Ok(processed)
+    let _=jobs::recover(config)?;let mut processed=0;
+    for _ in 0..limit{
+        let Some(job)=jobs::claim(config,"catalog.reconcile",owner,120)? else{break};
+        let namespace=job.payload.get("namespace").and_then(Value::as_str).unwrap_or("").to_owned();
+        let result=namespace_root(config,&namespace).and_then(|root|process_namespace(config,&namespace,&root,&job,owner));
+        match result{
+            Ok(count)=>{
+                let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                if assert_job_lease(&tx,Some((&job,owner))).is_err(){continue}
+                let now=auth::now();let remaining:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM catalog_dirty_directories WHERE namespace=?) OR EXISTS(SELECT 1 FROM catalog_state WHERE namespace=? AND full_required=1)",params![namespace,namespace],|row|row.get(0))?;
+                if !remaining{
+                    tx.execute("UPDATE catalog_state SET dirty=0,applied_seq=change_seq,updated=? WHERE namespace=?",params![now,namespace])?;
+                    tx.execute("INSERT INTO catalog_consumers(namespace,consumer,checkpoint,updated) SELECT namespace,'catalog',change_seq,? FROM catalog_state WHERE namespace=? ON CONFLICT(namespace,consumer) DO UPDATE SET checkpoint=excluded.checkpoint,updated=excluded.updated",params![now,namespace])?;
+                }
+                let changed=tx.execute("UPDATE core_jobs SET state='succeeded',result=?,owner=NULL,lease_expires=0,retry_at=0,last_error=NULL,updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>MAX(?,CAST(strftime('%s','now') AS INTEGER))",params![json!({"entries":count,"remaining":remaining}).to_string(),now,job.id,owner,job.fence,now])?;
+                if changed!=1{continue}
+                let queued=remaining&&jobs::enqueue_in(&tx,"catalog.reconcile",Some(&namespace),&json!({"namespace":namespace}),8)?;
+                tx.commit()?;perf::job_succeeded();if queued{perf::job_enqueued();jobs::wake(config);}fulltext::schedule_namespace(config,&namespace)?;
+            }
+            Err(error)=>{let _=jobs::fail(config,&job,owner,&error.to_string())?;}
+        }processed+=1;
+    }let _=jobs::prune(config)?;Ok(processed)
 }
-pub fn mark_all_dirty(config:&Config,kind:&str)->Result<usize>{let conn=db::open(&config.db)?;let mut statement=conn.prepare("SELECT namespace FROM catalog_state UNION SELECT 'shared' UNION SELECT 'home:'||id FROM users WHERE state IN ('active','password_change_required')")?;let namespaces=statement.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;drop(statement);drop(conn);for namespace in &namespaces{let _=mark_dirty(config,namespace,".",kind,None);}Ok(namespaces.len())}
+pub fn mark_all_dirty(config:&Config,kind:&str)->Result<usize>{let conn=db::open_readonly(&config.db)?;let mut statement=conn.prepare("SELECT namespace FROM catalog_state UNION SELECT 'shared' UNION SELECT 'home:'||id FROM users WHERE state IN ('active','password_change_required') UNION SELECT 'team:'||id FROM team_folders")?;let namespaces=statement.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;drop(statement);drop(conn);for namespace in &namespaces{let _=mark_dirty(config,namespace,".",kind,None);}Ok(namespaces.len())}
+
+/// A managed file mutation already knows its one or two affected paths. Observe
+/// those exact files without enumerating their parent directory or namespace.
+/// Directory repair remains queued for the normal catalog worker.
+pub fn observe_sync_paths(config:&Config,namespace:&str,root:&Path,relative:&[&str])->Result<()> {
+    if relative.is_empty()||relative.len()>2{bail!("invalid-sync-request")}
+    let mut conn=db::open(&config.db)?;
+    for _ in 0..4 {
+        assert_observation_root(&conn,config,namespace,root)?;
+        let sequence=change_sequence(&conn,namespace)?;
+        let mut observed=Vec::new();
+        for raw in relative {
+            let path=paths::user_path(root,raw)?;
+            let key=files::rel(&path,root)?;
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_file()&&!metadata.file_type().is_symlink()=>observed.push((key,Some(entry(&path,root,false)?))),
+                Err(error) if error.kind()==std::io::ErrorKind::NotFound=>observed.push((key,None)),
+                Ok(_)=>bail!("sync-file-not-found"),
+                Err(error)=>return Err(error.into()),
+            }
+        }
+        let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        assert_observation_root(&tx,config,namespace,root)?;
+        if change_sequence(&tx,namespace)?!=sequence{continue}
+        let now=auth::now();
+        // Retire the old path before reusing its stable ID at the new path.
+        for(key,row)in &observed{if row.is_none(){tombstone_in(&tx,namespace,key,now)?;}}
+        for(_,row)in &observed{if let Some(row)=row{upsert(&tx,namespace,row,now,true)?;}}
+        tx.commit()?;return Ok(())
+    }
+    bail!("catalog-busy")
+}
 
 pub fn reconcile_all(config: &Config) -> Result<Value> {
     let conn = db::open_readonly(&config.db)?;
-    let users = { let mut statement=conn.prepare("SELECT id FROM users WHERE state IN ('active','password_change_required')")?; statement.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()? };
-    drop(conn);
-    let mut details = Vec::new();
-    let shared = config.root.join("shared");
-    details.push(json!({"namespace":"shared","entries":reconcile_namespace(config,"shared",&shared)?}));
-    for user in users {
-        let namespace = content_identity::namespace(&user,"home");
-        let root = config.root.join("homes").join(&user);
+    let mut statement=conn.prepare("SELECT 'shared' UNION SELECT 'home:'||id FROM users WHERE state IN ('active','password_change_required') UNION SELECT 'team:'||id FROM team_folders ORDER BY 1")?;
+    let namespaces=statement.query_map([],|row|row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(statement);drop(conn);
+    let mut details=Vec::new();
+    for namespace in namespaces {
+        let root=namespace_root(config,&namespace)?;
         details.push(json!({"namespace":namespace,"entries":reconcile_namespace(config,&namespace,&root)?}));
     }
     Ok(json!({"v":1,"namespaces":details}))
@@ -439,8 +886,17 @@ pub fn namespace(user: &crate::auth::SessionUser, scope: &str) -> String {
     content_identity::namespace(&user.id, scope)
 }
 
-pub fn safe_catalog_path(root: &Path, raw: &str) -> Result<PathBuf> { paths::safe_path(root, raw) }
+pub fn safe_catalog_path(root: &Path, raw: &str) -> Result<PathBuf> { paths::user_path(root, raw) }
 
+#[cfg(test)]
+#[path = "catalog_root_tests.rs"]
+mod root_tests;
+#[cfg(test)]
+#[path = "catalog_stage_tests.rs"]
+mod stage_tests;
+#[cfg(test)]
+#[path = "catalog_rename_tests.rs"]
+mod rename_tests;
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -461,7 +917,7 @@ mod tests{
     fn stale_request_serves_catalog_and_defers_tree_scan_to_durable_job(){
         let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();let owner="u1";let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,?, 'user','x',0,'active',1)",params![owner,"catalog-user"]).unwrap();drop(conn);
         let root=config.root.join("homes").join(owner);std::fs::create_dir_all(&root).unwrap();std::fs::write(root.join("stale.txt"),b"stale needle payload").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();std::fs::remove_file(root.join("stale.txt")).unwrap();mark_dirty(&config,"home:u1","stale.txt","file.external-delete",None).unwrap();
-        let stale=search_paths(&config,"home:u1",&root,"needle",10).unwrap();assert_eq!(stale,vec!["stale.txt".to_owned()],"request path must serve the durable catalog instead of walking the filesystem");let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM core_jobs WHERE kind='catalog.reconcile' AND state='queued'",[],|r|r.get::<_,i64>(0)).unwrap(),1);drop(conn);
+        let stale=search_paths(&config,"home:u1",&root,"needle",10).unwrap();assert!(stale.is_empty(),"a known mutation must invalidate the old body before deferred observation");let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM core_jobs WHERE kind='catalog.reconcile' AND state='queued'",[],|r|r.get::<_,i64>(0)).unwrap(),1);drop(conn);
         assert_eq!(process_jobs(&config,"catalog-test",8).unwrap(),1);assert!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().is_empty());
     }
 }
@@ -566,14 +1022,14 @@ mod performance_regression_tests {
 #[cfg(test)]
 mod search_quality_tests {
     use super::*;
-    fn row(name:&str,body:&str)->Entry{Entry{path:name.into(),parent:".".into(),name:name.into(),name_fold:name.to_lowercase(),directory:false,size:1,modified_ns:1,ctime_ns:1,device:1,inode:1,mime:"text/plain".into(),search_text:body.into()}}
+    fn row(name:&str,body:&str)->Entry{Entry{path:name.into(),parent:".".into(),name:name.into(),name_fold:name.to_lowercase(),directory:false,size:1,modified_ns:1,ctime_ns:1,device:1,inode:1,mime:"text/plain".into(),search_text:body.into(),text_state:if body.is_empty(){"empty"}else{"ready"}.into()}}
     #[test]
     fn common_term_prefix_does_not_truncate_intersection(){
         let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
         let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
-        for n in 0..1200{upsert(&tx,"qa-search",&row(&format!("a{n:04}.txt"),"alpha common"),1).unwrap();}
-        upsert(&tx,"qa-search",&row("zz-target.txt","alpha separated beta"),1).unwrap();
-        upsert(&tx,"other-scope",&row("private.txt","alpha separated beta"),1).unwrap();
+        for n in 0..1200{upsert(&tx,"qa-search",&row(&format!("a{n:04}.txt"),"alpha common"),1,true).unwrap();}
+        upsert(&tx,"qa-search",&row("zz-target.txt","alpha separated beta"),1,true).unwrap();
+        upsert(&tx,"other-scope",&row("private.txt","alpha separated beta"),1,true).unwrap();
         tx.commit().unwrap();drop(conn);
         assert_eq!(search_paths(&config,"qa-search",dir.path(),"alpha beta",10).unwrap(),vec!["zz-target.txt"]);
         assert_eq!(search_paths(&config,"qa-search",dir.path(),"BETA alpha beta",10).unwrap(),vec!["zz-target.txt"]);
@@ -584,10 +1040,62 @@ mod search_quality_tests {
     fn literal_search_metacharacters_and_zero_limit(){
         let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
         let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
-        for (name,body) in [("slash.txt","a\\b"),("percent.txt","10%"),("underscore.txt","a_b"),("ordinary.txt","abcdef")]{upsert(&tx,"qa-literals",&row(name,body),1).unwrap();}
+        for (name,body) in [("slash.txt","a\\b"),("percent.txt","10%"),("underscore.txt","a_b"),("ordinary.txt","abcdef")]{upsert(&tx,"qa-literals",&row(name,body),1,true).unwrap();}
         tx.commit().unwrap();drop(conn);
         for (query,expected) in [("\\","slash.txt"),("%","percent.txt"),("_","underscore.txt")]{assert_eq!(search_paths(&config,"qa-literals",dir.path(),query,10).unwrap(),vec![expected]);}
         assert!(search_paths(&config,"qa-literals",dir.path(),"",0).unwrap().is_empty());
         assert!(search_paths(&config,"qa-literals",dir.path(),&"x".repeat(4097),10).is_err());
+    }
+}
+
+#[cfg(test)]
+mod incremental_tests{
+    use super::*;
+    fn fixture()->(tempfile::TempDir,Config,PathBuf){
+        let temporary=tempfile::tempdir().unwrap();let config=Config::test(temporary.path());db::initialize(&config).unwrap();
+        // A catalog worker resolves only namespaces owned by a real account.
+        db::open(&config.db).unwrap().execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('u1','catalog-fixture','user','fixture',104857600,'active',1)",[]).unwrap();
+        let root=config.root.join("homes/u1");fs::create_dir_all(&root).unwrap();(temporary,config,root)
+    }
+    #[test]
+    fn unrelated_directory_mutation_preserves_signed_cursor_and_skips_full_recovery(){
+        let(_temporary,config,root)=fixture();fs::create_dir(root.join("a")).unwrap();fs::create_dir(root.join("b")).unwrap();for name in ["one.txt","two.txt","three.txt"]{fs::write(root.join("a").join(name),b"data").unwrap();}fs::write(root.join("b/x.txt"),b"before").unwrap();
+        reconcile_namespace(&config,"home:u1",&root).unwrap();let first=list_page(&config,"home:u1",&root,&root.join("a"),"",1,"name",true).unwrap();let cursor=first["next_cursor"].as_str().unwrap();let conn=db::open(&config.db).unwrap();let scans:i64=conn.query_row("SELECT count(*) FROM core_events WHERE kind='catalog.scope-reconciled'",[],|row|row.get(0)).unwrap();
+        fs::write(root.join("b/x.txt"),b"after-longer").unwrap();mark_dirty(&config,"home:u1","b/x.txt","file.updated",None).unwrap();assert_eq!(process_jobs(&config,"incremental",4).unwrap(),1);
+        let next=list_page(&config,"home:u1",&root,&root.join("a"),cursor,1,"name",true).unwrap();assert_eq!(next["catalog_generation"],first["catalog_generation"]);assert_ne!(next["items"][0]["name"],first["items"][0]["name"]);
+        assert_eq!(conn.query_row("SELECT count(*) FROM core_events WHERE kind='catalog.scope-reconciled'",[],|row|row.get::<_,i64>(0)).unwrap(),scans);let(state,applied,changed)=conn.query_row("SELECT dirty,applied_seq,change_seq FROM catalog_state WHERE namespace='home:u1'",[],|row|Ok((row.get::<_,bool>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?))).unwrap();assert!(!state);assert_eq!(applied,changed);
+    }
+    #[test]
+    fn observation_precedes_writer_lock_and_retries_a_newer_managed_commit(){
+        let(_temporary,config,root)=fixture();fs::write(root.join("one.bin"),b"one").unwrap();let mut observations=0;
+        refresh_directory_observed(&config,"home:u1",&root,&root,||{observations+=1;if observations==1{let mut other=db::open(&config.db)?;let tx=other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;tx.execute("INSERT INTO settings(name,value) VALUES('snapshot-lock-test','ok')",[])?;tx.commit()?;fs::write(root.join("two.bin"),b"two")?;mark_dirty(&config,"home:u1","two.bin","file.created",None)?;}Ok(())}).unwrap();
+        assert_eq!(observations,2);let page=list_page(&config,"home:u1",&root,&root,"",100,"name",true).unwrap();assert_eq!(page["total"],2);
+    }
+    #[test]
+    fn shadow_recovery_never_restores_text_from_before_a_newer_commit(){
+        let(_temporary,config,root)=fixture();fs::write(root.join("note.txt"),b"old private needle").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();
+        let error=reconcile_namespace_observed(&config,"home:u1",&root,None,||{fs::write(root.join("note.txt"),b"replacement")?;mark_dirty(&config,"home:u1","note.txt","file.updated",None)}).unwrap_err();assert_eq!(error.to_string(),"catalog-observation-changed");assert!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().is_empty());
+        reconcile_namespace(&config,"home:u1",&root).unwrap();assert_eq!(search_paths(&config,"home:u1",&root,"replacement",10).unwrap(),["note.txt"]);
+    }
+    #[test]
+    fn empty_file_and_known_mutation_exclude_the_previous_body_immediately(){
+        let(_temporary,config,root)=fixture();fs::write(root.join("note.txt"),b"old confidential needle").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();assert_eq!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().len(),1);
+        fs::write(root.join("note.txt"),b"").unwrap();mark_dirty(&config,"home:u1","note.txt","file.updated",None).unwrap();assert!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().is_empty());process_jobs(&config,"incremental",4).unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();assert!(search_paths(&config,"home:u1",&root,"needle",10).unwrap().is_empty());assert_eq!(db::open_readonly(&config.db).unwrap().query_row("SELECT search_text_state FROM file_catalog WHERE path='note.txt'",[],|row|row.get::<_,String>(0)).unwrap(),"empty");
+    }
+    #[test]
+    fn operation_replay_is_idempotent_and_records_a_content_version(){
+        let(_temporary,config,root)=fixture();fs::write(root.join("note.txt"),b"content").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();
+        assert!(mark_dirty_operation(&config,"home:u1","note.txt","file.updated",None,None,"operation-1","u1",7).unwrap());assert!(!mark_dirty_operation(&config,"home:u1","note.txt","file.updated",None,None,"operation-1","u1",7).unwrap());
+        let conn=db::open_readonly(&config.db).unwrap();let(old,new,actor,epoch)=conn.query_row("SELECT old_content_version,content_version,actor_id,permission_epoch FROM core_events WHERE operation_id='operation-1'",[],|row|Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?,row.get::<_,i64>(3)?))).unwrap();assert_eq!(new,old+1);assert_eq!(actor,"u1");assert_eq!(epoch,7);assert_eq!(conn.query_row("SELECT content_version FROM file_catalog WHERE path='note.txt'",[],|row|row.get::<_,i64>(0)).unwrap(),new);
+    }
+    #[test]
+    fn rename_and_reordered_duplicate_notifications_retire_old_descendants(){
+        let(_temporary,config,root)=fixture();fs::create_dir(root.join("before")).unwrap();fs::write(root.join("before/note.txt"),b"payload").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();let conn=db::open_readonly(&config.db).unwrap();let id:String=conn.query_row("SELECT file_id FROM file_catalog WHERE path='before/note.txt'",[],|row|row.get(0)).unwrap();drop(conn);
+        fs::rename(root.join("before"),root.join("after")).unwrap();mark_dirty(&config,"home:u1","after","file.renamed",Some("before")).unwrap();mark_dirty(&config,"home:u1","before","catalog.inotify",None).unwrap();mark_dirty(&config,"home:u1","after/note.txt","catalog.inotify",None).unwrap();process_jobs(&config,"after-restart",16).unwrap();
+        let conn=db::open_readonly(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM file_catalog WHERE deleted=0 AND path LIKE 'before%'",[],|row|row.get::<_,i64>(0)).unwrap(),0);assert_eq!(conn.query_row("SELECT file_id FROM file_catalog WHERE path='after/note.txt' AND deleted=0",[],|row|row.get::<_,String>(0)).unwrap(),id);
+    }
+    #[test]
+    fn exact_tokens_partial_names_and_korean_normalization_are_merged(){
+        let(_temporary,config,root)=fixture();fs::write(root.join("exact.txt"),b"needle").unwrap();fs::write(root.join("xxneedlezz.bin"),b"binary").unwrap();let decomposed="한글-REPORT.txt";fs::write(root.join(decomposed),"본문").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();assert_eq!(search_paths(&config,"home:u1",&root,"needle",10).unwrap(),["exact.txt","xxneedlezz.bin"]);assert_eq!(search_paths(&config,"home:u1",&root,"한글-report",10).unwrap(),[decomposed]);assert_eq!(search_paths(&config,"home:u1",&root,"한글",10).unwrap(),[decomposed]);
     }
 }

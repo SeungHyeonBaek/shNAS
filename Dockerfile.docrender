@@ -1,10 +1,23 @@
-ARG SHNAS_RUST_IMAGE=sha256:076f74ecd71c8ed212a861c331899113f7917260af5e076b0b5c75fff3bef0be
+# Required: an explicitly reviewed r210-compatible runtime image ID/digest for
+# the same target platform. Omitting it intentionally fails at the first FROM;
+# there is no historical binary fallback. Example (use a new candidate tag):
+# docker build -f Dockerfile.docrender --build-arg SHNAS_RUST_IMAGE=<runtime-image-id> -t shnas-docrender-rust:r210-candidate .
+# The historical r205_renderer_package.py uses a different converter base and
+# does not build this Office adapter; it is not the r210 packaging path.
+ARG SHNAS_RUST_IMAGE
 FROM ${SHNAS_RUST_IMAGE} AS rustbin
+
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce AS office-adapter
+RUN apk add --no-cache gcc musl-dev
+COPY third_party/libreofficekit /src/include
+COPY scripts/native/office_convert.c /src/office_convert.c
+RUN cc -std=c11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+      -Wl,-z,relro,-z,now -I/src/include /src/office_convert.c -ldl -o /shnas-office-convert
 
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas
 RUN apk add --no-cache \
-      ca-certificates curl libgcc \
+      ca-certificates curl libgcc python3 \
       "libreoffice-writer=25.2.5.2-r0" \
       "libreoffice-calc=25.2.5.2-r0" \
       "libreoffice-impress=25.2.5.2-r0" \
@@ -14,11 +27,18 @@ RUN apk add --no-cache \
       "libarchive-tools=3.8.3-r0" \
       "7zip=24.09-r0" \
       "ghostscript=10.05.1-r0" \
+      "poppler-utils=25.04.0-r0" \
+      "tesseract-ocr=5.5.0-r2" \
+      "tesseract-ocr-data-kor=5.5.0-r2" \
+      "tesseract-ocr-data-eng=5.5.0-r2" \
       "font-dejavu=2.37-r6" \
       "ttf-liberation=2.1.5-r2" \
       "font-noto=2025.05.01-r0" \
       "font-noto-cjk=0_git20220127-r1"
 COPY --from=rustbin /usr/local/bin/shnas /usr/local/bin/shnas
+COPY --from=office-adapter /shnas-office-convert /usr/local/bin/shnas-office-convert
+COPY scripts/r205_renderer_health.py /usr/local/bin/shnas-renderer-health.py
+COPY third_party/libreofficekit/COPYING.MPL /usr/share/licenses/shnas-office-convert/COPYING.MPL
 USER nas
 ENV DOCRENDER_HOST=0.0.0.0 DOCRENDER_PORT=8090
 EXPOSE 8090

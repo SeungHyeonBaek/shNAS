@@ -4,7 +4,7 @@ const tasks=new Set();let batch=null;const text=(a,b)=>document.documentElement.
 const context=(fileScope=scope)=>({generation:sessionGeneration,owner:me?.id,scope:fileScope});
 const current=c=>c.generation===sessionGeneration&&c.owner===me?.id&&!!me;
 const assert=c=>{if(!current(c))throw new DOMException('Download session changed','AbortError');};
-function native(url,name,c){assert(c);const u=new URL(url,location.origin);if(u.origin!==location.origin||!/^\/d\/(d1|a1)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(u.pathname)||u.search||u.hash)throw Error('invalid-download-url');const a=document.createElement('a');a.href=u.pathname;a.download=name||'';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove();}
+function native(url,name,c){assert(c);const u=new URL(url,location.origin);if(u.origin!==location.origin||!/^\/d\/(d1|d2|a1)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(u.pathname)||u.search||u.hash)throw Error('invalid-download-url');const a=document.createElement('a');a.href=u.pathname;a.download=name||'';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove();}
 async function file(fileScope,filePath,fileName='',c=context(fileScope)){
  assert(c);if(c.scope!==fileScope)throw Error('download-scope-mismatch');const d=await post('/api/v2/files/download-ticket',{v:1,scope:fileScope,path:filePath},{sessionGeneration:c.generation});assert(c);
  if(!exactDto(d,['url','expires'])||!Number.isSafeInteger(d.expires)||d.expires<=Date.now()/1000)throw Error('invalid-download-ticket');native(d.url,fileName,c);return {handedOff:true};
