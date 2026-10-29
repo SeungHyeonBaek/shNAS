@@ -3560,7 +3560,7 @@ function syncSelectionUi(){
  if($('#selectionCount'))$('#selectionCount').textContent=t('files.selectedCount',chosen);
 }
 function fileMeta(x){
- if(x.directory)return x.entries==null?t('item.folder'):t('files.entryCount',x.entries);
+ if(x.directory)return x.entries==null?'—':t('files.entryCount',x.entries);
  return fmt(x.size);
 }
 function fileRowHtml(x){
