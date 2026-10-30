@@ -410,7 +410,7 @@ def execute_contract(args, host):
         password = secrets.token_urlsafe(32)
         with database_connection(database) as connection:
             for name, role in [('native-admin', 'admin'), ('native-user', 'user')]:
-                connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,0,'active',?,0)",
+                connection.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,0,'active',?,0)",
                                    (name, name, role, verifier(password), int(time.time())))
                 (data / 'homes' / name).mkdir(mode=0o700, parents=True, exist_ok=True)
         report['inspect_command_diagnostics'] = inspect_command_diagnostics(source, fixture, mountpoint)

@@ -19,7 +19,7 @@ def run(binary,web):
         root=Path(d)/'data';root.mkdir();port=freeport()
         with fixture.server(binary,root,web,port):pass
         with sqlite3.connect(root/'.shnas.db') as db:
-            db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('qa10-admin','qa10-admin','admin',?,1073741824,'active',?,0,0)",(fixture.verifier(),int(time.time())))
+            db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('qa10-admin','qa10-admin','admin',?,1073741824,'active',?,0,0)",(fixture.verifier(),int(time.time())))
         home=root/'homes/qa10-admin';home.mkdir(parents=True,exist_ok=True);(home/'test.rtf').write_text('{\\rtf1 benchmark synthetic document}')
         result={}
         with serve(binary,root,web,port):

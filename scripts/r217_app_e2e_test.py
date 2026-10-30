@@ -14,7 +14,7 @@ def main():
  config=a.output/'config.json';config.write_text(json.dumps(cfg));config.chmod(0o600);unit='shnas-r217-e2e-test';base='http://127.0.0.1:'+str(agentport)
  with server(a.binary,root,source/'web',nasport):pass
  with sqlite3.connect(root/'.shnas.db') as c:
-  c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('app-test','app-test','admin',?,10485760,'active',?,0,0)",(verifier(),int(time.time())))
+  c.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('app-test','app-test','admin',?,10485760,'active',?,0,0)",(verifier(),int(time.time())))
  (root/'homes/app-test').mkdir(parents=True,exist_ok=True)
  with server(a.binary,root,source/'web',nasport) as nas:
   client=Client(nas.base);client.login('app-test');jar=next(h.cookiejar for h in client.opener.handlers if hasattr(h,'cookiejar'));headers={'Cookie':'; '.join(x.name+'='+x.value for x in jar),'X-CSRF-Token':client.csrf,'Origin':'https://shnas.cloud'}
