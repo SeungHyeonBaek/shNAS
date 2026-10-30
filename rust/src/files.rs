@@ -216,10 +216,18 @@ pub fn touch_metadata(config:&Config,user:&SessionUser,scope:&str,path:&str){
             .query_row(params![user.id,scope,path],|r|r.get::<_,i64>(0)).optional()?.is_some_and(|at|at>=now))
     })().unwrap_or(false);
     if unchanged{return}
-    if let Ok(conn)=db::open(&config.db){let _=conn.execute(
+    // The access time only orders "recent files". Losing the last few touches
+    // on power loss is harmless, so this commit skips the WAL fsync that would
+    // otherwise cost a full disk sync on every download (25-30 ms on an HDD).
+    // The next FULL commit or checkpoint makes the row durable.
+    if let Ok(conn)=db::open(&config.db){
+        if conn.pragma_update(None,"synchronous","NORMAL").is_err(){return}
+        let _=conn.execute(
         "INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,'[]',0,?)
          ON CONFLICT(owner_id,scope,path) DO UPDATE SET accessed=excluded.accessed WHERE file_metadata.accessed<excluded.accessed",
-        params![user.id,scope,path,now]);}
+        params![user.id,scope,path,now]);
+        let _=conn.pragma_update(None,"synchronous","FULL");
+    }
 }
 
 pub fn transfer_target(config:&Config,user:&SessionUser,scope:&str,raw_path:&str)->Result<(PathBuf,String)>{
