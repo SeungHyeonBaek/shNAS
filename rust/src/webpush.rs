@@ -3,7 +3,7 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use p256::ecdh::diffie_hellman;
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use sha2::Sha256;
 
@@ -143,7 +143,7 @@ impl Vapid {
     pub fn public_key(&self) -> Vec<u8> {
         self.secret
             .public_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec()
     }
@@ -209,7 +209,7 @@ pub fn from_environment() -> Result<Option<Vapid>> {
 // backup would let whoever holds that backup send notifications as this NAS.
 pub fn keygen() -> Result<()> {
     let secret = random_secret()?;
-    let public = secret.public_key().to_encoded_point(false).as_bytes().to_vec();
+    let public = secret.public_key().to_sec1_point(false).as_bytes().to_vec();
     println!("NAS_VAPID_PRIVATE_KEY={}", b64(&secret.to_bytes()));
     println!("NAS_VAPID_SUBJECT=mailto:you@example.com");
     println!();
@@ -274,7 +274,7 @@ pub fn encrypt_with(
 
     let recipient = PublicKey::from_sec1_bytes(&subscription.p256dh)
         .context("invalid-push-key")?;
-    let sender_public = ephemeral.public_key().to_encoded_point(false).as_bytes().to_vec();
+    let sender_public = ephemeral.public_key().to_sec1_point(false).as_bytes().to_vec();
     let shared = diffie_hellman(ephemeral.to_nonzero_scalar(), recipient.as_affine());
 
     // The auth secret is the salt of the first extraction, and the shared ECDH
