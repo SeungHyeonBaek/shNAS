@@ -6,7 +6,7 @@
 
 `/api/v2/files/list`가 폴더 목록을 돌려주고, 이름 바꾸기·이동·복사·삭제 같은 변경은 `/api/v2/files/{action}`과 `mutations.rs`에서 처리합니다. 변경은 할당량과 이름 충돌을 먼저 검사합니다.
 
-다운로드는 RFC 9110 Range 요청을 지원하므로 동영상 탐색과 이어받기가 됩니다(`transfer_http.rs`). 브라우저가 쿠키 없이 받아야 하는 경우에는 짧게 유효한 `download-ticket`을 발급합니다. 일반 계정은 인증된 `/api/v2/files/download`로 바로 받고, 게스트는 v2 서명 티켓(`/d/d2.…`)을 씁니다. 여러 파일 ZIP은 `archive_jobs.rs`가 데이터 디스크에 미리 만든 뒤 `/d/a1.…` 주소로 내려주며, 이미 압축된 미디어는 무압축(stored), 나머지는 deflate 3단계로 묶습니다.
+다운로드는 RFC 9110 Range 요청을 지원하므로 동영상 탐색과 이어받기가 됩니다(`transfer_http.rs`). 브라우저가 쿠키 없이 받아야 하는 경우에는 짧게 유효한 `download-ticket`을 발급합니다. 일반 계정은 인증된 `/api/v2/files/download`로 바로 받고, 게스트는 v2 서명 티켓(`/d/d2.…`)을 씁니다. 다운로드마다 "최근 파일"용 접근 시간을 기록하지만 이 커밋은 디스크 동기화를 기다리지 않으므로(`files::touch_metadata`) 작은 파일을 많이 받아도 HDD 지연이 쌓이지 않습니다. 여러 파일 ZIP은 `archive_jobs.rs`가 데이터 디스크에 미리 만든 뒤 `/d/a1.…` 주소로 내려주며, 이미 압축된 미디어는 무압축(stored), 나머지는 deflate 3단계로 묶습니다.
 
 ## 재개 가능한 업로드
 
