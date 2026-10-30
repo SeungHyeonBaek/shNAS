@@ -156,6 +156,18 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     let Some(owner_id)=owner_id else{return Ok(None)};
 
     let mut conn=db::open(&config.db)?;
+    // A reservation only guards bytes that are still in flight. If power is
+    // lost the upload is lost with it and the row would only be stale, so this
+    // commit skips the WAL sync; the next FULL commit (the upload's catalog
+    // record) makes it durable anyway. This saves one fsync per upload.
+    conn.pragma_update(None,"synchronous","NORMAL")?;
+    let result=reserve_quota_in(config,&mut conn,owner_id,root,scope,increase,team_limit,personal,shared);
+    conn.pragma_update(None,"synchronous","FULL")?;
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,root:&Path,scope:&str,increase:u64,team_limit:u64,personal:bool,shared:bool)->Result<Option<String>>{
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let current_root=mutation_root(config,owner_id,scope,&tx)?;
     if fs::canonicalize(root)?!=fs::canonicalize(&current_root)?{bail!("namespace-location-changed")}

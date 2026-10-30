@@ -94,8 +94,19 @@ The duplicate-operation check also adds `operation_id<>''` so it can use the par
 
 The 8-client rate is still no higher than 1 client, so writers are still serialized on the commit path.
 
+## Reservation commit without WAL sync (perf/upload-commit)
+
+Each upload still made two `synchronous=FULL` commits: the quota reservation and the catalog record (402 commits per 200 uploads, 3.75 ms each on this disk).
+The reservation commit now runs with `synchronous=NORMAL` and the connection goes back to `FULL` before it returns to the pool.
+A reservation only protects bytes still in flight. If power is lost before the catalog commit, the upload is lost too and the row would only be stale; the catalog commit, still FULL, syncs the earlier WAL frames with it.
+
+| Home contents | Before 1 client | Before 8 clients | After 1 client | After 8 clients |
+| --- | --- | --- | --- | --- |
+| Empty | 77.0 ops/s | 69.4 ops/s (p99 1.35 s) | 93.8 ops/s (p99 18 ms) | 102.1 ops/s (p99 652 ms) |
+| 20k files | 73.0 ops/s | 72.4 ops/s (p99 1.05 s) | 92.5 ops/s (p99 17 ms) | 107.3 ops/s (p99 558 ms) |
+
 ## Next steps
 
-1. Done: quota ledger and catalog path index, see above.
+1. Done: quota ledger, catalog path index and unsynced reservation commit, see above.
 2. Merge the reservation and catalog commits for direct uploads into one transaction. Target: above 150 ops/s at 8 clients on this disk.
 3. Rerun this file on a KVM host next to DSM 7.2 and TrueNAS SCALE 25 on the same virtual disk.
