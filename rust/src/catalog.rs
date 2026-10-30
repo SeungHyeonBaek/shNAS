@@ -153,11 +153,17 @@ fn dirty_directory_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,seq
 }
 fn tombstone_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,now:i64)->Result<usize>{
     let lower=format!("{path}/");let upper=format!("{path}0");
-    let changed=tx.execute("UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=? WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![now,namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_dirty_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;Ok(changed)
+    let changed=subtree_execute(tx,"UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=?1 WHERE namespace=?2 AND deleted=0 AND",now,namespace,path,&lower,&upper)?;
+    for table in ["catalog_terms","fulltext_documents","catalog_directories","catalog_dirty_directories"]{subtree_execute(tx,&format!("DELETE FROM {table} WHERE ?1=?1 AND namespace=?2 AND"),now,namespace,path,&lower,&upper)?;}
+    Ok(changed)
+}
+/// Runs a statement for one path and its descendants. The exact match and the
+/// range are separate statements so SQLite can seek the (namespace,path) key;
+/// an OR of both made it scan every row of the namespace on each upload.
+fn subtree_execute(tx:&rusqlite::Transaction<'_>,prefix:&str,now:i64,namespace:&str,path:&str,lower:&str,upper:&str)->Result<usize>{
+    let exact=tx.execute(&format!("{prefix} path=?3"),params![now,namespace,path])?;
+    let below=tx.execute(&format!("{prefix} path>=?3 AND path<?4"),params![now,namespace,lower,upper])?;
+    Ok(exact+below)
 }
 fn snapshot_directory(root:&Path,directory:&Path)->Result<(fs::Metadata,Vec<Entry>)>{
     let before=fs::symlink_metadata(directory)?;if !before.is_dir()||before.file_type().is_symlink(){bail!("not-directory")}
@@ -742,7 +748,7 @@ fn mark_dirty_operation_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&st
     if operation_id.is_empty()||operation_id.len()>160{bail!("invalid-operation-id")}
     for raw in std::iter::once(path).chain(old_path){if raw.is_empty()||Path::new(raw).is_absolute()||Path::new(raw).components().any(|part|matches!(part,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("invalid-path")}}
     let now=auth::now();
-    if tx.query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace=? AND operation_id=?)",params![namespace,operation_id],|row|row.get::<_,bool>(0))?{return Ok((false,false))}
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace=? AND operation_id=? AND operation_id<>'')",params![namespace,operation_id],|row|row.get::<_,bool>(0))?{return Ok((false,false))}
     let identity=tx.query_row("SELECT file_id,content_version FROM file_catalog WHERE namespace=? AND path=? AND deleted=0",params![namespace,old_path.unwrap_or(path)],|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?))).optional()?;
     tx.execute("INSERT INTO core_events(namespace,kind,path,old_path,object_id,detail,created,operation_id,old_content_version,content_version,actor_id,permission_epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",params![namespace,kind,path,old_path,identity.as_ref().map(|value|value.0.as_str()),"{}",now,operation_id,identity.as_ref().map(|value|value.1),identity.as_ref().map(|value|value.1.saturating_add(1)),actor_id,permission_epoch])?;
     let sequence=tx.last_insert_rowid();let full=path==".";
@@ -758,9 +764,8 @@ fn mark_dirty_operation_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&st
             // A known mutation excludes the old body immediately, including
             // descendants of renamed/deleted folders. No old worker can publish
             // it while the new filesystem observation is still pending.
-            tx.execute("UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
-            tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
-            tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
+            subtree_execute(&tx,"UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE ?1=?1 AND namespace=?2 AND deleted=0 AND",now,namespace,affected,&lower,&upper)?;
+            for table in ["catalog_terms","fulltext_documents"]{subtree_execute(&tx,&format!("DELETE FROM {table} WHERE ?1=?1 AND namespace=?2 AND"),now,namespace,affected,&lower,&upper)?;}
             dirty_directory_in(&tx,namespace,parent,sequence,false)?;
             tx.execute("UPDATE catalog_directories SET generation=generation+1,last_scan=0 WHERE namespace=? AND path=?",params![namespace,parent])?;
             let directory:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM file_catalog WHERE namespace=? AND path=? AND directory=1 AND deleted=0)",params![namespace,affected],|row|row.get(0))?;
