@@ -11,17 +11,6 @@ concurrency:
   group: shnas-core-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  audit:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Check dependencies against the RustSec advisory database
-        run: |
-          cargo install cargo-audit --locked
-          cd rust && cargo audit
-          cd ../clients/sync-cli && cargo audit
   core:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -179,3 +168,4 @@ jobs:
           curl -sSfL https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.22.2/cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz | { mkdir -p /tmp/cargo-audit-dl && tar xz -C /tmp/cargo-audit-dl; }
           find /tmp/cargo-audit-dl -name cargo-audit -type f -exec sudo install {} /usr/local/bin/ \;
           cargo-audit audit --deny warnings --file Cargo.lock
+          cargo-audit audit --deny warnings --file ../clients/sync-cli/Cargo.lock

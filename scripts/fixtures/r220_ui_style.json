@@ -1,6 +1,6 @@
 {
   "stylesheet": "ui-design-r220.css",
-  "sha256": "54b5a3a601f702c9d80e75489d724901c98b8c9f62ad2025bd6bacb9779630fb",
+  "sha256": "b641a04c48f6da7311569f204b7b6001d683771acd5de17cad037103ca7d5d90",
   "markup": [
     [
       "<h3 id=\"auditHeading\" data-i18n=\"admin.audit\">감사 로그</h3><div class=\"audit-tools\"><label class=\"audit-search\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><use href=\"#i-search\"/></svg><input id=\"auditSearch\" type=\"search\" maxlength=\"128\" autocomplete=\"off\" placeholder=\"행위·경로·사용자 검색\" aria-label=\"감사 로그 검색\"></label><button id=\"verifyAudit\" class=\"secondary\">무결성 확인</button><button id=\"exportAudit\"",
