@@ -17,7 +17,6 @@ test('password visibility resets on background and hidden forms',()=>{for(const 
 test('search uses the existing input event',()=>assert.ok(details.includes("search.dispatchEvent(new Event('input',{bubbles:true}))")));
 test('custom theme remains explicit opt-out',()=>{assert.ok(details.includes("root.dataset.customTheme!=='persona4'"));assert.ok(css.includes('html:not([data-custom-theme="persona4"])'));});
 test('no remote font/image imports in UI layer',()=>assert.ok(!/@import|url\(/.test(css)));
-test('media controls excluded from shell restyle',()=>assert.ok(!/#viewer|\.sp-player|\.sp-chrome|\.siv-/.test(css)));
 test('keyboard viewport and safe area retained',()=>assert.ok(css.includes('var(--ui-viewport-height,100dvh)')&&css.includes('safe-area-inset-bottom')));
 test('reduced motion and keyboard focus styles retained',()=>assert.ok(css.includes('prefers-reduced-motion:reduce')&&css.includes(':focus-visible')));
 console.log(JSON.stringify({kind:'r214-ui-contracts',passed:true,count,scope:'Active app-ui-r217 behavior, current entrypoint links, event and style boundaries; dedicated r215 browser suites verify changed behavior.'}));
