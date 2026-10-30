@@ -21,23 +21,25 @@ const errors={
  'backup-too-large':['현재 앱 데이터 백업 한도(4 GiB 또는 10만 파일)를 넘었습니다.','App backup exceeds the 4 GiB / 100,000-file limit.'],
  'queue-full':['처리 대기 중인 작업이 많습니다. 잠시 후 다시 시도하세요.','The operation queue is full.'],
  'invalid-manifest':['명세의 필수 항목·버전·이미지 해시·실행 권한을 확인하세요.','Check required fields, version, image digest and permissions.'],'addon-conflict':['기본 앱과 같은 ID는 사용할 수 없습니다.','Choose an ID different from bundled apps.'],'version-not-newer':['기존보다 높은 1.2.3 형식의 버전이 필요합니다.','Use a higher version in 1.2.3 format.'],'addon-storage-changed':['업데이트에서 실행 사용자와 데이터 경로는 유지해야 합니다.','Keep the same runtime user and data paths.'],'addon-limit':['로컬 애드온은 최대 20개까지 등록할 수 있습니다.','Up to 20 local addons can be registered.'],
+ 'not-found':['앱 센터 서비스가 이 서버에 설치되어 있지 않습니다. 관리자에게 앱 센터 활성화를 요청하세요.','App Center is not installed on this server.'],'service-unavailable':['앱 센터 서비스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.','App Center is temporarily unavailable.'],'network-error':['서버에 연결하지 못했습니다. 네트워크를 확인하세요.','Could not reach the server.'],
  'csrf-invalid':['인증 정보가 바뀌었습니다. 화면을 새로고침하세요.','Refresh your session.'],
 };
 const translate=(table,key)=>table[key]?tr(...table[key]):key;
+const failure=status=>status===404?'not-found':status>=500?'service-unavailable':'app-command-failed';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function button(text,fn,cls=''){const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;}
 function capture(){return {account:me,generation:sessionGeneration};}
 function current(c){return !!c.account&&me===c.account&&sessionGeneration===c.generation&&!me.guest;}
 function visible(){return currentPage==='appcenter'&&!page.classList.contains('hidden')&&!document.hidden;}
 function notice(message,error=false){const n=$('#appCenterStatus');n.textContent=message;n.classList.toggle('error',error);}
-function describe(error){const code=error?.code||error?.message||'app-command-failed';return translate(errors,code);}
+function describe(error){const code=error?.code||(error?.status?failure(error.status):error instanceof TypeError?'network-error':'app-command-failed');return errors[code]?translate(errors,code):tr(...errors['app-command-failed']);}
 async function api(tail,body,c,signal){
  if(!current(c))throw new DOMException('Session changed','AbortError');
  const options={credentials:'same-origin',cache:'no-store',redirect:'error',signal,headers:{'Accept':'application/json'}};
  const instance=typeof clientInstanceId==='function'?clientInstanceId():'';if(instance)options.headers['X-NAS-Client-Instance']=instance;
  if(body){options.method='POST';options.headers['Content-Type']='application/json';options.headers['X-CSRF-Token']=csrf;options.body=JSON.stringify(body);}
- const r=await fetch('/api/v2/app-center/'+tail,options);const value=await r.json();if(!current(c))throw new DOMException('Session changed','AbortError');
- if(!r.ok)throw Object.assign(Error(value?.error?.code||'app-command-failed'),{code:value?.error?.code,status:r.status});return value;
+ const r=await fetch('/api/v2/app-center/'+tail,options);const value=await r.json().catch(()=>null);if(!current(c))throw new DOMException('Session changed','AbortError');
+ if(!r.ok||!value)throw Object.assign(Error(value?.error?.code||failure(r.status)),{code:value?.error?.code||(r.ok?'service-unavailable':failure(r.status)),status:r.status});return value;
 }
 function schedule(){clearTimeout(timer);if(visible())timer=setTimeout(()=>load(false),data?.jobs?.some(j=>['running','queued'].includes(j.state))?1800:12000);}
 async function load(manual=true){
