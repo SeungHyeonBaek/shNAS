@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::{atomic::{AtomicU64, Ordering}, Mutex}, t
 
 macro_rules! counter { ($name:ident) => { static $name: AtomicU64 = AtomicU64::new(0); }; }
 counter!(DB_OPEN_RW);counter!(DB_OPEN_RO);counter!(DB_PHYSICAL_RW);counter!(DB_PHYSICAL_RO);counter!(DB_POOL_HIT_RW);counter!(DB_POOL_HIT_RO);
-counter!(DB_TXN_COMMIT);counter!(DB_TXN_ROLLBACK);counter!(DB_BUSY);counter!(DB_SLOW);
+counter!(DB_TXN_COMMIT);counter!(DB_GROUP_COMMITS);counter!(DB_GROUP_COMMIT_ITEMS);counter!(DB_TXN_ROLLBACK);counter!(DB_BUSY);counter!(DB_SLOW);
 counter!(CONTENT_HASH_HIT);counter!(CONTENT_HASH_MISS);counter!(CONTENT_HASH_BYTES);
 counter!(CATALOG_DIRECTORY_SCANS);counter!(CATALOG_SCOPE_SCANS);counter!(CATALOG_ENTRIES);counter!(CATALOG_STALE_SERVED);
 counter!(X_ACCEL_RESPONSES);counter!(APP_STREAM_RESPONSES);counter!(APP_STREAM_BYTES);counter!(SHARE_STREAM_RESPONSES);
@@ -18,7 +18,7 @@ counter!(PROCESS_SPAWNS);counter!(BUFFER_LEASES);counter!(BUFFER_GROWS);counter!
 fn inc(counter:&AtomicU64,value:u64){counter.fetch_add(value,Ordering::Relaxed);}
 pub fn db_open_rw(){inc(&DB_OPEN_RW,1)} pub fn db_open_ro(){inc(&DB_OPEN_RO,1)}
 pub fn db_physical(rw:bool){inc(if rw{&DB_PHYSICAL_RW}else{&DB_PHYSICAL_RO},1)} pub fn db_pool_hit(rw:bool){inc(if rw{&DB_POOL_HIT_RW}else{&DB_POOL_HIT_RO},1)}
-pub fn db_txn(committed:bool){inc(if committed{&DB_TXN_COMMIT}else{&DB_TXN_ROLLBACK},1)} pub fn db_busy(){inc(&DB_BUSY,1)} pub fn db_slow(){inc(&DB_SLOW,1)}
+pub fn db_group_commit(items:u64){inc(&DB_GROUP_COMMITS,1);inc(&DB_GROUP_COMMIT_ITEMS,items)} pub fn db_txn(committed:bool){inc(if committed{&DB_TXN_COMMIT}else{&DB_TXN_ROLLBACK},1)} pub fn db_busy(){inc(&DB_BUSY,1)} pub fn db_slow(){inc(&DB_SLOW,1)}
 pub fn hash_hit(){inc(&CONTENT_HASH_HIT,1)} pub fn hash_miss(bytes:u64){inc(&CONTENT_HASH_MISS,1);inc(&CONTENT_HASH_BYTES,bytes)}
 pub fn catalog_directory_scan(entries:usize){inc(&CATALOG_DIRECTORY_SCANS,1);inc(&CATALOG_ENTRIES,entries as u64)} pub fn catalog_scope_scan(entries:usize){inc(&CATALOG_SCOPE_SCANS,1);inc(&CATALOG_ENTRIES,entries as u64)} pub fn catalog_stale_served(){inc(&CATALOG_STALE_SERVED,1)}
 pub fn x_accel(){inc(&X_ACCEL_RESPONSES,1)} pub fn app_stream_response(){inc(&APP_STREAM_RESPONSES,1)} pub fn app_stream_bytes(bytes:u64){inc(&APP_STREAM_BYTES,bytes)} pub fn share_stream(){inc(&SHARE_STREAM_RESPONSES,1)}
@@ -64,7 +64,7 @@ fn route_snapshot()->Value{let routes=ROUTES.lock().unwrap();Value::Object(route
 pub fn snapshot()->Value{
     json!({
         "v":2,
-        "db":{"logical_open_rw":DB_OPEN_RW.load(Ordering::Relaxed),"logical_open_ro":DB_OPEN_RO.load(Ordering::Relaxed),"physical_open_rw":DB_PHYSICAL_RW.load(Ordering::Relaxed),"physical_open_ro":DB_PHYSICAL_RO.load(Ordering::Relaxed),"pool_hit_rw":DB_POOL_HIT_RW.load(Ordering::Relaxed),"pool_hit_ro":DB_POOL_HIT_RO.load(Ordering::Relaxed),"txn_commit":DB_TXN_COMMIT.load(Ordering::Relaxed),"txn_rollback":DB_TXN_ROLLBACK.load(Ordering::Relaxed),"busy":DB_BUSY.load(Ordering::Relaxed),"slow":DB_SLOW.load(Ordering::Relaxed),"slow_queries":slow_sql_snapshot()},
+        "db":{"logical_open_rw":DB_OPEN_RW.load(Ordering::Relaxed),"logical_open_ro":DB_OPEN_RO.load(Ordering::Relaxed),"physical_open_rw":DB_PHYSICAL_RW.load(Ordering::Relaxed),"physical_open_ro":DB_PHYSICAL_RO.load(Ordering::Relaxed),"pool_hit_rw":DB_POOL_HIT_RW.load(Ordering::Relaxed),"pool_hit_ro":DB_POOL_HIT_RO.load(Ordering::Relaxed),"txn_commit":DB_TXN_COMMIT.load(Ordering::Relaxed),"txn_rollback":DB_TXN_ROLLBACK.load(Ordering::Relaxed),"group_commits":DB_GROUP_COMMITS.load(Ordering::Relaxed),"group_commit_items":DB_GROUP_COMMIT_ITEMS.load(Ordering::Relaxed),"busy":DB_BUSY.load(Ordering::Relaxed),"slow":DB_SLOW.load(Ordering::Relaxed),"slow_queries":slow_sql_snapshot()},
         "content_hash":{"hits":CONTENT_HASH_HIT.load(Ordering::Relaxed),"misses":CONTENT_HASH_MISS.load(Ordering::Relaxed),"bytes_read":CONTENT_HASH_BYTES.load(Ordering::Relaxed)},
         "catalog":{"directory_scans":CATALOG_DIRECTORY_SCANS.load(Ordering::Relaxed),"scope_scans":CATALOG_SCOPE_SCANS.load(Ordering::Relaxed),"entries_seen":CATALOG_ENTRIES.load(Ordering::Relaxed),"stale_served":CATALOG_STALE_SERVED.load(Ordering::Relaxed),"events":CORE_EVENTS.load(Ordering::Relaxed)},
         "http":{"x_accel_responses":X_ACCEL_RESPONSES.load(Ordering::Relaxed),"application_stream_responses":APP_STREAM_RESPONSES.load(Ordering::Relaxed),"application_stream_bytes":APP_STREAM_BYTES.load(Ordering::Relaxed),"share_stream_responses":SHARE_STREAM_RESPONSES.load(Ordering::Relaxed),"route_samples_dropped":ROUTE_SAMPLES_DROPPED.load(Ordering::Relaxed),"routes":route_snapshot()},

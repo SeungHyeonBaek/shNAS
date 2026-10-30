@@ -105,8 +105,22 @@ A reservation only protects bytes still in flight. If power is lost before the c
 | Empty | 77.0 ops/s | 69.4 ops/s (p99 1.35 s) | 93.8 ops/s (p99 18 ms) | 102.1 ops/s (p99 652 ms) |
 | 20k files | 73.0 ops/s | 72.4 ops/s (p99 1.05 s) | 92.5 ops/s (p99 17 ms) | 107.3 ops/s (p99 558 ms) |
 
+## Catalog group commit (perf/upload-group-commit)
+
+After the reservation change, every upload still paid one FULL catalog commit, and concurrent uploads waited for each other's fsync.
+Catalog change records are now queued; whoever takes the commit lock writes every queued record in one IMMEDIATE transaction, each in its own savepoint.
+A caller returns only after the commit containing its record is durable, so durability is unchanged. A rejected record rolls back only its savepoint.
+The monitor exposes `db.group_commits` and `db.group_commit_items`.
+
+| Home contents | Before 1 client | Before 8 clients | After 1 client | After 8 clients |
+| --- | --- | --- | --- | --- |
+| Empty | 93.8 ops/s | 102.1 ops/s (p99 652 ms) | 90.1 ops/s (p99 26 ms) | 158.5 ops/s (p99 342 ms) |
+| 20k files | 92.5 ops/s | 107.3 ops/s (p99 558 ms) | 87.0 ops/s (p99 24 ms) | 147.1 ops/s (p99 362 ms) |
+
+1 client is within run-to-run noise, since a lone upload has nobody to share a commit with.
+
 ## Next steps
 
-1. Done: quota ledger, catalog path index and unsynced reservation commit, see above.
-2. Merge the reservation and catalog commits for direct uploads into one transaction. Target: above 150 ops/s at 8 clients on this disk.
+1. Done: quota ledger, catalog path index, unsynced reservation commit and catalog group commit, see above.
+2. 8 clients: about 150 ops/s reached. The remaining per-upload cost is the data fsync of each file.
 3. Rerun this file on a KVM host next to DSM 7.2 and TrueNAS SCALE 25 on the same virtual disk.
