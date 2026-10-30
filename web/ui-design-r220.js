@@ -36,6 +36,12 @@
     if(event.key==='Escape'&&density?.open){event.preventDefault();density.open=false;summary.focus({preventScroll:true});}
   });
   labels();
+  // Accessibility repairs for static markup. The calendar is a CSS grid of day
+  // buttons with no row elements, so it is exposed as a labelled group; each day
+  // button already names its date and event count. Scrollable lists take focus.
+  for(const [selector,attrs,drop] of [['#calendarWeekdays',{'aria-hidden':'true'},'role'],['#calendarGrid',{role:'group'}],['#auditList',{tabindex:'0','aria-labelledby':'auditHeading'}]]){
+    const node=document.querySelector(selector);if(!node)continue;if(drop)node.removeAttribute(drop);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+  }
 
   // A local command menu dispatches the real controls, including their existing
   // capability and session checks. No file contents or account data are indexed.
