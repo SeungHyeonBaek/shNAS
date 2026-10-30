@@ -33,6 +33,7 @@
 | `NAS_DEFAULT_QUOTA_ADMIN` | 50GiB | 관리자 기본 할당량 |
 | `NAS_DEFAULT_QUOTA_USER` | 20GiB | 사용자 기본 할당량 |
 | `NAS_TOTAL_QUOTA_BYTES` | 100GiB | 전체 할당 한도 |
+| `NAS_QUOTA_LEDGER_TTL` | 30 | 할당량 장부를 다시 검사하지 않고 쓰는 최대 초. 0이면 매번 전체 검사 |
 | `NAS_TRASH_TTL_DAYS` | 30 | 휴지통 보존 일수 |
 | `NAS_VERSION_KEEP` / `NAS_VERSION_TTL_DAYS` | 10 / 90 | 파일 버전 개수와 보존 일수 |
 | `NAS_UPLOAD_PUBLISH_ATTEMPTS` | 64 | 업로드 완료 시 이름 충돌 재시도 횟수 |

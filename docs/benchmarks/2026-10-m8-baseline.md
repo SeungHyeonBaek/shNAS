@@ -66,8 +66,22 @@ The code comment in `files.rs` already marks this as a known trade-off until eve
 **Paged listing is fast, unpaged listing is refused above 2000 entries.**
 Without `paged=1` the server returns `400 pagination-required` for the 20k folder, which is intended (`NAS_LIST_LEGACY_MAX_ENTRIES`).
 
+## Quota ledger (perf/quota-ledger)
+
+Personal and appliance quota admission now reuse a usage ledger for up to `NAS_QUOTA_LEDGER_TTL` seconds and rescan before any refusal.
+Same container, direct on port 18084 (no nginx), 400 uploads of 4 KiB into the home root, old and new release binaries back to back:
+
+| Home contents | Old 1 client | Old 8 clients | New 1 client | New 8 clients |
+| --- | --- | --- | --- | --- |
+| Empty | 30.7 ops/s | 28.2 ops/s | 38.9 ops/s | 40.9 ops/s |
+| 20k files | 5.2 ops/s | 5.1 ops/s (p99 14.3 s) | 39.2 ops/s | 39.5 ops/s (p99 1.8 s) |
+
+The upload rate no longer depends on how many files the home holds.
+The 8-client rate is still flat, so the remaining limit is the per-upload data sync and the serialized SQLite commit, not the scan.
+The remaining scan in the first version was the appliance total (`NAS_TOTAL_QUOTA_BYTES`, default 100 GiB), which walked the whole data root; that run measured 9.0 ops/s with 20k files.
+
 ## Next steps
 
-1. Replace the per-upload tree walk with a usage ledger that every writer updates in the same commit, keeping a periodic full scan to correct drift. Target: 4 KiB upload rate independent of folder size.
+1. Done: quota ledger, see above.
 2. Merge the reservation and catalog commits for direct uploads into one transaction. Target: above 150 ops/s at 8 clients on this disk.
 3. Rerun this file on a KVM host next to DSM 7.2 and TrueNAS SCALE 25 on the same virtual disk.
