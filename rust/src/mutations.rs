@@ -208,7 +208,9 @@ fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,
         let ledger:Option<(i64,i64)>=tx.query_row("SELECT bytes,calculated FROM user_usage WHERE user_id=?",params![owner_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
         let fresh=ledger.filter(|(_,calculated)|timestamp.saturating_sub(*calculated)<quota_ledger_ttl()&&*calculated<=timestamp).map(|(bytes,_)|bytes.max(0) as u64);
         let (value,calculated)=match fresh{
-            Some(bytes) if bytes.saturating_add(increase)<=limit=>{perf::quota_usage_reused();(bytes,None)}
+            // The ledger skips the tree scan, not the source check: a vault root that
+            // became unreadable must still fail closed instead of admitting the write.
+            Some(bytes) if bytes.saturating_add(increase)<=limit=>{files::require_vault_source(config,owner_id)?;perf::quota_usage_reused();(bytes,None)}
             _=>{
                 let mut value=files::checked_enforcement_usage(root)?;
                 value=value.saturating_add(files::checked_enforcement_vault_usage(config,owner_id)?);
