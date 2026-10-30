@@ -63,6 +63,22 @@
     ['#rail [data-page="calendar"]','캘린더 열기','Open calendar','i-calendar','calendar 일정'],
     ['#rail [data-page="contacts"]','주소록 열기','Open contacts','i-contacts','contacts 연락처'],
   ];
+  // Jump to a settings or admin section: switch page, scroll, focus the heading and
+  // pulse the card. Warnings use the same path as the palette so a fix is one click.
+  function goToSection(target){
+    const heading=typeof target==='string'?document.querySelector(target):target;if(!heading)return false;
+    const page=heading.closest('#settingsPage,#adminPage');if(!page)return false;
+    const railButton=available('#rail [data-page="'+(page.id==='settingsPage'?'settings':'admin')+'"]');if(!railButton)return false;
+    const holder=heading.closest('.setting-card,.admin-section')||heading,name=heading.textContent.trim();
+    if(page.classList.contains('hidden'))railButton.click();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const filter=page.querySelector('.ui-settings-search input');if(filter&&filter.value&&!name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())){filter.value='';filter.dispatchEvent(new Event('input',{bubbles:true}));}
+      heading.setAttribute('tabindex','-1');heading.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});heading.focus({preventScroll:true});
+      holder.classList.remove('design-command-target');void holder.offsetWidth;holder.classList.add('design-command-target');setTimeout(()=>holder.classList.remove('design-command-target'),1600);
+    }));
+    return true;
+  }
+  window.shnasGoToSection=goToSection;
   let opener=null;
   function available(selector){const node=document.querySelector(selector);return node&&!node.disabled&&!node.closest('.hidden,[hidden]')?node:null;}
   function render(){
@@ -96,11 +112,7 @@
           const b=document.createElement('button');b.type='button';b.className='design-command-action';
           const bs=document.createElementNS('http://www.w3.org/2000/svg','svg');bs.setAttribute('viewBox','0 0 24 24');bs.setAttribute('aria-hidden','true');const bu=document.createElementNS(bs.namespaceURI,'use');bu.setAttribute('href','#'+(pageId==='settingsPage'?'i-settings':'i-shield'));bs.append(bu);
           const bn=document.createElement('span');bn.textContent=name;const where=document.createElement('small');where.textContent=pageId==='settingsPage'?(ko?'설정':'Settings'):(ko?'관리':'Admin');b.append(bs,bn,where);
-          b.addEventListener('click',()=>{dialog.close('action');railButton.click();requestAnimationFrame(()=>requestAnimationFrame(()=>{
-            const filter=page.querySelector('.ui-settings-search input');if(filter){filter.value=name;filter.dispatchEvent(new Event('input',{bubbles:true}));}
-            heading.setAttribute('tabindex','-1');heading.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});heading.focus({preventScroll:true});
-            holder.classList.remove('design-command-target');void holder.offsetWidth;holder.classList.add('design-command-target');setTimeout(()=>holder.classList.remove('design-command-target'),1600);
-          }));});
+          b.addEventListener('click',()=>{dialog.close('action');goToSection(heading);});
           list.append(b);
         }
       }
