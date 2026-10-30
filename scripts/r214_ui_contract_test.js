@@ -2,8 +2,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const web=path.resolve(__dirname,'../web');const read=name=>fs.readFileSync(path.join(web,name),'utf8');let count=0;
 function test(name,fn){fn();count++;console.log('PASS '+name);}
-const old=read('app-media-r213.js'),active=read('app-ui-r214.js'),details=read('ui-details-r214.js'),css=read('ui-system-r214.css'),html=read('index.html');
-test('retained r214 behavior differs from r213 only at reviewed menu scroll repair',()=>assert.equal(active,old.replace("document.addEventListener('scroll',()=>closeRowMenu(false),true);","document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);")));
+const active=read('app-ui-r217.js'),details=read('ui-details-r215.js'),css=read('ui-system-r214.css'),html=read('index.html');
+test('active app keeps the menu scroll repair',()=>assert.ok(active.includes("document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);")));
 let listener,closed=0;const fragment=active.match(/document\.addEventListener\('scroll',event=>\{if\(event\.target\?\.closest\?\.\('#rowMenu'\)\)return;closeRowMenu\(false\)\},true\);/)[0];
 vm.runInNewContext(fragment,{document:{addEventListener:(_,fn)=>listener=fn},closeRowMenu:()=>closed++});
 test('scroll inside menu preserves active actions',()=>{listener({target:{closest:()=>({})}});assert.equal(closed,0);});
@@ -20,4 +20,4 @@ test('no remote font/image imports in UI layer',()=>assert.ok(!/@import|url\(/.t
 test('media controls excluded from shell restyle',()=>assert.ok(!/#viewer|\.sp-player|\.sp-chrome|\.siv-/.test(css)));
 test('keyboard viewport and safe area retained',()=>assert.ok(css.includes('var(--ui-viewport-height,100dvh)')&&css.includes('safe-area-inset-bottom')));
 test('reduced motion and keyboard focus styles retained',()=>assert.ok(css.includes('prefers-reduced-motion:reduce')&&css.includes(':focus-visible')));
-console.log(JSON.stringify({kind:'r214-ui-contracts',passed:true,count,scope:'Retained r214 behavior, current r215 entrypoint links, event and style boundaries; dedicated r215 browser suites verify changed behavior.'}));
+console.log(JSON.stringify({kind:'r214-ui-contracts',passed:true,count,scope:'Active app-ui-r217 behavior, current entrypoint links, event and style boundaries; dedicated r215 browser suites verify changed behavior.'}));

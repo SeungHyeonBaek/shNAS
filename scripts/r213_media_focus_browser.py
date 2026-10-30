@@ -49,7 +49,7 @@ def main():
                 self.reply({'error':{'code':'authentication-required'}},status=401)
             def do_GET(self):
                 u=urllib.parse.urlsplit(self.path);query=urllib.parse.parse_qs(u.query)
-                if u.path=='/api/v2/media/gallery':return self.reply({'v':1,'request_id':'fixture','items':[{k:v for k,v in row.items() if k in ['id','path','kind','size','modified','created','url']} for row in photo_rows] if (web/'app-media-r213.js').exists() else photo_rows,'next_cursor':None})
+                if u.path=='/api/v2/media/gallery':return self.reply({'v':1,'request_id':'fixture','items':[{k:v for k,v in row.items() if k in ['id','path','kind','size','modified','created','url']} for row in photo_rows],'next_cursor':None})
                 if u.path=='/api/v2/photos/albums':return self.reply({'v':1,'request_id':'fixture','items':[]})
                 if u.path in ('/api/v2/files/preview','/api/v2/files/thumbnail') or u.path.startswith('/api/v2/media/assets/'):
                     name=query.get('path',['small.png'])[0]
@@ -255,6 +255,6 @@ def main():
                 finally:context.close()
             browser.close()
         server.shutdown();server.server_close()
-    result={'kind':'r213-media-focus-real-shell','passed':not errors and all(c['passed'] for c in checks),'checks':checks,'count':len(checks),'errors':errors,'screenshots':screens,'blocked_external_requests':sorted(set(external)),'scope':'Real checked-in HTML/CSS/JS with synthetic local API/media; no account or physical Android device','source_sha256':{n:hashlib.sha256((web/n).read_bytes()).hexdigest() for n in ['app-ui-r215.js','ui-details-r215.js','ui-system-r215.css','app.js','app-media-r213.js','shnas-player.js','shnas-player-r215.js','shnas-image-viewer.js','shnas-image-viewer-r213.js','media-r212.css','media-focus-r213.css','media-focus-r213.js','media-navigation-r215.js','index.html'] if (web/n).is_file()}}
+    result={'kind':'r213-media-focus-real-shell','passed':not errors and all(c['passed'] for c in checks),'checks':checks,'count':len(checks),'errors':errors,'screenshots':screens,'blocked_external_requests':sorted(set(external)),'scope':'Real checked-in HTML/CSS/JS with synthetic local API/media; no account or physical Android device','source_sha256':{n:hashlib.sha256((web/n).read_bytes()).hexdigest() for n in ['app-ui-r217.js','ui-details-r215.js','ui-system-r215.css','app.js','shnas-player.js','shnas-player-r215.js','shnas-image-viewer.js','shnas-image-viewer-r213.js','media-r212.css','media-focus-r213.css','media-focus-r213.js','media-navigation-r215.js','index.html'] if (web/n).is_file()}}
     (args.output/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n');print(json.dumps({k:result[k] for k in ['passed','count','errors']},ensure_ascii=False));return 0 if result['passed'] else 1
 if __name__=='__main__':raise SystemExit(main())
