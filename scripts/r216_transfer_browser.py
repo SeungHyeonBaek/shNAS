@@ -4,6 +4,8 @@ from pathlib import Path
 import argparse,asyncio,contextlib,hashlib,json,socket,sqlite3,tempfile,time,http.server,http.client,threading,urllib.parse
 from playwright.async_api import async_playwright
 from r205_foundation_http import server,verifier,PASSWORD
+# Above the 8 MiB direct PUT limit, so these uploads use the resumable session.
+SESSION=9*1024**2
 async def exercise(base,root,out):
  checks=[];errors=[];fault={'kind':'none','fired':False};observed=[]
  def check(name,ok,detail=None):checks.append({'name':name,'passed':bool(ok),'detail':detail});print(('PASS ' if ok else 'FAIL ')+name,flush=True)
@@ -12,9 +14,15 @@ async def exercise(base,root,out):
   def log_message(self,*args):pass
   def forward(self):
    length=int(self.headers.get('Content-Length','0'));data=self.rfile.read(length) if length else None
+   # A browser abort cuts the body short. Forwarding the partial body would
+   # leave the server waiting for bytes that never come, so drop it like a
+   # real client disconnect.
+   if length and len(data or b'')<length:
+    with contextlib.suppress(OSError):self.connection.close()
+    return
    record={'path':self.path,'method':self.command,'time':time.monotonic()};observed.append(record)
    kind='none'
-   if self.command=='PUT' and '/uploads/resumable/' in self.path and not fault['fired'] and fault['kind']!='none':fault['fired']=True;kind=fault['kind']
+   if self.command=='PUT' and ('/uploads/resumable/' in self.path or '/api/v2/files/upload?' in self.path) and not fault['fired'] and fault['kind']!='none':fault['fired']=True;kind=fault['kind']
    if kind=='429':
     status=429;hdrs=[('Content-Type','application/json'),('Retry-After','1')];body=json.dumps({'v':1,'request_id':'fixture','error':{'code':'busy'}}).encode()
    else:
@@ -53,22 +61,26 @@ async def exercise(base,root,out):
    fault.update(kind=kind,fired=False);await page.evaluate("({name,size})=>{const a=new Uint8Array(size);for(let i=0;i<size;i++)a[i]=(i*31+7)%251;const file=new File([a],name,{type:'application/octet-stream'});window.__testUpload={kind:'file',file,name,size:file.size,type:file.type,scope:'home',path:'',key:crypto.randomUUID(),generation:sessionGeneration,offset:0,percent:0,status:'queued',partParallel:2};uploads.push(__testUpload);pumpUploads();}",{'name':name,'size':size})
   async def settled(timeout=30000):
    await until("__testUpload&&!__testUpload._transferRun&&['done','failed','paused','pending','cleanup'].includes(__testUpload.status)",timeout=timeout);return await page.evaluate("({status:__testUpload.status,error:__testUpload.error,offset:__testUpload.offset,percent:__testUpload.percent,id:__testUpload.id,path:__testUpload.completedPath})")
-  for name,size,kind in [('empty.bin',0,'none'),('bytes.bin',1,'none'),('multi.bin',17*1024**2,'none'),('lost.bin',1024**2,'lost'),('throttle.bin',1024**2,'429')]:
+  for name,size,kind in [('empty.bin',0,'none'),('bytes.bin',1,'none'),('multi.bin',17*1024**2,'none'),('lost.bin',SESSION,'lost'),('throttle.bin',SESSION,'429'),('direct-throttle.bin',1024**2,'429')]:
    before=len(observed);start=time.monotonic();await upload(name,size,kind);state=await settled();check(name+' acknowledged complete',state['status']=='done' and state['percent']==100,state)
    if state['status']=='done':
     got=(root/'homes/transfer-browser'/state['path']).read_bytes();expected=bytes((i*31+7)%251 for i in range(size));check(name+' stored bytes exact',hashlib.sha256(got).digest()==hashlib.sha256(expected).digest())
-   if kind=='lost':check('lost successful PUT response not retransmitted',sum(x['method']=='PUT' for x in observed[before:])==1)
+   if kind=='lost':parts=[x['path'] for x in observed[before:] if x['method']=='PUT'];check('lost successful PUT response not retransmitted',len(parts)==len(set(parts))>0,parts)
    if kind=='429':check('Retry-After respected',time.monotonic()-start>=1)
-  await upload('bad-receipt.bin',1024**2,'bad');state=await settled();check('invalid part receipt never completes',state['status']=='failed' and not (root/'homes/transfer-browser/bad-receipt.bin').exists(),state)
+  # Files up to 8 MiB take one keyed PUT. A lost response is retried with the
+  # same key and the server replays the first result instead of a duplicate.
+  before=len(observed);await upload('direct-lost.bin',1024**2,'lost');state=await settled();check('direct lost response acknowledged complete',state['status']=='done' and state['path']=='direct-lost.bin',state)
+  puts=[x for x in observed[before:] if x['method']=='PUT'];check('direct retry reuses idempotency key without duplicate',len(puts)==2 and all('/api/v2/files/upload?' in x['path'] for x in puts) and sorted(x.name for x in (root/'homes/transfer-browser').iterdir() if x.name.startswith('direct-lost'))==['direct-lost.bin'],[x.get('status') for x in puts])
+  await upload('bad-receipt.bin',SESSION,'bad');state=await settled();check('invalid part receipt never completes',state['status']=='failed' and not (root/'homes/transfer-browser/bad-receipt.bin').exists(),state)
   fault.update(kind='none',fired=False);await page.evaluate("__testUpload.status='queued';pumpUploads();");state=await settled();check('safe retry reconciles server parts',state['status']=='done',state)
-  await upload('progress.bin',4*1024**2,'delay')
+  await upload('progress.bin',SESSION,'delay')
   for _ in range(100):
    if fault['fired']:break
    await asyncio.sleep(.02)
   await asyncio.sleep(.15);state=await page.evaluate("({status:__testUpload.status,offset:__testUpload.offset,flight:__testUpload.inFlightBytes||0,percent:__testUpload.percent})");check('wire progress shown before durable response',state['flight']>0 and state['offset']==0 and state['percent']<100,state)
   await page.evaluate("__testUpload.paused=true;__testUpload.controller.abort();");state=await settled();check('pause stops active run promptly',state['status']=='paused',state)
   fault.update(kind='none',fired=False);await page.evaluate("__testUpload.paused=false;__testUpload.status='queued';pumpUploads();");state=await settled();check('paused upload resumes without restarting destination',state['status']=='done',state)
-  await upload('cancelled.bin',4*1024**2,'delay')
+  await upload('cancelled.bin',SESSION,'delay')
   for _ in range(100):
    if fault['fired']:break
    await asyncio.sleep(.02)
@@ -85,7 +97,7 @@ async def exercise(base,root,out):
    import zipfile
    with zipfile.ZipFile(dest) as z:check('native ZIP includes all selected files',set(z.namelist())=={'bytes.bin','multi.bin'} and z.read('bytes.bin')==bytes([7]))
    dest.unlink();await page.evaluate('ShNASTransferDownload.reset()')
-  await upload('old-account.bin',4*1024**2,'delay')
+  await upload('old-account.bin',SESSION,'delay')
   for _ in range(100):
    if fault['fired']:break
    await asyncio.sleep(.02)
