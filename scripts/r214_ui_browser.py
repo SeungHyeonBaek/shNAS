@@ -107,6 +107,6 @@ def main():
     finally:ctx.close()
   browser.close()
  server.shutdown();server.server_close()
- report={'kind':'r214-real-shell-synthetic-data','passed':not errors and all(c['passed'] for c in checks),'checks':checks,'count':len(checks),'errors':errors,'screenshots':shots,'source_sha256':{n:hashlib.sha256((web/n).read_bytes()).hexdigest() for n in ['index.html','ui-system-r215.css','ui-details-r215.js','app-ui-r215.js'] if (web/n).exists()},'scope':'Real frontend; synthetic read-only loopback API; no production account or device','blocked_external':sorted(set(blocked))}
+ report={'kind':'r214-real-shell-synthetic-data','passed':not errors and all(c['passed'] for c in checks),'checks':checks,'count':len(checks),'errors':errors,'screenshots':shots,'source_sha256':{n:hashlib.sha256((web/n).read_bytes()).hexdigest() for n in ['index.html','ui-system-r215.css','ui-details-r215.js','app-ui-r217.js'] if (web/n).exists()},'scope':'Real frontend; synthetic read-only loopback API; no production account or device','blocked_external':sorted(set(blocked))}
  (out/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2));print(json.dumps({k:report[k] for k in ['passed','count','errors']},ensure_ascii=False));print('FAILURES',json.dumps([c for c in checks if not c['passed']],ensure_ascii=False)[:7000]);return 0 if report['passed'] or args.baseline else 1
 if __name__=='__main__':raise SystemExit(main())

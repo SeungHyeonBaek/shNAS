@@ -13,7 +13,7 @@ def main():
         with server(binary,root,web,port,extra_env={'NAS_HTTP_OFFLOAD_FILES':'0','NAS_DIRECT_DOWNLOAD':'1'}):pass
         with sqlite3.connect(root/'.shnas.db') as conn:
             for ident,guest in [('test-guest',1),('fixture-user',0),('capacity-owner',0)]:
-                conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,104857600,'active',?,?,0)",(ident,'guest' if guest else ident,verifier(),int(time.time()),guest))
+                conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,104857600,'active',?,?,0)",(ident,'guest' if guest else ident,verifier(),int(time.time()),guest))
                 (root/'homes'/ident).mkdir(parents=True,exist_ok=True)
             conn.execute("INSERT INTO settings(name,value) VALUES('guest_access','1') ON CONFLICT(name) DO UPDATE SET value='1'")
             conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")

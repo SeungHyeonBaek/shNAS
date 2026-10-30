@@ -71,7 +71,7 @@ def main():
         with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
         with fixture.server(a.binary,root,a.web,port):pass
         conn=sqlite3.connect(root/'.shnas.db')
-        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('perf-user','perf-user','admin',?,1099511627776,'active',?,0,0)",(fixture.verifier(),int(time.time())))
+        conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('perf-user','perf-user','admin',?,1099511627776,'active',?,0,0)",(fixture.verifier(),int(time.time())))
         conn.commit();conn.close()
         home=root/'homes/perf-user';home.mkdir(parents=True);large=home/'large';large.mkdir()
         for i in range(a.entries):(large/f'file-{i:07d}.bin').write_bytes(b'test')

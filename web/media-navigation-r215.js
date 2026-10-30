@@ -16,10 +16,11 @@ function adjacentIndex(rows,index,direction,kind,kindOf){
 }
 const PREFERENCE_KEY='shnas-media-navigation-v1';
 function decodePreferences(raw){
- const fallback={buttons:false,swipe:true};
+ // Buttons default on: on a PC the arrow keys seek, so without them a video has no visible way to the next one.
+ const fallback={buttons:true,swipe:true};
  if(typeof raw!=='string'||raw.length>512)return fallback;
  try{const data=JSON.parse(raw);if(!data||Array.isArray(data)||data.v!==1)return fallback;
-  return {buttons:typeof data.buttons==='boolean'?data.buttons:false,swipe:typeof data.swipe==='boolean'?data.swipe:true};
+  return {buttons:typeof data.buttons==='boolean'?data.buttons:true,swipe:typeof data.swipe==='boolean'?data.swipe:true};
  }catch{return fallback;}
 }
 const math={swipeDirection,adjacentIndex,decodePreferences};
@@ -71,9 +72,10 @@ const text=(a,b)=>document.documentElement.lang.startsWith('ko')?a:b;
 function candidates(direction){
  if(!active()||typeof viewerNeighbours!=='function'||typeof mediaKind!=='function')return null;
  const {rows,index}=viewerNeighbours();
- const kind=p()?.media?.tagName==='VIDEO'?'video':'image';
- const target=adjacentIndex(rows,index,direction,kind,mediaKind);
- return target<0?null:{entry:rows[target],offset:target-index,kind};
+ // Photos and videos share one sequence, so a video never strands the viewer.
+ const visual=x=>['image','video'].includes(mediaKind(x))?'visual':'';
+ const target=adjacentIndex(rows,index,direction,'visual',visual);
+ return target<0?null:{entry:rows[target],offset:target-index,kind:mediaKind(rows[target])};
 }
 function sync(){
  if(!active()){group.remove();group.inert=true;return;}
@@ -114,8 +116,8 @@ async function navigate(direction,options={}){
    if(pending!==request||epoch!==request.epoch||account()!==request.account||stamp()!==request.source||!allowed())return false;target=candidates(direction);
   }
   if(!target&&options.wrap&&!window.ShNASGallery?.hasMore()){
-   const {rows,index}=viewerNeighbours(),kind=old?.media?.tagName==='VIDEO'?'video':'image';const to=rows.findIndex(x=>mediaKind(x)===kind);
-   if(to>=0&&index>=0)target={entry:rows[to],offset:to-index,kind};
+   const {rows,index}=viewerNeighbours(),kind=old?.media?.tagName==='VIDEO'?'video':'image';const to=rows.findIndex(x=>['image','video'].includes(mediaKind(x)));
+   if(to>=0&&index>=0)target={entry:rows[to],offset:to-index,kind:mediaKind(rows[to])};
   }
   if(!target){announcement.textContent=direction>0?text('마지막 항목입니다.','Last item.'):text('첫 번째 항목입니다.','First item.');return false;}
   const wasPlaying=options.autoplay||old?.media&&!old.media.paused&&!old.media.ended;

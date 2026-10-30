@@ -33,6 +33,7 @@ async def main():
    status,_=await post('addons/preview',{'v':1,'manifest':m},{'X-Fixture':'user'});check('non-admin addon rejected',status==403)
    status,_=await post('addons/preview',{'v':1,'manifest':m},{'X-Fixture':'admin'});check('addon CSRF required',status==403)
    status,plan=await post('addons/preview',{'v':1,'manifest':m});check('preview writes nothing',status==200 and m['id'] not in e.apps and not e.row(m['id']))
+   pm=plan['permissions'];check('preview lists permissions',pm['network']=='none' and not pm['lan'] and not pm['host_ports'] and not pm['docker_control'] and pm['rootfs']=='readonly' and pm['capabilities']==[] and pm['user']==m['user'] and [v['path'] for v in pm['volumes']]==list(m['volumes'].values()))
    status,_=await post('addons/register',{'v':1,'manifest':m,'expected_plan':'bad'});check('review hash required',status==409)
    status,_=await post('addons/register',{'v':1,'manifest':m,'expected_plan':plan['plan_id']});check('registration never installs',status==200 and m['id'] in e.apps and not e.row(m['id']) and not e.tasks)
    status,_=await post('addons/preview',{'v':1,'manifest':{**m,'name':'changed'}});check('same version alteration rejected',status==409)

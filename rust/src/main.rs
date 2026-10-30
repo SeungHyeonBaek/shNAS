@@ -67,6 +67,8 @@ mod render_process;
 mod renderer_sandbox;
 mod apps;
 mod antivirus;
+mod audit_chain;
+mod ransomware;
 
 use anyhow::{bail, Result};
 

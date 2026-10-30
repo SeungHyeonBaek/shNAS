@@ -48,7 +48,7 @@ def main():
         with server(baseline,root,web,port):pass
         with sqlite3.connect(root/'.shnas.db') as conn:
             for ident in ['ordinary','other']:
-                conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,10485760,'active',?,0,0)",(ident,ident,fixture.verifier(),int(time.time())))
+                conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,10485760,'active',?,0,0)",(ident,ident,fixture.verifier(),int(time.time())))
                 (root/'homes'/ident).mkdir(parents=True)
         directory=root/'homes/ordinary/listing';directory.mkdir()
         for i in range(67):(directory/f'item-{i:03}.txt').write_bytes(b'fixture payload')

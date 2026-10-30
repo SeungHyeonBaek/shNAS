@@ -6,6 +6,17 @@
 
 스냅샷은 파일 목록과 크기·시각·해시를 담은 매니페스트(`.manifests/`)와 파일 사본으로 이루어집니다. 사본은 파일시스템이 지원하면 reflink로 만들어 공간을 거의 쓰지 않고, 아니면 복사합니다. 일정은 `/api/v2/snapshots/schedule`에서 정합니다. `verify`는 매니페스트와 실제 파일을 비교하고, `restore`와 `restore-path`는 전체나 일부 경로를 되돌립니다.
 
+### 삭제 잠금과 보존 규칙
+
+스냅샷마다 `locked_until`(초 단위 시각)이 있습니다. 이 시각이 지나기 전에는 소유자와 관리자 모두 스냅샷을 지울 수 없고(`snapshot-locked`, 409), 자동 정리(`prune_auto`)도 건너뜁니다. 랜섬웨어나 탈취된 세션이 복구 지점을 먼저 지우는 공격을 막는 장치입니다.
+
+- `POST /api/v2/snapshots/lock` `{"v":1,"id":ID,"days":1..365}`로 잠급니다. 잠금은 늘릴 수만 있습니다. 지금보다 짧은 기간은 `snapshot-lock-shorten`(409)으로 거절되고, 잠금을 푸는 API는 없습니다. 기록은 감사 로그 `snapshot.locked`에 남습니다.
+- 자동 스냅샷 예약에 `lock_days`(0–365)를 주면 예약이 만든 스냅샷이 그 기간만큼 바로 잠깁니다. 잠금 기간 동안 생기는 스냅샷 수(`ceil(lock_days*86400/interval)`)가 `keep_count`보다 많으면 `snapshot-lock-exceeds-keep`으로 거절합니다. 잠긴 스냅샷이 보관 개수를 넘겨 쌓이는 일을 막기 위해서입니다.
+- 보존은 보관 개수 안에서 최근 8개, 최근 7일은 하루 1개, 그 뒤는 주 1개 순서로 남깁니다(`tiered_retention_indices`). 수동 스냅샷은 자동 정리 대상이 아닙니다.
+- 스키마 87에서 `snapshots.locked_until`과 `snapshot_schedules.lock_days`가 추가되었습니다.
+
+원격 복제는 아래 외부 백업 예약을 씁니다. S3, 다른 shNAS의 WebDAV, SFTP 등 rclone 대상으로 암호화된 사본을 보냅니다.
+
 ## 백업
 
 외부 백업은 rclone으로 보냅니다. 대상은 Google Drive, S3, SFTP, WebDAV 등 rclone이 지원하는 곳입니다. 데이터는 보내기 전에 조각으로 나눠 AES-256-GCM으로 암호화하고, 조각 이름은 HMAC-SHA256 값이라 원격 저장소는 파일 이름도 알 수 없습니다.

@@ -19,7 +19,7 @@ async function loadLdapAdmin(){
  }catch(error){section.classList.remove('hidden');$('#ldapAdminStatus').textContent=error.message}
 }
 
-async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small></div><div>${esc(u.role)}</div><div>${esc(quotaBytesToGb(u.quota_bytes))} GB</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
+async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small>${userBadges(u)}</div><div>${esc(u.role)}</div><div>${esc(quotaBytesToGb(u.quota_bytes))} GB</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
 
 async function loadSignups(){
  const status=$('#signupStatus');
@@ -103,6 +103,25 @@ async function loadPasswordResets(){
  }
 }
 
+function groupCapacity(g){
+ const used=fmt(Math.max(0,Number(g.usage_bytes)||0));
+ return g.quota_bytes?`${used} / ${fmt(g.quota_bytes)}`:t('folder.unlimitedUsage',used);
+}
+function openGroupQuota(g){
+ if(!g)return;
+ const current=g.quota_bytes?Math.round(g.quota_bytes/1024**3*100)/100:0;
+ modal(`<h2 id="modalTitle">${esc(g.name)}</h2><p class="muted">${esc(t('group.limitHint'))}</p>`
+  +`<form id="groupQuotaForm" class="form"><label><span>${esc(t('folder.limitGb'))}</span>`
+  +`<input name="gb" type="number" min="0" step="0.01" inputmode="decimal" value="${current}" autofocus></label>`
+  +`<p class="muted">${esc(t('folder.currentUsage',fmt(Math.max(0,Number(g.usage_bytes)||0))))}</p>`
+  +`<button class="lime">${esc(t('action.save'))}</button></form><p id="groupQuotaError" class="error" role="alert"></p>`);
+ $('#groupQuotaForm').onsubmit=async event=>{
+  event.preventDefault();const gb=Number(event.currentTarget.gb.value);
+  if(!Number.isFinite(gb)||gb<0){$('#groupQuotaError').textContent=t('error.invalid-group-quota');return}
+  try{await post('/api/v2/admin/groups/quota',{v:1,group_id:g.id,quota_bytes:Math.round(gb*1024**3/1024)*1024});$('#modal').close();toast(t('settings.saved'));loadGroups();}
+  catch(e){$('#groupQuotaError').textContent=e.message}
+ };
+}
 async function loadGroups(){
  const status=$('#groupStatus');
  try{
@@ -110,12 +129,14 @@ async function loadGroups(){
   adminGroups=Array.isArray(groups.groups)?groups.groups:[];
   adminUsers=Array.isArray(users.users)?users.users:[];
   rowList('#groupList',adminGroups,g=>`<article class="lifecycle-row"><div><b>${esc(g.name)}</b>`
-   +`<small>${esc(t('admin.memberCount',g.members.length))}</small></div>`
+   +`<small>${esc(t('admin.memberCount',g.members.length))} · ${esc(groupCapacity(g))}</small></div>`
    +`<button data-members="${esc(g.id)}">${esc(t('admin.members'))}</button>`
+   +`<button data-group-quota="${esc(g.id)}">${esc(t('folder.limit'))}</button>`
    +`<button class="quiet danger" data-drop-group="${esc(g.id)}">${esc(t('admin.delete'))}</button></article>`);
   $('#groupEmpty').classList.toggle('hidden',!!adminGroups.length);
   if(status)status.textContent='';
   $$('[data-members]').forEach(b=>b.onclick=()=>openGroupMembers(b.dataset.members));
+  $$('[data-group-quota]').forEach(b=>b.onclick=()=>openGroupQuota(adminGroups.find(g=>g.id===b.dataset.groupQuota)));
   $$('[data-drop-group]').forEach(b=>b.onclick=async()=>{
    try{await request('/api/v2/admin/groups/'+b.dataset.dropGroup,{method:'DELETE'});toast(t('admin.groupDeleted'));loadGroups();loadFolders()}
    catch(e){toast(e.message,true)}
@@ -495,6 +516,9 @@ async function loadRetention(){
  }catch(e){$('#retentionStatus').textContent=e.message}
 }
 
+// Findings fixed in the UI point at the section that fixes them. Server environment
+// findings (NAS_SECRET, password policy) have no button because they need a restart.
+const ADVISOR_TARGETS={'default-password':'#users','idle-admin':'#users','too-many-admins':'#users','admin-without-2fa':'#securityHeading','guest-enabled':'#guestHeading','trash-never-purged':'#retentionHeading','backup-schedules-failing':'#backupHeading','backup-stale':'#backupHeading','no-successful-backup':'#backupHeading','storage-pool-agent-not-running':'#poolHeading','storage-pool-degraded':'#poolHeading','storage-pool-failed':'#poolHeading'};
 async function loadAdvisor(){
  const status=$('#advisorStatus');
  if(!status)return;
@@ -504,7 +528,9 @@ async function loadAdvisor(){
   status.textContent=t('advisor.score',d.score,d.counts?.critical||0,d.counts?.warning||0);
   rowList('#advisorList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(t('advisor.code.'+x.code))}</b>`
    +`<small>${esc(t('advisor.severity.'+x.severity))}${advisorDetail(x)}</small>`
-   +`<small class="muted">${esc(t('advisor.fix.'+x.code))}</small></div></article>`);
+   +`<small class="muted">${esc(t('advisor.fix.'+x.code))}</small></div>`
+   +(ADVISOR_TARGETS[x.code]?`<button type="button" class="advisor-fix" data-advisor-target="${esc(ADVISOR_TARGETS[x.code])}">${esc(document.documentElement.lang.startsWith('ko')?'바로 가기':'Go to setting')}</button>`:'')+'</article>');
+  for(const button of document.querySelectorAll('#advisorList [data-advisor-target]'))button.addEventListener('click',()=>window.shnasGoToSection?.(button.dataset.advisorTarget));
   $('#advisorClear').classList.toggle('hidden',!!rows.length);
  }catch(e){status.textContent=e.message}
 }
@@ -543,7 +569,9 @@ async function loadFeatures(){
 
 async function loadDashboard(){try{const d=await json('/api/v2/admin/system'),storage=d.storage;if(!storage||!Number.isFinite(storage.total)||!Number.isFinite(storage.used)||!Number.isFinite(storage.free)||!Number.isInteger(d.users))throw Error(t('error.badResponse',t('monitor.title')));const cards=[[t('dash.used'),`${fmt(storage.used)} / ${fmt(storage.total)}`],[t('dash.free'),fmt(storage.free)],[t('dash.users'),String(d.users)]];$('#systemDashboard').innerHTML=cards.map(([k,v])=>`<article><p class="kicker">${esc(k)}</p><strong>${esc(v)}</strong></article>`).join('')}catch(e){$('#systemDashboard').innerHTML=`<p class="muted">${esc(t('monitor.loadFailed',e.message))}</p>`}}
 
-async function loadAudit(){const status=$('#auditStatus');status.textContent=t('audit.loading');try{const d=await json('/api/v2/audit?limit=100'),rows=d.events;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('audit.title')));rowList('#auditList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(actionLabel(x.action)||t('audit.unknownAction'))}</b><small>${dateTime(x.created)} · ${esc(x.actor_id||t('label.unknown'))} ${x.path?`· ${esc(x.path)}`:''}</small></div></article>`);status.textContent=rows.length?t('audit.count',rows.length):'기록이 없습니다.'}catch(e){status.textContent=t('audit.loadFailed',e.message)}}
+async function loadAudit(){bindAudit();const status=$('#auditStatus'),q=($('#auditSearch')?.value||'').trim();status.textContent=t('audit.loading');try{const d=await json('/api/v2/audit?limit=200'+(q?'&q='+encodeURIComponent(q):'')),rows=d.events;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('audit.title')));rowList('#auditList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(actionLabel(x.action)||t('audit.unknownAction'))}</b><small>${dateTime(x.created)} · ${esc(x.actor_id||t('label.unknown'))} ${x.path?`· ${esc(x.path)}`:''}</small></div></article>`);status.textContent=rows.length?t('audit.count',rows.length):(q?(locale==='ko'?'검색 결과가 없습니다.':'No matching events.'):'기록이 없습니다.')}catch(e){status.textContent=t('audit.loadFailed',e.message)}}
+function bindAudit(){const input=$('#auditSearch'),button=$('#verifyAudit');if(!input||input.dataset.bound)return;input.dataset.bound='1';let timer=0;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(loadAudit,250)});if(button)button.addEventListener('click',verifyAudit)}
+async function verifyAudit(){const box=$('#auditChain'),button=$('#verifyAudit');if(!box)return;const ko=locale==='ko';box.dataset.state='busy';box.textContent=ko?'무결성을 확인하는 중입니다.':'Checking integrity.';if(button)button.disabled=true;try{const d=await json('/api/v2/audit/verify');if(d.ok){box.dataset.state='ok';box.textContent=ko?`변조 없음 · ${d.sealed.toLocaleString()}개 기록 확인`:`Intact · ${d.sealed.toLocaleString()} events verified`;box.title=d.head||''}else{box.dataset.state='bad';box.textContent=ko?`변조 감지 · #${d.broken_at} (${d.reason})`:`Tampering detected · #${d.broken_at} (${d.reason})`;box.title=''}}catch(e){box.dataset.state='bad';box.textContent=e.message}finally{if(button)button.disabled=false}}
 
 async function loadApps(){
  if(!ensureAppsSection())return;
@@ -607,6 +635,8 @@ async function loadApps(){
 
 async function loadAntivirus(){
  if(!ensureAppsSection())return;
+ loadRansomware();
+ loadMfaPolicy();
  const status=$('#avStatus'),form=$('#avRescanForm');
  try{
   const data=await json('/api/v2/admin/antivirus');
@@ -632,5 +662,142 @@ async function loadAntivirus(){
  }catch(failure){status.textContent=failure.message}
 }
 
-window.ShNASAdminPanels=Object.freeze({loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus});
+const ADMIN_SECURITY_TEXT={
+ ko:{'error.admin-mfa-required':'관리자 기능을 쓰려면 먼저 내 보안 설정에서 인증 앱이나 패스키를 등록하세요.','error.admin-mfa-enroll-first':'정책을 켜기 전에 내 계정에 인증 앱이나 패스키를 먼저 등록하세요.'},
+ en:{'error.admin-mfa-required':'Register an authenticator app or passkey in your security settings before using admin tools.','error.admin-mfa-enroll-first':'Register an authenticator app or passkey on your own account before turning this on.'}
+};
+for(const lang of Object.keys(ADMIN_SECURITY_TEXT))if(STRINGS[lang])Object.assign(STRINGS[lang],ADMIN_SECURITY_TEXT[lang]);
+
+function userBadges(u){
+ const ko=locale==='ko',items=[];
+ if(typeof u.sessions==='number')items.push('<span class="user-badge">'+esc(ko?'세션 '+u.sessions:u.sessions+' session'+(u.sessions===1?'':'s'))+'</span>');
+ if(typeof u.mfa==='boolean')items.push('<span class="user-badge" data-tone="'+(u.mfa?'ok':'warn')+'">'+esc(u.mfa?(ko?'2단계 인증':'2FA on'):(ko?'2단계 인증 없음':'No 2FA'))+'</span>');
+ return items.length?'<span class="user-badges">'+items.join('')+'</span>':'';
+}
+
+if(typeof userActions==='function'){
+ const baseUserActions=userActions;
+ userActions=function(u){
+  baseUserActions(u);
+  if(!u||me?.role!=='admin')return;
+  const ko=locale==='ko',button=document.createElement('button');
+  button.type='button';button.id='revokeUserSessions';button.className='danger';
+  button.textContent=ko?'모든 기기에서 로그아웃':'Sign out everywhere';
+  $('#modalBody')?.append(button);
+  button.onclick=async()=>{
+   const self=u.id===me?.id;
+   if(!await confirmAction(ko?(self?'이 기기를 포함해 내 모든 세션을 끊습니다.':u.username+' 님의 모든 세션을 끊습니다.'):(self?'End every session, including this one?':'End every session for '+u.username+'?')))return;
+   button.disabled=true;
+   try{const d=await post('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/sessions/revoke',{v:1});$('#modal').close();toast(ko?'세션 '+Number(d.revoked||0)+'개를 끊었습니다.':'Ended '+Number(d.revoked||0)+' session(s).');if(self)showLogin();else loadUsers()}
+   catch(failure){button.disabled=false;toast(failure.message,true)}
+  };
+ };
+}
+
+function ensureMfaPolicySection(){
+ if($('#mfaPolicySection'))return true;
+ const anchor=$('#avSection');if(!anchor)return false;
+ const ko=locale==='ko';
+ anchor.insertAdjacentHTML('afterend','<section id="mfaPolicySection" class="admin-section" aria-labelledby="mfaPolicyHeading">'+
+  '<div class="admin-top"><div><h3 id="mfaPolicyHeading">'+esc(ko?'관리자 2단계 인증':'Admin two-factor')+'</h3>'+
+  '<p class="muted">'+esc(ko?'켜면 인증 앱이나 패스키가 없는 관리자는 관리자 기능을 쓸 수 없습니다. 새로 설치한 shNAS는 기본으로 켜집니다.':'When on, admins without an authenticator app or passkey cannot use admin tools. New installs start with this on.')+'</p></div></div>'+
+  '<p id="mfaPolicyState" class="audit-chain" data-state="idle" role="status"></p>'+
+  '<form id="mfaPolicyForm" class="filter-bar"><label><input type="checkbox" name="required"> <span>'+esc(ko?'관리자에게 2단계 인증 요구':'Require two-factor for admins')+'</span></label>'+
+  '<button>'+esc(ko?'저장':'Save')+'</button></form></section>');
+ $('#mfaPolicyForm').onsubmit=async event=>{
+  event.preventDefault();const form=event.currentTarget,submit=form.querySelector('button');submit.disabled=true;
+  try{await post('/api/v2/admin/security/mfa-policy',{v:1,required:form.required.checked});toast(ko?'저장했습니다.':'Saved.');loadMfaPolicy()}
+  catch(failure){toast(failure.message,true);loadMfaPolicy()}finally{submit.disabled=false}
+ };
+ return true;
+}
+
+async function loadMfaPolicy(){
+ if(!ensureMfaPolicySection())return;
+ const ko=locale==='ko',box=$('#mfaPolicyState'),form=$('#mfaPolicyForm');
+ try{
+  const data=await json('/api/v2/admin/security/mfa-policy');
+  if(data?.v!==1||!Array.isArray(data.admins_without_mfa))throw Error(t('error.badResponse',ko?'관리자 2단계 인증':'Admin two-factor'));
+  form.required.checked=!!data.required;
+  const missing=data.admins_without_mfa;
+  box.dataset.state=missing.length?(data.required?'bad':'idle'):'ok';
+  box.textContent=missing.length?(ko?'2단계 인증이 없는 관리자: ':'Admins without two-factor: ')+missing.join(', '):(ko?'모든 관리자가 2단계 인증을 쓰고 있습니다.':'Every admin uses two-factor.');
+  setAdminMfaGate(!!data.required&&missing.includes(me?.username));
+ }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
+}
+
+function setAdminMfaGate(on){
+ const page=$('#adminPage');if(!page)return;
+ page.classList.toggle('admin-mfa-gated',on);
+ let gate=$('#adminMfaGate');
+ if(!on){gate?.remove();return}
+ if(gate)return;
+ const ko=locale==='ko';
+ page.querySelector('.admin-top')?.insertAdjacentHTML('afterend','<section id="adminMfaGate" class="admin-mfa-gate" role="alert">'+
+  '<div><h3>'+esc(ko?'2단계 인증을 먼저 등록하세요':'Set up two-factor first')+'</h3>'+
+  '<p>'+esc(t('error.admin-mfa-required'))+'</p></div>'+
+  '<button type="button" class="lime" id="adminMfaGateGo">'+esc(ko?'보안 설정 열기':'Open security settings')+'</button></section>');
+ $('#adminMfaGateGo').onclick=()=>{setPage('settings');setTimeout(()=>$('#securityHeading')?.scrollIntoView({block:'start',behavior:'smooth'}),300)};
+}
+
+if(typeof toast==='function'){
+ const baseToast=toast;
+ toast=function(text,bad=false){
+  if(bad&&$('#adminPage')?.classList.contains('admin-mfa-gated')&&String(text).includes(t('error.admin-mfa-required')))return null;
+  return baseToast(text,bad);
+ };
+}
+
+function ensureRansomwareSection(){
+ if($('#rgSection'))return true;
+ const anchor=$('#avSection');if(!anchor)return false;
+ const ko=locale==='ko';
+ anchor.insertAdjacentHTML('afterend','<section id="rgSection" class="admin-section" aria-labelledby="rgHeading">'+
+  '<div class="admin-top"><div><h3 id="rgHeading">'+esc(ko?'랜섬웨어 감지':'Ransomware guard')+'</h3>'+
+  '<p class="muted">'+esc(ko?'짧은 시간에 파일을 대량으로 암호화·이름 변경하는 활동을 감지하면 보호 스냅샷을 만들고 관리자에게 알립니다.':'Watches for bursts of encrypted or renamed files, takes a protective snapshot and alerts admins.')+'</p></div></div>'+
+  '<p id="rgState" class="audit-chain" data-state="idle" role="status"></p>'+
+  '<form id="rgForm" class="filter-bar">'+
+  '<label><input type="checkbox" name="enabled"> <span>'+esc(ko?'감지 사용':'Enabled')+'</span></label>'+
+  '<label><input type="checkbox" name="lock_actor"> <span>'+esc(ko?'감지 시 계정 잠금':'Disable the account on detection')+'</span></label>'+
+  '<label><span>'+esc(ko?'감지 기준 (분당 변경 수)':'Threshold (changes per minute)')+'</span><input name="min_changes" type="number" min="10" max="10000" step="1" inputmode="numeric" required></label>'+
+  '<button>'+esc(ko?'저장':'Save')+'</button></form>'+
+  '<div id="rgList" class="lifecycle-list"></div>'+
+  '<p id="rgEmpty" class="muted hidden">'+esc(ko?'감지된 의심 활동이 없습니다.':'No suspicious activity detected.')+'</p></section>');
+ $('#rgForm').onsubmit=async event=>{
+  event.preventDefault();const form=event.currentTarget,submit=form.querySelector('button');submit.disabled=true;
+  try{await post('/api/v2/admin/ransomware/settings',{v:1,enabled:form.enabled.checked,lock_actor:form.lock_actor.checked,min_changes:Number(form.min_changes.value)||60});toast(ko?'저장했습니다.':'Saved.');loadRansomware()}
+  catch(failure){toast(failure.message,true)}finally{submit.disabled=false}
+ };
+ $('#rgList').onclick=async event=>{
+  const button=event.target.closest('[data-rg-dismiss]');if(!button)return;button.disabled=true;
+  try{await post('/api/v2/admin/ransomware/dismiss',{v:1,id:button.dataset.rgDismiss});loadRansomware()}
+  catch(failure){toast(failure.message,true);button.disabled=false}
+ };
+ return true;
+}
+
+async function loadRansomware(){
+ if(!ensureRansomwareSection())return;
+ const ko=locale==='ko',box=$('#rgState'),form=$('#rgForm');
+ try{
+  const data=await json('/api/v2/admin/ransomware');
+  if(data?.v!==1||!Array.isArray(data.incidents))throw Error(t('error.badResponse',ko?'랜섬웨어 감지':'Ransomware guard'));
+  form.enabled.checked=!!data.enabled;form.lock_actor.checked=!!data.lock_actor;form.min_changes.value=Number(data.min_changes)||60;
+  const open=data.incidents.filter(row=>row.state==='open').length;
+  box.dataset.state=!data.enabled?'idle':open?'bad':'ok';
+  box.textContent=!data.enabled?(ko?'감지가 꺼져 있습니다.':'The guard is off.'):open?(ko?'확인이 필요한 의심 활동 '+open+'건':open+' open incident'+(open>1?'s':'')):(ko?'보호 중 · 의심 활동 없음':'Protected · nothing suspicious');
+  rowList('#rgList',data.incidents,row=>{
+   const who=row.actor||row.actor_id||(ko?'알 수 없음':'unknown'),d=row.detail||{};
+   const facts=[(ko?'변경 ':'changes ')+Number(row.events||0),(ko?'이름 변경 ':'renames ')+Number(row.renames||0),(ko?'의심 확장자 ':'suspicious ext ')+Number(row.suspicious_ext||0),(ko?'암호화 추정 ':'high entropy ')+Number(row.high_entropy||0)];
+   const notes=[row.snapshot_id?(ko?'보호 스냅샷 생성됨':'Protective snapshot taken'):(ko?'스냅샷 실패':'Snapshot failed'),d.actor_locked?(ko?'계정 잠금됨':'Account disabled'):''].filter(Boolean);
+   return '<article class="lifecycle-row"><div><b>'+esc(row.namespace||'')+' · '+esc(who)+'</b>'+
+    '<small>'+esc(facts.join(' · '))+'</small>'+
+    '<small class="muted">'+esc(dateTime(row.detected))+' · '+esc(notes.join(' · '))+'</small></div>'+
+    (row.state==='open'?'<button type="button" data-rg-dismiss="'+esc(row.id)+'">'+esc(ko?'확인 완료':'Dismiss')+'</button>':'<small class="muted">'+esc(ko?'확인됨':'Dismissed')+'</small>')+'</article>';
+  });
+  $('#rgEmpty').classList.toggle('hidden',!!data.incidents.length);
+ }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
+}
+
+window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware,loadMfaPolicy,setAdminMfaGate});
 })();

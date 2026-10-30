@@ -78,6 +78,30 @@ fn team_quota_counts_pending_reservations_before_bytes_arrive() {
 }
 
 #[test]
+fn group_quota_caps_combined_member_storage() {
+    let (_temp,mut config)=fixture();config.total_quota_bytes=0;
+    let conn=db::open(&config.db).unwrap();
+    conn.execute("UPDATE users SET quota_bytes=1000 WHERE id='audit-user'",[]).unwrap();
+    conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest) VALUES('peer','peer','user','x',1000,'active',1,0)",[]).unwrap();
+    conn.execute("INSERT INTO groups(id,name,created,owner_id,quota_bytes) VALUES('g','Team',1,'audit-user',100)",[]).unwrap();
+    conn.execute("INSERT INTO group_members(group_id,user_id,added) VALUES('g','audit-user',1),('g','peer',1)",[]).unwrap();drop(conn);
+    let own=config.root.join("homes/audit-user");let peer=config.root.join("homes/peer");fs::create_dir_all(&peer).unwrap();
+    fs::write(peer.join("a"),[0u8;70]).unwrap();
+    // 70 bytes held by another member leave 30 for the group.
+    assert_eq!(mutations::check_quota(&config,Some("audit-user"),&own,"home",40).unwrap_err().to_string(),"group-quota-exceeded");
+    let ok=mutations::check_quota(&config,Some("audit-user"),&own,"home",20).unwrap();assert!(ok.is_some());
+    // The admin view counts the same bytes, including the pending 20.
+    assert_eq!(mutations::group_usage(&config,"g").unwrap(),90);
+    // A pending reservation from one member counts for the others too.
+    assert_eq!(mutations::check_quota(&config,Some("peer"),&peer,"home",20).unwrap_err().to_string(),"group-quota-exceeded");
+    mutations::release_quota(&config,ok.as_deref());
+    // Personal quota still applies first, and a zero group ceiling means unlimited.
+    db::open(&config.db).unwrap().execute("UPDATE groups SET quota_bytes=0",[]).unwrap();
+    assert!(mutations::check_quota(&config,Some("peer"),&peer,"home",500).unwrap().is_some());
+    assert_eq!(mutations::check_quota(&config,Some("peer"),&peer,"home",2000).unwrap_err().to_string(),"quota-exceeded");
+}
+
+#[test]
 fn completed_external_write_is_seen_after_reservation_disappears() {
     let (_temp,mut config)=fixture();config.total_quota_bytes=0;let root=config.root.join("homes/audit-user");
     fs::write(root.join("before"),[0u8;50]).unwrap();assert_eq!(files::enforcement_quota_usage(&root),50);
@@ -137,4 +161,40 @@ fn disk_capacity_includes_reservations_and_safety_floor(){
     assert!(mutations::disk_admits(1000,200,300,500));
     assert!(!mutations::disk_admits(999,200,300,500));
     assert!(!mutations::disk_admits(u64::MAX,u64::MAX,1,0));
+}
+
+#[test]
+fn personal_quota_ledger_skips_rescans_and_rescans_before_refusing() {
+    let (_temp,mut config)=fixture();config.total_quota_bytes=0;let root=config.root.join("homes/audit-user");
+    db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=1000 WHERE id='audit-user'",[]).unwrap();
+    fs::write(root.join("seed"),[0u8;100]).unwrap();
+    let first=mutations::check_quota(&config,Some("audit-user"),&root,"home",100).unwrap();
+    // The fresh ledger (100 used + 100 admitted) admits without walking the tree,
+    // and keeps counting admitted bytes even after the reservation is retired.
+    let ledger=||db::open_readonly(&config.db).unwrap().query_row("SELECT bytes FROM user_usage WHERE user_id='audit-user'",[],|r|r.get::<_,i64>(0)).unwrap();
+    assert_eq!(ledger(),200);
+    mutations::release_quota(&config,first.as_deref());fs::write(root.join("published"),[0u8;100]).unwrap();
+    for _ in 0..3{let r=mutations::check_quota(&config,Some("audit-user"),&root,"home",100).unwrap();mutations::release_quota(&config,r.as_deref());}
+    assert_eq!(ledger(),500,"admitted bytes accumulate between scans");
+    // A refusal rescans: deleting files frees space immediately.
+    fs::remove_file(root.join("published")).unwrap();
+    let big=mutations::check_quota(&config,Some("audit-user"),&root,"home",800).unwrap();assert!(big.is_some(),"a stale over-count must not refuse");
+    assert_eq!(ledger(),900);
+    assert_eq!(mutations::check_quota(&config,Some("audit-user"),&root,"home",200).unwrap_err().to_string(),"quota-exceeded");
+}
+
+#[test]
+fn appliance_quota_ledger_admits_without_rescanning_and_rescans_before_refusing() {
+    let (_temp,mut config)=fixture();let root=config.root.join("homes/audit-user");
+    db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=1000000000 WHERE id='audit-user'",[]).unwrap();
+    let base={let conn=db::open_readonly(&config.db).unwrap();files::enforcement_total_usage_with_connection(&config,&conn).unwrap()};
+    config.total_quota_bytes=base+1000;
+    let ledger=||{let raw:String=db::open_readonly(&config.db).unwrap().query_row("SELECT value FROM settings WHERE name='quota:appliance_ledger'",[],|r|r.get(0)).unwrap();raw.split_once(':').unwrap().0.parse::<u64>().unwrap()};
+    let first=mutations::check_quota(&config,Some("audit-user"),&root,"home",300).unwrap();mutations::release_quota(&config,first.as_deref());
+    let after_first=ledger();assert!(after_first>=base+300,"the admitted bytes are counted");
+    let second=mutations::check_quota(&config,Some("audit-user"),&root,"home",300).unwrap();mutations::release_quota(&config,second.as_deref());
+    assert_eq!(ledger(),after_first+300,"a fresh ledger is reused, not rescanned");
+    // 600 bytes were admitted but never written: the rescan frees them.
+    let third=mutations::check_quota(&config,Some("audit-user"),&root,"home",600).unwrap();assert!(third.is_some(),"a stale over-count must not refuse");
+    assert!(mutations::check_quota(&config,Some("audit-user"),&root,"home",900).is_err(),"the pending 600 still counts");
 }

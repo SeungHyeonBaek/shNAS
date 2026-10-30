@@ -11,7 +11,7 @@
     },
     {
       "name": "loadUsers",
-      "sha256": "90070b024e266c4a3206069384793343aa58b2bfa8c61679a815969b7f9a8414"
+      "sha256": "656b3f7fd760440c2153e5f687f0205033be739e678f791c400eef71f772b2c8"
     },
     {
       "name": "loadSignups",
@@ -23,7 +23,7 @@
     },
     {
       "name": "loadGroups",
-      "sha256": "9073f5ab5ca7c1f0a030d390f6c45212980a45b4d7145b08c37797f3d645a9fc"
+      "sha256": "d087d009ef0f833a52b7360cf724fbe1f1e1dc45a0f471f01c9ec9d50315d93a"
     },
     {
       "name": "loadBackups",
@@ -51,7 +51,7 @@
     },
     {
       "name": "loadAdvisor",
-      "sha256": "d83e477f7579e43a2cae92886fb2bf1b2fb2e7ca2bd6b14acb8bf33131761054"
+      "sha256": "457a422a0bb5fead571fc835fe33776a804810eb68fd53cac14a8b2e670218ef"
     },
     {
       "name": "loadGuestAccess",
@@ -67,7 +67,7 @@
     },
     {
       "name": "loadAudit",
-      "sha256": "0cd572d3ed65d84eb64a6275ed63caff9464d22eddfba84bbc8056d2f730fcb8"
+      "sha256": "8bd1c2a24800354598f93099f0d01413be49179bf985dd5fd0a7c8df8b62f0f4"
     },
     {
       "name": "loadApps",
@@ -75,7 +75,47 @@
     },
     {
       "name": "loadAntivirus",
-      "sha256": "9e250d0d8ddf4d24ff1b2c9a5a8184a24412bce45b59d343b705f5d3a2ce6f58"
+      "sha256": "958df9b591628ccc4b469ea565a8a2a5315cdc2528dda68f4382cdbe3e3f5ffe"
+    },
+    {
+      "name": "bindAudit",
+      "sha256": "c66e81cc8a181218e14296304ae41ae2e4fd14c7597daf6f1bc4537dda57d34f"
+    },
+    {
+      "name": "verifyAudit",
+      "sha256": "c6c67205705091e89dbc6d80701512cb90cfe7a566be0023ee9423ae5383d91c"
+    },
+    {
+      "name": "ensureRansomwareSection",
+      "sha256": "0fa1238e15d9658db2e2ed9301022ea3d62d61091083ebd8ed58625e965d7649"
+    },
+    {
+      "name": "loadRansomware",
+      "sha256": "21252172a8a6b067e2e75672fa26d2a20ea64fb26b731c06c4c15a1d6dc622c2"
+    },
+    {
+      "name": "userBadges",
+      "sha256": "2a8eb90178853bc623209300e834b55a2869383a507c33e201614339be9dd445"
+    },
+    {
+      "name": "ensureMfaPolicySection",
+      "sha256": "d07198600beafdb51496422b457327d43ea0e7d28b6e0ea0b12f9f0f6a5fb975"
+    },
+    {
+      "name": "loadMfaPolicy",
+      "sha256": "c77ed86a4a700e75085bcb714953671055be44d6fa44a5761f3f12c5d28bf02f"
+    },
+    {
+      "name": "setAdminMfaGate",
+      "sha256": "bc71d9d18d4ec23e02cf22c02dfe27d5156df2d2025d1470275125f7df7da4b3"
+    },
+    {
+      "name": "groupCapacity",
+      "sha256": "48c6c907965d465de665742ec8ba406201850f90dc94c0bde2e029fe2b0742d9"
+    },
+    {
+      "name": "openGroupQuota",
+      "sha256": "0cf504b63cbff7dad3d83c2bf646119e5b99fa05130daac801e22ddd06db28ee"
     }
   ]
 }

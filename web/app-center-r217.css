@@ -67,3 +67,17 @@
 @media(min-width:769px) and (max-width:1120px){#appcenterPage .ac-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#appcenterPage .ac-toolbar{flex-direction:column;align-items:stretch}#appcenterPage .ac-search{flex:auto}}
 @media(max-width:768px){#appcenterPage{padding:10px 16px 120px}#appcenterPage .ac-hero{padding:8px 0 18px;align-items:flex-start;gap:10px}#appcenterPage h2{font-size:23px}#appcenterPage .ac-subtitle{font-size:13px}#appcenterPage .ac-hero>button{padding:8px 10px;flex-shrink:0}#appcenterPage .ac-tabs{gap:0;justify-content:space-between;margin:18px 0 14px}#appcenterPage .ac-tab{padding:8px 10px;font-size:12px}#appcenterPage .ac-toolbar{flex-direction:column;align-items:stretch;gap:10px}#appcenterPage .ac-search{flex:auto;min-width:0}#appcenterPage .ac-categories{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#appcenterPage .ac-chip{white-space:nowrap;flex-shrink:0;min-height:44px}#appcenterPage .ac-grid{grid-template-columns:1fr;gap:14px}#appcenterPage .ac-card{padding:20px;border-radius:14px}#appcenterPage .ac-card-top{margin-bottom:14px}#appcenterPage .ac-summary{min-height:0}#appCenterJobs .ac-job{grid-template-columns:1fr auto;gap:8px}#appCenterJobs .ac-job small{grid-column:1/-1;text-align:left}.ac-dialog .ac-dialog-body{padding:18px}.ac-dialog .ac-dialog-head{padding:16px 18px}.ac-dialog .ac-dialog-actions{position:sticky;bottom:-18px;background:var(--panel,#fff);padding-bottom:6px}.ac-dialog .ac-fact{grid-template-columns:90px 1fr}}
 @media(prefers-reduced-motion:reduce){#appcenterPage .ac-card{transition:none}}
+.ac-dialog .ac-perms{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:0;border:1px solid var(--line,#d9dccf);border-radius:var(--ui-radius,12px);overflow:hidden;animation:ac-perm-in .22s ease-out}
+.ac-dialog .ac-perm{display:grid;grid-template-columns:10px 84px minmax(0,1fr);align-items:baseline;gap:10px;padding:9px 12px;font-size:12px;line-height:1.55}
+.ac-dialog .ac-perm+.ac-perm{border-top:1px solid var(--line,#e3e5da)}
+.ac-dialog .ac-perm strong{font-weight:600;color:var(--ink,#263123)}
+.ac-dialog .ac-perm-detail{color:var(--muted,#62695b);overflow-wrap:anywhere}
+.ac-dialog .ac-perm-dot{width:8px;height:8px;border-radius:50%;background:var(--ui-success,#5f8a4e);align-self:start;margin-top:5px}
+.ac-dialog .ac-perm[data-level=info] .ac-perm-dot{background:transparent;box-shadow:inset 0 0 0 2px var(--muted,#62695b)}
+.ac-dialog .ac-perm[data-level=warn] .ac-perm-dot{background:var(--ui-warning,#c08a2e)}
+@media (max-width:520px){.ac-dialog .ac-perm{grid-template-columns:10px minmax(0,1fr);row-gap:2px}.ac-dialog .ac-perm-detail{grid-column:2}}
+@keyframes ac-perm-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ac-dialog .ac-perms{animation:none}}
+/* State pills keep AA contrast in both themes. */
+html .app-installed>header>.app-state{color:color-mix(in srgb,var(--ink) 78%,#1f7a35);border-color:color-mix(in srgb,#1f7a35 45%,transparent);opacity:1}
+html .app-failed>header>.app-state{color:color-mix(in srgb,var(--ink) 70%,#b42318);border-color:color-mix(in srgb,#b42318 45%,transparent);opacity:1}

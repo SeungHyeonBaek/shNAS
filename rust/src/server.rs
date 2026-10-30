@@ -98,6 +98,7 @@ fn api_error(error:anyhow::Error)->Response{
         "quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"quota-exceeded"),
         "appliance-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"appliance-quota-exceeded"),
         "folder-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"folder-quota-exceeded"),
+        "group-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"group-quota-exceeded"),
         "shared-quota-exceeded"=>(StatusCode::INSUFFICIENT_STORAGE,"shared-quota-exceeded"),
         "not-found"|"user-not-found"=>(StatusCode::NOT_FOUND,"not-found"),
         "scope-root-mutation-forbidden"=>(StatusCode::BAD_REQUEST,"scope-root-mutation-forbidden"),
@@ -164,7 +165,7 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r207-upload-security","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r225","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
@@ -364,7 +365,7 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
         if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));return response
     }
 
-    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     // accel_response refuses targets the front end cannot read. Falling through to
     // application streaming keeps the response correct instead of surfacing the
     // front end's 403 or a misleading 404.
@@ -382,12 +383,8 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
             Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
         };
     }
-    if !crate::http_file::needs_application_response(&headers,method){
-        if let Ok(mut response)=files::accel_response(&state.config,&user,scope,path,download){
-            response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
-            return response
-        }
-    }
+    // Offload is decided once above. Without an nginx front end an
+    // X-Accel-Redirect reaches the client as an empty 200 body.
     match files::transfer_target(&state.config,&user,scope,path){
         Ok((target,label))=>{let mime=files::mime_for(&label);let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},
         Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
@@ -444,7 +441,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r207-upload-security","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r225","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -693,7 +690,7 @@ async fn managed_private_file(config:&Config,path:&Path,label:&str,headers:&Head
         let response=crate::http_file::serve_opened(file,label,headers,method,content_type,None,None).await;
         return if download{attachment(response,label)}else{response};
     }
-    let offload=std::env::var("NAS_HTTP_OFFLOAD_ARTIFACTS").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_ARTIFACTS").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     if offload&&!crate::http_file::needs_application_response(headers,method){
         if let Ok(mut response)=files::accel_resolved_response(config,path,label,download){
             if let Ok(meta)=fs::symlink_metadata(path){if meta.is_file()&&!meta.file_type().is_symlink(){response.headers_mut().insert("content-length",HeaderValue::from_str(&meta.len().to_string()).unwrap());}}
@@ -704,7 +701,7 @@ async fn managed_private_file(config:&Config,path:&Path,label:&str,headers:&Head
     let mut response=private_file(path,label,headers,method,content_type).await;if download{response=attachment(response,label)}response
 }
 
-fn document_error(error:anyhow::Error)->Response{if (error.to_string().starts_with("antivirus-")||error.to_string().starts_with("public-upload-")){return crate::public_files::error_response(error)}let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"archive-member-missing"=>StatusCode::NOT_FOUND,"unsupported-media"|"invalid-archive"|"archive-member-is-directory"|"archive-encrypted"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"media-too-large"|"archive-member-too-large"|"archive-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"preview-timeout"=>StatusCode::GATEWAY_TIMEOUT,"preview-disabled"|"preview-unavailable"|"preview-cache-unavailable"|"preview-cache-busy"|"preview-cache-full"|"render-sandbox-unavailable"|"resource-budget-busy"|"scheduler-interactive-busy"=>StatusCode::SERVICE_UNAVAILABLE,"destination-exists"=>StatusCode::CONFLICT,"quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"|"appliance-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"forbidden"=>StatusCode::FORBIDDEN,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
+fn document_error(error:anyhow::Error)->Response{if (error.to_string().starts_with("antivirus-")||error.to_string().starts_with("public-upload-")){return crate::public_files::error_response(error)}let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"archive-member-missing"=>StatusCode::NOT_FOUND,"unsupported-media"|"invalid-archive"|"archive-member-is-directory"|"archive-encrypted"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"media-too-large"|"archive-member-too-large"|"archive-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"preview-timeout"=>StatusCode::GATEWAY_TIMEOUT,"preview-disabled"|"preview-unavailable"|"preview-cache-unavailable"|"preview-cache-busy"|"preview-cache-full"|"render-sandbox-unavailable"|"resource-budget-busy"|"scheduler-interactive-busy"=>StatusCode::SERVICE_UNAVAILABLE,"destination-exists"=>StatusCode::CONFLICT,"quota-exceeded"|"folder-quota-exceeded"|"group-quota-exceeded"|"shared-quota-exceeded"|"appliance-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"forbidden"=>StatusCode::FORBIDDEN,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
 async fn cached_private_file(config:&Config,path:&Path,label:&str,etag:&str,content_type:&str,headers:&HeaderMap,method:&Method)->Response{
     let mut response=if crate::derivative_cache::contains(config,path) {
         let cfg=config.clone();let target=path.to_path_buf();
@@ -797,7 +794,7 @@ async fn file_extract(State(state):State<AppState>,headers:HeaderMap,Json(body):
 }
 
 
-fn editor_error(error:anyhow::Error)->Response{if (error.to_string().starts_with("antivirus-")||error.to_string().starts_with("public-upload-")){return crate::public_files::error_response(error)}let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"guest-file-throttled"=>StatusCode::TOO_MANY_REQUESTS,"forbidden"|"shared-owner-required"|"guest-scope-forbidden"|"guest-file-password-invalid"=>StatusCode::FORBIDDEN,"not-found"|"office-source-expired"=>StatusCode::NOT_FOUND,"unsupported-media"|"office-invalid-output-type"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"editor-conflict"|"office-source-version-changed"=>StatusCode::CONFLICT,"destination-exists"=>StatusCode::CONFLICT,"editor-source-too-large"|"office-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"office-disabled"=>StatusCode::SERVICE_UNAVAILABLE,"office-unreachable"|"office-bad-result-url"|"office-convert-failed"|"office-convert-error"|"office-convert-invalid-result"=>StatusCode::BAD_GATEWAY,"office-convert-timeout"=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
+fn editor_error(error:anyhow::Error)->Response{if (error.to_string().starts_with("antivirus-")||error.to_string().starts_with("public-upload-")){return crate::public_files::error_response(error)}let code=error.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"guest-file-throttled"=>StatusCode::TOO_MANY_REQUESTS,"forbidden"|"shared-owner-required"|"guest-scope-forbidden"|"guest-file-password-invalid"=>StatusCode::FORBIDDEN,"not-found"|"office-source-expired"=>StatusCode::NOT_FOUND,"unsupported-media"|"office-invalid-output-type"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,"editor-conflict"|"office-source-version-changed"=>StatusCode::CONFLICT,"destination-exists"=>StatusCode::CONFLICT,"editor-source-too-large"|"office-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"group-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"office-disabled"=>StatusCode::SERVICE_UNAVAILABLE,"office-unreachable"|"office-bad-result-url"|"office-convert-failed"|"office-convert-error"|"office-convert-invalid-result"=>StatusCode::BAD_GATEWAY,"office-convert-timeout"=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}
 fn attachment(mut r:Response,label:&str)->Response{r.headers_mut().insert("content-disposition",HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{}",percent_encoding::utf8_percent_encode(label,&percent_encoding::NON_ALPHANUMERIC))).unwrap());r}
 // ONLYOFFICE fetches these URLs directly from shnas-web:8080, bypassing the
 // front nginx. X-Accel-Redirect would therefore produce a successful empty body.
@@ -836,7 +833,7 @@ async fn office_callback(State(state):State<AppState>,headers:HeaderMap,Query(q)
 async fn office_save_as(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/office-save-as"){Ok(v)=>v,Err(r)=>return r};match editors::office_save_as(&state.config,&user,&q,&body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 async fn office_convert_save(State(state):State<AppState>,headers:HeaderMap,Query(q):Query<HashMap<String,String>>,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/office-convert-save"){Ok(v)=>v,Err(r)=>return r};match editors::office_convert_save(&state.config,&user,&q,&body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>editor_error(e)}}
 
-async fn file_pdf_tool(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/pdf-tool"){Ok(v)=>v,Err(r)=>return r};let config=state.config.clone();match preview_task(&state.config,Duration::from_secs(1),async move{pdf_tools::execute(&config,&user,&body).await}).await{Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>{let code=e.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"destination-not-found"=>StatusCode::NOT_FOUND,"destination-exists"=>StatusCode::CONFLICT,"forbidden"=>StatusCode::FORBIDDEN,"pdf-tool-source-too-large"|"pdf-tool-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"pdf-tool-timeout"=>StatusCode::GATEWAY_TIMEOUT,"pdf-tool-unavailable"|"pdf-tool-busy"|"resource-budget-busy"|"scheduler-interactive-busy"=>StatusCode::SERVICE_UNAVAILABLE,"pdf-tool-input-unsupported"|"pdf-tool-processing-failed"|"pdf-tool-invalid-option"|"pdf-tool-invalid-pages"|"pdf-tool-invalid-password"|"pdf-tool-unsupported"=>StatusCode::UNPROCESSABLE_ENTITY,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}}}
+async fn file_pdf_tool(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/files/pdf-tool"){Ok(v)=>v,Err(r)=>return r};let config=state.config.clone();match preview_task(&state.config,Duration::from_secs(1),async move{pdf_tools::execute(&config,&user,&body).await}).await{Ok(v)=>auth::v2_json(StatusCode::CREATED,v),Err(e)=>{let code=e.to_string();let public=code.split(':').next().unwrap_or(&code);let status=match public{"not-found"|"destination-not-found"=>StatusCode::NOT_FOUND,"destination-exists"=>StatusCode::CONFLICT,"forbidden"=>StatusCode::FORBIDDEN,"pdf-tool-source-too-large"|"pdf-tool-result-too-large"=>StatusCode::PAYLOAD_TOO_LARGE,"quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"group-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,"pdf-tool-timeout"=>StatusCode::GATEWAY_TIMEOUT,"pdf-tool-unavailable"|"pdf-tool-busy"|"resource-budget-busy"|"scheduler-interactive-busy"=>StatusCode::SERVICE_UNAVAILABLE,"pdf-tool-input-unsupported"|"pdf-tool-processing-failed"|"pdf-tool-invalid-option"|"pdf-tool-invalid-pages"|"pdf-tool-invalid-password"|"pdf-tool-unsupported"=>StatusCode::UNPROCESSABLE_ENTITY,_=>StatusCode::BAD_REQUEST};auth::v2_error(public,status)}}}
 fn media_error(error:anyhow::Error)->Response{let code=error.to_string();let status=match code.as_str(){"feature-disabled"=>StatusCode::FORBIDDEN,"not-found"=>StatusCode::NOT_FOUND,"media-not-ready"=>StatusCode::CONFLICT,"media-result-unavailable"=>StatusCode::CONFLICT,"unsupported-media"=>StatusCode::UNSUPPORTED_MEDIA_TYPE,_=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)}
 async fn media_gallery(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/gallery"){Ok(v)=>v,Err(r)=>return r};let scope=query.get("scope").cloned().unwrap_or_else(||"home".into());let limit=query.get("limit").and_then(|v|v.parse::<i64>().ok()).unwrap_or(100).clamp(1,200);let cursor=query.get("cursor").cloned().unwrap_or_default();let config=Arc::clone(&state.config);match tokio::task::spawn_blocking(move||media::gallery(&config,&user,&scope,limit,&cursor)).await{Ok(Ok((items,next)))=>auth::v2_ok(json!({"v":1,"items":items,"next_cursor":next})),Ok(Err(e))=>media_error(e),Err(_)=>auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}}
 async fn media_asset(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap,method:Method)->Response{let user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/media/assets"){Ok(v)=>v,Err(r)=>return r};match media::asset(&state.config,&user,&id){Ok((p,label))=>managed_private_file(&state.config,&p,&label,&headers,&method,None,false).await,Err(e)=>media_error(e)}}
@@ -848,7 +845,7 @@ async fn media_derivative_create(State(state):State<AppState>,headers:HeaderMap,
 fn snapshot_error(error:anyhow::Error)->Response{
     let code=error.to_string();let status=match code.as_str(){
         "snapshot-not-found"|"snapshot-path-not-found"|"snapshot-schedule-not-found"|"backup-schedule-not-found"=>StatusCode::NOT_FOUND,
-        "snapshot-limit-reached"|"snapshot-schedule-limit"|"backup-schedule-limit"|"snapshot-integrity-failed"|"snapshot-manifest-invalid"|"snapshot-staging-integrity-failed"|"snapshot-restore-conflict"|"snapshot-restore-in-progress"|"snapshot-restore-journal-invalid"|"snapshot-restore-journal-incomplete"|"snapshot-restore-live-integrity-failed"=>StatusCode::CONFLICT,
+        "snapshot-limit-reached"|"snapshot-schedule-limit"|"backup-schedule-limit"|"snapshot-integrity-failed"|"snapshot-manifest-invalid"|"snapshot-staging-integrity-failed"|"snapshot-restore-conflict"|"snapshot-restore-in-progress"|"snapshot-restore-journal-invalid"|"snapshot-restore-journal-incomplete"|"snapshot-restore-live-integrity-failed"|"snapshot-locked"|"snapshot-lock-shorten"=>StatusCode::CONFLICT,
         "backup-schedule-disabled"=>StatusCode::BAD_REQUEST,
         "forbidden"=>StatusCode::FORBIDDEN,
         _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
@@ -869,7 +866,10 @@ async fn snapshot_restore_path(State(state):State<AppState>,headers:HeaderMap,Js
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/restore-path"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");let path=field_str(&body,"path","");match snapshots::restore_path(&state.config,&user,id,path){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
 }
 async fn snapshot_schedule(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
-    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let enabled=body.get("enabled").and_then(Value::as_bool).unwrap_or(true);match snapshots::upsert_schedule(&state.config,&user,scope,interval,keep,enabled){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/schedule"){Ok(v)=>v,Err(r)=>return r};let scope=field_str(&body,"scope","home");let Some(interval)=body.get("interval_seconds").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let Some(keep)=body.get("keep_count").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-dto",StatusCode::BAD_REQUEST)};let enabled=body.get("enabled").and_then(Value::as_bool).unwrap_or(true);let lock_days=body.get("lock_days").and_then(Value::as_i64).unwrap_or(0);match snapshots::upsert_schedule(&state.config,&user,scope,interval,keep,enabled,lock_days){Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
+}
+async fn snapshot_lock(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/lock"){Ok(v)=>v,Err(r)=>return r};let id=field_str(&body,"id","");let Some(days)=body.get("days").and_then(Value::as_i64)else{return auth::v2_error("invalid-snapshot-lock",StatusCode::BAD_REQUEST)};match snapshots::lock(&state.config,&user,id,days){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
 }
 async fn snapshot_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
     let user=match auth::authenticate(&state.config,&headers,true,true,"/api/v2/snapshots/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::delete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
@@ -910,10 +910,16 @@ fn vault_error(error:anyhow::Error)->Response{
     let code=error.to_string();let status=match code.as_str(){
         "vault-not-found"|"vault-item-not-found"|"vault-thumbnail-not-found"=>StatusCode::NOT_FOUND,
         "vault-name-conflict"|"vault-item-conflict"|"vault-item-expired"|"vault-item-incomplete"|"vault-item-not-uploading"|"vault-part-conflict"|"vault-part-busy"|"vault-part-hash-mismatch"=>StatusCode::CONFLICT,
-        "quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,
+        "quota-exceeded"|"appliance-quota-exceeded"|"folder-quota-exceeded"|"group-quota-exceeded"|"shared-quota-exceeded"=>StatusCode::INSUFFICIENT_STORAGE,
         "vault-storage-invalid"|"vault-publish-failed"|"vault-delete-cleanup-failed"=>StatusCode::INTERNAL_SERVER_ERROR,
-        _=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
+        _ if !is_public_code(&code)=>StatusCode::INTERNAL_SERVER_ERROR,
+        _=>StatusCode::BAD_REQUEST};
+    // IO and database faults carry free text. They are server faults, so log the
+    // chain for operators and return a plain 500 instead of a misleading 400.
+    if !is_public_code(&code){eprintln!("vault failed: {error:#}");return auth::v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR)}
+    auth::v2_error(&code,status)
 }
+fn is_public_code(code:&str)->bool{!code.is_empty()&&code.len()<=80&&code.bytes().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c==b'-')}
 fn vault_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate(config,headers,csrf,true,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
 fn vault_upload_user(config:&Config,headers:&HeaderMap,csrf:bool,path:&str)->Result<auth::SessionUser,Response>{let user=auth::authenticate_upload(config,headers,csrf,path)?;if user.guest{Err(auth::v2_error("forbidden",StatusCode::FORBIDDEN))}else{Ok(user)}}
 async fn vault_list(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
@@ -1511,6 +1517,9 @@ pub async fn run()->Result<()> {
     let mut recovery=if existing_db{lifecycle::boot_check(&config)?}else{json!({"v":1,"read_only":false,"bootstrap":true})};
     if recovery["read_only"].as_bool()!=Some(true){
         db::initialize(&config)?;
+        // A brand-new appliance requires admins to enrol TOTP or a passkey before
+        // admin APIs open. Upgraded appliances keep their current policy.
+        if !existing_db{db::open(&config.db)?.execute("INSERT OR IGNORE INTO settings(name,value) VALUES('admin_mfa_required','1')",[])?;}
         // Sidecars wired by environment on an earlier build become visible installs,
         // so the app store reflects what is actually running on this appliance.
         match crate::apps::adopt_environment(&config){Ok(n)if n>0=>eprintln!("apps: adopted {n} environment-configured sidecar(s)"),Err(failure)=>eprintln!("apps: adoption skipped: {failure}"),_=>{}}
@@ -1595,7 +1604,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/media/derivatives/{id}/artifact",get(media_derivative_artifact))
         .route("/api/v2/media/derivatives/{id}",get(media_derivative_status))
         .route("/api/v2/snapshots",get(snapshots_list).post(snapshot_create))
-        .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/verify",post(snapshot_verify)).route("/api/v2/snapshots/restore-path",post(snapshot_restore_path)).route("/api/v2/snapshots/schedule",post(snapshot_schedule))
+        .route("/api/v2/snapshots/restore",post(snapshot_restore)).route("/api/v2/snapshots/verify",post(snapshot_verify)).route("/api/v2/snapshots/restore-path",post(snapshot_restore_path)).route("/api/v2/snapshots/schedule",post(snapshot_schedule)).route("/api/v2/snapshots/lock",post(snapshot_lock))
         .route("/api/v2/snapshots/schedule/{id}",delete(snapshot_schedule_delete)).route("/api/v2/snapshots/{id}",delete(snapshot_delete))
         .route("/api/v2/admin/backups",get(backups_list).post(backup_create))
         .route("/api/v2/admin/backups/toggle",post(backup_toggle)).route("/api/v2/admin/backups/run",post(backup_run)).route("/api/v2/admin/backups/restore",post(backup_restore)).route("/api/v2/admin/backups/drill",post(backup_drill))
@@ -1630,7 +1639,10 @@ pub async fn run()->Result<()> {
         .layer(middleware::from_fn(performance_observer))
         .layer(middleware::from_fn_with_state(state.clone(),recovery_write_gate))
         .with_state(state);
-    let listener=tokio::net::TcpListener::bind(addr).await?;
+    // Small responses (JSON, thumbnails, short files) otherwise wait on Nagle
+    // plus the peer's delayed ACK, which measured a flat 44 ms per keep-alive
+    // request on Linux.
+    let listener=axum::serve::ListenerExt::tap_io(tokio::net::TcpListener::bind(addr).await?,|tcp|{let _=tcp.set_nodelay(true);});
     axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
