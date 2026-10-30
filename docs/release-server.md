@@ -37,6 +37,20 @@ sudo python3 scripts/official_update.py publish \
 
 3. `python3 scripts/official_update.py check`로 공개 주소에서 서명이 확인되는지 본다.
 
+## 채널과 단계적 배포
+
+채널은 `stable`과 `beta` 두 개다. 게시할 때 `--channel beta`를 주면 `beta.json`에 쓰인다. beta를 고른 NAS는 beta와 stable 중 더 새 것을 따른다.
+
+`--rollout <1-100>`으로 배포 비율을 정한다(기본 100). 비율은 서명된 매니페스트에 들어간다. 각 NAS는 `/var/lib/shnas-updates/install-id`의 무작위 ID와 버전으로 0–99 구간을 정하고, 구간이 비율보다 작을 때만 적용한다. 같은 NAS는 같은 버전에서 늘 같은 구간을 받는다.
+
+```sh
+sudo python3 scripts/release_admin.py rollout 50                 # stable 비율을 50%로 올림
+sudo python3 scripts/release_admin.py rollout 20 --allow-shrink  # 줄이는 것은 플래그가 있어야 함
+sudo python3 scripts/release_admin.py promote --rollout 10       # beta를 stable로 올리고 10%부터 시작
+```
+
+`promote`는 beta가 stable보다 새 버전일 때만 동작한다. NAS 쪽에서는 `official_update.py channel beta`로 채널을 바꾸고, 급할 때 `apply --ignore-rollout`으로 비율을 무시하고 적용할 수 있다. nginx는 기존 `/updates/` 설정 그대로 `beta.json`을 제공한다.
+
 ## 서명 갱신
 
 서명은 최대 95일 유효하다. 만료되면 NAS들이 업데이트를 받지 않는다(이미 설치된 버전은 계속 동작). `status`에서 21일 미만이 남으면 갱신한다.
@@ -60,7 +74,7 @@ sudo python3 scripts/release_admin.py prune --keep 3        # 지울 목록만 �
 sudo python3 scripts/release_admin.py prune --keep 3 --yes  # 실제 삭제
 ```
 
-최근 3개와 현재 stable, 그리고 그것들이 쓰는 파일은 지우지 않는다.
+최근 3개와 현재 stable·beta, 그리고 그것들이 쓰는 파일은 지우지 않는다.
 
 ## 애드온과의 관계
 
