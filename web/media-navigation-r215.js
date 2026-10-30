@@ -72,9 +72,10 @@ const text=(a,b)=>document.documentElement.lang.startsWith('ko')?a:b;
 function candidates(direction){
  if(!active()||typeof viewerNeighbours!=='function'||typeof mediaKind!=='function')return null;
  const {rows,index}=viewerNeighbours();
- const kind=p()?.media?.tagName==='VIDEO'?'video':'image';
- const target=adjacentIndex(rows,index,direction,kind,mediaKind);
- return target<0?null:{entry:rows[target],offset:target-index,kind};
+ // Photos and videos share one sequence, so a video never strands the viewer.
+ const visual=x=>['image','video'].includes(mediaKind(x))?'visual':'';
+ const target=adjacentIndex(rows,index,direction,'visual',visual);
+ return target<0?null:{entry:rows[target],offset:target-index,kind:mediaKind(rows[target])};
 }
 function sync(){
  if(!active()){group.remove();group.inert=true;return;}
@@ -115,8 +116,8 @@ async function navigate(direction,options={}){
    if(pending!==request||epoch!==request.epoch||account()!==request.account||stamp()!==request.source||!allowed())return false;target=candidates(direction);
   }
   if(!target&&options.wrap&&!window.ShNASGallery?.hasMore()){
-   const {rows,index}=viewerNeighbours(),kind=old?.media?.tagName==='VIDEO'?'video':'image';const to=rows.findIndex(x=>mediaKind(x)===kind);
-   if(to>=0&&index>=0)target={entry:rows[to],offset:to-index,kind};
+   const {rows,index}=viewerNeighbours(),kind=old?.media?.tagName==='VIDEO'?'video':'image';const to=rows.findIndex(x=>['image','video'].includes(mediaKind(x)));
+   if(to>=0&&index>=0)target={entry:rows[to],offset:to-index,kind:mediaKind(rows[to])};
   }
   if(!target){announcement.textContent=direction>0?text('마지막 항목입니다.','Last item.'):text('첫 번째 항목입니다.','First item.');return false;}
   const wasPlaying=options.autoplay||old?.media&&!old.media.paused&&!old.media.ended;
