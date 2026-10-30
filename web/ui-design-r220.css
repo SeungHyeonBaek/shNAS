@@ -748,3 +748,21 @@
 @keyframes shnas-command-target{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ui-accent,#c6f432) 70%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
 .design-command-target{animation:shnas-command-target 1.2s cubic-bezier(.2,.7,.2,1) 1;scroll-margin-top:84px}
 @media (prefers-reduced-motion:reduce){.design-command-target{animation:none;outline:2px solid var(--ui-accent,#c6f432);outline-offset:4px}}
+
+@layer shnas-visibility220 {
+  #shnas-operations-warning .ops-warning-title{display:block!important;margin:0 0 8px!important;font-weight:700!important}
+  #shnas-operations-warning .ops-warning-list{display:grid!important;gap:8px!important;margin:0!important;padding:0!important;list-style:none!important}
+  #shnas-operations-warning .ops-warning-list li{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important}
+  #shnas-operations-warning .ops-warning-list span{min-width:0!important;overflow-wrap:anywhere!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){flex:0 0 auto!important;min-height:34px!important;padding:6px 12px!important;border:1px solid var(--line)!important;border-radius:8px!important;background:var(--paper)!important;color:var(--ink)!important;font:600 12.5px/1.2 var(--font,system-ui,sans-serif)!important;white-space:nowrap!important;cursor:pointer!important;box-shadow:0 2px 0 var(--ink)!important;transition:transform .14s ease,box-shadow .14s ease!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):hover{transform:translateY(-1px)!important;box-shadow:0 3px 0 var(--ink)!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):active{transform:translateY(2px)!important;box-shadow:0 0 0 var(--ink)!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):focus-visible{outline:2px solid var(--ui-accent,#c6f432)!important;outline-offset:2px!important}
+  #advisorList .lifecycle-row:has(.advisor-fix){grid-template-columns:minmax(0,1fr) auto!important;align-items:center!important}
+  @media (max-width:640px){
+    #shnas-operations-warning .ops-warning-list li{flex-direction:column!important;align-items:stretch!important}
+    :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){width:100%!important;min-height:44px!important}
+    #advisorList .lifecycle-row:has(.advisor-fix){grid-template-columns:1fr!important}
+  }
+  @media (prefers-reduced-motion:reduce){:is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){transition:none!important}}
+}

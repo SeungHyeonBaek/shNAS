@@ -69,6 +69,10 @@ pub fn readiness(config:&Config)->Result<Value>{
     if notification_failed>0{warnings.push("notification-delivery-failed".into())}
     let stale_jobs:i64=conn.query_row("SELECT count(*) FROM core_jobs WHERE (state='running' AND lease_expires<?) OR (state='queued' AND created<?)",rusqlite::params![now,now-3600],|r|r.get(0))?;
     if stale_jobs>0{warnings.push("jobs-not-progressing".into())}
+    // Name the stuck kinds so the UI can say which worker is missing.
+    let stale_job_kinds={let mut statement=conn.prepare("SELECT kind,count(*) FROM core_jobs WHERE (state='running' AND lease_expires<?1) OR (state='queued' AND created<?2) GROUP BY kind ORDER BY kind LIMIT 16")?;
+        let rows=statement.query_map(rusqlite::params![now,now-3600],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut map=serde_json::Map::new();for(kind,count)in rows{map.insert(kind,json!(count));}Value::Object(map)};
     let mut stat=std::mem::MaybeUninit::<libc::statvfs>::uninit();
     use std::os::unix::ffi::OsStrExt;
     let path=std::ffi::CString::new(config.root.as_os_str().as_bytes())?;
@@ -80,7 +84,7 @@ pub fn readiness(config:&Config)->Result<Value>{
     }else{warnings.push("disk-status-unavailable".into());Value::Null};
     Ok(json!({"v":1,"status":if warnings.is_empty(){"ready"}else{"degraded"},"warnings":warnings,"runtime":version(),"checked_at":now,
         "backups":{"active":active,"failed":failed,"stale":stale,"last_success":latest,"unverified":unverified},
-        "notifications":{"configured_admins":configured_admins,"failed_last_day":notification_failed},"stale_jobs":stale_jobs,"disk":disk}))
+        "notifications":{"configured_admins":configured_admins,"failed_last_day":notification_failed},"stale_jobs":stale_jobs,"stale_job_kinds":stale_job_kinds,"disk":disk}))
 }
 
 // WebDAV is request driven. This pulse checks the async executor; its separate

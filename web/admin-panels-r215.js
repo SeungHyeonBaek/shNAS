@@ -516,6 +516,9 @@ async function loadRetention(){
  }catch(e){$('#retentionStatus').textContent=e.message}
 }
 
+// Findings fixed in the UI point at the section that fixes them. Server environment
+// findings (NAS_SECRET, password policy) have no button because they need a restart.
+const ADVISOR_TARGETS={'default-password':'#users','idle-admin':'#users','too-many-admins':'#users','admin-without-2fa':'#securityHeading','guest-enabled':'#guestHeading','trash-never-purged':'#retentionHeading','backup-schedules-failing':'#backupHeading','backup-stale':'#backupHeading','no-successful-backup':'#backupHeading','storage-pool-agent-not-running':'#poolHeading','storage-pool-degraded':'#poolHeading','storage-pool-failed':'#poolHeading'};
 async function loadAdvisor(){
  const status=$('#advisorStatus');
  if(!status)return;
@@ -525,7 +528,9 @@ async function loadAdvisor(){
   status.textContent=t('advisor.score',d.score,d.counts?.critical||0,d.counts?.warning||0);
   rowList('#advisorList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(t('advisor.code.'+x.code))}</b>`
    +`<small>${esc(t('advisor.severity.'+x.severity))}${advisorDetail(x)}</small>`
-   +`<small class="muted">${esc(t('advisor.fix.'+x.code))}</small></div></article>`);
+   +`<small class="muted">${esc(t('advisor.fix.'+x.code))}</small></div>`
+   +(ADVISOR_TARGETS[x.code]?`<button type="button" class="advisor-fix" data-advisor-target="${esc(ADVISOR_TARGETS[x.code])}">${esc(document.documentElement.lang.startsWith('ko')?'바로 가기':'Go to setting')}</button>`:'')+'</article>');
+  for(const button of document.querySelectorAll('#advisorList [data-advisor-target]'))button.addEventListener('click',()=>window.shnasGoToSection?.(button.dataset.advisorTarget));
   $('#advisorClear').classList.toggle('hidden',!!rows.length);
  }catch(e){status.textContent=e.message}
 }
