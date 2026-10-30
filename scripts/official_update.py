@@ -4,9 +4,13 @@ Apply supports compatible web/App Center releases only; schema/binary changes ne
 an independently validated migration release and are deliberately refused here.
 """
 from __future__ import annotations
-import argparse,base64,contextlib,datetime,fcntl,gzip,hashlib,json,os,platform,re,shutil,sqlite3,subprocess,tempfile,time,urllib.request
+import argparse,base64,contextlib,datetime,fcntl,gzip,hashlib,json,os,platform,re,shutil,sqlite3,subprocess,tempfile,time,urllib.error,urllib.request
 from pathlib import Path
-ORIGIN='https://shnas.cloud';CHANNEL=ORIGIN+'/updates/stable.json';LIMIT=512*1024**2
+ORIGIN='https://shnas.cloud';CHANNELS=('stable','beta');LIMIT=512*1024**2
+STATE=Path('/var/lib/shnas-updates')
+def channel_url(name):
+ if name not in CHANNELS:raise ValueError('unknown update channel')
+ return ORIGIN+'/updates/'+name+'.json'
 ROOT=Path(__file__).resolve().parents[1]
 KEY=ROOT/'deploy/releases/official-ed25519.pem'
 def run(argv,**kw):return subprocess.check_output(argv,stderr=subprocess.PIPE,**kw)
@@ -37,17 +41,51 @@ def verify(envelope,key=KEY):
   p=Path(tmp);(p/'data').write_bytes(raw);(p/'sig').write_bytes(sig)
   run(['openssl','pkeyutl','-verify','-pubin','-inkey',str(key),'-rawin','-in',str(p/'data'),'-sigfile',str(p/'sig')])
  m=json.loads(raw)
- if m.get('format')!=1 or m.get('channel')!='stable' or type(m.get('sequence')) is not int or not 0<m['sequence']<1000000:raise ValueError('invalid release format')
+ if m.get('format')!=1 or m.get('channel') not in CHANNELS or type(m.get('sequence')) is not int or not 0<m['sequence']<1000000:raise ValueError('invalid release format')
+ rollout=m.get('rollout',100)
+ if type(rollout) is not int or not 1<=rollout<=100:raise ValueError('invalid rollout percentage')
  if type(m.get('expires')) is not int or not int(time.time())<m['expires']<=int(time.time())+100*86400:raise ValueError('release expired or invalid lifetime')
  for name,a in m['artifacts'].items():
   if not re.fullmatch(r'[a-z0-9-]{1,40}',name) or not re.fullmatch(r'[0-9a-f]{64}',a['sha256']) or type(a['bytes']) is not int or not 0<a['bytes']<=LIMIT:raise ValueError('invalid artifact')
   if not re.fullmatch(r'https://shnas\.cloud/updates/artifacts/[a-zA-Z0-9_.-]+',a['url']):raise ValueError('invalid artifact URL')
  if not re.fullmatch(r'sha256:[0-9a-f]{64}',m['server']['image_id']) or not re.fullmatch(r'shnas-rust:[a-zA-Z0-9_.-]+',m['server']['image_tag']):raise ValueError('invalid image identity')
  return m
-def fetch():
- with open_url(CHANNEL) as r:raw=r.read(65537)
+def fetch_channel(name):
+ with open_url(channel_url(name)) as r:raw=r.read(65537)
  if len(raw)>65536:raise ValueError('manifest too large')
- return verify(json.loads(raw))
+ m=verify(json.loads(raw))
+ if m['channel']!=name:raise ValueError('manifest channel does not match its feed')
+ return m
+def newest(manifests):
+ # A beta NAS also follows stable, so it never stays behind a newer stable fix.
+ return max(manifests,key=lambda m:m['sequence'])
+def fetch(channel='stable'):
+ if channel=='stable':return fetch_channel('stable')
+ try:beta=fetch_channel('beta')
+ except urllib.error.HTTPError as e:
+  # No beta published yet: a beta NAS simply follows stable.
+  if e.code!=404:raise
+  return fetch_channel('stable')
+ return newest([beta,fetch_channel('stable')])
+def install_id(state,create=False):
+ # Random per-NAS identifier, kept locally; only used to pick a rollout bucket.
+ path=Path(state)/'install-id'
+ with contextlib.suppress(FileNotFoundError):
+  value=path.read_text().strip()
+  if re.fullmatch(r'[0-9a-f]{32}',value):return value
+ if not create:return None
+ value=os.urandom(16).hex();atomic(path,(value+'\n').encode());return value
+def rollout_bucket(iid,version):return int(hashlib.sha256((iid+':'+version).encode()).hexdigest()[:8],16)%100
+def eligible(m,iid):
+ rollout=m.get('rollout',100)
+ if rollout>=100:return True
+ return iid is not None and rollout_bucket(iid,m['version'])<rollout
+def selected_channel(state,override=None):
+ if override:return override
+ with contextlib.suppress(FileNotFoundError):
+  value=(Path(state)/'channel').read_text().strip()
+  if value in CHANNELS:return value
+ return 'stable'
 def download(m,name,directory):
  a=m['artifacts'][name];path=Path(directory)/Path(a['url']).name;path.parent.mkdir(parents=True,exist_ok=True)
  if path.is_file() and not path.is_symlink() and path.stat().st_size==a['bytes'] and sha(path)==a['sha256']:return path
@@ -74,12 +112,13 @@ def check_quiet(data,appstate):
   if not checked:raise ValueError('unknown upload lease schema')
  with sqlite3.connect(f'file:{appstate}/state.sqlite?mode=ro',uri=True,timeout=3) as db:
   if db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]:raise ValueError('app operation active; retry later')
-def apply_release(m,repo,state):
+def apply_release(m,repo,state,ignore_rollout=False):
  if os.geteuid()!=0:raise ValueError('apply requires root')
  repo=repo.resolve();state=state.resolve();state.mkdir(parents=True,exist_ok=True);os.chmod(state,0o700)
  with (state/'update.lock').open('a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   receipt=state/'installed.json'
+  if not ignore_rollout and not eligible(m,install_id(state,create=True)):raise ValueError('this NAS is not in the current staged rollout; retry later or use --ignore-rollout')
   if receipt.exists() and json.loads(receipt.read_text())['sequence']>=m['sequence']:raise ValueError('this release is already installed or older')
   spec=m['server'];arch={'aarch64':'arm64','x86_64':'amd64'}.get(platform.machine())
   if spec['architecture']!=arch or spec.get('migration')!='none':raise ValueError('unsupported architecture or migration')
@@ -144,21 +183,29 @@ def publish(a):
    if not dest.exists():atomic(dest,path.read_bytes(),0o644)
   artifacts[name]={'url':ORIGIN+'/updates/artifacts/'+filename,'bytes':dest.stat().st_size,'sha256':sha(dest)}
  binary=run(['docker','run','--rm','--read-only','--network','none','--entrypoint','sha256sum',a.image,'/usr/local/bin/shnas']).decode().split()[0]
- m={'format':1,'channel':'stable','sequence':a.sequence,'version':stem,'published':int(time.time()),'expires':int(time.time())+90*86400,'notes':a.notes.read_text().splitlines(),'server':{'architecture':info['Architecture'],'image_id':info['Id'],'image_tag':tag,'compatible_from':a.compatible_from,'backend_sha256':binary,'migration':'none'},'android':{'version':a.apk_version,'version_code':a.apk_code},'artifacts':artifacts}
+ if not 1<=a.rollout<=100:raise ValueError('--rollout must be 1..100')
+ m={'format':1,'channel':a.channel,'rollout':a.rollout,'sequence':a.sequence,'version':stem,'published':int(time.time()),'expires':int(time.time())+90*86400,'notes':a.notes.read_text().splitlines(),'server':{'architecture':info['Architecture'],'image_id':info['Id'],'image_tag':tag,'compatible_from':a.compatible_from,'backend_sha256':binary,'migration':'none'},'android':{'version':a.apk_version,'version_code':a.apk_code},'artifacts':artifacts}
  raw=json.dumps(m,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
  with tempfile.TemporaryDirectory() as tmp:
   p=Path(tmp);(p/'payload').write_bytes(raw);sig=run(['openssl','pkeyutl','-sign','-inkey',str(a.key),'-rawin','-in',str(p/'payload')])
- envelope={'signed':base64.b64encode(raw).decode(),'signature':sig.hex()};verify(envelope);data=json.dumps(envelope,indent=2).encode()+b'\n';atomic(out/(stem+'.json'),data,0o644);atomic(out/'stable.json',data,0o644);print(json.dumps({'version':stem,'architecture':info['Architecture'],'artifacts':{k:v['bytes'] for k,v in artifacts.items()}}))
+ envelope={'signed':base64.b64encode(raw).decode(),'signature':sig.hex()};verify(envelope);data=json.dumps(envelope,indent=2).encode()+b'\n';atomic(out/(stem+'.json'),data,0o644);atomic(out/(a.channel+'.json'),data,0o644);print(json.dumps({'version':stem,'channel':a.channel,'rollout':a.rollout,'architecture':info['Architecture'],'artifacts':{k:v['bytes'] for k,v in artifacts.items()}}))
 def main():
  p=argparse.ArgumentParser();subs=p.add_subparsers(dest='command',required=True)
- subs.add_parser('check');d=subs.add_parser('download');d.add_argument('--output',type=Path,required=True);d.add_argument('--component',choices=['server','android'],default='server')
- ap=subs.add_parser('apply');ap.add_argument('--repo',type=Path,required=True);ap.add_argument('--state',type=Path,default=Path('/var/lib/shnas-updates'))
- pub=subs.add_parser('publish');pub.add_argument('--image',required=True);pub.add_argument('--sequence',type=int,required=True);pub.add_argument('--compatible-from',action='append',required=True);pub.add_argument('--agent',type=Path,required=True);pub.add_argument('--apk',type=Path,required=True);pub.add_argument('--apk-version',required=True);pub.add_argument('--apk-code',type=int,required=True);pub.add_argument('--notes',type=Path,required=True);pub.add_argument('--key',type=Path,required=True);pub.add_argument('--output',type=Path,required=True)
+ c=subs.add_parser('check');d=subs.add_parser('download');d.add_argument('--output',type=Path,required=True);d.add_argument('--component',choices=['server','android'],default='server')
+ ap=subs.add_parser('apply');ap.add_argument('--repo',type=Path,required=True);ap.add_argument('--ignore-rollout',action='store_true',help='install now even if this NAS is outside the staged rollout')
+ for x in (c,d,ap):x.add_argument('--state',type=Path,default=STATE);x.add_argument('--channel',choices=CHANNELS,help='default: the channel saved in STATE/channel, else stable')
+ ch=subs.add_parser('channel',help='show or save the update channel for this NAS');ch.add_argument('name',nargs='?',choices=CHANNELS);ch.add_argument('--state',type=Path,default=STATE)
+ pub=subs.add_parser('publish');pub.add_argument('--image',required=True);pub.add_argument('--sequence',type=int,required=True);pub.add_argument('--compatible-from',action='append',required=True);pub.add_argument('--agent',type=Path,required=True);pub.add_argument('--apk',type=Path,required=True);pub.add_argument('--apk-version',required=True);pub.add_argument('--apk-code',type=int,required=True);pub.add_argument('--notes',type=Path,required=True);pub.add_argument('--key',type=Path,required=True);pub.add_argument('--output',type=Path,required=True);pub.add_argument('--channel',choices=CHANNELS,default='stable');pub.add_argument('--rollout',type=int,default=100,help='percent of NAS installs offered this release')
  a=p.parse_args()
  if a.command=='publish':publish(a);return
- m=fetch()
- if a.command=='check':print(json.dumps({k:m[k] for k in ('version','sequence','notes','server','android')},ensure_ascii=False,indent=2))
+ if a.command=='channel':
+  if a.name:atomic(a.state/'channel',(a.name+'\n').encode(),0o644)
+  print(selected_channel(a.state));return
+ channel=selected_channel(a.state,a.channel);m=fetch(channel)
+ if a.command=='check':
+  out={k:m[k] for k in ('version','sequence','channel','notes','server','android')};out['rollout']=m.get('rollout',100);out['following']=channel
+  out['offered']=eligible(m,install_id(a.state));print(json.dumps(out,ensure_ascii=False,indent=2))
  elif a.command=='download':
   for name in (['android-apk'] if a.component=='android' else [n for n in ('server-image','app-center','app-center-manifest') if n in m['artifacts']]):print(download(m,name,a.output))
- else:apply_release(m,a.repo,a.state)
+ else:apply_release(m,a.repo,a.state,a.ignore_rollout)
 if __name__=='__main__':main()
