@@ -7,7 +7,7 @@ function loadUIFeature(name){
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
  if(ready())return Promise.resolve();
- const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r232-setup':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
+ const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r233-a11y':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -2637,7 +2637,7 @@ function setDensity(value){
  const density=DENSITIES.includes(value)?value:'cozy';
  localStorage.setItem(DENSITY_KEY,density);
  document.documentElement.dataset.density=density;
- for(const button of $$('[data-density]'))button.setAttribute('aria-checked',String(button.dataset.density===density));
+ for(const button of $$('[data-density]:not(html)'))button.setAttribute('aria-checked',String(button.dataset.density===density));
  // Keep virtual-list spacer heights in sync when the row density changes.
  window.dispatchEvent(new Event('resize'));
 }
@@ -8394,7 +8394,7 @@ function calendarDateKeydown(event,key){
 }
 function renderCalendarWeekdays(){
  const host=$('#calendarWeekdays');if(!host)return;const base=new Date(2026,7,30),fmt=new Intl.DateTimeFormat(pimLocale(),{weekday:'short'});
- host.innerHTML=Array.from({length:7},(_,index)=>'<div class="calendar-weekday" role="columnheader">'+esc(fmt.format(addDays(base,index)))+'</div>').join('');
+ host.innerHTML=Array.from({length:7},(_,index)=>'<div class="calendar-weekday">'+esc(fmt.format(addDays(base,index)))+'</div>').join('');
 }
 function googleCalendarBusy(button,busy,label=''){
  if(!button)return;button.disabled=!!busy;button.setAttribute('aria-busy',String(!!busy));if(label)button.textContent=label;
@@ -8446,7 +8446,7 @@ function renderCalendar(){
   const chips=visible.map(event=>{const time=calendarEventClock(event),title=event.title||t('label.noName');return '<button class="calendar-event'+(event.all_day?' is-all-day':'')+'" type="button" data-event-edit="'+esc(event.id)+'" title="'+esc(pimEventTime(event)+' · '+title)+'"><span class="calendar-event-time">'+esc(time)+'</span><span class="calendar-event-title">'+esc(title)+'</span></button>'}).join('');
   const dots=events.slice(0,3).map(event=>'<i class="calendar-mobile-dot'+(event.all_day?' is-all-day':'')+'"></i>').join('')+(events.length>3?'<span class="calendar-mobile-more">+'+(events.length-3)+'</span>':'');
   const add=writable?'<button class="calendar-day-add" type="button" data-calendar-add="'+key+'" aria-label="'+esc(t('calendar.addOnDate',pimDateLabel(date)))+'"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg></button>':'';
-  days.push('<div class="calendar-day'+(outside?' is-outside':'')+(key===today?' is-today':'')+(isSelected?' is-selected':'')+'" role="gridcell" aria-selected="'+String(isSelected)+'" data-calendar-day="'+key+'"><div class="calendar-day-top"><button class="calendar-day-select" type="button" data-calendar-select="'+key+'" aria-pressed="'+String(isSelected)+'" tabindex="'+(isSelected?'0':'-1')+'" aria-label="'+esc(t('calendar.selectDate',pimDateLabel(date),events.length))+'"><span class="calendar-day-number">'+date.getDate()+'</span><span class="calendar-mobile-dots" aria-hidden="true">'+dots+'</span></button>'+add+'</div><div class="calendar-events">'+chips+(more?'<button class="calendar-more" type="button" data-calendar-select="'+key+'">'+esc(t('calendar.more',more))+'</button>':'')+'</div></div>');
+  days.push('<div class="calendar-day'+(outside?' is-outside':'')+(key===today?' is-today':'')+(isSelected?' is-selected':'')+'" data-calendar-day="'+key+'"><div class="calendar-day-top"><button class="calendar-day-select" type="button" data-calendar-select="'+key+'" aria-pressed="'+String(isSelected)+'" tabindex="'+(isSelected?'0':'-1')+'" aria-label="'+esc(t('calendar.selectDate',pimDateLabel(date),events.length))+'"><span class="calendar-day-number">'+date.getDate()+'</span><span class="calendar-mobile-dots" aria-hidden="true">'+dots+'</span></button>'+add+'</div><div class="calendar-events">'+chips+(more?'<button class="calendar-more" type="button" data-calendar-select="'+key+'">'+esc(t('calendar.more',more))+'</button>':'')+'</div></div>');
  }
  grid.innerHTML=days.join('');
  for(const button of $$('#calendarGrid [data-calendar-add]'))button.onclick=()=>eventDialog(null,button.dataset.calendarAdd);

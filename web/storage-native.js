@@ -165,7 +165,7 @@ function build(){
  if(typeof teamFolders!=='undefined')for(const folder of teamFolders)if(typeof folder.id==='string'&&folder.id.length<128)select.append(new Option(folder.name||folder.id,`team:${folder.id}`));
  select.value='shared';select.onchange=()=>{currentJob=null;renderJob();refresh();};scopeLabel.append(select);section.append(scopeLabel);
  const status=node('p','','muted');status.dataset.nativeMessage='';status.setAttribute('role','status');section.append(status);
- const wrap=node('div',undefined,'native-storage-table'),table=node('table');table.dataset.nativeFeatures='';wrap.append(table);section.append(wrap);
+ const wrap=node('div',undefined,'native-storage-table'),table=node('table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',tr('title'));table.dataset.nativeFeatures='';wrap.append(table);section.append(wrap);
  const form=node('form',undefined,'filter-bar'),operationLabel=node('label',tr('operation')),operations=node('select');operations.name='operation';operations.onchange=operationFields;operationLabel.append(operations);form.append(operationLabel);
  for(const field of ['label','snapshot_id','stream_id','receive_id','quota_bytes']){const label=node('label',tr(field)),input=node(field==='snapshot_id'?'select':'input');input.name=field;if(field!=='snapshot_id'){input.type=field==='quota_bytes'?'number':'text';input.autocomplete='off';if(field==='quota_bytes'){input.min='0.000001';input.step='any';}else input.maxLength=field==='label'?120:36;}label.append(input);form.append(label);}
  const submit=node('button',tr('review'),'lime');submit.type='submit';form.append(submit);form.addEventListener('submit',event=>submitAction(event));section.append(form);

@@ -78,3 +78,6 @@
 @media (max-width:520px){.ac-dialog .ac-perm{grid-template-columns:10px minmax(0,1fr);row-gap:2px}.ac-dialog .ac-perm-detail{grid-column:2}}
 @keyframes ac-perm-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.ac-dialog .ac-perms{animation:none}}
+/* State pills keep AA contrast in both themes. */
+html .app-installed>header>.app-state{color:color-mix(in srgb,var(--ink) 78%,#1f7a35);border-color:color-mix(in srgb,#1f7a35 45%,transparent);opacity:1}
+html .app-failed>header>.app-state{color:color-mix(in srgb,var(--ink) 70%,#b42318);border-color:color-mix(in srgb,#b42318 45%,transparent);opacity:1}
