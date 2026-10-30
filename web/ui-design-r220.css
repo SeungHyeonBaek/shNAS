@@ -2,7 +2,7 @@
    Visibility always takes precedence over component display rules. */
 @layer shnas-visibility220, shnas-design220, shnas-visibility218, shnas-refinement218;
 @layer shnas-visibility220 {
-  html[data-overlay-tooltips="ready"] [data-tip]::after {display:none!important;content:none!important}
+  [data-tip]::after {display:none!important;content:none!important}
   #shnasTooltip {position:fixed!important;inset:auto!important;margin:0!important;padding:7px 10px!important;border:1px solid var(--line)!important;border-radius:8px!important;background:var(--ink)!important;color:var(--paper)!important;font:500 12px/1.5 var(--font,system-ui,sans-serif)!important;max-width:260px!important;width:max-content!important;text-align:start!important;white-space:normal!important;overflow-wrap:anywhere!important;box-shadow:0 4px 16px #0003!important;z-index:2147483647!important;pointer-events:auto!important}
   #shnasTooltip[hidden],.design-density .density[popover]:not(:popover-open) {display:none!important}
   .design-density .density[popover] {overflow:auto!important;box-sizing:border-box!important}
@@ -550,6 +550,9 @@
   html:not([data-custom-theme="persona4"]) #app .segmented button {display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1.25!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-commandbar {align-items:center!important;border-color:var(--line)!important;padding:16px!important;gap:16px!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-navigation {align-items:center!important;gap:8px!important}
+  /* Both themes: the month label fills its cell and centres one line of text. */
+  #app #calendarPage :is(#calendarToday,#calendarRange) {display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;padding-block:0!important;line-height:1.2!important;white-space:nowrap!important}
+  #app #calendarPage #calendarRange {align-self:stretch!important;height:auto!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-page-head {display:flex!important;align-items:center!important;justify-content:space-between!important;gap:16px!important;margin-bottom:16px!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-primary-actions {display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end!important;width:auto!important;gap:8px!important;margin:0!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-primary-actions>button {flex:none!important;width:auto!important;margin:0!important}
