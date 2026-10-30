@@ -728,11 +728,55 @@ pub fn mark_dirty_releasing(config:&Config,namespace:&str,path:&str,kind:&str,ol
 /// job are committed together. Existing callers receive a fresh operation ID.
 pub fn mark_dirty_operation(config:&Config,namespace:&str,path:&str,kind:&str,old_path:Option<&str>,reservation:Option<&str>,operation_id:&str,actor_id:&str,permission_epoch:i64)->Result<bool>{
     let queue_antivirus=path!="."&&!kind.contains("delete")&&crate::antivirus::enabled(config);
-    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let(changed,queued)=mark_dirty_operation_in(&tx,namespace,path,kind,old_path,reservation,operation_id,actor_id,permission_epoch,queue_antivirus)?;
-    tx.commit()?;
+    let request=DirtyRequest{db:config.db.clone(),namespace:namespace.to_owned(),path:path.to_owned(),kind:kind.to_owned(),old_path:old_path.map(str::to_owned),reservation:reservation.map(str::to_owned),operation_id:operation_id.to_owned(),actor_id:actor_id.to_owned(),permission_epoch,queue_antivirus};
+    let(changed,queued)=group_commit(request)?;
     if changed{perf::core_event();if queued{perf::job_enqueued();}jobs::wake(config);}
     Ok(changed)
+}
+
+// Group commit for catalog change records. Concurrent uploads finishing at the
+// same moment would otherwise each pay one FULL fsync. A caller queues its
+// request and then takes the commit lock; whoever holds it drains every queued
+// request into one IMMEDIATE transaction, so N waiters share one sync. Each
+// request runs in its own savepoint, so one invalid request cannot roll back
+// the others, and nobody returns before the commit holding its record is durable.
+struct DirtyRequest{db:PathBuf,namespace:String,path:String,kind:String,old_path:Option<String>,reservation:Option<String>,operation_id:String,actor_id:String,permission_epoch:i64,queue_antivirus:bool}
+type DirtySlot=std::sync::Arc<Mutex<Option<std::result::Result<(bool,bool),String>>>>;
+static DIRTY_QUEUE:Lazy<Mutex<Vec<(DirtyRequest,DirtySlot)>>>=Lazy::new(||Mutex::new(Vec::new()));
+static DIRTY_COMMIT:Lazy<Mutex<()>>=Lazy::new(||Mutex::new(()));
+
+fn group_commit(request:DirtyRequest)->Result<(bool,bool)>{
+    let slot:DirtySlot=std::sync::Arc::new(Mutex::new(None));
+    DIRTY_QUEUE.lock().unwrap_or_else(|e|e.into_inner()).push((request,slot.clone()));
+    let _leader=DIRTY_COMMIT.lock().unwrap_or_else(|e|e.into_inner());
+    if slot.lock().unwrap_or_else(|e|e.into_inner()).is_none(){
+        let batch=std::mem::take(&mut *DIRTY_QUEUE.lock().unwrap_or_else(|e|e.into_inner()));
+        let mut by_db:std::collections::BTreeMap<PathBuf,Vec<(DirtyRequest,DirtySlot)>>=std::collections::BTreeMap::new();
+        for item in batch{by_db.entry(item.0.db.clone()).or_default().push(item)}
+        for(db_path,items) in by_db{
+            let outcome=commit_dirty_batch(&db_path,&items);
+            for(index,(_,waiter)) in items.iter().enumerate(){
+                let value=match &outcome{Ok(results)=>results[index].clone(),Err(error)=>Err(error.to_string())};
+                *waiter.lock().unwrap_or_else(|e|e.into_inner())=Some(value);
+            }
+            if items.len()>1{perf::db_group_commit(items.len() as u64);}
+        }
+    }
+    let value=slot.lock().unwrap_or_else(|e|e.into_inner()).take();
+    match value{Some(Ok(result))=>Ok(result),Some(Err(error))=>Err(anyhow::anyhow!(error)),None=>bail!("catalog-group-commit-lost")}
+}
+
+fn commit_dirty_batch(db_path:&Path,items:&[(DirtyRequest,DirtySlot)])->Result<Vec<std::result::Result<(bool,bool),String>>>{
+    let mut conn=db::open(db_path)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut results=Vec::with_capacity(items.len());
+    for(request,_) in items{
+        tx.execute_batch("SAVEPOINT dirty_item")?;
+        match mark_dirty_operation_in(&tx,&request.namespace,&request.path,&request.kind,request.old_path.as_deref(),request.reservation.as_deref(),&request.operation_id,&request.actor_id,request.permission_epoch,request.queue_antivirus){
+            Ok(value)=>{tx.execute_batch("RELEASE dirty_item")?;results.push(Ok(value))}
+            Err(error)=>{tx.execute_batch("ROLLBACK TO dirty_item; RELEASE dirty_item")?;results.push(Err(error.to_string()))}
+        }
+    }
+    tx.commit()?;Ok(results)
 }
 
 /// Publish a root change and invalidate every prior observation in the caller's
@@ -1050,6 +1094,21 @@ mod search_quality_tests {
         for (query,expected) in [("\\","slash.txt"),("%","percent.txt"),("_","underscore.txt")]{assert_eq!(search_paths(&config,"qa-literals",dir.path(),query,10).unwrap(),vec![expected]);}
         assert!(search_paths(&config,"qa-literals",dir.path(),"",0).unwrap().is_empty());
         assert!(search_paths(&config,"qa-literals",dir.path(),&"x".repeat(4097),10).is_err());
+    }
+    #[test]
+    fn concurrent_dirty_marks_share_commits_and_isolate_bad_requests(){
+        let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
+        let config=std::sync::Arc::new(config);
+        let handles:Vec<_>=(0..16).map(|index|{let config=config.clone();std::thread::spawn(move||{
+            if index==7{mark_dirty_operation(&config,"home:gc","../escape","file.uploaded",None,None,"gc-bad","u",0)}
+            else{mark_dirty_operation(&config,"home:gc",&format!("f{index}.bin"),"file.uploaded",None,None,&format!("gc-{index}"),"u",0)}
+        })}).collect();
+        let results:Vec<_>=handles.into_iter().map(|handle|handle.join().unwrap()).collect();
+        for(index,result) in results.iter().enumerate(){if index==7{assert!(result.is_err())}else{assert!(*result.as_ref().unwrap())}}
+        let conn=db::open(&config.db).unwrap();
+        let events:i64=conn.query_row("SELECT COUNT(*) FROM core_events WHERE namespace='home:gc'",[],|row|row.get(0)).unwrap();
+        assert_eq!(events,15);
+        assert!(!mark_dirty_operation(&config,"home:gc","f0.bin","file.uploaded",None,None,"gc-0","u",0).unwrap());
     }
 }
 
