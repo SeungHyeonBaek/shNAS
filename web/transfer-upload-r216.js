@@ -15,7 +15,9 @@ function validParts(d,size){
  for(const index of d.received_parts){if(!Number.isSafeInteger(index)||index<0||index>=count||set.has(index))return false;set.add(index);bytes+=Math.min(d.part_size,size-index*d.part_size);}
  return d.state==='complete'||bytes===d.received_bytes;
 }
-const pure={retryAfter,transient,validParts,wait};if(typeof module==='object'&&module.exports)module.exports=pure;
+const DIRECT_MAX=8*MiB,MEDIA_SUFFIX=/\.(jpe?g|png|webp|hei[cf]|dng|mp4|mov|m4v|3gpp?|webm|mkv)$/i;
+function directFits(u,guest,media){return !!u&&u.kind!=='vault'&&!guest&&u.scope!=='shared'&&typeof u.key==='string'&&u.key.length>0&&u.key.length<=128&&Number.isSafeInteger(u.size)&&u.size>=0&&u.size<=DIRECT_MAX&&!(media&&MEDIA_SUFFIX.test(String(u.name||'')));}
+const pure={retryAfter,transient,validParts,wait,directFits,DIRECT_MAX};if(typeof module==='object'&&module.exports)module.exports=pure;
 if(typeof document==='undefined')return;if(global.ShNASTransferUpload)return;
 let activeBytes=0,activeParts=0;const queue=[],runs=new Set();
 function budget(){const mem=Number(navigator.deviceMemory)||8,slow=navigator.connection?.saveData||['slow-2g','2g'].includes(navigator.connection?.effectiveType);return {bytes:(slow||mem<=4?64:96)*MiB,parts:slow?2:mem<=4?3:6};}
@@ -26,9 +28,9 @@ function check(run){if(!ownerCurrent(run)||run.controller.signal.aborted||run.u.
 function update(run){if(!ownerCurrent(run))return;const u=run.u;u.inFlightBytes=[...run.flight.values()].reduce((a,b)=>a+b,0);u.percent=u.status==='done'?100:Math.min(99,Math.floor((u.offset+u.inFlightBytes)/Math.max(1,u.size)*100));refreshUploadProgress(u);}
 function noteRetry(run,attempt){check(run);run.u.status='retrying';run.u.error=t('upload.err.retrying',attempt+1);renderUploads();}
 async function retry(run,fn,max=6){for(let i=0;;i++){check(run);try{const value=await fn();check(run);return value;}catch(e){check(run);if(i>=max||!transient(e))throw e;noteRetry(run,i);await wait(delay(i,e),run.controller.signal);check(run);run.u.status='uploading';run.u.error='';renderUploads();}}}
-async function control(run,url,body){
+async function control(run,url,body,extra){
  check(run);const controller=new AbortController(),abort=()=>controller.abort();run.controller.signal.addEventListener('abort',abort,{once:true});let expired=false;const timer=setTimeout(()=>{expired=true;controller.abort();},45000);
- try{const opts={signal:controller.signal,sessionGeneration:run.generation};const value=body===undefined?await uploadJson(url,opts):await uploadPost(url,body,opts);check(run);return value;}
+ try{const opts={...(extra||{}),signal:controller.signal,sessionGeneration:run.generation};const value=body===undefined?await uploadJson(url,opts):await uploadPost(url,body,opts);check(run);return value;}
  catch(e){check(run);if(expired)throw Object.assign(Error(t('upload.err.network')),{name:'TimeoutError',networkFailure:true});throw e;}
  finally{clearTimeout(timer);run.controller.signal.removeEventListener('abort',abort);}
 }
@@ -77,6 +79,18 @@ async function pieces(run,d){
  }}
  const results=await Promise.allSettled(Array.from({length:parallel},worker));if(failed)throw failed;const rejected=results.find(x=>x.status==='rejected');if(rejected)throw rejected.reason;
 }
+// A file that fits in one part goes up in a single PUT. The resumable session
+// costs four round trips and several commits per file, which dominates small
+// files. The client key makes a retried PUT replay the first result. Shared
+// uploads (expiry, guest passwords) and indexed media keep the session path.
+function directEligible(u){return directFits(u,!!me?.guest,!!capabilities?.media);}
+async function direct(run){
+ const u=run.u,buffer=await readBytes(run,u.file,0,u.size);check(run);const begin=performance.now();
+ const query=new URLSearchParams({scope:u.scope,path:u.path,name:u.name,idempotency_key:u.key});
+ const d=await retry(run,()=>control(run,'/api/v2/files/upload?'+query,undefined,{method:'PUT',body:buffer,headers:{'Content-Type':'application/octet-stream'}}));
+ if(!d||d.directory!==false||typeof d.path!=='string'||d.size!==u.size)throw Error(t('upload.err.badComplete'));
+ u.completedPath=d.path;u.speedBps=u.size/Math.max(.05,(performance.now()-begin)/1000);completeUpload(u);
+}
 function start(u){
  if(!u||u.generation!==sessionGeneration||u.terminal||u.canceling)return Promise.resolve();
  if(u._transferRun)return u._transferRun.promise;
@@ -85,7 +99,7 @@ function start(u){
  run.promise=(async()=>{
   try{
    if(!u.id){if(!u.file){u.status='needsFile';u.needsFile=true;u.error=t('upload.err.noHandle');return;}
-    await readBytes(run,u.file,0,Math.min(1,u.file.size));check(run);if(u.size!==u.file.size){u.size=u.file.size;u.offset=0;}u.status='uploading';u.error='';const plan=uploadTransportPlan(u.file);u.partSize=plan.partSize;u.partParallel=plan.parallel;u.key||=crypto.randomUUID();
+    await readBytes(run,u.file,0,Math.min(1,u.file.size));check(run);if(u.size!==u.file.size){u.size=u.file.size;u.offset=0;}u.status='uploading';u.error='';if(directEligible(u)){await direct(run);return;}const plan=uploadTransportPlan(u.file);u.partSize=plan.partSize;u.partParallel=plan.parallel;u.key||=crypto.randomUUID();
     const body={v:1,scope:u.scope,path:u.path,name:u.name,total_bytes:u.size,idempotency_key:u.key,part_size:u.partSize};if(u.scope==='shared'&&u.retain)body.retain_seconds=u.retain;if(me?.guest&&u.scope==='shared')body.guest_file_password=u.guestFilePassword;
     const d=await retry(run,()=>control(run,'/api/v2/uploads/resumable',body));if(!exactDto(d,['id','expires','upload_url'])||typeof d.id!=='string'||!Number.isSafeInteger(d.expires)||!routeUrl(d.upload_url,/^\/api\/v2\/uploads\/resumable\/[A-Za-z0-9_-]{20,128}$/))throw Error(t('upload.err.badCreate'));
     u.id=d.id;u.url=d.upload_url;u.expires=d.expires;saveQueue();
@@ -102,5 +116,5 @@ function start(u){
   }finally{runs.delete(run);if(u._transferRun===run){u._transferRun=null;if(u.controller===run.controller)u.controller=null;u.inFlightBytes=0;u.speedBps=0;if(run.generation===sessionGeneration&&run.owner===me?.id){renderUploads();pumpUploads();}}}
  })();return run.promise;
 }
-global.ShNASTransferUpload={start,pure,reset(){for(const run of runs)run.controller.abort();},get metrics(){return {activeParts,activeBytes,waiting:queue.length};}};
+global.ShNASTransferUpload={start,pure,directEligible,reset(){for(const run of runs)run.controller.abort();},get metrics(){return {activeParts,activeBytes,waiting:queue.length};}};
 })(typeof window==='undefined'?globalThis:window);
