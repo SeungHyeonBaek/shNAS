@@ -163,7 +163,7 @@ def main() -> None:
 
     server = read(src / "server.rs")
     webdav = read(src / "webdav.rs")
-    check("ordinary-file-offload-default", 'NAS_HTTP_OFFLOAD_FILES' in server and ".unwrap_or(true)" in server, "NAS_HTTP_OFFLOAD_FILES" in server)
+    check("ordinary-file-offload-opt-in", 'std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(' in server, "NAS_HTTP_OFFLOAD_FILES" in server)
     check("artifact-offload-default", 'NAS_HTTP_OFFLOAD_ARTIFACTS' in server, "NAS_HTTP_OFFLOAD_ARTIFACTS" in server)
     check("webdav-get-offload-default", 'NAS_HTTP_OFFLOAD_WEBDAV' in webdav and "accel_resolved_response" in webdav, "NAS_HTTP_OFFLOAD_WEBDAV" in webdav)
     check("webdav-keepalive-not-forced-closed", 'HeaderValue::from_static("close")' not in webdav, 'HeaderValue::from_static("close")' in webdav)
