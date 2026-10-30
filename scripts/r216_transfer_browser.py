@@ -102,7 +102,7 @@ def main():
   env={'NAS_HTTP_OFFLOAD_FILES':'0','NAS_DIRECT_DOWNLOAD':'1'}
   with server(a.binary,root,web,port,extra_env=env):pass
   with sqlite3.connect(root/'.shnas.db') as db:
-   db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('transfer-browser','transfer-browser','user',?,2147483648,'active',?,0,0)",(verifier(),int(time.time())));db.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")
+   db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('transfer-browser','transfer-browser','user',?,2147483648,'active',?,0,0)",(verifier(),int(time.time())));db.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")
   (root/'homes/transfer-browser').mkdir(parents=True,exist_ok=True)
   try:
    with server(a.binary,root,web,port,extra_env=env) as c:report=asyncio.run(exercise(c.base,root,out))

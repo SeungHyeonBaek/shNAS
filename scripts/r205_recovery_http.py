@@ -14,7 +14,7 @@ def main():
         with f.server(binary,root,web,port):pass
         with sqlite3.connect(database) as db:
             for user,role in [('qa11-admin','admin'),('qa11-user','user')]:
-                db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,1073741824,'active',?,0,0)",(user,user,role,f.verifier(),int(time.time())))
+                db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,1073741824,'active',?,0,0)",(user,user,role,f.verifier(),int(time.time())))
                 (root/'homes'/user).mkdir(parents=True,exist_ok=True)
         def sql(s,args=()):
             with sqlite3.connect(database) as db:return db.execute(s,args).fetchall()

@@ -25,7 +25,7 @@ def main() -> None:
             pass
         with sqlite3.connect(root/'.shnas.db') as conn:
             for name in ['fixtureuser','rateuser']:
-                conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?, 'user',?,1048576,'active',?,0)",(name,name,verifier(),int(time.time())))
+                conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?, 'user',?,1048576,'active',?,0)",(name,name,verifier(),int(time.time())))
                 (root/'homes'/name).mkdir(parents=True,exist_ok=True)
         with server(binary,root,web,port) as client:
             signup_password='Long-Blue-River!875'

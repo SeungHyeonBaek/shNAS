@@ -12,7 +12,7 @@ def main():
   with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
   with fixture.server(a.binary,root,a.web,port):pass
   with sqlite3.connect(root/'.shnas.db') as db:
-   db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('probe-user','probe-user','admin',?,1099511627776,'active',?,0,0)",(fixture.verifier(),int(time.time())))
+   db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('probe-user','probe-user','admin',?,1099511627776,'active',?,0,0)",(fixture.verifier(),int(time.time())))
   home=root/'homes/probe-user';home.mkdir();large=home/'large';large.mkdir()
   for i in range(10000):(large/f'entry-{i:05}.bin').write_bytes(b'test')
   payload=b'u'*65536;expected=hashlib.sha256(payload).digest()
