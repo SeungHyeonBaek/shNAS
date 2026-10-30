@@ -118,14 +118,18 @@ unsafe fn child_limits(limits: Limits) -> io::Result<()> {
 /// PID/PGID, so descendants with closed pipes can be killed before child.wait().
 async fn exited_unreaped(pid: i32) -> Result<()> {
     loop {
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let result = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT | libc::WNOHANG) };
-        if result != 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted { continue; }
-            return Err(error).context("render-wait-failed");
-        }
-        if unsafe { info.si_pid() } == pid { return Ok(()); }
+        // siginfo_t is not Send, so it must not live across the await below.
+        let exited = {
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            let result = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT | libc::WNOHANG) };
+            if result != 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted { continue; }
+                return Err(error).context("render-wait-failed");
+            }
+            (unsafe { info.si_pid() }) == pid
+        };
+        if exited { return Ok(()); }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

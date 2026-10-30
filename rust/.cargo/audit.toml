@@ -1,0 +1,11 @@
+# cargo-audit exceptions. Each entry needs a reason and a revisit condition.
+[advisories]
+ignore = [
+  # rsa 0.9 Marvin attack: timing leak in RSA *decryption* with a private key.
+  # shNAS only verifies OIDC ID token signatures with public keys (jsonwebtoken),
+  # and has no RSA private key. Revisit when rsa 0.10 is stable.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint 0.5 timing variability, pulled in by p256 0.13 (Web Push
+  # VAPID signing and ECDH). Remove after moving webpush.rs to p256 0.14.
+  "RUSTSEC-2026-0387",
+]
