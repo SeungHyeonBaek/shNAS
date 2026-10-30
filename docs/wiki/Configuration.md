@@ -54,6 +54,17 @@
 
 `NAS_LDAP_URL`은 `ldaps://`이거나 `NAS_LDAP_STARTTLS=true`여야 합니다. 평문 연결은 거부합니다. 필수값은 `NAS_LDAP_BASE_DN`, `NAS_LDAP_BIND_DN`, `NAS_LDAP_BIND_PASSWORD`, `NAS_LDAP_USER_FILTER`(`{username}` 포함 필요)이고, 속성 매핑은 `NAS_LDAP_ID_ATTRIBUTE`, `NAS_LDAP_USERNAME_ATTRIBUTE`, `NAS_LDAP_DISPLAY_NAME_ATTRIBUTE`, `NAS_LDAP_EMAIL_ATTRIBUTE`, `NAS_LDAP_GROUP_ATTRIBUTE`입니다. 그 밖에 `NAS_LDAP_DIRECTORY_ID`, `NAS_LDAP_LABEL`, `NAS_LDAP_REQUIRED_GROUP`, `NAS_LDAP_AUTO_PROVISION`이 있습니다.
 
+## nginx 파일 전달(X-Accel)
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `NAS_HTTP_OFFLOAD_FILES` | 0(끔) | 일반 파일 다운로드를 `X-Accel-Redirect`로 nginx에 넘김 |
+| `NAS_HTTP_OFFLOAD_ARTIFACTS` | 0(끔) | 미리보기 등 파생 파일을 nginx에 넘김 |
+| `NAS_HTTP_OFFLOAD_WEBDAV` | 0(끔) | WebDAV GET을 nginx에 넘김 |
+| `NAS_HTTP_OFFLOAD_UID` / `NAS_HTTP_OFFLOAD_GIDS` | 없음 | nginx 작업자 uid·gid. 읽을 수 없는 파일은 앱이 직접 보냄 |
+
+세 `OFFLOAD` 값은 `1`일 때만 켜집니다. `deploy/nginx/shnas-gateway.conf`의 `/__shnas_data__/`, `/__shnas_dav_data__/` 위치가 있는 nginx 뒤에서만 켜세요. nginx 없이 켜면 다운로드가 빈 본문으로 끝납니다.
+
 ## 저장소
 
 `NAS_ZFS_DATASET`은 ZFS 스냅샷 계획에 쓰고, `NAS_STORAGE_PRIVILEGED_EXEC=1`일 때만 호스트 측에서 btrfs·zfs 명령을 실행합니다. [저장소](Storage.md)를 보세요.

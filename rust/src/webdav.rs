@@ -209,7 +209,7 @@ async fn get_file(state:&DavState,user:&SessionUser,headers:&HeaderMap,uri:&Uri,
     let retained=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(&target).map_err(DavError::from)?;
     if identity(&retained.metadata()?)!=identity(&meta){return Err(DavError::Precondition)}
     let method=if head{Method::HEAD}else{Method::GET};
-    let offload=std::env::var("NAS_HTTP_OFFLOAD_WEBDAV").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_WEBDAV").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     if auth::scope_root(&state.config,user,&scope).map_err(|_|DavError::NotFound)?!=root{return Err(DavError::NotFound)}
     let label=target.file_name().and_then(|v|v.to_str()).unwrap_or("file");
     if offload&&!crate::http_file::needs_application_response(headers,&method){

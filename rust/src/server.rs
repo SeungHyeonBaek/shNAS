@@ -365,7 +365,7 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
         if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));return response
     }
 
-    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     // accel_response refuses targets the front end cannot read. Falling through to
     // application streaming keeps the response correct instead of surfacing the
     // front end's 403 or a misleading 404.
@@ -383,12 +383,8 @@ async fn file_transfer(State(state):State<AppState>,headers:HeaderMap,Query(quer
             Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
         };
     }
-    if !crate::http_file::needs_application_response(&headers,method){
-        if let Ok(mut response)=files::accel_response(&state.config,&user,scope,path,download){
-            response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));
-            return response
-        }
-    }
+    // Offload is decided once above. Without an nginx front end an
+    // X-Accel-Redirect reaches the client as an empty 200 body.
     match files::transfer_target(&state.config,&user,scope,path){
         Ok((target,label))=>{let mime=files::mime_for(&label);let mut response=private_file(&target,&label,&headers,method,Some(&mime)).await;if download{response=attachment(response,&label)}response.headers_mut().insert("vary",HeaderValue::from_static("Cookie, Authorization"));response},
         Err(_)=>auth::v2_error("not-found",StatusCode::NOT_FOUND),
@@ -694,7 +690,7 @@ async fn managed_private_file(config:&Config,path:&Path,label:&str,headers:&Head
         let response=crate::http_file::serve_opened(file,label,headers,method,content_type,None,None).await;
         return if download{attachment(response,label)}else{response};
     }
-    let offload=std::env::var("NAS_HTTP_OFFLOAD_ARTIFACTS").ok().map(|value|!matches!(value.trim().to_ascii_lowercase().as_str(),"0"|"false"|"no"|"off")).unwrap_or(true);
+    let offload=std::env::var("NAS_HTTP_OFFLOAD_ARTIFACTS").ok().is_some_and(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"));
     if offload&&!crate::http_file::needs_application_response(headers,method){
         if let Ok(mut response)=files::accel_resolved_response(config,path,label,download){
             if let Ok(meta)=fs::symlink_metadata(path){if meta.is_file()&&!meta.file_type().is_symlink(){response.headers_mut().insert("content-length",HeaderValue::from_str(&meta.len().to_string()).unwrap());}}
