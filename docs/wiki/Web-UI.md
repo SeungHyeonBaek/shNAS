@@ -40,3 +40,13 @@
 ## 다국어
 
 한국어와 영어 문자열은 `app-ui-r217.js`의 사전에 있고, 서버 오류 코드(`error.*`)마다 번역이 있습니다.
+## 초기 설정 점검 (r232)
+
+`web/setup-checklist-r232.js`는 관리자가 로그인하면 0.6초 뒤 설정 점검 창을 엽니다. 창은 다섯 단계를 보여 줍니다. 관리자 비밀번호, 2단계 인증, 저장소 풀, 백업 예약, 알림입니다.
+
+- 상태는 `/api/v2/security/status`, `/api/v2/admin/storage/pools`, `/api/v2/admin/backups`, `/api/v2/notifications/config`에서 읽습니다. 새 API나 서버 설정은 없습니다.
+- 각 단계의 버튼은 `shnasGoToSection`으로 해당 섹션으로 이동한 뒤 기존 버튼(`#totpEnroll`, `#createPool`, `#createBackup`, `#notificationSettings`)을 누릅니다. 권한 검사와 step-up 절차는 그대로 적용됩니다.
+- 모든 단계가 끝났으면 자동으로 열지 않습니다. 닫으면 같은 세션 동안은 다시 열리지 않습니다. "다시 자동으로 열지 않기"를 체크하면 사용자별로 `localStorage`에 기억합니다.
+- 관리자 MFA 정책 때문에 관리 API가 `admin-mfa-required`를 반환하면, 2단계 인증을 먼저 설정하라고 안내합니다.
+- 관리 화면 상단의 "초기 설정 점검" 버튼으로 언제든 다시 열 수 있습니다. 스크립트에서는 `window.shnasOpenSetupChecklist()`를 호출합니다.
+- 스타일은 `.design-command` 대화상자 형태를 따릅니다. 진행 막대와 완료 표시에는 라임 색을 씁니다. 560px 이하에서는 하단 시트로 열리고 버튼 높이는 44px입니다. reduced motion 설정을 존중합니다.
