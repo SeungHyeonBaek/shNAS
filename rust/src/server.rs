@@ -586,7 +586,8 @@ async fn public_request_upload(State(state):State<AppState>,AxumPath(id):AxumPat
 async fn direct_upload_handler(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>,body:Body)->Response{
     let user=match auth::authenticate_upload(&state.config,&headers,true,"/api/v2/files/upload"){Ok(value)=>value,Err(response)=>return response};
     let scope=query.get("scope").map(String::as_str).unwrap_or("home");let path=query.get("path").map(String::as_str).unwrap_or("");let name=query.get("name").map(String::as_str).unwrap_or("");
-    match uploads::direct_upload(&state.config,&user,&headers,scope,path,name,body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
+    let key=query.get("idempotency_key").map(String::as_str).unwrap_or("");
+    match uploads::direct_upload(&state.config,&user,&headers,scope,path,name,key,body).await{Ok(value)=>auth::v2_json(StatusCode::CREATED,value),Err(error)=>api_error(error)}
 }
 
 fn sync_api_user(config:&Config,headers:&HeaderMap,writable:bool,path:&str)->Result<auth::SessionUser,Response>{
