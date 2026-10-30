@@ -34,6 +34,7 @@ LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` �
 | 경로 탈출 | `paths.rs`에서 정규화하고 심볼릭 링크를 따라가지 않음 |
 | 렌더러 격리 | 변환기는 자체 프로세스 그룹에서 실행, 출력 크기·시간 제한(`render_process.rs`), 컨테이너가 바깥 격리층 |
 | 자원 제한 | `resource_limits.rs`가 작업별 동시성과 크기 상한을 관리 |
+| 파서 퍼징 | 경로·Range·WebDAV 헤더·XML 본문·업로드 Content-Range를 고정 시드 무작위 입력으로 검사(`webdav_fuzz_tests.rs`, `uploads_fuzz_tests.rs`). 기본 2만 회, `SHNAS_FUZZ_ITERS=1000000`으로 늘릴 수 있음 |
 | 회귀 검사 | `hardening_tests.rs`, `scripts/security_regression.py`, `scripts/security_scan.sh` |
 
 감사 결과는 [PHASE8_SECURITY_AUDIT.md](../PHASE8_SECURITY_AUDIT.md)에 있습니다.
