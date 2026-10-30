@@ -97,7 +97,7 @@ def main():
         with fixture.server(binary,root,web,port):pass
         with sqlite3.connect(root/'.shnas.db') as db:
             for ident,role in [('qa10-admin','admin'),('qa10-user','user')]:
-                db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,1073741824,'active',?,0,0)",(ident,ident,role,fixture.verifier(),int(time.time())))
+                db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,1073741824,'active',?,0,0)",(ident,ident,role,fixture.verifier(),int(time.time())))
                 home=root/'homes'/ident;home.mkdir(parents=True,exist_ok=True);(home/'test.rtf').write_bytes(DOCUMENT)
         with clean_scanner(DOCUMENT) as scanner,serve(binary,root,web,port) as anon,serve(binary,root,web,port2) as second:
             admin=fixture.Client(anon.base);admin.login('qa10-admin');user=fixture.Client(anon.base);user.login('qa10-user');admin2=fixture.Client(second.base);admin2.login('qa10-admin')

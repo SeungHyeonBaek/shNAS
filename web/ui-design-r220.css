@@ -2,7 +2,7 @@
    Visibility always takes precedence over component display rules. */
 @layer shnas-visibility220, shnas-design220, shnas-visibility218, shnas-refinement218;
 @layer shnas-visibility220 {
-  html[data-overlay-tooltips="ready"] [data-tip]::after {display:none!important;content:none!important}
+  [data-tip]::after {display:none!important;content:none!important}
   #shnasTooltip {position:fixed!important;inset:auto!important;margin:0!important;padding:7px 10px!important;border:1px solid var(--line)!important;border-radius:8px!important;background:var(--ink)!important;color:var(--paper)!important;font:500 12px/1.5 var(--font,system-ui,sans-serif)!important;max-width:260px!important;width:max-content!important;text-align:start!important;white-space:normal!important;overflow-wrap:anywhere!important;box-shadow:0 4px 16px #0003!important;z-index:2147483647!important;pointer-events:auto!important}
   #shnasTooltip[hidden],.design-density .density[popover]:not(:popover-open) {display:none!important}
   .design-density .density[popover] {overflow:auto!important;box-sizing:border-box!important}
@@ -550,6 +550,9 @@
   html:not([data-custom-theme="persona4"]) #app .segmented button {display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1.25!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-commandbar {align-items:center!important;border-color:var(--line)!important;padding:16px!important;gap:16px!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-navigation {align-items:center!important;gap:8px!important}
+  /* Both themes: the month label fills its cell and centres one line of text. */
+  #app #calendarPage :is(#calendarToday,#calendarRange) {display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;padding-block:0!important;line-height:1.2!important;white-space:nowrap!important}
+  #app #calendarPage #calendarRange {align-self:stretch!important;height:auto!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-page-head {display:flex!important;align-items:center!important;justify-content:space-between!important;gap:16px!important;margin-bottom:16px!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-primary-actions {display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end!important;width:auto!important;gap:8px!important;margin:0!important}
   html:not([data-custom-theme="persona4"]) #app #calendarPage .calendar-primary-actions>button {flex:none!important;width:auto!important;margin:0!important}
@@ -672,3 +675,160 @@
 .ac-hero>.ac-detail-actions{flex-wrap:wrap;flex-shrink:0;}
 .ac-hero button[hidden]{display:none;}
 @media(max-width:767px){.ac-hero>.ac-detail-actions{width:100%;}.ac-hero>.ac-detail-actions button{flex:1;}.ac-dialog-actions{flex-wrap:wrap;}}
+
+/* Audit log: search and tamper-evident chain status. */
+#auditHeading~.audit-tools{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;justify-content:flex-end;}
+.audit-search{position:relative;display:flex;align-items:center;flex:0 1 280px;min-width:0;}
+.audit-search svg{position:absolute;left:12px;width:16px;height:16px;color:var(--muted);pointer-events:none;}
+.audit-search input{width:100%;min-height:40px;padding:0 12px 0 36px;border:1px solid var(--line);border-radius:var(--sh-control-radius,8px);background:var(--panel);color:var(--ink);font:inherit;transition:border-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),box-shadow var(--ui-motion-fast,.15s) var(--ui-ease,ease);}
+.audit-search input:focus-visible{outline:none;border-color:var(--ui-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-accent) 22%,transparent);}
+#verifyAudit{min-height:40px;white-space:nowrap;}
+.audit-chain{display:flex;align-items:center;gap:8px;margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--sh-control-radius,8px);color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere;transition:background-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),border-color var(--ui-motion-fast,.15s) var(--ui-ease,ease),color var(--ui-motion-fast,.15s) var(--ui-ease,ease);}
+.audit-chain::before{content:"";flex:0 0 8px;height:8px;border-radius:50%;background:currentColor;opacity:.7;}
+.audit-chain[data-state=busy]::before{animation:audit-pulse 1s var(--ui-ease,ease) infinite alternate;}
+.audit-chain[data-state=ok]{color:var(--ui-accent);border-color:color-mix(in srgb,var(--ui-accent) 40%,var(--line));background:color-mix(in srgb,var(--ui-accent) 8%,transparent);}
+.audit-chain[data-state=bad]{color:#e5484d;border-color:color-mix(in srgb,#e5484d 45%,var(--line));background:color-mix(in srgb,#e5484d 9%,transparent);}
+@keyframes audit-pulse{to{opacity:.2}}
+@media(prefers-reduced-motion:reduce){.audit-chain[data-state=busy]::before{animation:none}}
+@media(max-width:767px){#auditHeading{flex-basis:100%}#auditHeading~.audit-tools{flex-basis:100%;}.audit-search{flex:1 1 auto;}.audit-search input,#verifyAudit{min-height:44px;}}
+
+/* Ransomware guard: incidents keep full namespace text; dismiss drops below on phones. */
+#rgList .lifecycle-row{grid-template-columns:minmax(0,1fr) auto;}
+#rgList .lifecycle-row b,#rgList .lifecycle-row small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;}
+#rgForm input[type=number]{max-width:160px;}
+@media(max-width:767px){#rgList .lifecycle-row{grid-template-columns:1fr;}#rgList .lifecycle-row button{width:100%;min-height:44px;}#rgForm input[type=number]{max-width:none;}}
+
+/* User list: session count and two-factor state sit under the name and wrap on phones. */
+.user-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.user-badge{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;line-height:1;white-space:nowrap;color:var(--muted,inherit);}
+.user-badge[data-tone=ok]{color:var(--ui-accent);border-color:color-mix(in srgb,var(--ui-accent) 40%,var(--line));}
+.user-badge[data-tone=warn]{color:#e5484d;border-color:color-mix(in srgb,#e5484d 45%,var(--line));}
+#revokeUserSessions{margin-top:8px;}
+@media(max-width:767px){#revokeUserSessions{width:100%;min-height:44px;}}
+
+/* Admin two-factor gate: one clear message instead of an error in every panel. */
+#adminPage.admin-mfa-gated>.admin-section:not(#mfaPolicySection),#adminPage.admin-mfa-gated>#systemDashboard,#adminPage.admin-mfa-gated #createUser{display:none}
+.admin-mfa-gate{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 16px;padding:16px 20px;border:1px solid color-mix(in srgb,var(--sh-error) 40%,transparent);border-left-width:4px;border-radius:var(--sh-surface-radius);background:color-mix(in srgb,var(--sh-error) 8%,var(--sh-surface-soft));animation:shnas-surface-enter var(--sh-motion-enter) var(--design-ease,ease-out) both}
+.admin-mfa-gate h3{margin:0 0 4px;font-size:1rem;line-height:1.35;color:var(--sh-text)}
+.admin-mfa-gate p{margin:0;color:var(--sh-secondary);line-height:1.5}
+.admin-mfa-gate button{flex:none;min-height:40px;white-space:nowrap}
+@media (max-width:640px){.admin-mfa-gate{flex-direction:column;align-items:stretch}.admin-mfa-gate button{min-height:44px;width:100%}}
+@media (prefers-reduced-motion:reduce){.admin-mfa-gate{animation:none}}
+/* Group rows carry three commands (members, limit, delete): one line on PC, a 3-up command row under the name on mobile.
+   The mobile rule sits in the first-declared layer so its !important outranks the two-column rule in shnas-ui215. */
+#groupList article.lifecycle-row{grid-template-columns:minmax(0,1fr) repeat(3,auto);}
+@layer shnas-visibility220 {
+@media(max-width:767px){
+ #groupList article.lifecycle-row{grid-template-columns:repeat(3,minmax(0,1fr))!important;}
+ #groupList article.lifecycle-row>div{grid-column:1/-1!important;}
+ #groupList article.lifecycle-row button{grid-column:auto!important;width:100%;max-width:none!important;min-height:44px;}
+}
+}
+/* Snapshot rows: a lock badge under the meta line and up to five commands. PC keeps one line; narrow screens put commands in a 2-up grid under the name.
+   The narrow rule sits in the first-declared layer so its !important outranks the two-column rule in shnas-ui215. */
+#snapshotList article.lifecycle-row{grid-template-columns:minmax(0,1fr) repeat(5,auto);}
+#snapshotList article.lifecycle-row.is-locked{grid-template-columns:minmax(0,1fr) repeat(4,auto);box-shadow:inset 3px 0 0 var(--sh-lime);}
+.snapshot-lock-badge{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:2px 10px;border-radius:999px;font-size:.78rem;line-height:1.6;font-weight:600;color:var(--sh-text);background:color-mix(in srgb,var(--sh-lime) 22%,transparent);border:1px solid color-mix(in srgb,var(--sh-lime) 55%,transparent);animation:shnas-surface-enter var(--sh-motion-enter) var(--design-ease,ease-out) both;}
+.snapshot-lock-badge::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--sh-lime);}
+@media (prefers-reduced-motion:reduce){.snapshot-lock-badge{animation:none}}
+@layer shnas-visibility220 {
+@media(max-width:900px){
+ #snapshotList article.lifecycle-row,#snapshotList article.lifecycle-row.is-locked,#snapshotScheduleList article.lifecycle-row{grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+ #snapshotList article.lifecycle-row>div,#snapshotScheduleList article.lifecycle-row>div{grid-column:1/-1!important;}
+ #snapshotList article.lifecycle-row button,#snapshotScheduleList article.lifecycle-row button{grid-column:auto!important;width:100%;max-width:none!important;min-height:44px;white-space:normal;}
+ #snapshotList article.lifecycle-row small,#snapshotScheduleList article.lifecycle-row small{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;}
+}
+}
+/* Checkbox options inside dialog forms: box and text on one line, left-aligned with the fields above. */
+@layer shnas-visibility220 {
+ #modal .form label:has(>input[type=checkbox]){display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:10px;min-height:44px;cursor:pointer;}
+ #modal .form label>input[type=checkbox]{flex:none!important;width:20px!important;min-width:20px!important;height:20px!important;min-height:20px!important;margin:0!important;}
+}
+
+/* r230 command palette: settings results and the section it opens. */
+.design-command-action small{margin-left:auto;color:var(--muted,#8b8f86);font-size:12px;font-weight:600;white-space:nowrap}
+.design-command-action span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes shnas-command-target{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ui-accent,#c6f432) 70%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
+.design-command-target{animation:shnas-command-target 1.2s cubic-bezier(.2,.7,.2,1) 1;scroll-margin-top:84px}
+@media (prefers-reduced-motion:reduce){.design-command-target{animation:none;outline:2px solid var(--ui-accent,#c6f432);outline-offset:4px}}
+
+@layer shnas-visibility220 {
+  #shnas-operations-warning .ops-warning-title{display:block!important;margin:0 0 8px!important;font-weight:700!important}
+  #shnas-operations-warning .ops-warning-list{display:grid!important;gap:8px!important;margin:0!important;padding:0!important;list-style:none!important}
+  #shnas-operations-warning .ops-warning-list li{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important}
+  #shnas-operations-warning .ops-warning-list span{min-width:0!important;overflow-wrap:anywhere!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){flex:0 0 auto!important;min-height:34px!important;padding:6px 12px!important;border:1px solid var(--line)!important;border-radius:8px!important;background:var(--paper)!important;color:var(--ink)!important;font:600 12.5px/1.2 var(--font,system-ui,sans-serif)!important;white-space:nowrap!important;cursor:pointer!important;box-shadow:0 2px 0 var(--ink)!important;transition:transform .14s ease,box-shadow .14s ease!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):hover{transform:translateY(-1px)!important;box-shadow:0 3px 0 var(--ink)!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):active{transform:translateY(2px)!important;box-shadow:0 0 0 var(--ink)!important}
+  :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix):focus-visible{outline:2px solid var(--ui-accent,#c6f432)!important;outline-offset:2px!important}
+  #advisorList .lifecycle-row:has(.advisor-fix){grid-template-columns:minmax(0,1fr) auto!important;align-items:center!important}
+  @media (max-width:640px){
+    #shnas-operations-warning .ops-warning-list li{flex-direction:column!important;align-items:stretch!important}
+    :is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){width:100%!important;min-height:44px!important}
+    #advisorList .lifecycle-row:has(.advisor-fix){grid-template-columns:1fr!important}
+  }
+  @media (prefers-reduced-motion:reduce){:is(#shnas-operations-warning .ops-warning-fix,#advisorList .advisor-fix){transition:none!important}}
+}
+/* r232 setup checklist: the command dialog shell with a numbered, physical step list. */
+@layer shnas-design220 {
+  html:not([data-custom-theme="persona4"]) .setup-checklist {width:min(600px,calc(100vw - 24px))!important}
+  html:not([data-custom-theme="persona4"]) .setup-checklist .design-command-head {align-items:flex-start!important;gap:16px!important}
+  .setup-checklist .setup-kicker {margin:0 0 4px!important;font-size:11px!important;font-weight:650!important;letter-spacing:.14em!important;color:var(--muted)!important}
+  .setup-checklist .setup-progress {height:6px;margin:8px 20px 0;border-radius:99px;background:var(--ui-soft,#0000000d);overflow:hidden}
+  .setup-checklist .setup-progress span {display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(var(--setup-done,0));background:var(--sh-lime,#d0f25e);border-radius:inherit;transition:transform var(--sh-motion-page,220ms) var(--design-ease,ease)}
+  .setup-checklist .setup-lead {margin:12px 20px 4px!important;color:var(--muted)!important;font-size:13px!important;line-height:1.55!important}
+  .setup-checklist .setup-steps {list-style:none;margin:0;padding:8px 12px 12px;display:grid;gap:6px;max-height:min(56svh,520px);overflow:auto;overscroll-behavior:contain}
+  .setup-checklist .setup-step {display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:14px;min-height:64px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);animation:shnas-surface-enter var(--sh-motion-enter,180ms) var(--design-ease,ease) both}
+  .setup-checklist .setup-step:nth-child(2){animation-delay:30ms}.setup-checklist .setup-step:nth-child(3){animation-delay:60ms}.setup-checklist .setup-step:nth-child(4){animation-delay:90ms}.setup-checklist .setup-step:nth-child(5){animation-delay:120ms}
+  .setup-checklist .setup-mark {display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1.5px solid var(--line);font-size:13px;font-weight:650;line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}
+  .setup-checklist [data-state="done"] .setup-mark {border-color:transparent;background:var(--sh-lime,#d0f25e);color:#191f19}
+  .setup-checklist [data-state="done"] .setup-mark::before {content:"";width:11px;height:6px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+  .setup-checklist [data-state="done"] {background:transparent;border-style:dashed}
+  .setup-checklist [data-state="done"] .setup-body b {color:var(--muted)}
+  .setup-checklist .setup-body {display:grid;gap:3px;min-width:0}
+  .setup-checklist .setup-body b {font-size:14px;font-weight:620;line-height:1.35;overflow-wrap:anywhere}
+  .setup-checklist .setup-body small {font-size:12.5px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+  html:not([data-custom-theme="persona4"]) .setup-checklist .setup-go {min-height:40px!important;padding:0 16px!important;white-space:nowrap!important;border-radius:9px!important;border:1px solid #191f1926!important;background:var(--sh-lime,#d0f25e)!important;color:#191f19!important;font-weight:620!important;font-size:13px!important;box-shadow:0 2px 0 #191f1926!important;transition:transform var(--sh-motion-fast,140ms) var(--design-ease,ease),box-shadow var(--sh-motion-fast,140ms) var(--design-ease,ease)!important}
+  html:not([data-custom-theme="persona4"]) .setup-checklist .setup-go:active {transform:translateY(2px)!important;box-shadow:0 0 0 #191f1926!important}
+  html:not([data-custom-theme="persona4"]) .setup-checklist footer {justify-content:space-between!important;flex-wrap:wrap!important;font-size:12.5px!important}
+  .setup-checklist .setup-mute {display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+  .setup-checklist .setup-mute input {width:18px;height:18px;margin:0;accent-color:var(--ink)}
+  html:not([data-custom-theme="persona4"]) .setup-checklist .setup-later {min-height:44px!important;padding:0 18px!important;border-radius:9px!important;border:1px solid var(--line)!important;background:var(--panel)!important}
+  html:not([data-custom-theme="persona4"]) #adminPage .setup-open {min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+  #adminPage>.admin-top:first-child {gap:8px;flex-wrap:wrap}
+  @media (max-width:560px){
+    html:not([data-custom-theme="persona4"]) .setup-checklist {margin:auto auto 0!important;width:100vw!important;max-height:92svh!important;border-radius:18px 18px 0 0!important;border-bottom:0!important;padding-bottom:env(safe-area-inset-bottom)!important}
+    .setup-checklist .setup-step {grid-template-columns:28px minmax(0,1fr);gap:12px}
+    .setup-checklist .setup-mark {width:28px;height:28px}
+    html:not([data-custom-theme="persona4"]) .setup-checklist .setup-go {grid-column:2;justify-self:start;min-height:44px!important}
+    .setup-checklist .setup-steps {max-height:none}
+  }
+  @media (prefers-reduced-motion:reduce){.setup-checklist .setup-step,.setup-checklist .setup-progress span{animation:none;transition:none}}
+}
+
+  /* Persona4: list utility controls wrapper (added after the theme was written). */
+  html[data-custom-theme="persona4"] #app #filesPage .design-list-controls{display:flex!important;align-items:center!important;gap:8px!important;margin-left:auto!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density{position:relative!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary{display:flex!important;align-items:center!important;gap:6px!important;height:36px!important;padding:0 10px!important;border:2px solid var(--p4-black)!important;background:var(--p4-paper)!important;color:var(--p4-black)!important;font-size:11px!important;font-weight:900!important;line-height:1!important;letter-spacing:.04em!important;white-space:nowrap!important;list-style:none!important;cursor:pointer!important;box-shadow:2px 2px 0 var(--p4-black)!important;transition:transform .12s ease,box-shadow .12s ease,background-color .12s ease!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary::-webkit-details-marker{display:none}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary svg{width:16px!important;height:16px!important;flex:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density>summary:hover{transform:translate(-1px,-1px)!important;box-shadow:3px 3px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density[open]>summary{background:var(--p4-yellow)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density::before{display:none!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density{margin:0!important;flex-direction:column!important;padding:0!important;background:var(--p4-paper)!important;box-shadow:3px 3px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-density .density>button{width:100%!important;min-height:40px!important;border-right:0!important;border-bottom:1px solid var(--p4-black)!important;text-align:left!important;padding:0 12px!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch{display:flex!important;align-items:center!important;gap:0!important;border:2px solid var(--p4-black)!important;background:var(--p4-paper)!important;box-shadow:2px 2px 0 var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button{width:36px!important;height:32px!important;min-width:36px!important;min-height:32px!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button+button{border-left:1px solid var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button[aria-pressed="true"]{background:var(--p4-yellow)!important;color:var(--p4-black)!important}
+  html[data-custom-theme="persona4"] #app #filesPage .design-list-controls>#capacityToggle{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important}
+  @media (max-width:760px){
+    html[data-custom-theme="persona4"] #app #filesPage .design-density>summary{width:44px!important;height:44px!important;padding:0!important;justify-content:center!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-density>summary span{display:none!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-view-switch>button{width:44px!important;height:40px!important;min-width:44px!important;min-height:40px!important}
+    html[data-custom-theme="persona4"] #app #filesPage .design-list-controls>#capacityToggle{display:none!important}
+  }
+
+/* Video viewer keeps the shared previous/next arrows: without them a video was a dead end on desktop. */
+#viewer.viewer-player-active:not(.viewer-details):not(.viewer-media-focus) .viewer-nav:not(.hidden) {display:grid!important}
+#viewer.viewer-player-active:not(.viewer-details):not(.viewer-media-focus) .viewer-nav:disabled {opacity:0!important;pointer-events:none!important}

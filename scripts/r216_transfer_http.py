@@ -16,7 +16,7 @@ def main():
   with server(a.binary.resolve(),root,a.web.resolve(),port,extra_env=env):pass
   with sqlite3.connect(root/'.shnas.db') as c:
    for uid in ['transfer-a','transfer-b']:
-    c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,2147483648,'active',?,0,0)",(uid,uid,verifier(),int(time.time())));(root/'homes'/uid).mkdir(parents=True,exist_ok=True)
+    c.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");c.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,'user',?,2147483648,'active',?,0,0)",(uid,uid,verifier(),int(time.time())));(root/'homes'/uid).mkdir(parents=True,exist_ok=True)
    c.execute("UPDATE feature_flags SET enabled=1 WHERE name='resumable_upload'")
   with server(a.binary.resolve(),root,a.web.resolve(),port,extra_env=env) as anon:
    u=Client(anon.base);u.login('transfer-a');b=Client(anon.base);b.login('transfer-b')

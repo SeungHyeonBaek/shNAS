@@ -138,6 +138,10 @@ fn require_disk_capacity(root:&Path,increase:u64,reserved:u64)->Result<()>{
     Ok(())
 }
 
+/// Seconds a personal usage ledger may be reused before a full rescan. Writers
+/// that bypass admission become visible at the latest after this window.
+fn quota_ledger_ttl()->i64{std::env::var("NAS_QUOTA_LEDGER_TTL").ok().and_then(|v|v.trim().parse::<i64>().ok()).filter(|v|*v>=0).unwrap_or(30)}
+
 fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,increase:u64)->Result<Option<String>>{
     let shared=scope=="shared";
     if shared&&increase==0{return Ok(None)};
@@ -152,6 +156,18 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     let Some(owner_id)=owner_id else{return Ok(None)};
 
     let mut conn=db::open(&config.db)?;
+    // A reservation only guards bytes that are still in flight. If power is
+    // lost the upload is lost with it and the row would only be stale, so this
+    // commit skips the WAL sync; the next FULL commit (the upload's catalog
+    // record) makes it durable anyway. This saves one fsync per upload.
+    conn.pragma_update(None,"synchronous","NORMAL")?;
+    let result=reserve_quota_in(config,&mut conn,owner_id,root,scope,increase,team_limit,personal,shared);
+    conn.pragma_update(None,"synchronous","FULL")?;
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,root:&Path,scope:&str,increase:u64,team_limit:u64,personal:bool,shared:bool)->Result<Option<String>>{
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let current_root=mutation_root(config,owner_id,scope,&tx)?;
     if fs::canonicalize(root)?!=fs::canonicalize(&current_root)?{bail!("namespace-location-changed")}
@@ -161,8 +177,18 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     let reserved_disk:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations",[],|r|r.get(0))?;
     require_disk_capacity(root,increase,reserved_disk.max(0) as u64)?;
 
-    if config.total_quota_bytes>0 && files::enforcement_total_usage_with_connection(config,&tx)?.saturating_add(increase)>config.total_quota_bytes{
-        bail!("appliance-quota-exceeded")
+    if config.total_quota_bytes>0{
+        // Same ledger rule as personal usage: reuse a fresh over-count, rescan
+        // the whole data root before refusing or once the window expires.
+        let ledger=tx.query_row("SELECT value FROM settings WHERE name='quota:appliance_ledger'",[],|r|r.get::<_,String>(0)).optional()?
+            .and_then(|raw|{let(bytes,calculated)=raw.split_once(':')?;Some((bytes.parse::<u64>().ok()?,calculated.parse::<i64>().ok()?))})
+            .filter(|(_,calculated)|*calculated<=timestamp&&timestamp-*calculated<quota_ledger_ttl());
+        let (used,calculated)=match ledger{
+            Some((bytes,calculated)) if bytes.saturating_add(increase)<=config.total_quota_bytes=>(bytes,calculated),
+            _=>(files::enforcement_total_usage_with_connection(config,&tx)?,timestamp),
+        };
+        if used.saturating_add(increase)>config.total_quota_bytes{bail!("appliance-quota-exceeded")}
+        tx.execute("INSERT OR REPLACE INTO settings(name,value) VALUES('quota:appliance_ledger',?)",params![format!("{}:{calculated}",used.saturating_add(increase))])?;
     }
 
     let personal_used=if shared{
@@ -174,11 +200,27 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     }else if personal{
         let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
         if state.1!="active"{bail!("account-not-active")}
-        let mut value=files::checked_enforcement_usage(root)?;
-        value=value.saturating_add(files::checked_enforcement_vault_usage(config,owner_id)?);
-        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
-        if value.saturating_add(reserved.max(0) as u64).saturating_add(increase)>state.0.max(0) as u64{bail!("quota-exceeded")}
-        Some(value)
+        let limit=state.0.max(0) as u64;
+        // Ledger: user_usage.bytes = last full scan + pending reservations at that
+        // moment + every increase admitted since. It only over-counts (deletes,
+        // failed uploads) until the next scan, so a fresh value is safe to admit
+        // against; a would-be refusal always rescans so freed space is honoured.
+        let ledger:Option<(i64,i64)>=tx.query_row("SELECT bytes,calculated FROM user_usage WHERE user_id=?",params![owner_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let fresh=ledger.filter(|(_,calculated)|timestamp.saturating_sub(*calculated)<quota_ledger_ttl()&&*calculated<=timestamp).map(|(bytes,_)|bytes.max(0) as u64);
+        let (value,calculated)=match fresh{
+            // The ledger skips the tree scan, not the source check: a vault root that
+            // became unreadable must still fail closed instead of admitting the write.
+            Some(bytes) if bytes.saturating_add(increase)<=limit=>{files::require_vault_source(config,owner_id)?;perf::quota_usage_reused();(bytes,None)}
+            _=>{
+                let mut value=files::checked_enforcement_usage(root)?;
+                value=value.saturating_add(files::checked_enforcement_vault_usage(config,owner_id)?);
+                let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=?",params![owner_id],|r|r.get(0))?;
+                (value.saturating_add(reserved.max(0) as u64),Some(timestamp))
+            }
+        };
+        if value.saturating_add(increase)>limit{bail!("quota-exceeded")}
+        require_group_quota(config,&tx,owner_id,value,increase)?;
+        Some((value.saturating_add(increase),calculated))
     }else if team_limit>0{
         let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
         if files::checked_enforcement_usage(root)?.saturating_add(reserved.max(0) as u64).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
@@ -186,10 +228,47 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     }else{None};
 
     let rid=reservation_token();
-    if let Some(used)=personal_used{tx.execute("INSERT OR REPLACE INTO user_usage VALUES(?,?,?)",params![owner_id,used as i64,timestamp])?;}
+    match personal_used{
+        Some((used,Some(calculated)))=>{tx.execute("INSERT OR REPLACE INTO user_usage VALUES(?,?,?)",params![owner_id,used.min(i64::MAX as u64) as i64,calculated])?;}
+        Some((used,None))=>{tx.execute("UPDATE user_usage SET bytes=? WHERE user_id=?",params![used.min(i64::MAX as u64) as i64,owner_id])?;}
+        None=>{}
+    }
     tx.execute("INSERT INTO quota_reservations(id,user_id,scope,bytes,created,expires) VALUES(?,?,?,?,?,?)",params![rid,owner_id,scope,increase as i64,timestamp,timestamp+QUOTA_RESERVATION_TTL])?;
     tx.commit()?;
     Ok(Some(rid))
+}
+
+/// Every group the owner belongs to with a non-zero ceiling must still fit the
+/// members' combined personal storage (home + vault + pending personal reservations).
+fn require_group_quota(config:&Config,tx:&Connection,owner_id:&str,owner_used:u64,increase:u64)->Result<()>{
+    let groups={let mut s=tx.prepare("SELECT g.id,g.quota_bytes FROM groups g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND g.quota_bytes>0")?;s.query_map(params![owner_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    for(group,limit) in groups{
+        let used=group_member_usage(config,tx,&group,Some((owner_id,owner_used)))?;
+        if used.saturating_add(increase)>limit.max(0) as u64{bail!("group-quota-exceeded")}
+    }
+    Ok(())
+}
+/// Combined personal usage of a group's members, counted exactly as admission
+/// counts it, so the admin view and enforcement never disagree.
+pub fn group_usage(config:&Config,group_id:&str)->Result<u64>{
+    let conn=db::open_readonly(&config.db)?;
+    group_member_usage(config,&conn,group_id,None)
+}
+fn group_member_usage(config:&Config,conn:&Connection,group:&str,known:Option<(&str,u64)>)->Result<u64>{
+    let members={let mut s=conn.prepare("SELECT user_id FROM group_members WHERE group_id=?")?;s.query_map(params![group],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let mut used=0u64;
+    for member in &members{
+        // The caller's known value already includes its pending reservations.
+        if let Some((id,value))=known{if id==member{used=used.saturating_add(value);continue}}
+        used=used.saturating_add(match known{Some((id,value)) if id==member=>value,_=>{
+            let root=mutation_root(config,member,"home",conn)?;
+            let home=match fs::symlink_metadata(&root){Err(e) if e.kind()==std::io::ErrorKind::NotFound=>0,_=>files::checked_enforcement_usage(&root)?};
+            home.saturating_add(files::checked_enforcement_vault_usage(config,member)?)
+        }});
+        let reserved:i64=conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE user_id=? AND (scope='home' OR scope LIKE 'home:%')",params![member],|r|r.get(0))?;
+        used=used.saturating_add(reserved.max(0) as u64);
+    }
+    Ok(used)
 }
 
 pub fn release_quota(config:&Config,reservation:Option<&str>){

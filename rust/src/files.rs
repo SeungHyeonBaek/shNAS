@@ -128,6 +128,16 @@ pub fn vault_usage(config:&Config,user_id:&str)->u64{let root=config.root.join("
 pub fn enforcement_vault_usage(config:&Config,user_id:&str)->u64{
     checked_enforcement_vault_usage(config,user_id).unwrap_or(u64::MAX)
 }
+/// Cheap form of the vault-source check used when the quota ledger is reused.
+pub fn require_vault_source(config:&Config,user_id:&str)->Result<()>{
+    match fs::symlink_metadata(config.root.join(".vaults").join(user_id)){
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound=>Ok(()),
+        Ok(meta) if meta.is_dir()&&!meta.file_type().is_symlink()=>Ok(()),
+        Err(error)=>Err(error).context("quota-source-unavailable"),
+        _=>bail!("quota-source-unavailable"),
+    }
+}
+
 pub fn checked_enforcement_vault_usage(config:&Config,user_id:&str)->Result<u64>{
     let root=config.root.join(".vaults").join(user_id);
     match fs::symlink_metadata(&root){

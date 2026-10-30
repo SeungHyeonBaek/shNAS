@@ -217,7 +217,7 @@ def main() -> None:
         database = root / '.shnas.db'
         with sqlite3.connect(database) as conn:
             for name, role in [('step-user', 'user'), ('step-admin', 'admin'), ('proof-target', 'user')]:
-                conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,1048576,'active',?,0)",
+                conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,1048576,'active',?,0)",
                              (name, name, role, verifier(), int(time.time())))
                 (root / 'homes' / name).mkdir(parents=True, exist_ok=True)
             prepare_reserved_paths(root / 'homes' / 'step-user')

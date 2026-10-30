@@ -529,7 +529,7 @@ class Fixture:
         require(result.returncode == 0, 'candidate migration failed: ' + safe_error(result.stderr))
         self.evidence.value['runtime'] = json.loads(result.stdout)
         with sqlite3.connect(self.database, timeout=30) as connection:
-            connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,'admin',?,0,'active',?,0)",
+            connection.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,'admin',?,0,'active',?,0)",
                                (USER, USER, verifier(), int(time.time())))
         self.home.mkdir(parents=True, mode=0o700)
         (self.root / 'shared').mkdir(mode=0o700)

@@ -122,7 +122,7 @@ impl XmlBudget{
             Event::End(_)=>{self.depth=self.depth.checked_sub(1).context("document-invalid-xml")?},
             Event::DocType(_)=>bail!("document-external-entity-forbidden"),
             Event::PI(_)=>bail!("document-processing-instruction-unsupported"),
-            Event::Text(text) if self.depth==0=>{if !text.xml_content()?.trim().is_empty(){bail!("document-invalid-xml")}},
+            Event::Text(text) if self.depth==0=>{if !text.xml10_content()?.trim().is_empty(){bail!("document-invalid-xml")}},
             Event::CData(_) if self.depth==0=>bail!("document-invalid-xml"),
             Event::GeneralRef(reference)=>{if self.depth==0{bail!("document-invalid-xml")}entity(reference)?;},
             Event::Eof if self.depth!=0||self.roots!=1=>bail!("document-invalid-xml"),
@@ -192,7 +192,7 @@ fn hwpx_section(data:&[u8],section:u32,builder:&mut TextBuilder)->Result<()>{
                 if para&&node.local_name().as_ref()==b"t"{text_depth=None}
                 if para&&node.local_name().as_ref()==b"p"{flush_paragraph(builder,&mut text,section,paragraphs.last().copied());paragraphs.pop();}
             },
-            Event::Text(ref value) if text_depth.is_some()=>text.push_str(&value.xml_content()?),
+            Event::Text(ref value) if text_depth.is_some()=>text.push_str(&value.xml10_content()?),
             Event::CData(ref value) if text_depth.is_some()=>text.push_str(&value.decode()?),
             Event::GeneralRef(ref value) if text_depth.is_some()=>text.push(entity(value)?),
             Event::Eof=>break,_=>{}
@@ -206,7 +206,7 @@ fn hwpx(file:File,max:usize)->Result<TextExtraction>{
     let mut archive=zip::ZipArchive::new(file).context("document-invalid-hwpx")?;
     if archive.len()>4096{bail!("document-entry-budget")}
     let mut seen=BTreeSet::new();let mut total=0u64;
-    for index in 0..archive.len(){let item=archive.by_index_raw(index)?;let name=item.name();
+    for index in 0..archive.len(){let item=archive.by_index_raw(index)?;let name=item.name().context("document-unsafe-entry")?;let name=name.as_ref();
         if !seen.insert(name.to_owned())||name.starts_with('/')||name.contains('\\')||name.contains(':')||name.trim_end_matches('/').split('/').any(|component|matches!(component,""|"."|".."))||item.unix_mode().is_some_and(|mode|mode&0o170000==0o120000){bail!("document-unsafe-entry")}
         if item.encrypted(){bail!("document-encrypted")}
         total=total.checked_add(item.size()).context("document-expanded-too-large")?;if total>PACKAGE_MAX{bail!("document-expanded-too-large")}

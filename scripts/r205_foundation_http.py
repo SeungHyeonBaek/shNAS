@@ -78,7 +78,7 @@ def main():
         with server(binary,root,web,port):pass
         conn=sqlite3.connect(root/'.shnas.db')
         for ident,name,role,guest in [('test-admin','test-admin','admin',0),('test-user','test-user','user',0),('test-guest','guest','user',1)]:
-            conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,100,'active',?, ?,0)",(ident,name,role,verifier(),int(time.time()),guest))
+            conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,100,'active',?, ?,0)",(ident,name,role,verifier(),int(time.time()),guest))
             (root/'homes'/ident).mkdir(parents=True,exist_ok=True)
         conn.execute("INSERT INTO settings(name,value) VALUES('guest_access','1') ON CONFLICT(name) DO UPDATE SET value='1'")
         (root/'shared').mkdir(exist_ok=True);(root/'shared/guest.txt').write_text('fixture')

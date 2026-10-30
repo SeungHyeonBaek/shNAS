@@ -104,7 +104,7 @@ def run_contract(args, host):
         database, password = data / '.shnas.db', secrets.token_urlsafe(32)
         with database_connection(database) as connection:
             for user, role in (('move-admin', 'admin'), ('move-user', 'user')):
-                connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,0,'active',?,0)",
+                connection.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,0,'active',?,0)",
                                    (user, user, role, verifier(password), int(time.time())))
         (data / 'homes').mkdir(mode=0o700)
         (data / 'homes' / 'move-user').mkdir(mode=0o700)

@@ -162,7 +162,7 @@ def main():
                 finally: ctx.close()
         browser.close()
     server.shutdown()
-    result = {'passed':not errors and all(c['passed'] for c in checks),'count':len(checks),'checks':checks,'errors':errors,'source_sha256':{name:hashlib.sha256((web/name).read_bytes()).hexdigest() for name in ['index.html','sw.js','ui-design-r219.css','ui-design-r219.js','vault-art-r219.webp']},'physical_device_test':False}
+    result = {'passed':not errors and all(c['passed'] for c in checks),'count':len(checks),'checks':checks,'errors':errors,'source_sha256':{name:hashlib.sha256((web/name).read_bytes()).hexdigest() for name in ['index.html','sw.js','ui-design-r219.css','ui-design-r220.js','vault-art-r219.webp']},'physical_device_test':False}
     (args.output/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
     print(json.dumps({'passed':result['passed'],'count':len(checks),'errors':errors},ensure_ascii=False))
     return 0 if result['passed'] else 1

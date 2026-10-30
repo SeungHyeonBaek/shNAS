@@ -6,11 +6,15 @@ shNAS 자체 업데이트는 shnas.cloud를 중앙 서버로 씁니다. 애드�
 
 | 항목 | 위치 |
 | --- | --- |
-| 공개 파일 | `https://shnas.cloud/updates/` (`stable.json`, `rNNN.json`, `artifacts/`) |
+| 공개 파일 | `https://shnas.cloud/updates/` (`stable.json`, `beta.json`, `rNNN.json`, `artifacts/`) |
 | 서명 키 | 서버의 `/etc/shnas/releases/official-ed25519.key`(root, 0600) |
 | 공개키 | `deploy/releases/official-ed25519.pem` |
 
-nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed25519로 서명하며 만료일이 있습니다. 운영 도구는 `scripts/release_admin.py`이고 `status`, `list`, `renew`, `withdraw`, `prune` 명령이 있습니다. 사용법은 [release-server.md](../release-server.md)에 있습니다.
+nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed25519로 서명하며 만료일이 있습니다. 운영 도구는 `scripts/release_admin.py`이고 `status`, `list`, `renew`, `withdraw`, `rollout`, `promote`, `prune` 명령이 있습니다.
+
+## 채널과 단계적 배포
+
+채널은 `stable`과 `beta`입니다. NAS는 `official_update.py channel [stable|beta]`로 채널을 고르고, 기본값은 stable입니다. beta를 고르면 beta와 stable 중 더 새 버전을 따릅니다. 매니페스트에는 서명된 배포 비율(`rollout`, 1–100)이 있고, 각 NAS는 자기 무작위 설치 ID로 대상인지 판단합니다. 대상이 아니면 `check`가 `offered: false`를 보여 주고 `apply`는 거부합니다(`--ignore-rollout`으로 무시 가능). 사용법은 [release-server.md](../release-server.md)에 있습니다.
 
 ## NAS 쪽 적용
 

@@ -245,7 +245,7 @@ class Fixture:
         password = verifier()
         with sqlite3.connect(self.database, timeout=30) as connection:
             for user, role in [('sync-alice', 'user'), ('sync-bob', 'user'), ('sync-owner', 'admin')]:
-                connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,268435456,'active',?,0)",
+                connection.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'");connection.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,must_change_password) VALUES(?,?,?,?,268435456,'active',?,0)",
                                    (user, user, role, password, int(time.time())))
                 (self.root / 'homes' / user).mkdir(parents=True, exist_ok=True)
             connection.execute("INSERT INTO team_folders(id,name,storage,created,created_by,quota_bytes) VALUES('sync-team','Sync fixture','sync-team',?,'sync-owner',268435456)", (int(time.time()),))

@@ -32,7 +32,12 @@ def main() -> None:
     # write paths (peer upsert/remove, outgoing share insert/revoke, inbound
     # share insert, accept/decline, invite create/accept). Every federation read
     # path uses db::open_readonly.
-    parser.add_argument("--max-direct-db-open", type=int, default=431)
+    # 434 -> 435 for the admin group quota endpoint.
+    # 435 -> 436 for the extend-only snapshot lock write.
+    # 431 -> 434 for admin session control: the forced sign-out of one user,
+    # the admin two-factor policy toggle, and the first-run policy default are
+    # write paths; the policy read uses db::open_readonly.
+    parser.add_argument("--max-direct-db-open", type=int, default=436)
     parser.add_argument("--output")
     args = parser.parse_args()
     root = Path(args.root).resolve()
@@ -158,7 +163,7 @@ def main() -> None:
 
     server = read(src / "server.rs")
     webdav = read(src / "webdav.rs")
-    check("ordinary-file-offload-default", 'NAS_HTTP_OFFLOAD_FILES' in server and ".unwrap_or(true)" in server, "NAS_HTTP_OFFLOAD_FILES" in server)
+    check("ordinary-file-offload-opt-in", 'std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(' in server, "NAS_HTTP_OFFLOAD_FILES" in server)
     check("artifact-offload-default", 'NAS_HTTP_OFFLOAD_ARTIFACTS' in server, "NAS_HTTP_OFFLOAD_ARTIFACTS" in server)
     check("webdav-get-offload-default", 'NAS_HTTP_OFFLOAD_WEBDAV' in webdav and "accel_resolved_response" in webdav, "NAS_HTTP_OFFLOAD_WEBDAV" in webdav)
     check("webdav-keepalive-not-forced-closed", 'HeaderValue::from_static("close")' not in webdav, 'HeaderValue::from_static("close")' in webdav)

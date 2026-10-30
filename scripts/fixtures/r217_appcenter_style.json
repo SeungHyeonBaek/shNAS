@@ -1,7 +1,7 @@
 {
   "parent": "638a6e5",
   "stylesheet": "app-center-r217.css",
-  "sha256": "1bdaac8de5a569b8c98c844d58726185f25efb04dc7f22fb9b22af550070f4a0",
+  "sha256": "ad1c7d44d6ac9e0e46536b3b10081196f47b9cd89f2183e5102b2852f4fcee0c",
   "markup": [
     [
       "<button data-page=\"appcenter\" aria-current=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><use href=\"#i-grid\"/></svg><span data-i18n=\"page.appcenter\">앱 센터</span></button>",

@@ -21,23 +21,25 @@ const errors={
  'backup-too-large':['현재 앱 데이터 백업 한도(4 GiB 또는 10만 파일)를 넘었습니다.','App backup exceeds the 4 GiB / 100,000-file limit.'],
  'queue-full':['처리 대기 중인 작업이 많습니다. 잠시 후 다시 시도하세요.','The operation queue is full.'],
  'invalid-manifest':['명세의 필수 항목·버전·이미지 해시·실행 권한을 확인하세요.','Check required fields, version, image digest and permissions.'],'addon-conflict':['기본 앱과 같은 ID는 사용할 수 없습니다.','Choose an ID different from bundled apps.'],'version-not-newer':['기존보다 높은 1.2.3 형식의 버전이 필요합니다.','Use a higher version in 1.2.3 format.'],'addon-storage-changed':['업데이트에서 실행 사용자와 데이터 경로는 유지해야 합니다.','Keep the same runtime user and data paths.'],'addon-limit':['로컬 애드온은 최대 20개까지 등록할 수 있습니다.','Up to 20 local addons can be registered.'],
+ 'not-found':['앱 센터 서비스가 이 서버에 설치되어 있지 않습니다. 관리자에게 앱 센터 활성화를 요청하세요.','App Center is not installed on this server.'],'service-unavailable':['앱 센터 서비스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.','App Center is temporarily unavailable.'],'network-error':['서버에 연결하지 못했습니다. 네트워크를 확인하세요.','Could not reach the server.'],
  'csrf-invalid':['인증 정보가 바뀌었습니다. 화면을 새로고침하세요.','Refresh your session.'],
 };
 const translate=(table,key)=>table[key]?tr(...table[key]):key;
+const failure=status=>status===404?'not-found':status>=500?'service-unavailable':'app-command-failed';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function button(text,fn,cls=''){const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;}
 function capture(){return {account:me,generation:sessionGeneration};}
 function current(c){return !!c.account&&me===c.account&&sessionGeneration===c.generation&&!me.guest;}
 function visible(){return currentPage==='appcenter'&&!page.classList.contains('hidden')&&!document.hidden;}
 function notice(message,error=false){const n=$('#appCenterStatus');n.textContent=message;n.classList.toggle('error',error);}
-function describe(error){const code=error?.code||error?.message||'app-command-failed';return translate(errors,code);}
+function describe(error){const code=error?.code||(error?.status?failure(error.status):error instanceof TypeError?'network-error':'app-command-failed');return errors[code]?translate(errors,code):tr(...errors['app-command-failed']);}
 async function api(tail,body,c,signal){
  if(!current(c))throw new DOMException('Session changed','AbortError');
  const options={credentials:'same-origin',cache:'no-store',redirect:'error',signal,headers:{'Accept':'application/json'}};
  const instance=typeof clientInstanceId==='function'?clientInstanceId():'';if(instance)options.headers['X-NAS-Client-Instance']=instance;
  if(body){options.method='POST';options.headers['Content-Type']='application/json';options.headers['X-CSRF-Token']=csrf;options.body=JSON.stringify(body);}
- const r=await fetch('/api/v2/app-center/'+tail,options);const value=await r.json();if(!current(c))throw new DOMException('Session changed','AbortError');
- if(!r.ok)throw Object.assign(Error(value?.error?.code||'app-command-failed'),{code:value?.error?.code,status:r.status});return value;
+ const r=await fetch('/api/v2/app-center/'+tail,options);const value=await r.json().catch(()=>null);if(!current(c))throw new DOMException('Session changed','AbortError');
+ if(!r.ok||!value)throw Object.assign(Error(value?.error?.code||failure(r.status)),{code:value?.error?.code||(r.ok?'service-unavailable':failure(r.status)),status:r.status});return value;
 }
 function schedule(){clearTimeout(timer);if(visible())timer=setTimeout(()=>load(false),data?.jobs?.some(j=>['running','queued'].includes(j.state))?1800:12000);}
 async function load(manual=true){
@@ -76,10 +78,22 @@ async function importAddon(){
   if(mutation)return;const own=seq;next.disabled=true;
   try{
    if(!plan){let m;try{m=JSON.parse(source.value);}catch{throw Error('invalid-manifest');}const v=await api('addons/preview',{v:1,manifest:m},c);if(dialog!==d||seq!==own)return;plan=v;
-    const facts=el('dl','ac-facts');facts.append(labelled(tr('애드온','Addon'),v.manifest.name),labelled(tr('버전','Version'),(v.previous_version?v.previous_version+' → ':'')+v.manifest.version),labelled(tr('메모리 · CPU','Memory · CPU'),v.manifest.memory_mb+' MiB · '+v.manifest.cpu),labelled(tr('데이터 경로','Data paths'),Object.values(v.manifest.volumes).join(', ')||tr('없음','None')));preview.append(facts,el('code','ac-path',v.manifest.image),el('p','ac-help',tr('변경 항목: ','Changed fields: ')+v.changes.join(', ')),el('p','ac-note',v.manifest.release_notes),el('p','ac-warning',tr('사용자 제작 애드온입니다. 명세 검증은 앱의 안전성 보증이 아닙니다. 관리자·호스트 파일 접근은 차단하고 인터넷은 기본 차단합니다.','User-authored addon. Manifest validation does not certify its code. Root and host-file access are blocked; internet is off by default.')));next.textContent=tr('이 NAS에 등록','Register on this NAS');preview.scrollIntoView({block:'nearest'});
+    const facts=el('dl','ac-facts');facts.append(labelled(tr('애드온','Addon'),v.manifest.name),labelled(tr('버전','Version'),(v.previous_version?v.previous_version+' → ':'')+v.manifest.version),labelled(tr('메모리 · CPU','Memory · CPU'),v.manifest.memory_mb+' MiB · '+v.manifest.cpu),labelled(tr('데이터 경로','Data paths'),Object.values(v.manifest.volumes).join(', ')||tr('없음','None')));preview.append(facts,permissions(v.permissions),el('code','ac-path',v.manifest.image),el('p','ac-help',tr('변경 항목: ','Changed fields: ')+v.changes.join(', ')),el('p','ac-note',v.manifest.release_notes),el('p','ac-warning',tr('사용자 제작 애드온입니다. 명세 검증은 앱의 안전성 보증이 아닙니다. 관리자·호스트 파일 접근은 차단하고 인터넷은 기본 차단합니다.','User-authored addon. Manifest validation does not certify its code. Root and host-file access are blocked; internet is off by default.')));next.textContent=tr('이 NAS에 등록','Register on this NAS');preview.scrollIntoView({block:'nearest'});
    }else{mutation=true;await api('addons/register',{v:1,manifest:plan.manifest,expected_plan:plan.plan_id},c);if(dialog===d&&current(c)){closeDialog();await load(false);notice(tr('등록했습니다. 애드온 카드에서 설치 또는 업데이트를 진행하세요.','Registered. Use the addon card to install or update.'));}}
   }catch(e){if(dialog===d&&current(c))error(e);}finally{mutation=false;if(dialog===d)next.disabled=false;}
  };source.focus();
+}
+function permissions(p){
+ const list=el('ul','ac-perms');list.setAttribute('aria-label',tr('부여 권한','Granted permissions'));if(!p)return list;
+ const row=(level,title,detail)=>{const li=el('li','ac-perm');li.dataset.level=level;li.append(el('span','ac-perm-dot'),el('strong','',title),el('span','ac-perm-detail',detail));list.append(li);};
+ row(p.network==='internet'?'warn':'ok',tr('네트워크','Network'),p.network==='internet'?tr('인터넷 허용 · 내부망(LAN) 차단','Internet allowed · LAN blocked'):tr('외부 통신 없음','No outbound network'));
+ row('ok',tr('노출','Exposure'),tr('호스트 포트 없음 · 인증 게이트웨이로만 접속','No host ports · gateway only'));
+ row(p.volumes.length?'info':'ok',tr('데이터','Data'),p.volumes.length?p.volumes.map(v=>v.path+' (rw)').join(', ')+tr(' · 앱 전용',' · app-private'):tr('저장 공간 없음','No storage'));
+ if(p.library)row('info',tr('미디어','Media'),p.library.path+tr(' (읽기 전용)',' (read-only)'));
+ row(p.rootfs==='readonly'?'ok':'warn',tr('실행 환경','Runtime'),(p.rootfs==='readonly'?tr('읽기 전용 루트','Read-only root'):tr('쓰기 가능 루트','Writable root'))+tr(' · 커널 권한 0개 · 사용자 ',' · 0 capabilities · user ')+p.user);
+ row('ok',tr('호스트','Host'),tr('Docker 제어·홈·보안 폴더 접근 없음','No Docker, home or Vault access'));
+ if(p.env_count||p.generated_secret)row('info',tr('설정값','Settings'),tr('환경 변수 ','Env vars ')+p.env_count+(p.generated_secret?tr(' · 초기 비밀번호 자동 생성',' · generated initial password'):''));
+ return list;
 }
 async function review(app,action){
  if(mutation||!data?.can_manage)return;const c=capture(),{d,body}=modal(app.name+' · '+translate(actionNames,action));
@@ -106,7 +120,7 @@ async function review(app,action){
     const review=reviewSequence;
     plan=await api('plan',{v:1,id:app.id,action,options:opts},c);
     if(dialog!==d||!current(c)||review!==reviewSequence){plan=null;return;}if(!/^[0-9a-f]{64}$/.test(plan.plan_id))throw Error('app-command-failed');
-    facts.append(labelled(tr('고정 이미지','Pinned image'),String(plan.image)),labelled(tr('앱 삭제 시','On uninstall'),tr('데이터 보존','Keep data')));
+    facts.append(labelled(tr('고정 이미지','Pinned image'),String(plan.image)),labelled(tr('앱 삭제 시','On uninstall'),tr('데이터 보존','Keep data')));if(['install','update'].includes(action))facts.after(permissions(plan.permissions));
     phase=1;next.textContent=translate(actionNames,action)+tr(' 확인',' — confirm');status.textContent=tr('위 권한과 자원 사용량을 검토한 뒤 확인하세요.','Confirm the permissions and resource limits above.');
    }else{
     mutation=true;const job=await api('execute',{v:1,id:app.id,action,options:plan.options,expected_plan:plan.plan_id,request_id:requestId},c);

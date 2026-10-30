@@ -153,11 +153,17 @@ fn dirty_directory_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,seq
 }
 fn tombstone_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&str,now:i64)->Result<usize>{
     let lower=format!("{path}/");let upper=format!("{path}0");
-    let changed=tx.execute("UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=? WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![now,namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;
-    tx.execute("DELETE FROM catalog_dirty_directories WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,path,lower,upper])?;Ok(changed)
+    let changed=subtree_execute(tx,"UPDATE file_catalog SET deleted=1,search_text='',search_text_state='unread',content_pending=0,content_version=content_version+1,updated=?1 WHERE namespace=?2 AND deleted=0 AND",now,namespace,path,&lower,&upper)?;
+    for table in ["catalog_terms","fulltext_documents","catalog_directories","catalog_dirty_directories"]{subtree_execute(tx,&format!("DELETE FROM {table} WHERE ?1=?1 AND namespace=?2 AND"),now,namespace,path,&lower,&upper)?;}
+    Ok(changed)
+}
+/// Runs a statement for one path and its descendants. The exact match and the
+/// range are separate statements so SQLite can seek the (namespace,path) key;
+/// an OR of both made it scan every row of the namespace on each upload.
+fn subtree_execute(tx:&rusqlite::Transaction<'_>,prefix:&str,now:i64,namespace:&str,path:&str,lower:&str,upper:&str)->Result<usize>{
+    let exact=tx.execute(&format!("{prefix} path=?3"),params![now,namespace,path])?;
+    let below=tx.execute(&format!("{prefix} path>=?3 AND path<?4"),params![now,namespace,lower,upper])?;
+    Ok(exact+below)
 }
 fn snapshot_directory(root:&Path,directory:&Path)->Result<(fs::Metadata,Vec<Entry>)>{
     let before=fs::symlink_metadata(directory)?;if !before.is_dir()||before.file_type().is_symlink(){bail!("not-directory")}
@@ -722,11 +728,55 @@ pub fn mark_dirty_releasing(config:&Config,namespace:&str,path:&str,kind:&str,ol
 /// job are committed together. Existing callers receive a fresh operation ID.
 pub fn mark_dirty_operation(config:&Config,namespace:&str,path:&str,kind:&str,old_path:Option<&str>,reservation:Option<&str>,operation_id:&str,actor_id:&str,permission_epoch:i64)->Result<bool>{
     let queue_antivirus=path!="."&&!kind.contains("delete")&&crate::antivirus::enabled(config);
-    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let(changed,queued)=mark_dirty_operation_in(&tx,namespace,path,kind,old_path,reservation,operation_id,actor_id,permission_epoch,queue_antivirus)?;
-    tx.commit()?;
+    let request=DirtyRequest{db:config.db.clone(),namespace:namespace.to_owned(),path:path.to_owned(),kind:kind.to_owned(),old_path:old_path.map(str::to_owned),reservation:reservation.map(str::to_owned),operation_id:operation_id.to_owned(),actor_id:actor_id.to_owned(),permission_epoch,queue_antivirus};
+    let(changed,queued)=group_commit(request)?;
     if changed{perf::core_event();if queued{perf::job_enqueued();}jobs::wake(config);}
     Ok(changed)
+}
+
+// Group commit for catalog change records. Concurrent uploads finishing at the
+// same moment would otherwise each pay one FULL fsync. A caller queues its
+// request and then takes the commit lock; whoever holds it drains every queued
+// request into one IMMEDIATE transaction, so N waiters share one sync. Each
+// request runs in its own savepoint, so one invalid request cannot roll back
+// the others, and nobody returns before the commit holding its record is durable.
+struct DirtyRequest{db:PathBuf,namespace:String,path:String,kind:String,old_path:Option<String>,reservation:Option<String>,operation_id:String,actor_id:String,permission_epoch:i64,queue_antivirus:bool}
+type DirtySlot=std::sync::Arc<Mutex<Option<std::result::Result<(bool,bool),String>>>>;
+static DIRTY_QUEUE:Lazy<Mutex<Vec<(DirtyRequest,DirtySlot)>>>=Lazy::new(||Mutex::new(Vec::new()));
+static DIRTY_COMMIT:Lazy<Mutex<()>>=Lazy::new(||Mutex::new(()));
+
+fn group_commit(request:DirtyRequest)->Result<(bool,bool)>{
+    let slot:DirtySlot=std::sync::Arc::new(Mutex::new(None));
+    DIRTY_QUEUE.lock().unwrap_or_else(|e|e.into_inner()).push((request,slot.clone()));
+    let _leader=DIRTY_COMMIT.lock().unwrap_or_else(|e|e.into_inner());
+    if slot.lock().unwrap_or_else(|e|e.into_inner()).is_none(){
+        let batch=std::mem::take(&mut *DIRTY_QUEUE.lock().unwrap_or_else(|e|e.into_inner()));
+        let mut by_db:std::collections::BTreeMap<PathBuf,Vec<(DirtyRequest,DirtySlot)>>=std::collections::BTreeMap::new();
+        for item in batch{by_db.entry(item.0.db.clone()).or_default().push(item)}
+        for(db_path,items) in by_db{
+            let outcome=commit_dirty_batch(&db_path,&items);
+            for(index,(_,waiter)) in items.iter().enumerate(){
+                let value=match &outcome{Ok(results)=>results[index].clone(),Err(error)=>Err(error.to_string())};
+                *waiter.lock().unwrap_or_else(|e|e.into_inner())=Some(value);
+            }
+            if items.len()>1{perf::db_group_commit(items.len() as u64);}
+        }
+    }
+    let value=slot.lock().unwrap_or_else(|e|e.into_inner()).take();
+    match value{Some(Ok(result))=>Ok(result),Some(Err(error))=>Err(anyhow::anyhow!(error)),None=>bail!("catalog-group-commit-lost")}
+}
+
+fn commit_dirty_batch(db_path:&Path,items:&[(DirtyRequest,DirtySlot)])->Result<Vec<std::result::Result<(bool,bool),String>>>{
+    let mut conn=db::open(db_path)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut results=Vec::with_capacity(items.len());
+    for(request,_) in items{
+        tx.execute_batch("SAVEPOINT dirty_item")?;
+        match mark_dirty_operation_in(&tx,&request.namespace,&request.path,&request.kind,request.old_path.as_deref(),request.reservation.as_deref(),&request.operation_id,&request.actor_id,request.permission_epoch,request.queue_antivirus){
+            Ok(value)=>{tx.execute_batch("RELEASE dirty_item")?;results.push(Ok(value))}
+            Err(error)=>{tx.execute_batch("ROLLBACK TO dirty_item; RELEASE dirty_item")?;results.push(Err(error.to_string()))}
+        }
+    }
+    tx.commit()?;Ok(results)
 }
 
 /// Publish a root change and invalidate every prior observation in the caller's
@@ -742,7 +792,7 @@ fn mark_dirty_operation_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&st
     if operation_id.is_empty()||operation_id.len()>160{bail!("invalid-operation-id")}
     for raw in std::iter::once(path).chain(old_path){if raw.is_empty()||Path::new(raw).is_absolute()||Path::new(raw).components().any(|part|matches!(part,std::path::Component::ParentDir|std::path::Component::RootDir|std::path::Component::Prefix(_))){bail!("invalid-path")}}
     let now=auth::now();
-    if tx.query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace=? AND operation_id=?)",params![namespace,operation_id],|row|row.get::<_,bool>(0))?{return Ok((false,false))}
+    if tx.query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace=? AND operation_id=? AND operation_id<>'')",params![namespace,operation_id],|row|row.get::<_,bool>(0))?{return Ok((false,false))}
     let identity=tx.query_row("SELECT file_id,content_version FROM file_catalog WHERE namespace=? AND path=? AND deleted=0",params![namespace,old_path.unwrap_or(path)],|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?))).optional()?;
     tx.execute("INSERT INTO core_events(namespace,kind,path,old_path,object_id,detail,created,operation_id,old_content_version,content_version,actor_id,permission_epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",params![namespace,kind,path,old_path,identity.as_ref().map(|value|value.0.as_str()),"{}",now,operation_id,identity.as_ref().map(|value|value.1),identity.as_ref().map(|value|value.1.saturating_add(1)),actor_id,permission_epoch])?;
     let sequence=tx.last_insert_rowid();let full=path==".";
@@ -758,9 +808,8 @@ fn mark_dirty_operation_in(tx:&rusqlite::Transaction<'_>,namespace:&str,path:&st
             // A known mutation excludes the old body immediately, including
             // descendants of renamed/deleted folders. No old worker can publish
             // it while the new filesystem observation is still pending.
-            tx.execute("UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE namespace=? AND deleted=0 AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
-            tx.execute("DELETE FROM catalog_terms WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
-            tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND (path=? OR (path>=? AND path<?))",params![namespace,affected,lower,upper])?;
+            subtree_execute(&tx,"UPDATE file_catalog SET search_text='',search_text_state='unread',content_pending=1,content_version=content_version+1 WHERE ?1=?1 AND namespace=?2 AND deleted=0 AND",now,namespace,affected,&lower,&upper)?;
+            for table in ["catalog_terms","fulltext_documents"]{subtree_execute(&tx,&format!("DELETE FROM {table} WHERE ?1=?1 AND namespace=?2 AND"),now,namespace,affected,&lower,&upper)?;}
             dirty_directory_in(&tx,namespace,parent,sequence,false)?;
             tx.execute("UPDATE catalog_directories SET generation=generation+1,last_scan=0 WHERE namespace=? AND path=?",params![namespace,parent])?;
             let directory:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM file_catalog WHERE namespace=? AND path=? AND directory=1 AND deleted=0)",params![namespace,affected],|row|row.get(0))?;
@@ -1045,6 +1094,21 @@ mod search_quality_tests {
         for (query,expected) in [("\\","slash.txt"),("%","percent.txt"),("_","underscore.txt")]{assert_eq!(search_paths(&config,"qa-literals",dir.path(),query,10).unwrap(),vec![expected]);}
         assert!(search_paths(&config,"qa-literals",dir.path(),"",0).unwrap().is_empty());
         assert!(search_paths(&config,"qa-literals",dir.path(),&"x".repeat(4097),10).is_err());
+    }
+    #[test]
+    fn concurrent_dirty_marks_share_commits_and_isolate_bad_requests(){
+        let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
+        let config=std::sync::Arc::new(config);
+        let handles:Vec<_>=(0..16).map(|index|{let config=config.clone();std::thread::spawn(move||{
+            if index==7{mark_dirty_operation(&config,"home:gc","../escape","file.uploaded",None,None,"gc-bad","u",0)}
+            else{mark_dirty_operation(&config,"home:gc",&format!("f{index}.bin"),"file.uploaded",None,None,&format!("gc-{index}"),"u",0)}
+        })}).collect();
+        let results:Vec<_>=handles.into_iter().map(|handle|handle.join().unwrap()).collect();
+        for(index,result) in results.iter().enumerate(){if index==7{assert!(result.is_err())}else{assert!(*result.as_ref().unwrap())}}
+        let conn=db::open(&config.db).unwrap();
+        let events:i64=conn.query_row("SELECT COUNT(*) FROM core_events WHERE namespace='home:gc'",[],|row|row.get(0)).unwrap();
+        assert_eq!(events,15);
+        assert!(!mark_dirty_operation(&config,"home:gc","f0.bin","file.uploaded",None,None,"gc-0","u",0).unwrap());
     }
 }
 
