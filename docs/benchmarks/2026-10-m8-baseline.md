@@ -1,0 +1,73 @@
+# shNAS baseline on m8 (2026-10-30)
+
+This is the first Stage 2 measurement from `docs/SHNAS_PLAN_2026-11.md`. It covers shNAS only.
+DSM and TrueNAS were not measured: m8 has no `/dev/kvm`, so neither can run as a VM there.
+A fair comparison needs a KVM-capable host with the same disk, and that host is still a user decision.
+
+## Environment
+
+| Item | Value |
+| --- | --- |
+| Host | m8, 12 vCPU, 5.7 GiB RAM, kernel 6.18.54.1-microsoft-standard-WSL2 |
+| Disk | 1 TiB virtual disk, ext4 at `/srv`; fio 4 KiB write + fdatasync: 271 IOPS, 3.7 ms mean sync |
+| Docker | 29.1.3 |
+| shNAS | image `shnas-rust:m8-f2` (server 2.2.3, SQLite 3.53.2), container `shnas-f1` |
+| Front end | nginx:alpine on 127.0.0.1:18191 serving `/__shnas_data__/` like `deploy/nginx/shnas-gateway.conf` |
+| Client | Python urllib on the same host, one TOTP login, cookie session |
+
+The script is `scripts/s2_http_bench.py`. It needs `BENCH_BASE`, `/tmp/f1.env` and `/tmp/f1.totp` for an admin with TOTP.
+
+## Results
+
+| Measure | Result |
+| --- | --- |
+| Upload 256 MiB, one PUT | 399 MiB/s (588 MiB/s on an earlier run) |
+| Download 256 MiB through nginx X-Accel | 543 MiB/s, SHA-256 matches |
+| 4 KiB uploads, 1 client | 58 ops/s, p50 16.8 ms, p99 23.6 ms |
+| 4 KiB uploads, 8 clients | 55 ops/s, p50 39 ms, p99 1558 ms |
+| 4 KiB uploads, 1 client, home holds 20k files | 5.8 ops/s (5.6 on a rerun) |
+| List 800 entries | p50 10.9 ms, p95 11.2 ms |
+| List 20k entries, first page of 300 | p50 3.9 ms, p95 182 ms |
+| List 20k entries, all 40 pages of 1000 | 258 ms |
+| Idle memory | 9.6 MiB after restart, 15 MiB after the run |
+| Image size | 650 MB on disk (190 MB content size from docker image inspect) |
+| Time from container start to `/api/health` 200 | 58 ms (docker restart itself took 2.5 s) |
+
+Raw JSON from the main run:
+
+```json
+{"upload_256MiB_MiBps": 398.7, "download_256MiB_MiBps": 542.8, "download_ok": true,
+ "put4k_c1": {"ops_s": 58.4, "p50_ms": 16.8, "p99_ms": 23.6},
+ "put4k_c8": {"ops_s": 54.7, "p50_ms": 39.3, "p99_ms": 1557.7},
+ "list_800_p50_ms": 10.9, "list_800_p95_ms": 11.2}
+```
+
+## Findings
+
+**Download without nginx returned an empty body (fixed in this branch).**
+`NAS_HTTP_OFFLOAD_FILES`, `NAS_HTTP_OFFLOAD_ARTIFACTS` and `NAS_HTTP_OFFLOAD_WEBDAV` defaulted to on.
+With no nginx in front, the server answered `200` with `X-Accel-Redirect` and `Content-Length: 0`, so a 256 MiB download "finished" with zero bytes.
+They are now off unless set to `1`, and `.env.example` sets them to `0` with a note.
+A second path in `server.rs` `file_transfer` called `files::accel_response` again without checking the setting, so even with `NAS_HTTP_OFFLOAD_FILES=0` the file download stayed empty (the bench reported 45 GB/s with `download_ok: false`). That path is removed; the offload decision is made once.
+After the fix, a release build with no offload variables served the 256 MiB file directly on port 18084: 643 MiB/s, SHA-256 matches, no `X-Accel-Redirect`. The same direct run measured 34.6 ops/s for 4 KiB uploads with 1 client and 32.6 ops/s with 8 clients.
+The oracle deployment already sets all three to `1`, so it keeps X-Accel.
+
+**Small-file uploads do not scale with clients.**
+Throughput stays at about 58 ops/s from 1 to 8 clients, and the 8-client p99 rises to 1.5 s.
+Each upload pays one data fdatasync (3.7 ms on this disk) and two `BEGIN IMMEDIATE` SQLite commits with `synchronous=FULL` (quota reservation, then the catalog event).
+The immediate transactions serialize every writer.
+
+**Quota admission walks the whole home folder on every upload.**
+`mutations::check_quota_inner` calls `files::checked_enforcement_usage`, which stats every file under the user's home.
+With 20k files the rate fell from 58 to 5.8 ops/s, and `performance.quota.enforcement_tree_scans` rose by one per upload.
+This cost grows with the number of files, so a home with a million photos would make each upload take seconds.
+The code comment in `files.rs` already marks this as a known trade-off until every writer updates a shared usage ledger.
+
+**Paged listing is fast, unpaged listing is refused above 2000 entries.**
+Without `paged=1` the server returns `400 pagination-required` for the 20k folder, which is intended (`NAS_LIST_LEGACY_MAX_ENTRIES`).
+
+## Next steps
+
+1. Replace the per-upload tree walk with a usage ledger that every writer updates in the same commit, keeping a periodic full scan to correct drift. Target: 4 KiB upload rate independent of folder size.
+2. Merge the reservation and catalog commits for direct uploads into one transaction. Target: above 150 ops/s at 8 clients on this disk.
+3. Rerun this file on a KVM host next to DSM 7.2 and TrueNAS SCALE 25 on the same virtual disk.

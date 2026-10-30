@@ -48,3 +48,7 @@
 - [SHNAS_PLAN_2026-11.md](../SHNAS_PLAN_2026-11.md): 현재 개선 계획
 
 UPS 연동은 `scripts/shnas_ups_handler.py`가 처리합니다.
+
+## 성능 측정
+
+측정 스크립트는 `scripts/s2_http_bench.py`이고 결과는 `docs/benchmarks/`에 둡니다. 첫 기준값은 [m8 기준 측정](../benchmarks/2026-10-m8-baseline.md)입니다. 대용량 업로드·다운로드, 4KiB 파일 업로드 동시성, 큰 폴더 목록, 메모리와 시작 시간을 잽니다.
