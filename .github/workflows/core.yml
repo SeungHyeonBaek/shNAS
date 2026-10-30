@@ -1,9 +1,9 @@
 name: shNAS core regression
 on:
   push:
-    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
+    paths: ['rust/**', 'rust/.cargo/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
   pull_request:
-    paths: ['rust/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
+    paths: ['rust/**', 'rust/.cargo/**', 'web/**', 'scripts/**', 'compose*.yaml', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -161,3 +161,14 @@ jobs:
           python3 -m pip install -r deploy/app-center/requirements.txt
           python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
           python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check locked Rust dependencies against the RustSec advisory database
+        working-directory: rust
+        run: |
+          curl -sSfL https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.22.2/cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz | tar xz -C /tmp
+          find /tmp -name cargo-audit -type f -exec sudo install {} /usr/local/bin/ \;
+          cargo-audit audit --deny warnings --file Cargo.lock
