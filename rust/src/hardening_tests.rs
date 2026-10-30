@@ -162,3 +162,39 @@ fn disk_capacity_includes_reservations_and_safety_floor(){
     assert!(!mutations::disk_admits(999,200,300,500));
     assert!(!mutations::disk_admits(u64::MAX,u64::MAX,1,0));
 }
+
+#[test]
+fn personal_quota_ledger_skips_rescans_and_rescans_before_refusing() {
+    let (_temp,mut config)=fixture();config.total_quota_bytes=0;let root=config.root.join("homes/audit-user");
+    db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=1000 WHERE id='audit-user'",[]).unwrap();
+    fs::write(root.join("seed"),[0u8;100]).unwrap();
+    let first=mutations::check_quota(&config,Some("audit-user"),&root,"home",100).unwrap();
+    // The fresh ledger (100 used + 100 admitted) admits without walking the tree,
+    // and keeps counting admitted bytes even after the reservation is retired.
+    let ledger=||db::open_readonly(&config.db).unwrap().query_row("SELECT bytes FROM user_usage WHERE user_id='audit-user'",[],|r|r.get::<_,i64>(0)).unwrap();
+    assert_eq!(ledger(),200);
+    mutations::release_quota(&config,first.as_deref());fs::write(root.join("published"),[0u8;100]).unwrap();
+    for _ in 0..3{let r=mutations::check_quota(&config,Some("audit-user"),&root,"home",100).unwrap();mutations::release_quota(&config,r.as_deref());}
+    assert_eq!(ledger(),500,"admitted bytes accumulate between scans");
+    // A refusal rescans: deleting files frees space immediately.
+    fs::remove_file(root.join("published")).unwrap();
+    let big=mutations::check_quota(&config,Some("audit-user"),&root,"home",800).unwrap();assert!(big.is_some(),"a stale over-count must not refuse");
+    assert_eq!(ledger(),900);
+    assert_eq!(mutations::check_quota(&config,Some("audit-user"),&root,"home",200).unwrap_err().to_string(),"quota-exceeded");
+}
+
+#[test]
+fn appliance_quota_ledger_admits_without_rescanning_and_rescans_before_refusing() {
+    let (_temp,mut config)=fixture();let root=config.root.join("homes/audit-user");
+    db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=1000000000 WHERE id='audit-user'",[]).unwrap();
+    let base={let conn=db::open_readonly(&config.db).unwrap();files::enforcement_total_usage_with_connection(&config,&conn).unwrap()};
+    config.total_quota_bytes=base+1000;
+    let ledger=||{let raw:String=db::open_readonly(&config.db).unwrap().query_row("SELECT value FROM settings WHERE name='quota:appliance_ledger'",[],|r|r.get(0)).unwrap();raw.split_once(':').unwrap().0.parse::<u64>().unwrap()};
+    let first=mutations::check_quota(&config,Some("audit-user"),&root,"home",300).unwrap();mutations::release_quota(&config,first.as_deref());
+    let after_first=ledger();assert!(after_first>=base+300,"the admitted bytes are counted");
+    let second=mutations::check_quota(&config,Some("audit-user"),&root,"home",300).unwrap();mutations::release_quota(&config,second.as_deref());
+    assert_eq!(ledger(),after_first+300,"a fresh ledger is reused, not rescanned");
+    // 600 bytes were admitted but never written: the rescan frees them.
+    let third=mutations::check_quota(&config,Some("audit-user"),&root,"home",600).unwrap();assert!(third.is_some(),"a stale over-count must not refuse");
+    assert!(mutations::check_quota(&config,Some("audit-user"),&root,"home",900).is_err(),"the pending 600 still counts");
+}
