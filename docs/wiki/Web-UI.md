@@ -18,6 +18,8 @@
 | `media-*`, `shnas-image-viewer*`, `shnas-player*` | 미디어 보기·재생 |
 | `sw.js` | 서비스 워커. 앱 셸 캐시와 보안 폴더 스트리밍 |
 
+`app-ui-r214`~`r216`, `app-media-r213`, `ui-details-r214`, `media-navigation-r213`은 지웠습니다. 이 파일을 검사하던 CI 단계와 테스트는 현재 파일(`app-ui-r217.js`, `ui-details-r215.js`, `media-navigation-r215.js`)을 검사합니다.
+
 ## 디자인
 
 디자인 규칙은 [design.md](../../design.md)에 있습니다. 차콜 프레임, 종이색 작업면, 라임 강조색을 쓰고 색·간격·글자 크기는 토큰으로만 지정합니다. PC와 모바일 배치, 모션 길이, 변경 시 검수 항목도 같은 문서에 있습니다.
