@@ -1,4 +1,4 @@
-const VERSION='shnas-shell-v233-a11y-20261030';
+const VERSION='shnas-shell-v234-direct-small-20261031';
 const ASSET_VERSION='20260905-r201-vault-gallery-shared-1';const APP_VERSION='20261030-r233-a11y';const PIM_VERSION='20260902-r189-pim-calendar-contacts';const GOOGLE_CALENDAR_VERSION='20260902-r190-google-calendar';const CALENDAR_UI_VERSION='20260903-r191-calendar-ui';
 const POLISH_VERSION='20260905-r201-vault-gallery-shared-1';
 const SHELL=['/assets/ui-design-r220.css?v=20261030-r233-a11y','/assets/app-center-r217.css?v=20261030-r233-a11y','/assets/app-center-r217.js?v=20261030-r228-permissions','/','/office','/text','/hwp','/assets/app.css?v='+ASSET_VERSION,'/assets/shnas-polish.css?v='+POLISH_VERSION,'/assets/shnas-product-r200.css?v='+POLISH_VERSION,'/assets/shnas-product-r201.css?v='+POLISH_VERSION,'/assets/shnas-refine.css?v='+POLISH_VERSION,'/assets/shnas-player.css?v='+ASSET_VERSION,'/assets/shnas-pim-r189.css?v='+PIM_VERSION,'/assets/shnas-google-calendar-r190.css?v='+GOOGLE_CALENDAR_VERSION,'/assets/shnas-calendar-r191.css?v='+CALENDAR_UI_VERSION,'/assets/recovery-r205.js?v=20261002-r206-security','/assets/app-ui-r217.js?v=20261030-r233-a11y','/assets/shnas-player-r215.js?v=20261019-r215-continuity','/assets/shnas-polish-r194.js?v=20260903-r194-mobile-upload-fab','/assets/manifest.json?v='+ASSET_VERSION,'/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
@@ -16,7 +16,7 @@ SHELL.push('/assets/ui-design-r220.js?v=20261030-r233-a11y');
 SHELL.push('/assets/setup-checklist-r232.js?v=20261030-r233-a11y');
 const OPTIONAL_UI=['gallery-r215.js','media-experience-r215.js','file-actions-r215.js'].map(x=>'/assets/'+x+'?v=20261019-r215-continuity');OPTIONAL_UI.push('/assets/admin-panels-r215.js?v=20261030-r233-a11y');OPTIONAL_UI.push('/assets/persona4-theme.css?v=20260905-r201-vault-gallery-shared-1');
 SHELL.push('/assets/transfer-download-r216.js?v=20261019-r216-transfers');
-SHELL.push('/assets/transfer-upload-r216.js?v=20261019-r216-transfers');
+SHELL.push('/assets/transfer-upload-r216.js?v=20261031-r234-direct-small');
 SHELL.push('/assets/storage-native.js?v=20261030-r233-a11y','/assets/storage-native.css?v=20261017-native-v1');
 SHELL.push('/assets/storage-moves.js?v=20261017-moves-v1','/assets/storage-moves.css?v=20261017-moves-v1');
 SHELL.push('/assets/ui-overlays-r221.js?v=20261025-r222-shnas');

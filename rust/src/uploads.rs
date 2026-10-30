@@ -619,16 +619,48 @@ async fn public_upload_checked(config:&Config,owner_id:&str,scope:&str,root:&Pat
     }).await.context("antivirus-scan-unavailable")?
 }
 
-pub async fn direct_upload(config:&Config,user:&SessionUser,headers:&HeaderMap,scope:&str,raw_path:&str,name:&str,body:Body)->Result<Value>{
+/// Operation id for a keyed direct upload. The catalog's unique
+/// (namespace, operation_id) index turns a retried PUT into a replay of the
+/// first durable result. Hashing in the user id keeps keys private to their
+/// owner inside shared namespaces.
+fn direct_upload_operation(user:&SessionUser,key:&str)->Result<Option<String>>{
+    if key.is_empty(){return Ok(None)}
+    if key.len()>128||key.chars().any(char::is_control){bail!("invalid-upload-key")}
+    Ok(Some(format!("direct-upload:{}",hex::encode(Sha256::digest(format!("{}\0{}",user.id,key).as_bytes())))))
+}
+/// The item an earlier attempt with the same key already published, if any.
+fn direct_upload_replay(config:&Config,root:&Path,namespace:&str,operation:&str,length:u64)->Result<Option<Value>>{
+    let conn=db::open_readonly(&config.db)?;
+    let Some(relative)=conn.query_row("SELECT path FROM core_events WHERE namespace=? AND operation_id=?",params![namespace,operation],|r|r.get::<_,String>(0)).optional()? else{return Ok(None)};drop(conn);
+    let path=paths::user_path(root,&relative)?;let meta=fs::symlink_metadata(&path).map_err(|_|anyhow::anyhow!("upload-already-completed"))?;
+    if !meta.is_file()||meta.len()!=length{bail!("idempotency-conflict")}
+    Ok(Some(files::item(&path,root)?))
+}
+
+pub async fn direct_upload(config:&Config,user:&SessionUser,headers:&HeaderMap,scope:&str,raw_path:&str,name:&str,key:&str,body:Body)->Result<Value>{
     let length=content_length(headers)?;if length>config.max_upload{bail!("upload-too-large")};paths::valid_name(name)?;let(root,_parent,owner)=mutations::mutation_boundary(config,user,scope,raw_path,true)?;let requested=upload_target_path(&root,raw_path,name)?;
-    if user.guest{let path=public_upload(config,&user.id,scope,&root,&requested,headers,body).await?;return files::item(&path,&root)}
+    if user.guest{if !key.is_empty(){bail!("invalid-upload-key")}let path=public_upload(config,&user.id,scope,&root,&requested,headers,body).await?;return files::item(&path,&root)}
+    let namespace=content_identity::namespace(&user.id,scope);let operation=direct_upload_operation(user,key)?;
+    if let Some(op)=operation.as_deref(){if let Some(item)=direct_upload_replay(config,&root,&namespace,op,length)?{return Ok(item)}}
     let reservation=mutations::check_quota_fast(config,owner.as_deref(),&root,scope,length)?;
     let temp=loop{let candidate=requested.with_file_name(format!(".{}.{}.part",name,hex::encode(rand::random::<[u8;16]>() )));match open_nofollow(&candidate,false,true,false,true,0o660){Ok(file)=>break(candidate,file),Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>continue,Err(e)=>{mutations::release_quota(config,reservation.as_deref());return Err(e.into())}}};
     // The reservation is retired inside the same commit that records the
     // catalog change, so a successful upload pays one database sync instead of
     // two. On any failure path below, `release_quota` still runs.
-    let (temp_path,file)=temp;let mut released=false;let result=async{write_body(tokio::fs::File::from_std(file),body,length).await?;let dst=publish_simple(&temp_path,&requested)?;mutations::cooperative_permissions(&dst)?;let relative=files::rel(&dst,&root)?;if scope=="shared"{mutations::register_shared_owner(config,&user.id,&relative)?;}let namespace=content_identity::namespace(&user.id,scope);if catalog::mark_dirty_releasing(config,&namespace,&relative,"file.uploaded",None,reservation.as_deref()).is_ok(){released=true}let _=crate::antivirus::enqueue(config,&namespace,&relative,"upload");files::item(&dst,&root)}.await;
-    let _=fs::remove_file(&temp_path);if !released{mutations::release_quota(config,reservation.as_deref());}if result.is_ok(){files::note_enforcement_usage_delta(&root,length as i64);if root!=config.root{files::note_enforcement_usage_delta(&config.root,length as i64);}}result
+    // The catalog commit also queues the antivirus scan when scanning is on, so
+    // a successful upload needs no separate queue write.
+    let (temp_path,file)=temp;let mut released=false;let mut replayed=false;let result=async{write_body(tokio::fs::File::from_std(file),body,length).await?;let dst=publish_simple(&temp_path,&requested)?;mutations::cooperative_permissions(&dst)?;let relative=files::rel(&dst,&root)?;if scope=="shared"{mutations::register_shared_owner(config,&user.id,&relative)?;}
+        let op=operation.clone().unwrap_or_else(||security::random_token(20));
+        match catalog::mark_dirty_operation(config,&namespace,&relative,"file.uploaded",None,reservation.as_deref(),&op,&user.id,0){
+            Ok(true)=>released=true,
+            // A concurrent retry with the same key committed first. Ours is a
+            // duplicate copy that nobody has seen yet; drop it and answer with
+            // the first result.
+            Ok(false)=>{let _=fs::remove_file(&dst);replayed=true;return direct_upload_replay(config,&root,&namespace,&op,length)?.context("upload-already-completed")}
+            Err(_)=>{let _=crate::antivirus::enqueue(config,&namespace,&relative,"upload");}
+        }
+        files::item(&dst,&root)}.await;
+    let _=fs::remove_file(&temp_path);if !released{mutations::release_quota(config,reservation.as_deref());}if result.is_ok()&&!replayed{files::note_enforcement_usage_delta(&root,length as i64);if root!=config.root{files::note_enforcement_usage_delta(&config.root,length as i64);}}result
 }
 
 pub async fn put_chunk(config:&Config,user:&SessionUser,headers:&HeaderMap,id:&str,part_index:Option<u64>,body:Body)->Result<Value>{
@@ -982,6 +1014,27 @@ mod crash_recovery_tests {
         let(done,committed)=complete_sync(&config,&user,&upload_id,Some(&file_id),revision).unwrap();assert!(committed);assert_eq!(done["state"],"complete");assert_eq!(done["object"]["file_id"],file_id);let revision2=done["object"]["revision"].as_i64().unwrap();assert!(revision2>revision);assert_eq!(fs::read(&target).unwrap(),replacement);assert!(!part.exists());
         let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT state FROM upload_sessions WHERE id=?",params![upload_id],|r|r.get::<_,String>(0)).unwrap(),"complete");assert_eq!(conn.query_row("SELECT count(*) FROM quota_reservations WHERE id=?",params![reservation],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(conn.query_row("SELECT state FROM upload_publications WHERE upload_id=?",params![upload_id],|r|r.get::<_,String>(0)).unwrap(),"committed");assert_eq!(conn.query_row("PRAGMA quick_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");drop(conn);
         let(done_again,committed_again)=complete_sync(&config,&user,&upload_id,Some(&file_id),revision).unwrap();assert!(!committed_again);assert_eq!(done_again["object"]["file_id"],file_id);assert_eq!(done_again["object"]["revision"].as_i64().unwrap(),revision2);
+    }
+
+    #[tokio::test]
+    async fn keyed_direct_upload_replays_without_duplicate_and_rejects_changed_size(){
+        let t=tempdir().unwrap();let root=t.path();let config=cfg(root);db::initialize(&config).unwrap();let owner="direct-key-user";let user=user(owner);let now=auth::now();
+        let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created) VALUES(?,?,?,?,?,'active',0,0,?)",params![owner,user.username,user.role,"x",user.quota_bytes,now]).unwrap();drop(conn);
+        let home=root.join("homes").join(owner);fs::create_dir_all(&home).unwrap();
+        let headers=|n:usize|{let mut h=HeaderMap::new();h.insert("content-length",n.to_string().parse().unwrap());h};
+        let visible=||{let mut v:Vec<String>=fs::read_dir(&home).unwrap().filter_map(|e|e.ok()).map(|e|e.file_name().to_string_lossy().into_owned()).filter(|n|!n.starts_with('.')).collect();v.sort();v};
+        let first=direct_upload(&config,&user,&headers(4),"home","","note.txt","client-key-1",Body::from("data")).await.unwrap();assert_eq!(first["path"],"note.txt");
+        // A retried PUT with the same key answers with the first item and writes nothing.
+        let again=direct_upload(&config,&user,&headers(4),"home","","note.txt","client-key-1",Body::from("data")).await.unwrap();assert_eq!(again["path"],first["path"]);
+        assert_eq!(visible(),vec!["note.txt".to_string()]);
+        assert_eq!(direct_upload(&config,&user,&headers(5),"home","","note.txt","client-key-1",Body::from("data!")).await.unwrap_err().to_string(),"idempotency-conflict");
+        // A different key is a separate upload and gets the next free name.
+        let other=direct_upload(&config,&user,&headers(4),"home","","note.txt","client-key-2",Body::from("more")).await.unwrap();assert_eq!(other["path"],"note (1).txt");
+        assert_eq!(direct_upload(&config,&user,&headers(4),"home","","x.txt",&"k".repeat(129),Body::from("data")).await.unwrap_err().to_string(),"invalid-upload-key");
+        assert_eq!(visible(),vec!["note (1).txt".to_string(),"note.txt".to_string()]);assert_eq!(fs::read(home.join("note.txt")).unwrap(),b"data");
+        let conn=db::open(&config.db).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM core_events WHERE operation_id LIKE 'direct-upload:%'",[],|r|r.get::<_,i64>(0)).unwrap(),2);
+        assert_eq!(conn.query_row("SELECT count(*) FROM quota_reservations",[],|r|r.get::<_,i64>(0)).unwrap(),0);
     }
 
     #[test]
