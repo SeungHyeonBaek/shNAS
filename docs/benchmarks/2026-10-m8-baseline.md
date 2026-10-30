@@ -80,8 +80,22 @@ The upload rate no longer depends on how many files the home holds.
 The 8-client rate is still flat, so the remaining limit is the per-upload data sync and the serialized SQLite commit, not the scan.
 The remaining scan in the first version was the appliance total (`NAS_TOTAL_QUOTA_BYTES`, default 100 GiB), which walked the whole data root; that run measured 9.0 ops/s with 20k files.
 
+## Catalog path index (perf/catalog-index)
+
+With the scan gone, an strace of 40 uploads still showed 61,015 `pread64` calls (about 1,500 page reads per upload) against a DB with 20,001 catalog rows and 40,001 search terms.
+`catalog.rs` marked each changed path with `WHERE namespace=? AND (path=? OR (path>=? AND path<?))`. SQLite used only the `namespace` column of the index for that OR, so every upload read every catalog, search-term and full-text row of the user.
+The exact match and the descendant range are now two statements, and each one seeks the `(namespace,path)` key (checked with `EXPLAIN QUERY PLAN`).
+The duplicate-operation check also adds `operation_id<>''` so it can use the partial unique index `core_events_operation_idx`.
+
+| Home contents | Before 1 client | Before 8 clients | After 1 client | After 8 clients |
+| --- | --- | --- | --- | --- |
+| Empty | 38.9 ops/s | 40.9 ops/s | 77.0 ops/s (p99 20 ms) | 69.4 ops/s (p99 1.35 s) |
+| 20k files | 39.2 ops/s | 39.5 ops/s (p99 1.8 s) | 73.0 ops/s (p99 21 ms) | 72.4 ops/s (p99 1.05 s) |
+
+The 8-client rate is still no higher than 1 client, so writers are still serialized on the commit path.
+
 ## Next steps
 
-1. Done: quota ledger, see above.
+1. Done: quota ledger and catalog path index, see above.
 2. Merge the reservation and catalog commits for direct uploads into one transaction. Target: above 150 ops/s at 8 clients on this disk.
 3. Rerun this file on a KVM host next to DSM 7.2 and TrueNAS SCALE 25 on the same virtual disk.
