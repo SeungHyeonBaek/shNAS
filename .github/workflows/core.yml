@@ -11,6 +11,17 @@ concurrency:
   group: shnas-core-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check dependencies against the RustSec advisory database
+        run: |
+          cargo install cargo-audit --locked
+          cd rust && cargo audit
+          cd ../clients/sync-cli && cargo audit
   core:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
