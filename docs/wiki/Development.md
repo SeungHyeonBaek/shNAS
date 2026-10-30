@@ -18,7 +18,7 @@ cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
 python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web web
 ```
 
-`scripts/`에는 릴리스별 회귀 검사가 있습니다. `*_http.py`는 실제 바이너리를 띄워 HTTP로 검사하고, `*_test.js`는 웹 스크립트 단위 검사, `*_browser.py`는 브라우저 화면 검사입니다. 성능 비교는 `http_benchmark.py`, `r204_benchmark.py`, `r204_peer_benchmark.py`, `performance_gate.py`를 씁니다.
+`scripts/`에는 릴리스별 회귀 검사가 있습니다. `*_http.py`는 실제 바이너리를 띄워 HTTP로 검사하고, `*_test.js`는 웹 스크립트 단위 검사, `*_browser.py`는 브라우저 화면 검사입니다. 파서 퍼징은 `cargo test fuzz_tests`로 돌고, 긴 실행은 `SHNAS_FUZZ_ITERS=1000000 cargo test --release fuzz_tests`입니다. 실패하면 시드가 고정되어 있어 같은 입력이 다시 나옵니다. 성능 비교는 `http_benchmark.py`, `r204_benchmark.py`, `r204_peer_benchmark.py`, `performance_gate.py`를 씁니다.
 
 ## CI
 

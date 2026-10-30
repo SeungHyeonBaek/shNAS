@@ -522,3 +522,7 @@ mod authorization_contract_tests {
         assert!(matches!(authenticate(&state,peer,&headers,true),Err(ref response) if response.status()==StatusCode::UNAUTHORIZED));AUTH_CACHE.clear();
     }
 }
+
+#[cfg(test)]
+#[path = "webdav_fuzz_tests.rs"]
+pub(crate) mod fuzz_tests;

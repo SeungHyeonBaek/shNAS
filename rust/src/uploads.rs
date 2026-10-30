@@ -476,6 +476,7 @@ pub fn remove_parallel_state(root:&Path,id:&str){
 fn content_length(headers:&HeaderMap)->Result<u64>{headers.get("content-length").and_then(|v|v.to_str().ok()).context("invalid-content-length")?.parse().context("invalid-content-length")}
 fn content_range(headers:&HeaderMap)->Result<(u64,u64,u64)>{let raw=headers.get("content-range").and_then(|v|v.to_str().ok()).context("invalid-content-range")?;let caps=CONTENT_RANGE.captures(raw).context("invalid-content-range")?;Ok((caps[1].parse()?,caps[2].parse()?,caps[3].parse()?))}
 
+fn chunk_range(headers:&HeaderMap,max_upload:u64)->Result<(u64,u64,u64,u64)>{let length=content_length(headers)?;if length>max_upload{bail!("invalid-content-range")};let(start,end,total)=content_range(headers)?;if length==0||end<start||end-start!=length-1{bail!("invalid-content-range")};Ok((length,start,end,total))}
 async fn drain_body(body:Body,expected:u64)->Result<()> {let mut stream=body.into_data_stream();let mut total=0u64;while let Some(chunk)=stream.next().await{let chunk=chunk?;total=total.saturating_add(chunk.len() as u64);if total>expected{bail!("upload-body-too-large")}}if total!=expected{bail!("upload-disconnected")}Ok(())}
 async fn write_body(file:tokio::fs::File,body:Body,expected:u64)->Result<()> {let mut writer=tokio::io::BufWriter::with_capacity(UPLOAD_WRITE_BUFFER_BYTES,file);let mut stream=body.into_data_stream();let mut total=0u64;while let Some(chunk)=stream.next().await{let chunk=chunk?;total=total.saturating_add(chunk.len() as u64);if total>expected{bail!("upload-body-too-large")};writer.write_all(&chunk).await?;}if total!=expected{bail!("upload-disconnected")};writer.flush().await?;let file=writer.into_inner();file.sync_data().await?;perf::upload_data_sync();Ok(())}
 
@@ -631,7 +632,7 @@ pub async fn direct_upload(config:&Config,user:&SessionUser,headers:&HeaderMap,s
 }
 
 pub async fn put_chunk(config:&Config,user:&SessionUser,headers:&HeaderMap,id:&str,part_index:Option<u64>,body:Body)->Result<Value>{
-    require_resumable(config)?;let length=content_length(headers)?;if length>config.max_upload{bail!("invalid-content-range")};let(start,end,total)=content_range(headers)?;if end<start||end-start+1!=length{bail!("invalid-content-range")};let now=auth::now();
+    require_resumable(config)?;let(length,start,end,total)=chunk_range(headers,config.max_upload)?;let now=auth::now();
     if let Some(index)=part_index{
         let conn=db::open(&config.db)?;let row=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;if row.finalizing||crate::sync_replace::pending_in(&conn,id)?{bail!("upload-lease-conflict")};drop(conn);
         if !row.approved||!matches!(row.state.as_str(),"created"|"uploading")||row.expires<=now{bail!("upload-session-not-ready")};if row.part_size==0{bail!("parallel-upload-disabled")};let(expected_start,expected_size)=parallel_expected(&row,index)?;if total!=row.total_bytes||start!=expected_start||end!=start+expected_size-1||length!=expected_size{bail!("content-range-conflict")};
@@ -1095,3 +1096,7 @@ mod r216_parallel_directory_tests{
         fs::create_dir(base.join("existing.parts")).unwrap();fs::set_permissions(base.join("existing.parts"),fs::Permissions::from_mode(0o700)).unwrap();assert!(parallel_root(temp.path(),"existing",true).is_ok());assert_eq!(fs::metadata(base.join("existing.parts")).unwrap().permissions().mode()&0o777,0o700);
     }
 }
+
+#[cfg(test)]
+#[path = "uploads_fuzz_tests.rs"]
+mod fuzz_tests;
