@@ -1639,7 +1639,10 @@ pub async fn run()->Result<()> {
         .layer(middleware::from_fn(performance_observer))
         .layer(middleware::from_fn_with_state(state.clone(),recovery_write_gate))
         .with_state(state);
-    let listener=tokio::net::TcpListener::bind(addr).await?;
+    // Small responses (JSON, thumbnails, short files) otherwise wait on Nagle
+    // plus the peer's delayed ACK, which measured a flat 44 ms per keep-alive
+    // request on Linux.
+    let listener=axum::serve::ListenerExt::tap_io(tokio::net::TcpListener::bind(addr).await?,|tcp|{let _=tcp.set_nodelay(true);});
     axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
