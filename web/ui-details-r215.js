@@ -84,7 +84,7 @@ function sync(){
  const enabled=clean();if(!visible(app))for(const model of navigatorStates.values()){model.query='';model.input.value='';}for(const p of passwords){p.button.hidden=!enabled;if(!enabled||!visible(p.input))p.hide();else label(p.button,p.input.type==='password'?'비밀번호 표시':'비밀번호 숨기기',p.input.type==='password'?'Show password':'Hide password');}
  if(searchClear){label(searchClear,'검색어 지우기','Clear search');searchClear.hidden=!enabled||!search.value;}
  if(uploadLabel)uploadLabel.textContent=text('업로드','Upload');
- for(const id of ['settingsPage','adminPage']){const page=document.getElementById(id);if(page){refreshSections(page);const nav=sectionNavigators.get(page);if(nav&&nav.hidden!==!enabled)nav.hidden=!enabled;if(!enabled)for(const node of page.querySelectorAll('[data-ui-filtered]'))node.removeAttribute('data-ui-filtered');}}
+ for(const id of ['settingsPage','adminPage']){const page=document.getElementById(id);if(page&&(navigatorStates.has(page)||!page.classList.contains('hidden'))){refreshSections(page);const nav=sectionNavigators.get(page);if(nav&&nav.hidden!==!enabled)nav.hidden=!enabled;if(!enabled)for(const node of page.querySelectorAll('[data-ui-filtered]'))node.removeAttribute('data-ui-filtered');}}
  const active=[...main.querySelectorAll(':scope>.workspace')].find(e=>!e.classList.contains('hidden'));const page=active?.id||'';
  if(page!==lastPage){lastPage=page;if(navigationRequested){main.scrollTop=0;window.scrollTo({top:0,left:0,behavior:'instant'});const title=document.getElementById('title');title?.setAttribute('tabindex','-1');title?.focus({preventScroll:true});}navigationRequested=false;}
 }
