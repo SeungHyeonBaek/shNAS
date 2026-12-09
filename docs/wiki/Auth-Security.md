@@ -10,7 +10,7 @@
 
 ## 2단계 인증
 
-TOTP 비밀은 `NAS_TOTP_KEYRING`의 키로 암호화해 저장합니다. 키링에 버전을 두어 새 키로 교체해도 기존 사용자의 비밀을 읽을 수 있습니다. 교체 절차는 [PHASE8_SECRET_ROTATION_RUNBOOK.md](../PHASE8_SECRET_ROTATION_RUNBOOK.md)에 있습니다. 신뢰 기기로 표시하면 `NAS_DEVICE_TRUST_TTL` 동안 2단계 확인을 생략합니다.
+TOTP 비밀은 `NAS_TOTP_KEYRING`의 키로 암호화해 저장합니다. 키링에 버전을 두어 새 키로 교체해도 기존 사용자의 비밀을 읽을 수 있습니다. 신뢰 기기로 표시하면 `NAS_DEVICE_TRUST_TTL` 동안 2단계 확인을 생략합니다.
 
 ## 패스키
 
@@ -18,9 +18,9 @@ webauthn-rs 0.5.5로 WebAuthn 등록·로그인을 처리합니다. 경로는 `/
 
 ## 외부 로그인
 
-OIDC는 인가 코드 흐름을 쓰고 `/.well-known/openid-configuration`으로 발견합니다. 자동 가입과 필수 그룹을 설정할 수 있고, 관리자는 `/api/v2/admin/oidc/links`에서 연결을 관리합니다. 자세한 내용은 [SHNAS_OIDC.md](../SHNAS_OIDC.md)에 있습니다.
+OIDC는 인가 코드 흐름을 쓰고 `/.well-known/openid-configuration`으로 발견합니다. 자동 가입과 필수 그룹을 설정할 수 있고, 관리자는 `/api/v2/admin/oidc/links`에서 연결을 관리합니다.
 
-LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` 자리표시자가 있어야 합니다. [SHNAS_LDAP.md](../SHNAS_LDAP.md)를 보세요.
+LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` 자리표시자가 있어야 합니다.
 
 ## 역할
 
@@ -37,7 +37,6 @@ LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` �
 | 파서 퍼징 | 경로·Range·WebDAV 헤더·XML 본문·업로드 Content-Range를 고정 시드 무작위 입력으로 검사(`webdav_fuzz_tests.rs`, `uploads_fuzz_tests.rs`). 기본 2만 회, `SHNAS_FUZZ_ITERS=1000000`으로 늘릴 수 있음 |
 | 회귀 검사 | `hardening_tests.rs`, `scripts/security_regression.py`, `scripts/security_scan.sh` |
 
-감사 결과는 [PHASE8_SECURITY_AUDIT.md](../PHASE8_SECURITY_AUDIT.md)에 있습니다.
 
 ## 재인증(step-up)
 
