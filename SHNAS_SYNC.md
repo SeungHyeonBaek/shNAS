@@ -4,7 +4,7 @@ Status: source candidate only. Exact production remains r144/schema54. The curre
 
 The official `shnas-sync` client shares the same tested Rust sync engine as the server binary and builds independently from `clients/sync-cli`. It supports Linux, Windows, and macOS, two-way/push/pull modes, resumable uploads and downloads, optimistic revision conflicts, remote rename detection, retry queues, pause/resume/status, include/ignore rules, and bandwidth limits.
 
-The native manager in `clients/sync-desktop` adds a GUI, tray controls, explicit start-on-login, multiple scheduled folders, per-folder pause/sync/status, and browser pairing without putting credentials in its configuration. It is a source/package candidate, not a signed public release, and its preferred enrollment requires the unpromoted schema60 server APIs. See `docs/SHNAS_SYNC_DESKTOP_APP.md`.
+The native manager in `clients/sync-desktop` adds a GUI, tray controls, explicit start-on-login, multiple scheduled folders, per-folder pause/sync/status, and browser pairing without putting credentials in its configuration. It is a source/package candidate, not a signed public release, and its preferred enrollment requires the unpromoted schema60 server APIs.
 
 ## Recommended enrollment
 
