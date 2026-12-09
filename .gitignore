@@ -6,3 +6,24 @@ artifacts/
 
 # Agent session state is tool-managed and never belongs in the project repository.
 .gjc/
+
+# Internal design, planning, operating notes, and generated evidence
+/AGENTS.md
+/[Dd][Ee][Ss][Ii][Gg][Nn].md
+/PROJECT_STATUS.md
+/docs/*
+!/docs/addons.md
+!/docs/examples/
+!/docs/third_party/
+!/docs/wiki/
+/deploy/releases/*/validation.json
+
+# Local credentials (the example environment and release verification key are public)
+.env.*
+!.env.example
+.envrc
+*.key
+*.p12
+*.pfx
+*.pem
+!/deploy/releases/official-ed25519.pem
