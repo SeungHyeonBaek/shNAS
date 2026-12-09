@@ -7,14 +7,14 @@ shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 
 | 경로 | 내용 |
 | --- | --- |
 | `rust/` | 핵심 서버(axum). 인증, 파일·보안폴더, 공유, WebDAV, CalDAV/CardDAV, 백업, 스토리지 풀 |
-| `web/` | 웹 UI. 빌드 단계 없이 정적 파일로 제공됩니다. 디자인 규칙은 [design.md](design.md) |
+| `web/` | 웹 UI. 빌드 단계 없이 정적 파일로 제공됩니다. |
 | `scripts/app_center.py` | 앱 센터 서비스(Python, aiohttp). Docker 앱 설치·업데이트·백업과 로컬 애드온 |
 | `scripts/app_center_manifest.py` | 애드온 매니페스트 검증과 앱 센터 공통 함수 |
 | `scripts/official_update.py` | shnas.cloud에서 서명된 공식 업데이트를 확인·다운로드·적용 |
 | `android/` | Android 클라이언트 |
 | `clients/` | 동기화 CLI와 데스크톱 동기화 앱 |
 | `deploy/` | 앱 카탈로그, systemd 유닛, nginx 설정, 릴리스 공개키 |
-| `docs/` | 설계 문서와 운영 런북. 기능 전체 정리는 [docs/wiki/Home.md](docs/wiki/Home.md) |
+| `docs/` | 공개 사용·운영 가이드. [docs/wiki/Home.md](docs/wiki/Home.md) |
 
 ## 직접 실행
 
@@ -48,7 +48,7 @@ python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /
 ## 확장하기
 
 - **로컬 애드온**: Docker 이미지 하나로 동작하는 앱은 매니페스트 파일 하나로 앱 센터에 추가할 수 있습니다. 애드온은 등록한 NAS에만 설치됩니다. [docs/addons.md](docs/addons.md)
-- **공식 업데이트**: 공식 릴리스는 shnas.cloud 중앙 서버에서 서명되어 배포됩니다. 운영 방법은 [docs/release-server.md](docs/release-server.md)를 보세요.
+- **공식 업데이트**: 공식 릴리스는 shnas.cloud 중앙 서버에서 서명되어 배포됩니다. 사용 방법은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
 - **공식 앱 카탈로그**: 모든 사용자에게 제공할 앱은 `deploy/app-center/catalog.json`에 PR로 추가합니다.
 - **핵심 기능**: `rust/src`의 해당 모듈을 수정합니다. 시작 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.
 
