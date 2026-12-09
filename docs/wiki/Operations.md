@@ -39,12 +39,6 @@
 | `shnas-rclone-config-sync.path` | rclone 설정 동기화 |
 | `shnas-app-center.service` | 앱 센터 |
 
-## 런북
-
-- [PHASE8_HOST_UPDATE_RUNBOOK.md](../PHASE8_HOST_UPDATE_RUNBOOK.md): 호스트 업데이트
-- [PHASE8_RELEASE_RUNBOOK.md](../PHASE8_RELEASE_RUNBOOK.md): 릴리스
-- [PHASE8_SECRET_ROTATION_RUNBOOK.md](../PHASE8_SECRET_ROTATION_RUNBOOK.md): 비밀값 교체
-- [release-server.md](../release-server.md): 중앙 업데이트 서버
-- [SHNAS_PLAN_2026-11.md](../SHNAS_PLAN_2026-11.md): 현재 개선 계획
+## UPS 연동
 
 UPS 연동은 `scripts/shnas_ups_handler.py`가 처리합니다.
