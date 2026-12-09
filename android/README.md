@@ -66,8 +66,7 @@ Oracle checkout using the existing JDK 17, SDK 36 and Gradle 9.5.0 dependency
 cache. All 15 existing JVM unit tests passed without failures, errors or skips.
 The ARM host used its existing x86 AAPT2 helper with networking disabled. This
 is compile and JVM test evidence; it does not establish physical-device
-Credential Manager or biometric behavior. The source hashes and test result
-are recorded in [r210-android-20261017.json](../docs/evidence/r210-android-20261017.json).
+Credential Manager or biometric behavior.
 
 ## Security model
 
