@@ -17,7 +17,7 @@ btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`Priv
 
 ## RAID 풀
 
-`storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다. 설계는 [SHNAS_STORAGE_POOLS.md](../SHNAS_STORAGE_POOLS.md)에 있습니다.
+`storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다.
 
 ## 디스크 상태
 
