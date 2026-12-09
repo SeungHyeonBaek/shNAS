@@ -39,16 +39,10 @@
 | `shnas-rclone-config-sync.path` | rclone 설정 동기화 |
 | `shnas-app-center.service` | 앱 센터 |
 
-## 런북
-
-- [PHASE8_HOST_UPDATE_RUNBOOK.md](../PHASE8_HOST_UPDATE_RUNBOOK.md): 호스트 업데이트
-- [PHASE8_RELEASE_RUNBOOK.md](../PHASE8_RELEASE_RUNBOOK.md): 릴리스
-- [PHASE8_SECRET_ROTATION_RUNBOOK.md](../PHASE8_SECRET_ROTATION_RUNBOOK.md): 비밀값 교체
-- [release-server.md](../release-server.md): 중앙 업데이트 서버
-- [SHNAS_PLAN_2026-11.md](../SHNAS_PLAN_2026-11.md): 현재 개선 계획
+## UPS 연동
 
 UPS 연동은 `scripts/shnas_ups_handler.py`가 처리합니다.
 
 ## 성능 측정
 
-측정 스크립트는 `scripts/s2_http_bench.py`이고 결과는 `docs/benchmarks/`에 둡니다. 첫 기준값은 [m8 기준 측정](../benchmarks/2026-10-m8-baseline.md)입니다. 대용량 업로드·다운로드, 4KiB 파일 업로드 동시성, 큰 폴더 목록, 메모리와 시작 시간을 잽니다.
+측정 스크립트는 `scripts/s2_http_bench.py`이고 결과는 `docs/benchmarks/`에 둡니다. 대용량 업로드·다운로드, 4KiB 파일 업로드 동시성, 큰 폴더 목록, 메모리와 시작 시간을 잽니다.
