@@ -32,4 +32,4 @@ python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web w
 
 ## 문서
 
-이 위키는 `docs/wiki/`에 있습니다. 기능을 바꾸면 해당 페이지도 같이 고칩니다. 지난 릴리스 기록은 `docs/history/`에 있습니다.
+이 위키는 `docs/wiki/`에 있습니다. 기능을 바꾸면 해당 페이지도 같이 고칩니다.
