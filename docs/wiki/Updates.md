@@ -10,7 +10,7 @@ shNAS 자체 업데이트는 shnas.cloud를 중앙 서버로 씁니다. 애드�
 | 서명 키 | 서버의 `/etc/shnas/releases/official-ed25519.key`(root, 0600) |
 | 공개키 | `deploy/releases/official-ed25519.pem` |
 
-nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed25519로 서명하며 만료일이 있습니다. 운영 도구는 `scripts/release_admin.py`이고 `status`, `list`, `renew`, `withdraw`, `prune` 명령이 있습니다. 사용법은 [release-server.md](../release-server.md)에 있습니다.
+nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed25519로 서명하며 만료일이 있습니다. 운영 도구는 `scripts/release_admin.py`이고 `status`, `list`, `renew`, `withdraw`, `prune` 명령이 있습니다.
 
 ## NAS 쪽 적용
 
@@ -22,4 +22,4 @@ nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed255
 - 진행 중인 업로드와 작업이 없는지
 - 남은 공간 3GiB 이상
 
-적용 후 상태 확인에 실패하면 이전 이미지로 자동 되돌립니다. 적용 기록(영수증)이 남아 같은 릴리스를 다시 적용하지 않습니다. 호스트 절차는 [PHASE8_HOST_UPDATE_RUNBOOK.md](../PHASE8_HOST_UPDATE_RUNBOOK.md), 릴리스 절차는 [PHASE8_RELEASE_RUNBOOK.md](../PHASE8_RELEASE_RUNBOOK.md)에 있습니다.
+적용 후 상태 확인에 실패하면 이전 이미지로 자동 되돌립니다. 적용 기록(영수증)이 남아 같은 릴리스를 다시 적용하지 않습니다.

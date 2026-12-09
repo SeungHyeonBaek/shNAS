@@ -18,4 +18,4 @@
 
 ## 연합 공유(OCM)
 
-다른 OCM 서버와 서버 간 공유를 합니다. 신뢰 모델은 허용 목록 방식이라 관리자가 `/api/v2/admin/federation/peers`에 상대 도메인을 등록해야만 보내고 받을 수 있습니다. 받은 공유는 `/api/v2/federation/incoming`에서 수락하고, 상대는 `/ocm/dav/{provider_id}`로 파일에 접근합니다. 자세한 내용은 [SHNAS_FEDERATION.md](../SHNAS_FEDERATION.md)에 있습니다.
+다른 OCM 서버와 서버 간 공유를 합니다. 신뢰 모델은 허용 목록 방식이라 관리자가 `/api/v2/admin/federation/peers`에 상대 도메인을 등록해야만 보내고 받을 수 있습니다. 받은 공유는 `/api/v2/federation/incoming`에서 수락하고, 상대는 `/ocm/dav/{provider_id}`로 파일에 접근합니다.
