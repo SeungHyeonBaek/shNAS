@@ -14,7 +14,7 @@ nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed255
 
 ## 채널과 단계적 배포
 
-채널은 `stable`과 `beta`입니다. NAS는 `official_update.py channel [stable|beta]`로 채널을 고르고, 기본값은 stable입니다. beta를 고르면 beta와 stable 중 더 새 버전을 따릅니다. 매니페스트에는 서명된 배포 비율(`rollout`, 1–100)이 있고, 각 NAS는 자기 무작위 설치 ID로 대상인지 판단합니다. 대상이 아니면 `check`가 `offered: false`를 보여 주고 `apply`는 거부합니다(`--ignore-rollout`으로 무시 가능). 사용법은 [release-server.md](../release-server.md)에 있습니다.
+채널은 `stable`과 `beta`입니다. NAS는 `official_update.py channel [stable|beta]`로 채널을 고르고, 기본값은 stable입니다. beta를 고르면 beta와 stable 중 더 새 버전을 따릅니다. 매니페스트에는 서명된 배포 비율(`rollout`, 1–100)이 있고, 각 NAS는 자기 무작위 설치 ID로 대상인지 판단합니다. 대상이 아니면 `check`가 `offered: false`를 보여 주고 `apply`는 거부합니다(`--ignore-rollout`으로 무시 가능).
 
 ## NAS 쪽 적용
 
@@ -26,4 +26,4 @@ nginx는 `/updates/`에 GET과 HEAD만 허용합니다. 매니페스트는 Ed255
 - 진행 중인 업로드와 작업이 없는지
 - 남은 공간 3GiB 이상
 
-적용 후 상태 확인에 실패하면 이전 이미지로 자동 되돌립니다. 적용 기록(영수증)이 남아 같은 릴리스를 다시 적용하지 않습니다. 호스트 절차는 [PHASE8_HOST_UPDATE_RUNBOOK.md](../PHASE8_HOST_UPDATE_RUNBOOK.md), 릴리스 절차는 [PHASE8_RELEASE_RUNBOOK.md](../PHASE8_RELEASE_RUNBOOK.md)에 있습니다.
+적용 후 상태 확인에 실패하면 이전 이미지로 자동 되돌립니다. 적용 기록(영수증)이 남아 같은 릴리스를 다시 적용하지 않습니다.
