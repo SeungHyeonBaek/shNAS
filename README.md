@@ -8,10 +8,12 @@ shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 
 | --- | --- |
 | `rust/` | 핵심 서버(axum). 인증, 파일·보안폴더, 공유, WebDAV, CalDAV/CardDAV, 백업, 스토리지 풀 |
 | `web/` | 웹 UI. 빌드 단계 없이 정적 파일로 제공됩니다. |
+| `scripts/app_center.py` | 앱 센터 서비스(Python, aiohttp). Docker 앱 설치·업데이트·백업과 로컬 애드온 |
+| `scripts/app_center_manifest.py` | 애드온 매니페스트 검증과 앱 센터 공통 함수 |
 | `scripts/official_update.py` | shnas.cloud에서 서명된 공식 업데이트를 확인·다운로드·적용 |
 | `android/` | Android 클라이언트 |
 | `clients/` | 동기화 CLI와 데스크톱 동기화 앱 |
-| `deploy/` | systemd 유닛, nginx 설정, 릴리스 공개키 |
+| `deploy/` | 앱 카탈로그, systemd 유닛, nginx 설정, 릴리스 공개키 |
 | `docs/` | 공개 사용·운영 가이드. [docs/wiki/Home.md](docs/wiki/Home.md) |
 
 ## 직접 실행
@@ -34,17 +36,20 @@ docker compose up -d web
 # 백엔드 테스트 (Rust 1.88)
 cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
 
-# 웹 UI 검사 (디자인 시스템과 동작 계약)
-python3 scripts/style_system_check.py
-node scripts/r214_ui_contract_test.js
+# 앱 센터 테스트
+python3 -m pip install aiohttp==3.14.3
+cd scripts
+python3 r223_addon_test.py --output /tmp/addon-checks.json
+python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /tmp/app-security.json
 ```
 
 웹 UI는 `web/` 파일을 고친 뒤 새로고침하면 됩니다. CI가 실행하는 전체 검사는 [.github/workflows](.github/workflows)에 있습니다.
 
 ## 확장하기
 
+- **로컬 애드온**: Docker 이미지 하나로 동작하는 앱은 매니페스트 파일 하나로 앱 센터에 추가할 수 있습니다. 애드온은 등록한 NAS에만 설치됩니다. [docs/addons.md](docs/addons.md)
 - **공식 업데이트**: 공식 릴리스는 shnas.cloud 중앙 서버에서 서명되어 배포됩니다. 사용 방법은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
-- **연동**: 백신(ClamAV), 문서 편집(OnlyOffice), 미리보기 렌더러, Google Calendar는 관리 > 앱·연동에서 켭니다. 서버 쪽은 `rust/src/apps.rs`의 기능 레지스트리입니다.
+- **공식 앱 카탈로그**: 모든 사용자에게 제공할 앱은 `deploy/app-center/catalog.json`에 PR로 추가합니다.
 - **핵심 기능**: `rust/src`의 해당 모듈을 수정합니다. 시작 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.
 
 ## 업데이트

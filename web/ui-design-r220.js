@@ -63,6 +63,7 @@
     ['#viewToggle','목록 / 그리드 전환','Toggle list / grid','i-grid','view 보기'],
     ['#galleryToggle','갤러리 보기','Open gallery','i-gallery','사진 photo image'],
     ['#rail [data-page="files"]','내 파일로 이동','Go to files','i-home','home 보관함'],
+    ['#rail [data-page="appcenter"]','앱 센터 열기','Open App Center','i-grid','app install 앱 설치'],
     ['#rail [data-page="settings"]','설정 열기','Open settings','i-settings','settings 설정'],
     ['#rail [data-page="trash"]','휴지통 열기','Open trash','i-trash','trash 휴지통'],
     ['#rail [data-page="calendar"]','캘린더 열기','Open calendar','i-calendar','calendar 일정'],

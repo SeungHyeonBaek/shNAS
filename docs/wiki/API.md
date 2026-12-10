@@ -46,9 +46,9 @@
 
 `/api/v2/admin/backups[/{id}\|/run\|/toggle\|/restore\|/drill]`, `/api/v2/admin/backup-targets[/probe]`, `/api/v2/admin/federation/peers[/{domain}]`, `/api/v2/admin/{ldap,oidc}[/links/{user_id}]`, `/api/v2/admin/readiness`, `/api/v2/admin/recovery-evidence`
 
-## 앱·연동
+## 앱 센터(별도 서비스)
 
-`/api/v2/apps`, `/api/v2/admin/apps/{plan,install,state,uninstall}`. 백신(ClamAV), 문서 편집(OnlyOffice), 미리보기 렌더러, Google Calendar 같은 서버 내장 연동의 상태와 설정입니다.
+`/api/v2/app-center/*`, `/api/v2/apps`
 
 ## 기타
 

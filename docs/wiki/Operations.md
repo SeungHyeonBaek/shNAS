@@ -37,6 +37,7 @@
 | `shnas-storage-health.timer` | 디스크 상태 수집 |
 | `shnas-storage-pool.timer` | RAID 풀 에이전트 |
 | `shnas-rclone-config-sync.path` | rclone 설정 동기화 |
+| `shnas-app-center.service` | 앱 센터 |
 
 ## UPS 연동
 
