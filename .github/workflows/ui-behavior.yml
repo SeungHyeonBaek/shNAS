@@ -12,10 +12,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '22'
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Verify appearance invariants reject unreviewed changes
         run: python3 scripts/test_style_invariants.py
       - name: Preserve baseline appearance and exact reviewed component additions
