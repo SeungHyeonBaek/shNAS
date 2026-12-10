@@ -15,7 +15,7 @@ async function main(){
  for(const req of [new Request('https://fixture.test/api/v2/files/list'),new Request(url,{headers:{Authorization:'Bearer synthetic'}}),new Request('https://other.test/assets/gallery-r215.js?v=20261019-r215-continuity'),new Request('https://fixture.test/assets/unapproved.js')])assert.equal((await dispatch(req)).count,0);
  status=503;const bad='https://fixture.test/assets/file-actions-r215.js?v=20261019-r215-continuity';v=await dispatch(new Request(bad));assert.equal(v.value.status,503);assert(!store.has(bad));status=200;
  for(const install of events.install){const work=[];install({waitUntil:p=>work.push(p)});await Promise.all(work);}
- assert(!store.has(bad),'Optional modules are not eager precache');assert.equal((await dispatch(new Request('https://fixture.test/assets/shnas-mobile-r195.js?v=20260903-r195-mobile-upload-fab-compact'))).count,1);
+ assert(!store.has(bad),'Optional modules are not eager precache');assert.equal((await dispatch(new Request('https://fixture.test'+source.match(/\/assets\/shnas-mobile-r195\.js\?v=[^']+/)[0]))).count,1);
  console.log(JSON.stringify({passed:true,count:11,scope:'Actual worker functions, memory cache, no external network'}));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
