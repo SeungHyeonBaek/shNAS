@@ -20,10 +20,12 @@ COPY scripts/precompress_assets.py /src/precompress_assets.py
 COPY web /public
 RUN python3 /src/precompress_assets.py /public --manifest /src/public-assets.json
 
-FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
-# The pinned 3.22 base still ships openssl 3.5.7-r0, which carries CVE-2026-14456.
-# Upgrade only the affected packages so the pinned digest stays the provenance
-# anchor while the release still clears the HIGH/CRITICAL CVE gate.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+# The pinned 3.24.4 base still ships openssl 3.5.9-r0, busybox 1.37.0-r31 and
+# zlib 1.3.2-r1, whose fixes (openssl 3.5.10-r0, busybox 1.37.0-r32, zlib 1.4-r0)
+# landed after the image was cut. Upgrade only the affected packages so the
+# pinned digest stays the provenance anchor while the release still clears the
+# HIGH/CRITICAL CVE gate.
 # rclone is not optional tooling: backup.rs resolves off-device targets through it and
 # fails the whole schedule with backup-rclone-unavailable when the binary is missing.
 # It shipped in Dockerfile.maintenance-rclone before and was dropped from this image,
@@ -31,8 +33,8 @@ FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc
 # /usr/bin/rclone, matching the NAS_RCLONE_BIN default, so no configuration is implied.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
  && apk add --no-cache ca-certificates curl ffmpeg libheif-tools docker-cli docker-cli-compose libgcc libcrypto3 rclone \
- && apk upgrade --no-cache libcrypto3 libssl3 \
- && apk list --installed libcrypto3 libssl3
+ && apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client zlib \
+ && apk list --installed libcrypto3 libssl3 busybox zlib
 WORKDIR /app
 COPY --from=build /src/shnas-bin /usr/local/bin/shnas
 COPY --from=build /public /app/web
