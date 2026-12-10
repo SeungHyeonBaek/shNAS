@@ -5,7 +5,7 @@ from pathlib import Path
 from app_center import Engine,Failure,firewall
 async def main():
  p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--only');a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True);os.chmod(a.output,0o755)
- root=Path(__file__).resolve().parents[1];cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(root/'deploy/app-center/catalog.json'),'container_prefix':'shnas-r217-fixture-','namespace':'shnas-r217-fixture-v1','port_base':58100,'health_timeout':45};engine=Engine(cfg);firewall();checks=[]
+ root=Path(__file__).resolve().parents[1];cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(root/'scripts/fixtures/app_center_test_catalog.json'),'container_prefix':'shnas-r217-fixture-','namespace':'shnas-r217-fixture-v1','port_base':58100,'health_timeout':45};engine=Engine(cfg);firewall();checks=[]
  async def op(ident,action):
   plan=engine.plan(ident,action);result=await engine.submit({'v':1,'id':ident,'action':action,'options':plan['options'],'expected_plan':plan['plan_id'],'request_id':'fixture-'+os.urandom(8).hex()},'synthetic-admin')
   while result['state'] in ['queued','running']:

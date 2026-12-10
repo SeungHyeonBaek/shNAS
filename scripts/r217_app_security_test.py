@@ -104,5 +104,5 @@ def main():
     conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,?,?,?,104857600,'active',?,0,0)",(name,name,role,verifier(),int(time.time())));(nasroot/'homes'/name).mkdir(parents=True,exist_ok=True)
    # This fixture checks App Center boundaries, not the admin MFA policy that new installs enable.
    conn.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'")
-  with server(a.binary,nasroot,source/'web',port) as nas:return asyncio.run(exercise(root,nas,a.output,source/'deploy/app-center/catalog.json'))
+  with server(a.binary,nasroot,source/'web',port) as nas:return asyncio.run(exercise(root,nas,a.output,source/'scripts/fixtures/app_center_test_catalog.json'))
 if __name__=='__main__':raise SystemExit(main())

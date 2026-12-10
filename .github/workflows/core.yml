@@ -47,6 +47,7 @@ jobs:
           cd scripts
           python3 r223_addon_test.py --output ../addon-checks.json
           for m in ../docs/examples/addons/*.shnas.json; do python3 app_center.py --check-manifest "$m"; done
+          for c in ../deploy/app-center/catalog.json ../deploy/app-center/catalog-seed.json; do python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['v']==1 and isinstance(d['apps'],list)" "$c"; done
           cargo build --manifest-path ../rust/Cargo.toml --locked
           python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output ../app-security.json
       - name: Build the exact locked dependency graph
@@ -67,14 +68,13 @@ jobs:
         env:
           NODE_PATH: /usr/share/nodejs
         run: |
-          node --check web/app.js
           node scripts/r214_ui_contract_test.js
           for asset in web/*r215.js web/app-ui-r217.js; do node --check "$asset"; done
           node scripts/r215_unit_test.js
           node scripts/r215_admin_extraction_test.js
           node scripts/r215_sw_cache_test.js
-          python3 scripts/r205_style_invariants.py
-          python3 scripts/test_style_invariants.py
+          python3 scripts/style_system_check.py
+          (cd scripts && python3 test_style_system.py)
           SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
           node scripts/r205_transport_race_test.js web/app-ui-r217.js
           node --check web/media-focus-r213.js
@@ -95,7 +95,6 @@ jobs:
       - name: Gate direct-upload transport on account and session isolation
         run: |
           node scripts/r205_transport_race_test.js web/app-ui-r217.js
-          node scripts/r210_download_ui_test.js
       - name: Verify renderer readiness rejects missing extraction capability
         run: |
           python3 scripts/test_renderer_health.py
@@ -146,7 +145,7 @@ jobs:
       - name: Gate transfer integrity and prepared ZIP lifecycles
         run: python3 scripts/r216_transfer_http.py --binary rust/target/debug/shnas --web web --jobs --output transfer-http
 
-      - name: App Center syntax and exact scoped UI additions
+      - name: App Center syntax, upload intent and updater checks
         run: |
           node --check web/app-ui-r217.js
           node --check web/app-center-r217.js

@@ -18,6 +18,12 @@ def permission_summary(app,opts):
   'library':{'path':app['library'],'access':'ro'} if library else None,
   'rootfs':'readonly' if app.get('readonly') else 'writable','capabilities':[],'no_new_privileges':True,'user':app.get('user',''),
   'env_count':len(app.get('env',{})),'generated_secret':bool(app.get('bootstrap_secret'))}
+# Starting point for a local addon. The official catalog may be empty, so the template does not
+# borrow a catalog recipe; it is the smallest working example (docs/examples/addons).
+ADDON_TEMPLATE={'v':1,'id':'my-whoami','name':'My whoami','version':'1.10.3','summary':'요청 헤더를 보여 주는 예제 애드온','category':'developer',
+ 'image':'docker.io/traefik/whoami','digests':{'arm64':'sha256:7865582efaa90720f146cbdb411756b5e85dafcb0f608396a48c4d2d0b1218ad','amd64':'sha256:c899811bc4a1f63a1273c612e15f1bea6514a19c7b08143dbbdef3e8f882c38d'},
+ 'port':8080,'user':'65534:65534','memory_mb':64,'cpu':0.25,'volumes':{},'env':{'WHOAMI_PORT_NUMBER':'8080'},
+ 'homepage':'https://github.com/traefik/whoami','docs':'https://github.com/traefik/whoami#readme','release_notes':'첫 로컬 릴리스'}
 class Engine:
  def __init__(self,cfg):
   self.cfg=cfg;self.root=Path(cfg['state_root']);clean_directory(self.root);self.library_root=Path(cfg['library_root']);clean_directory(self.library_root,0o755)
@@ -405,8 +411,7 @@ class Service:
     if request.method=='GET' and tail.startswith('addons/'):
      ident=tail[7:]
      if ident=='template':
-      app=self.engine.recipe('memos');m={k:app[k] for k in ('image','digests','port','user','memory_mb','cpu','volumes','env','homepage','docs')}
-      return self.json({'v':1,'id':'my-memos','name':'My Memos','version':'1.0.0','summary':'내 NAS에서 사용하는 메모 애드온','category':'productivity','release_notes':'첫 로컬 릴리스',**m})
+      return self.json(ADDON_TEMPLATE)
      row=self.engine.db.execute('SELECT manifest FROM addons WHERE id=?',(ident,)).fetchone()
      if not row:fail('unknown-app')
      return self.json(json.loads(row['manifest']))

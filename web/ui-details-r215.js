@@ -7,7 +7,6 @@ if(window.ShNASUIDetails)return;
 const root=document.documentElement,app=document.getElementById('app'),main=document.getElementById('mainContent');
 if(!app||!main)return;
 const ko=()=>root.lang.startsWith('ko'),text=(a,b)=>ko()?a:b;
-const clean=()=>root.dataset.customTheme!=='persona4';
 const visible=e=>!!e&&!e.hidden&&!e.classList.contains('hidden')&&e.getClientRects().length>0;
 const label=(node,a,b)=>{const value=text(a,b);node.setAttribute('aria-label',value);node.title=value;};
 let raf=0,lastPage='',navigationRequested=false,dead=false;
@@ -81,7 +80,7 @@ function refreshSections(page){
 function viewport(){const v=window.visualViewport;root.style.setProperty('--ui-viewport-height',Math.round(v?.height||innerHeight)+'px');root.style.setProperty('--ui-viewport-top',Math.round(v?.offsetTop||0)+'px');}
 function sync(){
  if(dead)return;
- const enabled=clean();if(!visible(app))for(const model of navigatorStates.values()){model.query='';model.input.value='';}for(const p of passwords){p.button.hidden=!enabled;if(!enabled||!visible(p.input))p.hide();else label(p.button,p.input.type==='password'?'비밀번호 표시':'비밀번호 숨기기',p.input.type==='password'?'Show password':'Hide password');}
+ const enabled=true;if(!visible(app))for(const model of navigatorStates.values()){model.query='';model.input.value='';}for(const p of passwords){p.button.hidden=!enabled;if(!enabled||!visible(p.input))p.hide();else label(p.button,p.input.type==='password'?'비밀번호 표시':'비밀번호 숨기기',p.input.type==='password'?'Show password':'Hide password');}
  if(searchClear){label(searchClear,'검색어 지우기','Clear search');searchClear.hidden=!enabled||!search.value;}
  if(uploadLabel)uploadLabel.textContent=text('업로드','Upload');
  for(const id of ['settingsPage','adminPage']){const page=document.getElementById(id);if(page&&(navigatorStates.has(page)||!page.classList.contains('hidden'))){refreshSections(page);const nav=sectionNavigators.get(page);if(nav&&nav.hidden!==!enabled)nav.hidden=!enabled;if(!enabled)for(const node of page.querySelectorAll('[data-ui-filtered]'))node.removeAttribute('data-ui-filtered');}}
@@ -101,7 +100,7 @@ for(const id of ['settingsPage','adminPage'])observer(document.getElementById(id
 for(const page of main.querySelectorAll(':scope>.workspace'))observer(page,{attributes:true,attributeFilter:['class']});
 for(const form of document.querySelectorAll('#login form,#changePassword form'))observer(form,{attributes:true,attributeFilter:['class','hidden']});
 for(const id of ['login','changePassword'])observer(document.getElementById(id),{attributes:true,attributeFilter:['class']});
-observer(root,{attributes:true,attributeFilter:['lang','data-custom-theme']});
+observer(root,{attributes:true,attributeFilter:['lang']});
 window.ShNASUIDetails={sync,viewport,destroy(){if(dead)return;dead=true;abort.abort();observers.forEach(o=>o.disconnect());if(raf)cancelAnimationFrame(raf);passwords.forEach(p=>p.hide());}};
 viewport();sync();
 })();

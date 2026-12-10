@@ -1712,8 +1712,6 @@ public final class ShellActivity extends FragmentActivity {
               #shnasAndroidPasskeyList .android-passkey-row strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
               #shnasAndroidPasskeyList .android-passkey-row small{display:block;opacity:.68;margin-top:2px}
               #shnasAndroidPasskeyList .android-passkey-row button{flex:0 0 auto;white-space:nowrap}
-              html[data-custom-theme="persona4"] #androidPasskeyLogin{background:var(--p4-black);color:var(--p4-yellow);border-color:var(--p4-black);box-shadow:3px 3px 0 var(--p4-yellow)}
-              html[data-custom-theme="persona4"] #shnasAndroidPasskeyCard{border-color:var(--p4-black)}
               @media(max-width:520px){#shnasAndroidPasskeyCard .setting-actions{display:grid;grid-template-columns:1fr 1fr}#shnasAndroidPasskeyCard .setting-actions button{width:100%}}
             `;
             document.head.appendChild(style);

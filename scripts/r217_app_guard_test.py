@@ -8,7 +8,7 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);a=p.parse_args();a.output.parent.mkdir(parents=True,exist_ok=True);checks=[];source=Path(__file__).resolve().parents[1]
  def check(name,value):checks.append({'name':name,'passed':bool(value)})
  with tempfile.TemporaryDirectory(dir=a.output.parent) as td:
-  root=Path(td);cfg={'state_root':str(root/'state'),'library_root':str(root/'library'),'catalog':str(source/'deploy/app-center/catalog.json')};engine=Engine(cfg);app=engine.apps['memos'];opts={'internet':False,'library':False}
+  root=Path(td);cfg={'state_root':str(root/'state'),'library_root':str(root/'library'),'catalog':str(source/'scripts/fixtures/app_center_test_catalog.json')};engine=Engine(cfg);app=engine.apps['memos'];opts={'internet':False,'library':False}
   engine.db.execute("INSERT INTO installs(id,state,revision,recipe,options,updated) VALUES(?,'stopped',1,?,?,0)",('memos',canonical(app),canonical(opts)));engine.db.commit();app['available']=False
   check('withdrawn app still stoppable',engine.plan('memos','stop')['action']=='stop');check('withdrawn app still removable',engine.plan('memos','remove')['data_preserved'])
   try:engine.plan('memos','update');ok=False

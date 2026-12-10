@@ -9,7 +9,7 @@ def main():
  def check(name,ok):checks.append({'name':name,'passed':bool(ok)});print(('PASS ' if ok else 'FAIL ')+name,flush=True);assert ok,name
  def port():
   with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
- root=a.output/'nas';root.mkdir(exist_ok=True);nasport=port();agentport=port();cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(source/'deploy/app-center/catalog.json'),'origin':'https://shnas.cloud','backend':'http://127.0.0.1:'+str(nasport),'listen_port':agentport,'port_base':58500,'private_listeners':True,'public_base':'','namespace':'shnas-r217-e2e-test','container_prefix':'shnas-r217-e2e-'}
+ root=a.output/'nas';root.mkdir(exist_ok=True);nasport=port();agentport=port();cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(source/'scripts/fixtures/app_center_test_catalog.json'),'origin':'https://shnas.cloud','backend':'http://127.0.0.1:'+str(nasport),'listen_port':agentport,'port_base':58500,'private_listeners':True,'public_base':'','namespace':'shnas-r217-e2e-test','container_prefix':'shnas-r217-e2e-'}
  for key in ['state_root','library_root']:Path(cfg[key]).mkdir(exist_ok=True)
  config=a.output/'config.json';config.write_text(json.dumps(cfg));config.chmod(0o600);unit='shnas-r217-e2e-test';base='http://127.0.0.1:'+str(agentport)
  with server(a.binary,root,source/'web',nasport):pass

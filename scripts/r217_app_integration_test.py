@@ -8,7 +8,7 @@ from app_center import Engine,Service,Failure,firewall
 async def main():
  p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True);root=Path(__file__).resolve().parents[1];checks=[]
  def check(name,value,detail=None):checks.append({'name':name,'passed':bool(value),'detail':detail});print(('PASS ' if value else 'FAIL ')+name,flush=True)
- cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(root/'deploy/app-center/catalog.json'),'container_prefix':'shnas-r217-life-','namespace':'shnas-r217-lifecycle-v1','port_base':58300,'health_timeout':50,'backend':'http://127.0.0.1:56534','origin':'https://shnas.cloud','private_listeners':True}
+ cfg={'state_root':str(a.output/'state'),'library_root':str(a.output/'library'),'catalog':str(root/'scripts/fixtures/app_center_test_catalog.json'),'container_prefix':'shnas-r217-life-','namespace':'shnas-r217-lifecycle-v1','port_base':58300,'health_timeout':50,'backend':'http://127.0.0.1:56534','origin':'https://shnas.cloud','private_listeners':True}
  engine=Engine(cfg);firewall();service=Service(cfg,engine);manager=TestServer(service.app());await manager.start_server()
  async def op(ident,action,options=None):
   plan=engine.plan(ident,action,options);job=await engine.submit({'v':1,'id':ident,'action':action,'options':plan['options'],'expected_plan':plan['plan_id'],'request_id':'life-'+os.urandom(8).hex()},'synthetic-admin')

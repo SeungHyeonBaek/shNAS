@@ -35,7 +35,6 @@
   });
   syncVisualViewport();
 
-  const isDefaultTheme = () => (root.dataset.customTheme || '') !== 'persona4';
   const isTypingTarget = target => !!target?.closest?.('input, textarea, select, [contenteditable="true"], [role="textbox"]');
 
   function syncSearchShortcutHint() {
@@ -43,7 +42,6 @@
     const input = document.querySelector('#search');
     if (!search || !input) return;
     search.querySelector('.polish-search-key')?.remove();
-    if (!isDefaultTheme()) return;
     const key = document.createElement('kbd');
     key.className = 'polish-search-key';
     key.setAttribute('aria-hidden', 'true');
@@ -87,7 +85,7 @@
         return [...node.querySelectorAll('.file-row, .media-card')];
       });
       rows.forEach(syncRowSelection);
-      if (reducedMotion.matches || !isDefaultTheme()) return;
+      if (reducedMotion.matches) return;
       rows.slice(0, 10).forEach((row, index) => {
         if (row.dataset.polishStaged === '1') return;
         row.dataset.polishStaged = '1';
@@ -162,12 +160,10 @@
       ['profile.title', 'polish-card-profile'],
       ['settings.storage', 'polish-card-storage'],
       ['settings.storageMine', 'polish-card-storage'],
-      ['settings.storageAppliance', 'polish-card-storage'],
-      ['settings.customTheme', 'polish-card-custom-theme']
+      ['settings.storageAppliance', 'polish-card-storage']
     ]);
     const classify = node => {
       if (!(node instanceof HTMLElement) || !node.classList.contains('setting-card')) return;
-      if (node.id === 'customThemeCard') node.classList.add('polish-card-custom-theme');
       const key = node.querySelector(':scope > h3')?.dataset.i18n;
       const name = cardClass.get(key);
       if (name) node.classList.add(name);
@@ -177,6 +173,5 @@
       .observe(settingsGrid, {childList: true});
   }
 
-  new MutationObserver(syncSearchShortcutHint).observe(root, {attributes: true, attributeFilter: ['data-custom-theme']});
   syncSearchShortcutHint();
 })();

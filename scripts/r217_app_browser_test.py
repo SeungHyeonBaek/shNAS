@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 from r214_ui_browser import SETUP,ROWS
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True);root=Path(__file__).resolve().parents[1];web=root/'web';catalog=json.loads((root/'deploy/app-center/catalog.json').read_text());checks=[];errors=[];calls=[];state={'admin':True,'delay':0,'last_plan':None}
+ p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True);root=Path(__file__).resolve().parents[1];web=root/'web';catalog=json.loads((root/'scripts/fixtures/app_center_test_catalog.json').read_text());checks=[];errors=[];calls=[];state={'admin':True,'delay':0,'last_plan':None}
  def apps():
   result=[]
   for raw in catalog['apps']:

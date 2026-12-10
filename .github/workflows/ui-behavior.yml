@@ -1,9 +1,9 @@
-name: Preserve existing shNAS appearance
+name: Web UI design system
 on:
   push:
-    paths: ['web/**', 'scripts/r205_style*', 'scripts/test_style_invariants.py', 'scripts/fixtures/r209_style_baseline.json', '.github/workflows/ui-behavior.yml']
+    paths: ['web/**', 'scripts/style_system_check.py', 'scripts/test_style_system.py', 'scripts/r214_ui_contract_test.js', 'scripts/r205_shell_asset_test.js', '.github/workflows/ui-behavior.yml']
   pull_request:
-    paths: ['web/**', 'scripts/r205_style*', 'scripts/test_style_invariants.py', 'scripts/fixtures/r209_style_baseline.json', '.github/workflows/ui-behavior.yml']
+    paths: ['web/**', 'scripts/style_system_check.py', 'scripts/test_style_system.py', 'scripts/r214_ui_contract_test.js', 'scripts/r205_shell_asset_test.js', '.github/workflows/ui-behavior.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,13 +18,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - name: Verify appearance invariants reject unreviewed changes
-        run: python3 scripts/test_style_invariants.py
-      - name: Preserve baseline appearance and exact reviewed component additions
-        run: python3 scripts/r205_style_invariants.py
-      - name: Check behavior syntax and asynchronous pagination
+      - name: Style system checker rejects regressions
+        run: cd scripts && python3 test_style_system.py
+      - name: One design-system stylesheet with tokens, dark mode, motion and focus rules
+        run: python3 scripts/style_system_check.py
+      - name: Check behavior syntax, UI contracts and asynchronous pagination
         run: |
           node --check web/behavior-r205.js
-          node --check web/app.js
+          node --check web/app-ui-r217.js
+          node scripts/r214_ui_contract_test.js
           node scripts/r205_style_pagination_test.js
           node scripts/r205_shell_asset_test.js
