@@ -99,7 +99,7 @@ fn pooled(path:&Path,read_only:bool)->Option<Connection>{
     let mut pool=CONNECTION_POOL.lock().unwrap();let key=(path.to_path_buf(),read_only);let conn=pool.get_mut(&key).and_then(Vec::pop);if pool.get(&key).is_some_and(Vec::is_empty){pool.remove(&key);}conn
 }
 fn configure(conn:&mut Connection,read_only:bool)->Result<()>{
-    conn.busy_timeout(Duration::from_secs(15))?;conn.set_prepared_statement_cache_capacity(256);conn.profile(Some(perf::db_profile));conn.pragma_update(None,"foreign_keys","ON")?;
+    conn.busy_timeout(Duration::from_secs(15))?;conn.set_prepared_statement_cache_capacity(256);conn.trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,Some(|event:rusqlite::trace::TraceEvent<'_>|if let rusqlite::trace::TraceEvent::Profile(statement,duration)=event{perf::db_profile(&statement.sql(),duration)}))?;conn.pragma_update(None,"foreign_keys","ON")?;
     if read_only{conn.pragma_update(None,"query_only","ON")?;}else{let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None,"journal_mode","WAL")?;}conn.pragma_update(None,"secure_delete","ON")?;}
     Ok(())
 }
