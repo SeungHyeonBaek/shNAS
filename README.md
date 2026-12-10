@@ -33,7 +33,7 @@ docker compose up -d web
 ## 개발
 
 ```sh
-# 백엔드 테스트 (Rust 1.88)
+# 백엔드 테스트 (Rust 1.99.1)
 cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
 
 # 앱 센터 테스트

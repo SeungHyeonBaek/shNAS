@@ -155,10 +155,17 @@ fn open_disk_temps() -> std::collections::HashSet<(u64, u64)> {
         .filter_map(|entry| {
             let path = entry.ok()?.path();
             let target = fs::read_link(&path).ok()?;
-            if !target.file_name()?.to_str()?.starts_with("etilqs_") {
+            let name = target.file_name()?.to_str()?;
+            let metadata = fs::metadata(path).ok()?;
+            // SQLite 3.54+ opens temp files with O_TMPFILE on Linux; those are
+            // anonymous inodes that /proc shows as "#<inode> (deleted)".
+            let anonymous = name
+                .strip_prefix('#')
+                .and_then(|rest| rest.strip_suffix(" (deleted)"))
+                .is_some_and(|inode| inode == metadata.ino().to_string());
+            if !name.starts_with("etilqs_") && !anonymous {
                 return None;
             }
-            let metadata = fs::metadata(path).ok()?;
             (metadata.is_file() && metadata.blocks() > 0)
                 .then_some((metadata.dev(), metadata.ino()))
         })

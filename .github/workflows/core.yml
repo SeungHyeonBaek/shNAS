@@ -15,11 +15,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '22'
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
       - name: Install native build requirements
         run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography node-acorn
       - name: Check architecture and the architecture counter itself
@@ -160,11 +162,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check locked Rust dependencies against the RustSec advisory database
         working-directory: rust
         run: |
-          curl -sSfL https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.22.2/cargo-audit-x86_64-unknown-linux-musl-v0.22.2.tgz | { mkdir -p /tmp/cargo-audit-dl && tar xz -C /tmp/cargo-audit-dl; }
+          curl -sSfL https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz | { mkdir -p /tmp/cargo-audit-dl && tar xz -C /tmp/cargo-audit-dl; }
           find /tmp/cargo-audit-dl -name cargo-audit -type f -exec sudo install {} /usr/local/bin/ \;
           cargo-audit audit --deny warnings --file Cargo.lock
           # The desktop client's zbus stack is only flagged as unmaintained; real vulnerabilities still fail.
