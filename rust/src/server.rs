@@ -1307,6 +1307,17 @@ async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<Strin
     response
 }
 
+/// Compress API JSON (folder listings, search results, audit logs) when the client accepts it.
+/// Only `application/json` bodies over 1 KiB qualify: file downloads, ranges, media and the
+/// precompressed static assets keep their exact bytes and Content-Length.
+fn json_compression()->tower_http::compression::CompressionLayer<impl tower_http::compression::Predicate+Clone>{
+    use tower_http::compression::{CompressionLayer,Predicate,predicate::SizeAbove};
+    let json=|_status:StatusCode,_version:axum::http::Version,headers:&HeaderMap,_extensions:&axum::http::Extensions|{
+        headers.get("content-type").and_then(|value|value.to_str().ok()).is_some_and(|value|value.starts_with("application/json"))
+    };
+    CompressionLayer::new().no_deflate().quality(tower_http::CompressionLevel::Fastest).compress_when(SizeAbove::new(1024).and(json))
+}
+
 fn spawn_maintenance_reconciler(config:Arc<Config>){
     tokio::spawn(async move{
         let mut interval=time::interval(Duration::from_secs(60));
@@ -1638,6 +1649,7 @@ pub async fn run()->Result<()> {
         .route("/.well-known/assetlinks.json",get(assetlinks)).route("/assets/{*path}",get(static_asset)).route("/",get(root))
         .layer(middleware::from_fn(performance_observer))
         .layer(middleware::from_fn_with_state(state.clone(),recovery_write_gate))
+        .layer(json_compression())
         .with_state(state);
     // Small responses (JSON, thumbnails, short files) otherwise wait on Nagle
     // plus the peer's delayed ACK, which measured a flat 44 ms per keep-alive
@@ -1783,5 +1795,39 @@ mod public_ticket_tests {
         db::open(&config.db).unwrap().execute("UPDATE users SET session_epoch=session_epoch+1 WHERE id='ticket-user'",[]).unwrap();
         assert_eq!(download_ticket_get(State(state.clone()),AxumPath(value),HeaderMap::new(),Method::GET).await.status(),StatusCode::NOT_FOUND);
         assert_eq!(download_ticket_get(State(state),AxumPath("d1.old.old".into()),HeaderMap::new(),Method::GET).await.status(),StatusCode::NOT_FOUND);
+    }
+}
+
+#[cfg(test)]
+mod json_compression_tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    async fn fetch(path:&str,accept:&str)->Response{
+        let big=json!({"items":vec!["shnas-folder-entry";200]});
+        let app=Router::new()
+            .route("/json",get(move||{let big=big.clone();async move{Json(big)}}))
+            .route("/small",get(||async{Json(json!({"ok":true}))}))
+            .route("/file",get(||async{([("content-type","application/octet-stream")],vec![b'a';64*1024])}))
+            .layer(json_compression());
+        let request=axum::http::Request::builder().uri(path).header("accept-encoding",accept).body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn large_json_is_compressed_when_accepted(){
+        let response=fetch("/json","br, gzip").await;
+        assert_eq!(response.headers().get("content-encoding").unwrap(),"br");
+        let response=fetch("/json","gzip").await;
+        assert_eq!(response.headers().get("content-encoding").unwrap(),"gzip");
+    }
+
+    #[tokio::test]
+    async fn small_json_files_and_plain_clients_stay_identity(){
+        assert!(fetch("/small","gzip").await.headers().get("content-encoding").is_none());
+        let file=fetch("/file","gzip").await;
+        assert!(file.headers().get("content-encoding").is_none());
+        assert_eq!(file.headers().get("content-length").unwrap(),"65536");
+        assert!(fetch("/json","identity").await.headers().get("content-encoding").is_none());
     }
 }
