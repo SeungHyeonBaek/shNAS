@@ -72,6 +72,12 @@ mod ransomware;
 
 use anyhow::{bail, Result};
 
+// The release image links against musl, whose malloc takes a global lock and returns memory
+// eagerly. mimalloc keeps thread-local heaps, which matters for a server that serves many
+// concurrent requests on a multi-threaded Tokio runtime.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> Result<()> {
     // The parser child is launched after sandbox installation. It needs no
     // server configuration, secrets, database or multithreaded Tokio runtime.
