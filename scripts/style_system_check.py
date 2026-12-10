@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Check the web UI's single design-system stylesheet.
 
-The shell loads exactly one stylesheet (web/shnas.css). The optional Persona4 theme ships
-as its own bundle and is swapped in by theme-assets-r215.js. Every CSS file in web/ (vendor
+The shell loads exactly one stylesheet (web/shnas.css). Every CSS file in web/ (vendor
 excluded) must be reachable from a page or script, so retired stylesheets cannot linger.
 The design tokens, dark theme, density, reduced-motion and focus rules that the rest of
 the UI relies on must stay defined.
@@ -22,7 +21,6 @@ REQUIRED_RULES = {
     "focus-visible": ":focus-visible",
     "safe-area": "safe-area-inset-bottom",
     "keyboard-viewport": "var(--ui-viewport-height,100dvh)",
-    "default-theme-hides-persona4": "html:not([data-custom-theme=persona4])",
 }
 # The count may go down; raising it needs a deliberate edit here. Most of it sits in the media
 # section carried over from the pre-r236 viewer stylesheets, which had to beat the old cascade.
