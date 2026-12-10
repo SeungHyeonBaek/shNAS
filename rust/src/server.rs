@@ -165,7 +165,7 @@ async fn performance_observer(req:Request<Body>,next:Next)->Response{
 
 async fn health(State(state):State<AppState>)->Response{
     let recovery=lifecycle::status(&state.config);let ro=recovery["read_only"].as_bool().unwrap_or(true);
-    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r235","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
+    let mut response=(StatusCode::OK,Json(json!({"status":if ro{"read_only"}else{"ok"},"version":env!("CARGO_PKG_VERSION"),"release":"r236","sqlite":rusqlite::version(),"recovery":recovery}))).into_response();
     auth::apply_common_headers(response.headers_mut());
     response
 }
@@ -441,7 +441,7 @@ async fn storage(State(state):State<AppState>,headers:HeaderMap,Query(query):Que
 
 async fn info(State(state):State<AppState>,headers:HeaderMap,Query(query):Query<HashMap<String,String>>)->Response{
     let _user=match auth::authenticate(&state.config,&headers,false,true,"/api/v2/info"){Ok(value)=>value,Err(response)=>return response};
-    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r235","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
+    auth::v2_ok(json!({"version":env!("CARGO_PKG_VERSION"),"release":"r236","scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}))
 }
 
 async fn upload_token(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
@@ -1336,7 +1336,6 @@ fn spawn_maintenance_reconciler(config:Arc<Config>){
 }
 async fn assetlinks(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join(".well-known/assetlinks.json"),true).await}
 async fn root(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("index.html"),true).await}
-async fn legacy(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("legacy.html"),true).await}
 async fn office_page(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("office.html"),true).await}
 async fn text_page(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("text.html"),true).await}
 async fn hwp_page(State(state):State<AppState>)->Response{serve_static(&state.config.static_root.join("hwp.html"),true).await}
@@ -1636,7 +1635,7 @@ pub async fn run()->Result<()> {
         .route("/text",get(text_page)).route("/text.html",get(text_page))
         .route("/hwp",get(hwp_page)).route("/hwp.html",get(hwp_page))
         .route("/hwp-preview",get(hwp_preview_page)).route("/hwp-preview.html",get(hwp_preview_page))
-        .route("/.well-known/assetlinks.json",get(assetlinks)).route("/assets/{*path}",get(static_asset)).route("/legacy",get(legacy)).route("/",get(root))
+        .route("/.well-known/assetlinks.json",get(assetlinks)).route("/assets/{*path}",get(static_asset)).route("/",get(root))
         .layer(middleware::from_fn(performance_observer))
         .layer(middleware::from_fn_with_state(state.clone(),recovery_write_gate))
         .with_state(state);
