@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const app=read('web/app.js'),css=read('web/shnas-product-r201.css'),player=read('web/shnas-player.js'),playerCss=read('web/shnas-player.css'),index=read('web/index.html'),sw=read('web/sw.js'),rust=read('rust/src/vault.rs');
+const app=read('web/app-ui-r217.js'),css=read('web/shnas.css'),player=read('web/shnas-player-r215.js'),playerCss=css,index=read('web/index.html'),sw=read('web/sw.js'),rust=read('rust/src/vault.rs');
 let checks=0;
 const check=(condition,message)=>{assert.ok(condition,message);checks++};
 
@@ -14,8 +14,8 @@ check(!/tryAutoGuestLogin/.test(app),'Shared storage must not auto-login');
 check(/d\.user\?\.guest&&!anonymousSharedOpening/.test(app),'reload-restored anonymous session must be revoked');
 check(/'guest\.cta':'공유 저장소'/.test(app)&&/'guest\.cta':'Shared storage'/.test(app),'Shared storage labels must be explicit');
 check(/id="guestLogin"[^>]*[\s\S]*?>공유 저장소<\/button>/.test(index),'login fallback label must match');
-check(/shnas-product-r201\.css\?v=20260905-r201-vault-gallery-shared-1/.test(index),'r201 stylesheet must be versioned');
-check(/shnas-product-r201\.css/.test(sw),'r201 stylesheet must be available offline');
+check(/\/assets\/shnas\.css\?v=[0-9]{8}-r[0-9]+-/.test(index),'design-system stylesheet must be versioned');
+check(/\/assets\/shnas\.css\?v=/.test(sw),'design-system stylesheet must be available offline');
 
 check(/VAULT_EAGER_RENDER_LIMIT=2000/.test(app),'secure list must have a bounded eager render policy');
 check(/pauseAt=Number\.POSITIVE_INFINITY/.test(app),'secure index scan must not wait for scroll demand');

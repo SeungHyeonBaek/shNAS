@@ -6,7 +6,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../web/app-ui-r217.js'),'utf8');
 const start=source.indexOf('let stepUpPendingAbort=null;');
 const finish=source.indexOf('\nfunction securityStatusDto(',start);
 assert.ok(start>=0&&finish>start,'production step-up lifecycle must be present');

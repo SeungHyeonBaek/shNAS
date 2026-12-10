@@ -80,7 +80,7 @@ def main() -> None:
     auth_text_full = read(src / "auth.rs")
     capability_payload = re.search(r'Ok\(json!\(\{"v":1,"capabilities":\{(.*?)\}\}\)\)', auth_text_full, re.DOTALL)
     server_capabilities = sorted(set(re.findall(r'"([a-z_]+)":', capability_payload.group(1)))) if capability_payload else []
-    app_text = read(root / "web" / "app.js")
+    app_text = read(root / "web" / "app-ui-r217.js")
     capability_dto = re.search(r"function capabilityDto\(value\).*?features=\[(.*?)\];return", app_text, re.DOTALL)
     web_capabilities = sorted(set(re.findall(r"['\"]([a-z_]+)['\"]", capability_dto.group(1)))) if capability_dto else []
     check("capability-dto-matches-server", bool(server_capabilities) and server_capabilities == web_capabilities, {"server": server_capabilities, "web": web_capabilities})
