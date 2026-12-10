@@ -15,7 +15,6 @@ test('enhancement never fetches or persists private UI state',()=>{assert.ok(!/\
 test('no new executable HTML built from user data',()=>assert.ok(!/innerHTML|insertAdjacentHTML|eval\(/.test(details)));
 test('password visibility resets on background and hidden forms',()=>{for(const n of ["'visibilitychange'","'pagehide'","input.type='password'","visible(p.input)","#login form,#changePassword form"])assert.ok(details.includes(n));});
 test('search uses the existing input event',()=>assert.ok(details.includes("search.dispatchEvent(new Event('input',{bubbles:true}))")));
-test('custom theme remains explicit opt-out',()=>{assert.ok(details.includes("root.dataset.customTheme!=='persona4'"));assert.ok(/html:not\(\[data-custom-theme="?persona4"?\]\)/.test(css));});
 test('no remote font/image imports in UI layer',()=>assert.ok(!/@import|url\((?!["']?data:)/.test(css)));
 test('keyboard viewport and safe area retained',()=>assert.ok(css.includes('var(--ui-viewport-height,100dvh)')&&css.includes('safe-area-inset-bottom')));
 test('reduced motion and keyboard focus styles retained',()=>assert.ok(css.includes('prefers-reduced-motion:reduce')&&css.includes(':focus-visible')));

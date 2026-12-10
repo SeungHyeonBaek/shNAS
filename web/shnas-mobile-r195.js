@@ -58,7 +58,6 @@
       new MutationObserver(syncFabAvailability).observe(fileUploadLabel, {attributes:true, attributeFilter:['class']});
     }
     if (bottomNav && typeof ResizeObserver === 'function') new ResizeObserver(syncFabPosition).observe(bottomNav);
-    if (typeof MutationObserver === 'function') new MutationObserver(syncFabPosition).observe(root, {attributes:true, attributeFilter:['data-custom-theme']});
     window.addEventListener('resize', syncFabPosition, {passive:true});
     window.visualViewport?.addEventListener('resize', syncFabPosition, {passive:true});
     uploadFab.addEventListener('click', () => {

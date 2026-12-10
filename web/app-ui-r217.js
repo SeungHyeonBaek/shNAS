@@ -12,7 +12,7 @@ function loadUIFeature(name){
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const SHELL_ASSET_VERSION='20260905-r201-vault-gallery-shared-1';
-for(const link of document.querySelectorAll('link[rel="stylesheet"]')){const href=link.getAttribute('href')||'';if(/\/assets\/(?:app|persona4-theme|shnas-polish)\.css\?/.test(href))link.setAttribute('href',href.replace(/\?v=[^&]+/,`?v=${SHELL_ASSET_VERSION}`))}
+
 let twoFactorRecovery=false;
 function setTwoFactorMode(recovery=false,focus=true){
  const wrap=$('#challengeWrap'),totp=$('#totpCode'),recoveryInput=$('#recoveryCode');
@@ -134,7 +134,7 @@ const STRINGS={
   'upload.state.queued':'대기','upload.state.uploading':'업로드 중','upload.state.paused':'일시정지','upload.state.offline':'연결 대기','upload.state.failed':'실패','upload.state.done':'완료','upload.state.pending':'완료 확인 필요','upload.state.verifying':'완료 확인 중','upload.state.resumable':'재개 대기','upload.state.mismatch':'충돌','upload.state.expired':'만료됨','upload.state.revoked':'취소됨','upload.action.pause':'일시정지','upload.action.check':'상태 확인','upload.action.resume':'재개','upload.err.offline':'네트워크 연결 후 재개하세요.','upload.err.network':'네트워크 오류입니다. 연결 후 재개하세요.','upload.err.incomplete':'서버에 아직 파일 전체가 도착하지 않았습니다.','upload.err.expired':'업로드 세션이 만료되었습니다. 새 파일로 다시 업로드하세요.','upload.err.revoked':'업로드 세션이 취소되었습니다. 새 파일로 다시 업로드하세요.','upload.err.publishing':'서버에서 파일을 게시하고 있습니다. 상태 확인을 눌러 다시 확인하세요.','upload.err.checkResult':'서버의 게시 결과를 확인하세요.','upload.err.finalizeTimeout':'완료 처리 대기 시간이 초과되었습니다. 상태 확인을 눌러 게시 결과를 확인하세요.','upload.err.mismatch':'선택한 파일이 재개할 업로드와 다릅니다.','upload.progress':name=>`${name} 업로드 진행률`,
   'page.calendar':'캘린더','page.contacts':'주소록','calendar.subtitle':'일정을 관리하고 CalDAV 클라이언트와 동기화합니다.','calendar.collection':'달력','calendar.today':'오늘','calendar.previous':'지난 달','calendar.next':'다음 달','calendar.newEvent':'새 일정','calendar.editEvent':'일정 수정','calendar.loading':'일정을 불러오는 중입니다.','calendar.emptyTitle':'이 기간에 일정이 없습니다.','calendar.emptyBody':'새 일정을 만들거나 다른 기간을 선택해 보세요.','calendar.saved':'일정을 저장했습니다.','calendar.deleted':'일정을 삭제했습니다.','calendar.confirmDelete':'이 일정을 삭제할까요?','calendar.allDay':'하루 종일','calendar.invalidRange':'종료 시간은 시작 시간 이후여야 합니다.','contacts.subtitle':'연락처를 관리하고 CardDAV 클라이언트와 동기화합니다.','contacts.collection':'주소록','contacts.search':'연락처 검색','contacts.searchPlaceholder':'이름, 이메일, 전화','contacts.newContact':'새 연락처','contacts.editContact':'연락처 수정','contacts.loading':'연락처를 불러오는 중입니다.','contacts.emptyTitle':'연락처가 없습니다.','contacts.emptyBody':'새 연락처를 추가해 주소록을 시작하세요.','contacts.saved':'연락처를 저장했습니다.','contacts.deleted':'연락처를 삭제했습니다.','contacts.confirmDelete':'이 연락처를 삭제할까요?','calendar.agenda':'일정 목록','field.title':'제목','field.start':'시작','field.end':'종료','field.location':'장소','field.description':'설명','field.fullName':'이름','field.email':'이메일','field.phone':'전화','field.organization':'소속','field.note':'메모','calendar.count':n=>`일정 ${n}개`,
   'contacts.count':n=>`연락처 ${n}개`,
-  'page.files':'보관함','page.search':'검색','page.trash':'휴지통','page.security':'보안','page.admin':'관리',
+  'page.files':'보관함','page.search':'검색','page.trash':'휴지통','page.appcenter':'앱 센터','page.security':'보안','page.admin':'관리',
   'nav.main':'주 메뉴','nav.mobile':'모바일 메뉴',
   'search.inFolder':'현재 폴더 검색','search.files':'파일 검색',
   'tip.menu':'메뉴 열기','tip.menuClose':'메뉴 닫기','tip.gallery':'갤러리 보기','tip.gridView':'격자 보기','tip.listView':'목록 보기','tip.settings':'설정',
@@ -145,7 +145,7 @@ const STRINGS={
   'theme.system':'시스템','theme.light':'라이트','theme.dark':'다크',
   'quota.calculating':'사용량을 계산 중입니다.','quota.used':v=>`${v} 사용`,'quota.free':v=>`${v} 남음`,'quota.sharedPolicy':'Shared: 전체 용량 제한','quota.sharedUnlimitedPolicy':'Shared: 전체 용량 제한 없음','quota.homePolicy':'Home: 개인 할당량','quota.homeUnlimitedPolicy':'Home: 할당량 없음','quota.teamPolicy':'공유 폴더: 폴더별 할당량','quota.teamUnlimitedPolicy':'공유 폴더: 할당량 없음',
   'stat.items':'항목','stat.folders':'폴더','stat.selected':'선택',
-  'nav.skipToContent':'본문으로 건너뛰기','settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.customTheme':'커스텀 테마','settings.customThemeHint':'기존 색상 모드와 별도로 화면 구성과 분위기를 바꿉니다.','customTheme.default':'shNAS 기본','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'커스텀 테마를 적용했습니다.','settings.system':'시스템 설정 사용',
+  'nav.skipToContent':'본문으로 건너뛰기','settings.title':'설정','settings.language':'언어','settings.theme':'색상 모드','settings.system':'시스템 설정 사용',
   'settings.saved':'설정을 저장했습니다.',
   'toast.signedOut':'로그아웃했습니다.','toast.passwordChanged':'비밀번호가 변경되었습니다. 다시 로그인하세요.','password.requirement':(n,c)=>`${n}자 이상, 대문자·소문자·숫자·기호 중 ${c}종류 이상을 섞어 주세요.`,'error.password-too-short':'비밀번호가 너무 짧습니다. 8자 이상 사용하세요.','error.password-too-simple':'영문자와 숫자를 함께 쓰는 등 두 종류 이상을 섞어 주세요.','error.password-too-common':'너무 흔한 비밀번호입니다.','error.password-contains-username':'사용자 이름을 포함할 수 없습니다.','toast.uploadDisabled':'이 서버에서는 업로드를 사용할 수 없습니다.',
   'item.open':name=>`${name} 열기`,'item.select':name=>`${name} 선택`,'item.menu':name=>`${name} 추가 작업`,
@@ -344,7 +344,7 @@ const STRINGS={
   'upload.state.queued':'Queued','upload.state.uploading':'Uploading','upload.state.paused':'Paused','upload.state.offline':'Waiting for network','upload.state.failed':'Failed','upload.state.done':'Done','upload.state.pending':'Confirm result','upload.state.verifying':'Confirming','upload.state.resumable':'Ready to resume','upload.state.mismatch':'Mismatch','upload.state.expired':'Expired','upload.state.revoked':'Cancelled','upload.action.pause':'Pause','upload.action.check':'Check status','upload.action.resume':'Resume','upload.err.offline':'Reconnect, then resume.','upload.err.network':'Network error. Reconnect, then resume.','upload.err.incomplete':'The server has not received the whole file yet.','upload.err.expired':'The upload session expired. Start a new upload.','upload.err.revoked':'The upload session was cancelled. Start a new upload.','upload.err.publishing':'The server is publishing the file. Use Check status to confirm.','upload.err.checkResult':'Check the publish result on the server.','upload.err.finalizeTimeout':'Finalization timed out. Use Check status to confirm the result.','upload.err.mismatch':'The selected file differs from the upload being resumed.','upload.progress':name=>`Upload progress for ${name}`,
   'page.calendar':'Calendar','page.contacts':'Contacts','calendar.subtitle':'Manage events and sync them with any CalDAV client.','calendar.collection':'Calendar','calendar.today':'Today','calendar.previous':'Previous month','calendar.next':'Next month','calendar.newEvent':'New event','calendar.editEvent':'Edit event','calendar.loading':'Loading events.','calendar.emptyTitle':'No events in this range.','calendar.emptyBody':'Create an event or pick another range.','calendar.saved':'Event saved.','calendar.deleted':'Event deleted.','calendar.confirmDelete':'Delete this event?','calendar.allDay':'All day','calendar.invalidRange':'End time must not precede the start time.','contacts.subtitle':'Manage contacts and sync them with any CardDAV client.','contacts.collection':'Address book','contacts.search':'Search contacts','contacts.searchPlaceholder':'Name, email, phone','contacts.newContact':'New contact','contacts.editContact':'Edit contact','contacts.loading':'Loading contacts.','contacts.emptyTitle':'No contacts yet.','contacts.emptyBody':'Add a contact to start your address book.','contacts.saved':'Contact saved.','contacts.deleted':'Contact deleted.','contacts.confirmDelete':'Delete this contact?','calendar.agenda':'Event list','field.title':'Title','field.start':'Start','field.end':'End','field.location':'Location','field.description':'Description','field.fullName':'Full name','field.email':'Email','field.phone':'Phone','field.organization':'Organization','field.note':'Note','calendar.count':n=>`${n} events`,
   'contacts.count':n=>`${n} contacts`,
-  'page.files':'Files','page.search':'Search','page.trash':'Trash','page.security':'Security','page.admin':'Admin',
+  'page.files':'Files','page.search':'Search','page.trash':'Trash','page.appcenter':'App Center','page.security':'Security','page.admin':'Admin',
   'nav.main':'Main menu','nav.mobile':'Mobile menu',
   'search.inFolder':'Search this folder','search.files':'Search files',
   'tip.menu':'Open menu','tip.menuClose':'Close menu','tip.gallery':'Gallery view','tip.gridView':'Grid view','tip.listView':'List view','tip.settings':'Settings',
@@ -355,7 +355,7 @@ const STRINGS={
  'theme.system':'System','theme.light':'Light','theme.dark':'Dark',
   'quota.calculating':'Calculating usage.','quota.used':v=>`${v} used`,'quota.free':v=>`${v} free`,'quota.sharedPolicy':'Shared: global quota','quota.sharedUnlimitedPolicy':'Shared: no global quota','quota.homePolicy':'Home: personal quota','quota.homeUnlimitedPolicy':'Home: no quota','quota.teamPolicy':'Shared folder: folder quota','quota.teamUnlimitedPolicy':'Shared folder: no quota',
   'stat.items':'Items','stat.folders':'Folders','stat.selected':'Selected',
-  'nav.skipToContent':'Skip to content','settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.customTheme':'Custom theme','settings.customThemeHint':'Changes the screen composition and atmosphere separately from color mode.','customTheme.default':'shNAS default','customTheme.persona4':'Persona 4 / TV World','customTheme.saved':'Custom theme applied.','settings.system':'Follow system',
+  'nav.skipToContent':'Skip to content','settings.title':'Settings','settings.language':'Language','settings.theme':'Color mode','settings.system':'Follow system',
   'settings.saved':'Settings saved.',
   'toast.signedOut':'Signed out.','toast.passwordChanged':'Password changed. Please sign in again.','password.requirement':(n,c)=>`Use at least ${n} characters mixing ${c} of upper case, lower case, digits, or symbols.`,'error.password-too-short':'That password is too short. Use at least 8 characters.','error.password-too-simple':'Mix at least two kinds, for example letters and digits.','error.password-too-common':'That password is too common.','error.password-contains-username':'It cannot contain your username.','toast.uploadDisabled':'Uploads are not available on this server.',
   'item.open':name=>`Open ${name}`,'item.select':name=>`Select ${name}`,'item.menu':name=>`More actions for ${name}`,
@@ -480,6 +480,7 @@ const STRINGS={
   'count.items':n=>`${n} item${n===1?'':'s'}`,'count.selected':n=>`${n} selected`,
  }};
 
+Object.assign(STRINGS.ko,{'page.appcenter':'앱 센터'});Object.assign(STRINGS.en,{'page.appcenter':'App Center'});
 Object.assign(STRINGS.ko,{'upload.vault':'보안'});
 Object.assign(STRINGS.en,{'upload.vault':'Secure'});
 Object.assign(STRINGS.ko,{
@@ -768,20 +769,12 @@ function loadSettings(){
  if(settingsGrid&&!$('#privacyModeCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="privacyModeCard" class="setting-card"><h3 data-i18n="privacy.title"></h3><p class="muted" data-i18n="privacy.subtitle"></p><button id="privacyModeToggle" type="button" aria-pressed="false"></button><p class="muted" data-i18n="privacy.hint"></p></article>`);
  if(settingsGrid&&!me?.guest&&!$('#oidcAccountCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="oidcAccountCard" class="setting-card hidden"><h3 data-i18n="oidc.title"></h3><p class="muted" data-i18n="oidc.subtitle"></p><p id="oidcAccountState" class="muted"></p><button id="oidcAccountConnect" class="lime" type="button" data-i18n="oidc.connect"></button><p id="oidcAccountStatus" class="muted" role="status"></p></article>`);
  if(settingsGrid&&!me?.guest&&!$('#ldapAccountCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="ldapAccountCard" class="setting-card hidden"><h3 data-i18n="ldap.title"></h3><p class="muted" data-i18n="ldap.subtitle"></p><p id="ldapAccountState" class="muted"></p><button id="ldapAccountConnect" class="lime" type="button" data-i18n="ldap.connect"></button><p id="ldapAccountStatus" class="muted" role="status"></p></article>`);
- const themeCard=$('#themeChoice')?.closest('.setting-card');
- if(settingsGrid&&themeCard&&!$('#customThemeCard'))themeCard.insertAdjacentHTML('afterend',`<article id="customThemeCard" class="setting-card"><h3 data-i18n="settings.customTheme"></h3><p class="muted" data-i18n="settings.customThemeHint"></p><label class="custom-theme-select"><span class="sr-only" data-i18n="settings.customTheme"></span><select id="customThemeChoice" aria-label="Custom theme"></select></label></article>`);
  applyLocale();
  const render=()=>{
   // Only two languages ship, so an explicit choice is clearer than a system option.
   $('#localeChoice').innerHTML=segmented(t('settings.language'),[
    {value:'ko',label:t('lang.ko')},{value:'en',label:t('lang.en')}],locale);
   $('#themeChoice').innerHTML=segmented(t('settings.theme'),THEMES.map(v=>({value:v,label:t('theme.'+v)})),preferredTheme());
-  const customChoice=$('#customThemeChoice');
-  if(customChoice){
-   customChoice.innerHTML=CUSTOM_THEMES.map(v=>`<option value="${esc(v)}">${esc(t('customTheme.'+v))}</option>`).join('');
-   customChoice.value=preferredCustomTheme();
-   customChoice.onchange=()=>{setCustomTheme(customChoice.value);toast(t('customTheme.saved'))};
-  }
   const bind=(host,apply)=>$$(`${host} button`).forEach(button=>button.onclick=()=>{
    $$(`${host} button`).forEach(other=>other.setAttribute('aria-checked',String(other===button)));
    apply(button.dataset.value);
@@ -1107,7 +1100,7 @@ function mountVaultThumbnail(id,url){
   }
   // A decrypted row thumbnail is a picture, not a lock icon. Keeping the old
   // vault-lock class left theme overlays above a successfully loaded image.
-  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('data-p4-mark');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
+  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
   host.replaceChildren(image);
  }
 }
@@ -1133,7 +1126,7 @@ function remountVaultThumbnails(){
   if(host.classList.contains('media-loading')||host.classList.contains('media-error')){
    image.dataset.vaultGalleryThumb=id;host.replaceWith(image);continue;
   }
-  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('data-p4-mark');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
+  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
   host.replaceChildren(image);
  }
 }
@@ -1541,7 +1534,6 @@ function syncVaultHomeAction(){
  // selected file when the current view is a secure folder. Keep the same
  // toolbar action available there as in ordinary folders.
  $('#newFolder')?.classList.toggle('hidden',vaultBrowsePath()||scopeAccess()==='read');
- if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 function vaultHomeItem(data){
  return {name:data.name||t('vault.title'),path:vaultFolderPath(data.id),directory:true,size:0,
@@ -2569,7 +2561,7 @@ function applyGuestSettings(){
  const guest=!!me?.guest;
  // Guests get browser preferences only. Account, storage, team, snapshot and
  // security controls remain unavailable because they belong to a real account.
- $$('#settingsPage > .settings-grid > .setting-card:nth-child(n+3):not(#customThemeCard), #settingsPage > .admin-section')
+ $$('#settingsPage > .settings-grid > .setting-card:nth-child(n+3), #settingsPage > .admin-section')
   .forEach(node=>node.classList.toggle('hidden',guest));
 }
 function applyGuestShell(){
@@ -2579,7 +2571,7 @@ function applyGuestShell(){
  // Shared is the only guest workspace. This covers both the desktop rail and
  // the mobile bottom navigation, including capability-driven calendar links.
  for(const node of $$('[data-page]'))node.classList.toggle('hidden',guest&&node.dataset.page!=='files');
- for(const node of $$('[data-page=admin]'))node.classList.toggle('hidden',guest||me?.role!=='admin');
+ for(const node of $$('[data-page=admin]'))node.classList.toggle('hidden',guest||me?.role!=='admin');for(const node of $$('[data-page=appcenter]'))node.classList.toggle('hidden',guest);
  for(const selector of GUEST_HIDDEN)$(selector)?.classList.toggle('hidden',guest);
  $('.density')?.classList.toggle('hidden',guest);
  applyGuestSettings();
@@ -2593,7 +2585,6 @@ function applyGuestShell(){
   $('#accountInitials').textContent='G';
  }
  syncRetentionBar();
- if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 function applyAccountLocale(){
  if(me?.guest)return;
@@ -2669,22 +2660,6 @@ const themeMedia=window.matchMedia?.('(prefers-color-scheme: dark)');
 themeMedia?.addEventListener?.('change',()=>{
  if((localStorage.getItem('shnas-theme')||'system')==='system')setTheme('system');
 });
-const CUSTOM_THEMES=['default','persona4'];
-const customThemeQuery=themeQuery==='persona4'?themeQuery:null;
-function preferredCustomTheme(){
- const stored=localStorage.getItem('shnas-custom-theme')||'default';
- return customThemeQuery|| (CUSTOM_THEMES.includes(stored)?stored:'default');
-}
-function setCustomTheme(next){
- const value=CUSTOM_THEMES.includes(next)?next:'default';
- localStorage.setItem('shnas-custom-theme',value);
- document.documentElement.dataset.customTheme=value;
- document.documentElement.classList.toggle('p4-theme',value==='persona4');
- document.dispatchEvent(new CustomEvent('shnas:custom-theme',{detail:{theme:value}}));
- if(value==='persona4'&&typeof ensurePersona4Lobby==='function')ensurePersona4Lobby();
- if(value==='persona4'&&typeof ensurePersona4Frame==='function')ensurePersona4Frame();
- if(typeof syncPersona4Frame==='function')syncPersona4Frame();
-}
 const UPLOAD_PANEL_DISMISSED_KEY='shnas-upload-panel-dismissed-v1';
 function readUploadPanelDismissed(){try{return localStorage.getItem(UPLOAD_PANEL_DISMISSED_KEY)==='1'}catch{return false}}
 function setUploadPanelDismissed(value){
@@ -2703,355 +2678,6 @@ function syncDocumentTitle(){
  const login=$('#login'),password=$('#changePassword'),heading=$('#title');
  const label=login&&!login.classList.contains('hidden')?t('login.title'):password&&!password.classList.contains('hidden')?t('password.title'):heading?.textContent?.trim()||'shNAS';
  document.title=label&&label!=='shNAS'?`shNAS — ${label}`:'shNAS';
-}
-
-const P4_CAST={
- yuu:{name:'YU',role:'LEAD INVESTIGATOR',quote:'All files present. Let\'s make the truth visible.',hero:'/assets/persona4/ch-yuu.png?v=20260814-r112-login-session1',icon:'/assets/persona4/icon_yuu.png?v=20260814-r112-login-session1'},
- yousuke:{name:'YOSUKE',role:'SIGNAL SCOUT',quote:'Junes is ready. The share link is live.',hero:'/assets/persona4/ch-yousuke.png?v=20260814-r112-login-session1',icon:'/assets/persona4/icon_yousuke.png?v=20260814-r112-login-session1'},
- chie:{name:'CHIE',role:'ARCHIVE GUARDIAN',quote:'Kick the clutter out. Keep the good stuff.',hero:'/assets/persona4/ch-chie.png?v=20260814-r112-login-session1',icon:'/assets/persona4/icon_chie.png?v=20260814-r112-login-session1'},
- yukiko:{name:'YUKIKO',role:'VAULT CURATOR',quote:'A quiet archive is a happy archive.',hero:'/assets/persona4/ch-yukiko.png?v=20260814-r112-login-session1',icon:'/assets/persona4/icon_yukiko.png?v=20260814-r112-login-session1'},
- rise:{name:'RISE',role:'REMOTE SUPPORT',quote:'I can see the signal. You\'re good to go.',hero:'/assets/persona4/ch-rise.png?v=20260814-r112-login-session1',icon:'/assets/persona4/icon_rise.png?v=20260814-r112-login-session1'}
-};
-const P4_AUTH_CAST={
- yuu:{name:'YU',role:'LEAD INVESTIGATOR',hero:'/assets/persona4/login/official-lobby-yuu.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-yuu.png?v=20260814-r112-login-session1'},
- yousuke:{name:'YOSUKE',role:'SIGNAL SCOUT',hero:'/assets/persona4/login/official-lobby-yousuke.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-yousuke.png?v=20260814-r112-login-session1'},
- chie:{name:'CHIE',role:'ARCHIVE GUARDIAN',hero:'/assets/persona4/login/official-lobby-chie.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-chie.png?v=20260814-r112-login-session1'},
- yukiko:{name:'YUKIKO',role:'VAULT CURATOR',hero:'/assets/persona4/login/official-lobby-yukiko.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-yukiko.png?v=20260814-r112-login-session1'},
- teddie:{name:'TEDDIE',role:'TV WORLD GUIDE',hero:'/assets/persona4/login/official-lobby-teddie.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-teddie.png?v=20260814-r112-login-session1'},
- kanji:{name:'KANJI',role:'FRONTLINE DEFENDER',hero:'/assets/persona4/login/official-lobby-kanji.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-kanji.png?v=20260814-r112-login-session1'},
- rise:{name:'RISE',role:'REMOTE SUPPORT',hero:'/assets/persona4/login/official-lobby-rise.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-rise.png?v=20260814-r112-login-session1'},
- naoto:{name:'NAOTO',role:'TRUTH ANALYST',hero:'/assets/persona4/login/official-lobby-naoto.jpg?v=20260814-r112-login-session1',icon:'/assets/persona4/login/official-icon-naoto.png?v=20260814-r112-login-session1'}
-};
-let p4SelectedCharacter='yuu',p4SyncQueued=false,p4Observer=null;
-
-function ensurePersona4Lobby(){
- const login=$('#login');
- if(!login)return;
- if(!$('#p4AuthLobby')){
-  const authButtons=Object.entries(P4_AUTH_CAST).map(([key,cast])=>`<button type="button" data-p4-auth-character="${key}" aria-label="${cast.name}" aria-pressed="${key==='yuu'}"><img src="${cast.icon}" alt="${cast.name}"></button>`).join('');
- login.insertAdjacentHTML('afterbegin',`<div id="p4AuthLobby" class="p4-auth-lobby" aria-hidden="true">
-  <div class="p4-auth-lobby-copy"><p class="p4-auth-eyebrow">TV WORLD // LOBBY 04</p><h2>ENTER<br><span>THE FOG</span></h2><p>PRIVATE CLOUD NETWORK / JUNES NODE</p></div>
-  <div class="p4-auth-readout"><small>NETWORK STATUS</small><strong>ONLINE</strong><small id="p4AuthCharacterLabel">YU // LEAD INVESTIGATOR</small><span>CHANNEL 04 / SECURE</span></div>
-  <div class="p4-auth-cast"><small>PARTY SIGNAL // SELECT CHARACTER</small><div>${authButtons}</div></div>
-  <div class="p4-auth-floor-code"><b>SHNAS</b><span>PRIVATE ARCHIVE / ACCESS TERMINAL</span></div>
- </div>`);
- }
- for(const button of $$('#p4AuthLobby [data-p4-auth-character]'))button.onclick=()=>setPersona4AuthCharacter(button.dataset.p4AuthCharacter);
- setPersona4AuthCharacter(login.dataset.authCharacter||'yuu');
-}
-
-function setPersona4AuthCharacter(key){
- const cast=P4_AUTH_CAST[key]||P4_AUTH_CAST.yuu,login=$('#login');
- if(!login)return;
- login.style.setProperty('--p4-auth-hero',`url('${cast.hero}')`);
- login.dataset.authCharacter=Object.hasOwn(P4_AUTH_CAST,key)?key:'yuu';
- if($('#p4AuthCharacterLabel'))$('#p4AuthCharacterLabel').textContent=`${cast.name} // ${cast.role}`;
- for(const button of $$('[data-p4-auth-character]'))button.setAttribute('aria-pressed',String(button.dataset.p4AuthCharacter===login.dataset.authCharacter));
-}
-
-function ensurePersona4Frame(){
- const filesPage=$('#filesPage');
- if(!filesPage)return;
- ensurePersona4Subpages();
- const rail=$('#rail'),railNav=rail?.querySelector('nav');
- if(railNav&&!$('#p4RailTeam'))railNav.insertAdjacentHTML('afterend',`<section id="p4RailTeam" class="p4-rail-team" aria-label="Investigation Team"><small>ACTIVE PARTY // 05</small><strong>INVESTIGATION<br>TEAM</strong><div class="p4-team-icons"><button type="button" class="p4-rail-member" data-p4-character="yuu" aria-selected="true" aria-label="Yu Narukami"><img src="/assets/persona4/icon_yuu.png?v=20260814-r112-login-session1" alt="Yu Narukami"></button><button type="button" class="p4-rail-member" data-p4-character="yousuke" aria-selected="false" aria-label="Yosuke Hanamura"><img src="/assets/persona4/icon_yousuke.png?v=20260814-r112-login-session1" alt="Yosuke Hanamura"></button><button type="button" class="p4-rail-member" data-p4-character="chie" aria-selected="false" aria-label="Chie Satonaka"><img src="/assets/persona4/icon_chie.png?v=20260814-r112-login-session1" alt="Chie Satonaka"></button><button type="button" class="p4-rail-member" data-p4-character="yukiko" aria-selected="false" aria-label="Yukiko Amagi"><img src="/assets/persona4/icon_yukiko.png?v=20260814-r112-login-session1" alt="Yukiko Amagi"></button><button type="button" class="p4-rail-member" data-p4-character="rise" aria-selected="false" aria-label="Rise Kujikawa"><img src="/assets/persona4/icon_rise.png?v=20260814-r112-login-session1" alt="Rise Kujikawa"></button></div></section>`);
- if(!$('#persona4Frame')){
-  filesPage.insertAdjacentHTML('afterbegin',`<section id="persona4Frame" class="p4-home-frame" aria-labelledby="p4FrameHeading">
-   <header class="p4-case-banner">
-    <div class="p4-case-copy">
-     <p class="p4-eyebrow">CASE FILE 04 / NAS ROOT</p>
-     <h2 id="p4FrameHeading">PERSONA <span>// FILES</span></h2>
-     <p id="p4FrameNote" class="p4-case-note">A living archive for the files that should not disappear into the fog.</p>
-     <div class="p4-case-actions">
-      <button id="p4UploadEvidence" type="button" class="p4-action-primary"><b>＋</b> Upload Evidence</button>
-      <button id="p4FindEvidence" type="button" class="p4-action-secondary"><b>⌕</b> Find in Archive</button>
-     </div>
-    </div>
-    <div class="p4-case-art">
-     <span class="p4-hero-badge"><small id="p4HeroRole">LEAD INVESTIGATOR</small><b id="p4HeroLabel">YU</b></span>
-     <img id="p4HeroImage" src="/assets/persona4/ch-yuu.png?v=20260814-r112-login-session1" alt="Yu Narukami">
-    </div>
-   </header>
-   <section class="p4-quick-grid" aria-label="Archive shortcuts">
-    <button type="button" class="p4-quick-card p4-quick-yellow" data-p4-action="home"><span class="p4-card-index">01</span><strong id="p4HomeValue">FOG ARCHIVE</strong><small id="p4HomeMeta">—</small><i>↗</i></button>
-    <button type="button" class="p4-quick-card p4-quick-aqua" data-p4-action="shared"><span class="p4-card-index">02</span><strong>JUNES SHARE</strong><small id="p4SharedMeta">OPEN CHANNEL</small><i>↗</i></button>
-    <button type="button" class="p4-quick-card p4-quick-red" data-p4-action="recent"><span class="p4-card-index">03</span><strong>TV LISTINGS</strong><small id="p4RecentMeta">RECENT SIGNALS</small><i>↗</i></button>
-    <button type="button" class="p4-quick-card p4-quick-black" data-p4-action="capacity"><span class="p4-card-index">04</span><strong>PERSONA DATA</strong><small id="p4CapacityMeta">CAPACITY SCAN</small><i>↗</i></button>
-   </section>
-   <div class="p4-section-head">
-    <div><p class="p4-eyebrow">TRANSMISSION LOG / LIVE FILE SYSTEM</p><h3>ACTIVE INVESTIGATION</h3></div>
-    <div class="p4-section-actions"><button id="p4NewFolder" type="button">＋ New Folder</button><button id="p4Sort" type="button">↕ Sort: Recent</button></div>
-   </div>
-   <aside class="p4-side-grid">
-    <section class="p4-side-card p4-team-card">
-     <div class="p4-side-heading"><div><p class="p4-eyebrow">INVESTIGATION TEAM</p><h4>THE SOCIAL LINK</h4></div><span class="p4-live-dot">LIVE</span></div>
-     <div class="p4-cast-grid">
-      <button type="button" class="p4-cast-card" data-p4-character="yuu" aria-selected="true"><img src="/assets/persona4/icon_yuu.png?v=20260814-r112-login-session1" alt="Yu"><span>YU</span></button>
-      <button type="button" class="p4-cast-card" data-p4-character="yousuke" aria-selected="false"><img src="/assets/persona4/icon_yousuke.png?v=20260814-r112-login-session1" alt="Yosuke"><span>YOSUKE</span></button>
-      <button type="button" class="p4-cast-card" data-p4-character="chie" aria-selected="false"><img src="/assets/persona4/icon_chie.png?v=20260814-r112-login-session1" alt="Chie"><span>CHIE</span></button>
-      <button type="button" class="p4-cast-card" data-p4-character="yukiko" aria-selected="false"><img src="/assets/persona4/icon_yukiko.png?v=20260814-r112-login-session1" alt="Yukiko"><span>YUKIKO</span></button>
-      <button type="button" class="p4-cast-card" data-p4-character="rise" aria-selected="false"><img src="/assets/persona4/icon_rise.png?v=20260814-r112-login-session1" alt="Rise"><span>RISE</span></button>
-     </div>
-     <p id="p4SelectedRole" class="p4-selected-role">LEAD INVESTIGATOR</p><strong id="p4SelectedName">YU</strong><p id="p4SelectedQuote" class="p4-selected-quote">All files present. Let's make the truth visible.</p>
-    </section>
-    <section class="p4-side-card p4-storage-card">
-     <div class="p4-side-heading"><div><p class="p4-eyebrow">STORAGE STATUS</p><h4>FOG GAUGE</h4></div><span class="p4-side-code">SYS/04</span></div>
-     <strong id="p4StorageValue" class="p4-storage-value">—</strong><div class="p4-storage-track"><i id="p4StorageFill"></i></div><p id="p4StorageMeta" class="p4-side-note">Checking available space...</p>
-     <div class="p4-storage-grid"><span><b id="p4StorageItems">—</b><small>ITEMS</small></span><span><b id="p4StorageFolders">—</b><small>FOLDERS</small></span></div>
-    </section>
-    <section class="p4-side-card p4-weather-card">
-     <p class="p4-eyebrow">TV WORLD / 23:59</p><h4>FOG INDEX</h4><div class="p4-weather-value"><b>LOW</b><span>VISIBILITY</span></div><div class="p4-weather-lines"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="p4-side-note">The channel is clear. Keep your evidence close.</p>
-    </section>
-   </aside>
-  </section>`);
-  const frame=$('#persona4Frame');
-  if(frame&&!$('#p4ContentGrid')){
-   const content=document.createElement('div');content.id='p4ContentGrid';content.className='p4-content-grid';
-   const live=document.createElement('div');live.id='p4LiveColumn';live.className='p4-live-column';
-   const side=document.createElement('aside');side.id='p4SideColumn';side.className='p4-side-column';
-   const first=frame.nextElementSibling;
-   filesPage.insertBefore(content,first);
-   content.append(live,side);
-   for(const selector of ['.scope-tabs','.toolbar','#searchPanel','#retentionBar','#offline','#listError','.archive']){
-    const node=filesPage.querySelector(selector);
-    if(node)live.append(node);
-   }
-   const sideGrid=frame.querySelector('.p4-side-grid');
-   if(sideGrid)side.append(sideGrid);
-  }
-  ensurePersona4Console();
-  $('#p4UploadEvidence').onclick=()=>openMobileUploadChooser($('#p4UploadEvidence'));
-  $('#p4FindEvidence').onclick=()=>{
-   const themeSearch=$('#p4SearchInput');
-   if(themeSearch){themeSearch.focus();themeSearch.select();return}
-   const panel=$('#searchPanel');
-   if(panel){panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>panel.querySelector('input')?.focus(),80)}
-   else $('#search')?.focus();
-  };
-  $('#p4NewFolder').onclick=()=>$('#newFolder')?.click();
-  $('#p4Sort').onclick=()=>{
-   if(sortKey!=='modified'){sortKey='modified';ascending=false}else ascending=!ascending;
-   syncSort();loadFiles();toast(`Sort: ${ascending?'oldest first':'recent first'}`);
-  };
-  for(const button of $$('[data-p4-action]'))button.onclick=()=>{
-   const action=button.dataset.p4Action;
-   if(action==='home'){if(me?.guest)selectScope('shared');else navigateHome()}
-   if(action==='shared')selectScope('shared');
-   if(action==='recent')$('#showRecent')?.click();
-   if(action==='capacity')$('#capacityToggle')?.click();
-  };
-  for(const button of $$('[data-p4-character]'))button.onclick=()=>setP4Character(button.dataset.p4Character);
-  const watched=['#count','#quota','#scopeLabel','#meter','#statItems','#statFolders','#crumbs','#trashList'];
-  p4Observer=new MutationObserver(()=>{if(!p4SyncQueued){p4SyncQueued=true;requestAnimationFrame(()=>{p4SyncQueued=false;syncPersona4Frame()})}});
-  for(const selector of watched){const node=$(selector);if(node)p4Observer.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['style']})}
- }
- syncPersona4Frame();
-}
-function setP4Character(key){
- const cast=P4_CAST[key]||P4_CAST.yuu;p4SelectedCharacter=P4_CAST[key]?key:'yuu';
- const hero=$('#p4HeroImage');if(hero){hero.src=cast.hero;hero.alt=`${cast.name} Persona 4 character`}
- if($('#p4HeroRole'))$('#p4HeroRole').textContent=cast.role;
- if($('#p4HeroLabel'))$('#p4HeroLabel').textContent=cast.name;
- if($('#p4SelectedRole'))$('#p4SelectedRole').textContent=cast.role;
- if($('#p4SelectedName'))$('#p4SelectedName').textContent=cast.name;
- if($('#p4SelectedQuote'))$('#p4SelectedQuote').textContent=cast.quote;
- for(const button of $$('[data-p4-character]'))button.setAttribute('aria-selected',String(button.dataset.p4Character===p4SelectedCharacter));
-}
-function syncPersona4Frame(){
- const frame=$('#persona4Frame'),active=document.documentElement.dataset.customTheme==='persona4'&&currentPage==='files';
- if(!frame)return;
- const brand=$('#home');
- if(brand){
-  const brandName=brand.querySelector('.brand-name');
-  if(!brand.dataset.p4DefaultText)brand.dataset.p4DefaultText=brandName?.textContent||brand.textContent||'shNAS';
-  if(brandName)brandName.textContent=active?'MIDNIGHT ARCHIVE':brand.dataset.p4DefaultText;
-  brand.setAttribute('aria-label',active?'shNAS home':t('nav.home'));
- }
- const title=$('#title');
- if(title){
-  if(active){if(!title.dataset.p4OriginalI18n)title.dataset.p4OriginalI18n=title.dataset.i18n||'page.files';title.removeAttribute('data-i18n');title.textContent='FILES'}
-  else if(title.dataset.p4OriginalI18n){title.dataset.i18n=title.dataset.p4OriginalI18n;title.textContent=t(title.dataset.i18n)}
- }
- const heading=$('#fileHeading');
- if(heading){
-  if(active){if(!heading.dataset.p4OriginalI18n)heading.dataset.p4OriginalI18n=heading.dataset.i18n||'files.heading';heading.removeAttribute('data-i18n');heading.textContent='EVIDENCE LOCKER'}
-  else if(heading.dataset.p4OriginalI18n){heading.dataset.i18n=heading.dataset.p4OriginalI18n;heading.textContent=t(heading.dataset.i18n)}
- }
- frame.classList.toggle('p4-current',active);
- const count=$('#count')?.textContent||'—',label=$('#scopeLabel')?.textContent||'ARCHIVE';
- const isShared=scope==='shared'||scope.startsWith('team:');
- if($('#p4ConsoleCount'))$('#p4ConsoleCount').textContent=`${count} / ${label}`;
- const p4Search=$('#p4SearchInput'),originalSearch=$('#search');
- if(p4Search&&originalSearch&&document.activeElement!==p4Search)p4Search.value=originalSearch.value;
- for(const button of $$('[data-p4-console-scope]')){
-  const active=button.dataset.p4ConsoleScope===scope;
-  button.setAttribute('aria-selected',String(active));
-  button.classList.toggle('hidden',button.dataset.p4ConsoleScope==='home'&&!!me?.guest);
- }
- const visibility=[['#p4ConsoleNewFolder','#newFolder'],['#p4ConsoleVault','#newVaultFolder'],['#p4ConsoleLockVault','#lockVaultBrowse']];
- for(const [target,source] of visibility){const targetNode=$(target);if(targetNode)targetNode.classList.toggle('hidden',!p4ActionAvailable(source))}
- const uploadAvailable=['#fileInput','#folderInput','#mediaInput'].some(p4ActionAvailable);
- $('#p4ConsoleUpload')?.classList.toggle('hidden',!uploadAvailable);
- const viewActive=['#galleryToggle','#viewToggle','#capacityToggle'].some(selector=>$(selector)?.getAttribute('aria-pressed')==='true');
- $('#p4ConsoleView')?.classList.toggle('is-active',viewActive);
- const refresh=$('#refreshFiles'),refreshProxy=$('#p4ConsoleRefresh');
- if(refreshProxy&&refresh){refreshProxy.disabled=refresh.disabled;refreshProxy.setAttribute('aria-busy',refresh.getAttribute('aria-busy')||'false')}
- const originalCrumbs=$('#crumbs'),consoleCrumbs=$('#p4ConsoleCrumbs');
- if(originalCrumbs&&consoleCrumbs){
-  const sourceButtons=[...originalCrumbs.querySelectorAll('button')],showCrumbs=sourceButtons.length>1||!!path;
-  consoleCrumbs.classList.toggle('hidden',!showCrumbs);
-  if(showCrumbs){
-   // Preserve the active drop target while the original toolbar updates.
-   if(!draggedVaultPaths.length){
-    consoleCrumbs.innerHTML=originalCrumbs.innerHTML;
-    [...consoleCrumbs.querySelectorAll('button')].forEach((button,index)=>{
-     button.onclick=()=>sourceButtons[index]?.click();
-     for(const type of ['dragover','dragleave','drop'])button.addEventListener(type,event=>{
-      const original=sourceButtons[index];if(!original)return;
-      const forwarded=new DragEvent(type,{cancelable:true,dataTransfer:event.dataTransfer});
-      if(!original.dispatchEvent(forwarded)){event.preventDefault();event.stopPropagation()}
-      button.classList.toggle('drop-target',original.classList.contains('drop-target'));
-     });
-    });
-   }
-  }else consoleCrumbs.replaceChildren();
- }
- if($('#p4HomeValue'))$('#p4HomeValue').textContent=isShared?'SHARED ARCHIVE':'FOG ARCHIVE';
- if($('#p4HomeMeta'))$('#p4HomeMeta').textContent=`${count} / ${label}`;
- if($('#p4SharedMeta'))$('#p4SharedMeta').textContent=isShared?'CURRENT CHANNEL':'OPEN CHANNEL';
- if($('#p4RecentMeta'))$('#p4RecentMeta').textContent=sortKey==='modified'?'SORTED BY RECENT':'RECENT SIGNALS';
- const quota=$('#quota')?.textContent||'—',quotaText=$('#quotaText')?.textContent||'Capacity scan pending';
- if($('#p4CapacityMeta'))$('#p4CapacityMeta').textContent=quota;
- if($('#p4StorageValue'))$('#p4StorageValue').textContent=quota;
- if($('#p4StorageMeta'))$('#p4StorageMeta').textContent=quotaText;
- const meter=$('#meter'),fill=$('#p4StorageFill');if(fill)fill.style.width=meter?.style.width||'0%';
- if($('#p4StorageItems'))$('#p4StorageItems').textContent=$('#statItems')?.textContent||'—';
- if($('#p4StorageFolders'))$('#p4StorageFolders').textContent=$('#statFolders')?.textContent||'—';
- const trashRows=$$('#trashList .trash-row').length;
- if($('#p4TrashCount'))$('#p4TrashCount').textContent=String(trashRows).padStart(2,'0');
- if($('#p4TrashState'))$('#p4TrashState').textContent=trashRows?'RECOVERY QUEUE ACTIVE':'QUEUE CLEAR';
- if($('#p4SettingsMode'))$('#p4SettingsMode').textContent=(document.documentElement.dataset.themeMode||'system').toUpperCase();
- if($('#p4SettingsCustom'))$('#p4SettingsCustom').textContent=(document.documentElement.dataset.customTheme||'default')==='persona4'?'P4 ACTIVE':'DEFAULT';
- setP4Character(p4SelectedCharacter);
-}
-
-function ensurePersona4Subpages(){
- const trash=$('#trashPage');
- if(trash&&!$('#p4TrashDecor'))trash.insertAdjacentHTML('afterbegin',`<section id="p4TrashDecor" class="p4-subpage-cover p4-trash-cover" aria-labelledby="p4TrashTitle"><div><p class="p4-eyebrow">RECOVERY LOG / TV WORLD</p><h2 id="p4TrashTitle">LOST SIGNALS</h2><p>Deleted evidence stays recoverable until the archive decides it is time to let go.</p></div><div class="p4-cover-readout"><strong id="p4TrashCount">00</strong><small>ITEMS IN QUEUE</small><b id="p4TrashState">QUEUE CLEAR</b></div></section>`);
- const settings=$('#settingsPage');
- if(settings&&!$('#p4SettingsDecor'))settings.insertAdjacentHTML('afterbegin',`<section id="p4SettingsDecor" class="p4-subpage-cover p4-settings-cover" aria-labelledby="p4SettingsTitle"><div><p class="p4-eyebrow">SYSTEM CONFIG / MIDNIGHT ARCHIVE</p><h2 id="p4SettingsTitle">CONTROL ROOM</h2><p>Tune the language, light and custom TV World layer that shapes this archive.</p></div><div class="p4-cover-stats"><span><b id="p4SettingsMode">SYSTEM</b><small>COLOR MODE</small></span><span><b id="p4SettingsCustom">P4 ACTIVE</b><small>CUSTOM LAYER</small></span><span><b>LOCAL</b><small>PROFILE</small></span></div></section>`);
- const admin=$('#adminPage');
- if(admin&&!$('#p4AdminDecor'))admin.insertAdjacentHTML('afterbegin',`<section id="p4AdminDecor" class="p4-subpage-cover p4-admin-cover" aria-labelledby="p4AdminTitle"><div><p class="p4-eyebrow">OPERATOR CONSOLE / SYSTEM ROOT</p><h2 id="p4AdminTitle">OPERATIONS</h2><p>Keep the archive healthy, the channels deliberate and the fog outside.</p></div><div class="p4-cover-stamp">NAS<br><b>04</b></div></section>`);
-}
-
-function syncPersona4ConsoleScopes(){
- const host=$('#p4ConsoleTabs'),source=$('#scopeTabs');
- if(!host||!source)return;
- host.replaceChildren();
- for(const sourceButton of source.querySelectorAll('[data-scope]')){
-  const button=document.createElement('button'),value=sourceButton.dataset.scope;
-  button.type='button';button.dataset.p4ConsoleScope=value;button.setAttribute('role','tab');button.setAttribute('aria-selected',String(value===scope));button.tabIndex=value===scope?0:-1;button.textContent=sourceButton.textContent;
-  if(sourceButton.dataset.tip)button.dataset.tip=sourceButton.dataset.tip;
-  button.onclick=()=>selectScope(value);
-  host.append(button);
- }
-}
-
-function p4ActionCarrier(selector){
- const source=$(selector);return source?.closest('label')||source||null;
-}
-function p4ActionAvailable(selector){
- const carrier=p4ActionCarrier(selector);return !!carrier&&!carrier.hidden&&!carrier.classList.contains('hidden');
-}
-function p4TriggerSource(selector){
- const source=$(selector);if(!source)return;
- if(selector==='#fileInput'||selector==='#mediaInput'){armUploadInput(source)?.click();return}
- if(selector==='#folderInput'){openFolderUploadChooser();return}
- source.click();
-}
-function p4OpenCommandMenu(anchor,title,items){
- const available=items.filter(item=>item&&(!item.source||p4ActionAvailable(item.source))&&(item.visible?.()??true));
- if(!available.length)return;
- rowMenu(`<p class="row-menu-title">${esc(title)}</p><div class="row-menu-items p4-command-menu">${available.map((item,index)=>{
-  const active=item.active?.()||false;
-  return `<button id="p4Command${index}" type="button"${active?' data-active="true"':''}><span>${esc(item.label)}</span>${active?'<b>ON</b>':''}</button>`;
- }).join('')}</div>`,anchor);
- available.forEach((item,index)=>$('#p4Command'+index)?.addEventListener('click',()=>{
-  closeRowMenu();
-  if(item.run)item.run();else if(item.source)p4TriggerSource(item.source);
-  requestAnimationFrame(()=>syncPersona4Frame());
- }));
-}
-function p4OpenBrowseMenu(anchor){
- p4OpenCommandMenu(anchor,'ARCHIVE CHANNEL',[
-  {label:'DASHBOARD',source:'#showDashboard'},
-  {label:'RECENT',source:'#showRecent'},
-  {label:'FAVORITES',source:'#showFavorites'},
-  {label:'DUPLICATES',source:'#showDuplicates'},
-  {label:'ADVANCED SEARCH',source:'#searchPanel',run:()=>{const panel=$('#searchPanel');if(panel){panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>panel.querySelector('input')?.focus(),80)}}}
- ]);
-}
-function p4OpenViewMenu(anchor){
- const pressed=selector=>()=>$(selector)?.getAttribute('aria-pressed')==='true';
- const density=value=>()=>document.documentElement.dataset.density===value||$(`.density [data-density="${value}"]`)?.getAttribute('aria-checked')==='true';
- p4OpenCommandMenu(anchor,'DISPLAY CHANNEL',[
-  {label:'GALLERY',source:'#galleryToggle',active:pressed('#galleryToggle')},
-  {label:'GRID / LIST',source:'#viewToggle',active:pressed('#viewToggle')},
-  {label:'CAPACITY',source:'#capacityToggle',active:pressed('#capacityToggle')},
-  {label:'DENSITY S',source:'.density [data-density="compact"]',active:density('compact')},
-  {label:'DENSITY M',source:'.density [data-density="cozy"]',active:density('cozy')},
-  {label:'DENSITY L',source:'.density [data-density="roomy"]',active:density('roomy')}
- ]);
-}
-function p4OpenUploadMenu(anchor){
- p4OpenCommandMenu(anchor,'UPLOAD CHANNEL',[
-  {label:'FILES',source:'#fileInput'},
-  {label:'FOLDER',source:'#folderInput'},
-  {label:'MEDIA',source:'#mediaInput'}
- ]);
-}
-function p4OpenSortMenu(anchor){
- const item=(key,label)=>({label,source:`.col-sort[data-sort="${key}"]`,active:()=>sortKey===key});
- p4OpenCommandMenu(anchor,'SORT EVIDENCE',[item('name','NAME'),item('kind','TYPE'),item('size','SIZE'),item('modified','MODIFIED')]);
-}
-function ensurePersona4Console(){
- const live=$('#p4LiveColumn');
- if(!live||$('#p4Console'))return;
- live.insertAdjacentHTML('afterbegin',`<section id="p4Console" class="p4-console" aria-labelledby="p4ConsoleHeading">
-  <div class="p4-console-bar">
-   <div class="p4-console-context">
-    <div class="p4-console-scope"><p class="p4-eyebrow">STORAGE CHANNEL</p><div id="p4ConsoleTabs" class="p4-console-tabs" role="tablist" aria-label="Storage channel"></div></div>
-    <div id="p4ConsoleCrumbs" class="p4-console-crumbs hidden" aria-label="Current folder"></div>
-   </div>
-   <label class="p4-search-shell" for="p4SearchInput"><span aria-hidden="true">⌕</span><input id="p4SearchInput" type="search" autocomplete="off" placeholder="SEARCH EVIDENCE..."></label>
-   <div class="p4-console-tools" aria-label="Archive commands">
-    <button id="p4ConsoleBrowse" type="button" aria-haspopup="menu" aria-expanded="false">BROWSE</button>
-    <button id="p4ConsoleView" type="button" aria-haspopup="menu" aria-expanded="false">VIEW</button>
-    <button id="p4ConsoleRefresh" type="button">↻ REFRESH</button>
-   </div>
-  </div>
-  <div class="p4-console-heading">
-   <div><p class="p4-eyebrow">TRANSMISSION LOG / RECENT ACTIVITY</p><h3 id="p4ConsoleHeading">EVIDENCE LOCKER</h3><small id="p4ConsoleCount">—</small></div>
-   <div class="p4-console-actions">
-    <button id="p4ConsoleNewFolder" type="button">＋ NEW FOLDER</button>
-    <button id="p4ConsoleVault" class="hidden" type="button">▣ SECURE</button>
-    <button id="p4ConsoleLockVault" class="hidden" type="button">◆ LOCK</button>
-    <button id="p4ConsoleUpload" type="button" aria-haspopup="menu" aria-expanded="false">↑ UPLOAD</button>
-    <button id="p4ConsoleSort" type="button" aria-haspopup="menu" aria-expanded="false">↕ SORT</button>
-   </div>
-  </div>
- </section>`);
- syncPersona4ConsoleScopes();
- for(const button of $$('[data-p4-console-scope]'))button.onclick=()=>selectScope(button.dataset.p4ConsoleScope);
- $('#p4SearchInput').oninput=event=>{const original=$('#search');if(!original)return;original.value=event.currentTarget.value;original.dispatchEvent(new Event('input',{bubbles:true}))};
- $('#p4ConsoleBrowse').onclick=event=>p4OpenBrowseMenu(event.currentTarget);
- $('#p4ConsoleView').onclick=event=>p4OpenViewMenu(event.currentTarget);
- $('#p4ConsoleRefresh').onclick=()=>$('#refreshFiles')?.click();
- $('#p4ConsoleUpload').onclick=event=>p4OpenUploadMenu(event.currentTarget);
- $('#p4ConsoleSort').onclick=event=>p4OpenSortMenu(event.currentTarget);
- $('#p4ConsoleNewFolder').onclick=()=>$('#newFolder')?.click();
- $('#p4ConsoleVault').onclick=()=>$('#newVaultFolder')?.click();
- $('#p4ConsoleLockVault').onclick=()=>$('#lockVaultBrowse')?.click();
 }
 
 // Keep only the installable shell and a small set of read-only responses offline.
@@ -3146,7 +2772,7 @@ function setQuotaMeter(pct){
 }
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';setQuotaMeter(0) }
 function clearPrincipalState(clearCsrf=true){
- window.ShNASTransferUpload?.reset();window.ShNASTransferDownload?.reset();
+ window.ShNASAppCenter?.reset();window.ShNASTransferUpload?.reset();window.ShNASTransferDownload?.reset();
  invalidateSearch();window.ShNASGallery?.reset();window.ShNASBrowsePosition?.reset();window.ShNASMediaExperience?.reset();window.ShNASFileActions?.reset();
  mediaGalleryViewer=null;
  window.ShNASMediaFocus?.reset();releaseViewerPlayer();releaseViewerImage();viewerCache.clear();
@@ -3170,7 +2796,7 @@ function revealShell(){$('#splash')?.classList.add('hidden');syncDocumentTitle()
 // The shell keeps page, scope and folder in the query string so a reload lands
 // where the user already was instead of snapping back to Home. History entries
 // are replaced rather than pushed for state the user did not navigate to.
-const ROUTE_PAGES=['files','calendar','contacts','trash','settings','admin'];
+const ROUTE_PAGES=['files','calendar','contacts','trash','settings','admin','appcenter'];
 let routeRestoring=false;
 function routeState(){
  const params=new URLSearchParams(location.search);
@@ -3410,7 +3036,6 @@ function applyPrivacyShell(){
  if(privacyMode&&gallery){gallery=false;$('#galleryToggle')?.setAttribute('aria-pressed','false');$('#fileList').className='file-list'}
  if(privacyMode){window.ShNASGallery?.reset();window.ShNASMediaExperience?.reset();offlineClear('api').catch(()=>{});}
  if(currentPage==='files'&&items.length)renderFiles();
- if(typeof syncPersona4Frame==='function')syncPersona4Frame();
 }
 async function closeAnonymousSharedSession(token=csrf){
  anonymousSharedOpening=false;
@@ -3568,13 +3193,12 @@ function fileMeta(x){
 }
 function fileRowHtml(x){
  const [c,i]=type(x),secureItem=!!x.encrypted_vault_item,secureFolder=!!x.encrypted_vault_folder,secureEntry=!!(x.encrypted_vault||secureItem||secureFolder);
- const p4Kind=kindKey(x),isPdf=String(x.name||'').toLowerCase().endsWith('.pdf')||x.type==='application/pdf',p4Mark=secureEntry?'LOCK':x.directory?'F':isPdf?'PDF':p4Kind==='image'?'IMG':p4Kind==='video'?'VID':({archive:'ZIP',audio:'AUD',document:'DOC',text:'TXT',code:'CODE'}[p4Kind]||'FILE');
  const label=x.name,fallback=directImageViewable(x)?` data-thumb-preview="${esc(previewUrl(x))}"`:'';
- const thumb=x.encrypted_vault?`<span class="type folder vault-lock p4-kind-${p4Kind}" data-p4-mark="LOCK" aria-label="${esc(t('vault.locked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
-  :secureItem?`<span class="type vault-lock p4-kind-${p4Kind}" data-p4-mark="LOCK" data-vault-list-thumb="${esc(x.vault_item_id)}" aria-label="${esc(t('vault.unlocked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lock"></use></svg></span>`
-  :secureFolder?`<span class="type folder vault-lock p4-kind-folder" data-p4-mark="LOCK" aria-label="${esc(t('vault.folder'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
-  :!privacyMode&&previewable(x)?`<span class="type ${c} thumb p4-kind-${p4Kind}${isVideoName(x.name)?' thumb-video':''}" data-p4-mark="${p4Mark}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
-  :`<span class="type ${c} p4-kind-${p4Kind}" data-p4-mark="${p4Mark}" aria-hidden="true">${i}</span>`;
+ const thumb=x.encrypted_vault?`<span class="type folder vault-lock" aria-label="${esc(t('vault.locked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
+  :secureItem?`<span class="type vault-lock" data-vault-list-thumb="${esc(x.vault_item_id)}" aria-label="${esc(t('vault.unlocked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lock"></use></svg></span>`
+  :secureFolder?`<span class="type folder vault-lock" aria-label="${esc(t('vault.folder'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
+  :!privacyMode&&previewable(x)?`<span class="type ${c} thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
+  :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
  const select=`<label class="file-select"><input type="checkbox" aria-label="${esc(t('item.select',label))}" ${selected.has(x.path)?'checked':''}></label>`,more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg></button>`;
  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" data-encrypted-vault-folder="${secureFolder?'1':'0'}" draggable="true">`
   +`${select}<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<span class="file-copy"><b>${esc(label)}</b><small class="file-mobile-meta" title="${esc(dateTime(x.modified))}">${esc(fileMeta(x))} · ${esc(dateShort(x.modified))}</small></span></button>`
@@ -3619,10 +3243,6 @@ function secureFileVirtualMode(){
 function secureFileRowHeight(){
  const measured=$('#fileList>.file-row')?.getBoundingClientRect().height;if(measured&&measured>=44)return Math.ceil(measured);
  const root=document.documentElement,mobile=matchMedia('(max-width:768px)').matches,density=root.dataset.density||'cozy';
- if(root.dataset.customTheme==='persona4'){
-  const icon=({compact:28,cozy:34,roomy:48}[density]||34),rowMinimum=icon+28,content=Math.max(40,icon+12);
-  return Math.max(rowMinimum,content+20+1);
- }
  return mobile?({compact:48,cozy:60,roomy:80}[density]||60):({compact:48,cozy:62,roomy:96}[density]||62);
 }
 function secureFileVirtualWindow(token,force=false){
@@ -6611,10 +6231,10 @@ function resumeUploadsAfterOnline(){
  renderUploads();pumpUploads();
 }
 function navigateHome(){lockVault(false);scope='home';path='';selected.clear();$('#search').value='';setPage('files');$$('[data-scope]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.scope==='home')));$('#scopeLabel').textContent='PRIVATE VAULT';syncRoute();loadFiles();loadQuota()}
-function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly);if(typeof syncPersona4Frame==='function')syncPersona4Frame()}function selectScope(next,focus=false){scope=next;path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectScope(e.currentTarget.dataset.scope,true);return}if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#emptyUpload')?.addEventListener('click',()=>$('#fileInput')?.click());$('#emptyNewFolderAction')?.addEventListener('click',()=>$('#newFolder')?.click());$('#refreshFiles')?.addEventListener('click',()=>{const button=$('#refreshFiles');button.disabled=true;button.setAttribute('aria-busy','true');Promise.allSettled([loadFiles(),loadQuota()]).finally(()=>{button.disabled=false;button.removeAttribute('aria-busy')})});$('#search').oninput=event=>{invalidateSearch();if(searchComposing||event.isComposing)return;if(!$('#search').value.trim()){exitSearch();return;}searchTimer=setTimeout(headerSearch,280)};
+function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly)}function selectScope(next,focus=false){scope=next;path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectScope(e.currentTarget.dataset.scope,true);return}if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#emptyUpload')?.addEventListener('click',()=>$('#fileInput')?.click());$('#emptyNewFolderAction')?.addEventListener('click',()=>$('#newFolder')?.click());$('#refreshFiles')?.addEventListener('click',()=>{const button=$('#refreshFiles');button.disabled=true;button.setAttribute('aria-busy','true');Promise.allSettled([loadFiles(),loadQuota()]).finally(()=>{button.disabled=false;button.removeAttribute('aria-busy')})});$('#search').oninput=event=>{invalidateSearch();if(searchComposing||event.isComposing)return;if(!$('#search').value.trim()){exitSearch();return;}searchTimer=setTimeout(headerSearch,280)};
 $('#search').addEventListener('compositionstart',()=>{searchComposing=true;invalidateSearch();});
 $('#search').addEventListener('compositionend',()=>{searchComposing=false;invalidateSearch();searchTimer=setTimeout(headerSearch,120);});
-function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);currentPage=page;$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();loadDisks();loadPools();loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadAdvisor();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus()}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
+function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#appcenterPage')?.classList.toggle('hidden',page!=='appcenter');$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);currentPage=page;if(page==='appcenter')void window.ShNASAppCenter?.load();else window.ShNASAppCenter?.leave();$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();loadDisks();loadPools();loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadAdvisor();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus()}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
 $$('[data-page]').forEach(b=>b.onclick=()=>setPage(b.dataset.page));$('#home').onclick=navigateHome;
 async function loadUsers(...args){return dispatchAdminUI('loadUsers',args);}
 $('#closeModal').onclick=()=>$('#modal').close();
@@ -6824,7 +6444,6 @@ function renderScopeTabs(){
   tabs.append(button);
  }
  bindScopeTabs();
- if(typeof syncPersona4ConsoleScopes==='function')syncPersona4ConsoleScopes();
 }
 let adminUsers=[],adminGroups=[],backupTargets=[];
 async function loadGroups(...args){return dispatchAdminUI('loadGroups',args);}
@@ -7833,15 +7452,9 @@ const shnasSelectScope=selectScope;
 selectScope=function(next,focus=false){if(vaultBrowsePath())lockVault(false);return shnasSelectScope(next,focus)};
 const shnasSignOut=signOut;
 signOut=function(){anonymousSharedOpening=false;return shnasSignOut()};
-const persona4SetPage=setPage;
-setPage=function(page){
- if(me?.guest&&page!=='files')page='files';
- persona4SetPage(page);
- if(page!=='files')delete $('#title').dataset.p4OriginalI18n;
- syncPersona4Frame();
-};
-ensurePersona4Frame();
-document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();syncPersona4Frame();});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());setCustomTheme(preferredCustomTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));initOidcLogin();initLdapLogin();boot();
+const shnasSetPage=setPage;
+setPage=function(page){if(me?.guest&&page!=='files')page='files';shnasSetPage(page)};
+document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));initOidcLogin();initLdapLogin();boot();
 function clearTotpHandoff(){if(!totpHandoffActive||$('#modal').open)return;totpHandoffActive=false;const enrollmentId=totpEnrollmentId;totpEnrollmentId='';const secret=$('#totpSecret');if(secret)secret.value='';$('#modalBody').replaceChildren();if(enrollmentId)post('/api/v2/security/totp/cancel',{enrollment_id:enrollmentId}).catch(()=>{}).then(()=>{if(!$('#settingsPage').classList.contains('hidden'))loadSecurity()})}
 $('#modal').addEventListener('close',clearTotpHandoff);
 $('#modal').addEventListener('close',()=>{if(vaultDialogSession){clearVaultModalRender();vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});

@@ -4,7 +4,7 @@
 
 ## 페이지
 
-파일, 캘린더, 연락처, 설정, 관리, 휴지통이 한 화면 안의 페이지로 전환됩니다. 공유 페이지(`/s/`)와 Office·HWP·텍스트 편집기는 별도 HTML입니다.
+파일, 앱 센터, 캘린더, 연락처, 설정, 관리, 휴지통이 한 화면 안의 페이지로 전환됩니다. 공유 페이지(`/s/`)와 Office·HWP·텍스트 편집기는 별도 HTML입니다.
 
 ## 주요 스크립트
 
@@ -13,7 +13,7 @@
 | `app-ui-r217.js` | 앱 본체. API 호출, 화면 구성, 보안 폴더 암호화, 다국어 문자열 |
 | `shnas.css` | 디자인 시스템. 웹 UI와 편집기 페이지의 유일한 스타일시트 |
 | `ui-design-r220.js` | 빠른 실행(Ctrl+K)과 섹션 이동 |
-| `persona4.css`, `theme-assets-r215.js` | 선택형 Persona4 테마. 고르면 `shnas.css` 대신 이 묶음을 씀 |
+| `app-center-r217.js` | 앱 센터 화면. 스타일은 `shnas.css`의 App Center 섹션 |
 | `ui-overlays-r221.js` | 툴팁·팝오버 위치 계산(화면 밖으로 나가거나 글자를 가리지 않게) |
 | `transfer-upload-r216.js`, `transfer-download-r216.js` | 전송 대기열 |
 | `media-*`, `shnas-image-viewer*`, `shnas-player*` | 미디어 보기·재생 |
@@ -61,7 +61,7 @@ r236에서 21개로 나뉘어 서로 덮어쓰던 스타일시트를 `web/shnas.
 - 스타일은 `.design-command` 대화상자 형태를 따릅니다. 진행 막대와 완료 표시에는 라임 색을 씁니다. 560px 이하에서는 하단 시트로 열리고 버튼 높이는 44px입니다. reduced motion 설정을 존중합니다.
 ## 접근성 검사 (r233)
 
-`axe-core` 4.10.2로 WCAG 2.1 A·AA 규칙을 핵심 화면에 돌립니다. 대상 화면은 로그인, 파일, 초기 설정 점검, 설정, 관리, 휴지통, 캘린더, 주소록, Ctrl+K이고, 1440px와 390px 두 너비에서 검사합니다.
+`axe-core` 4.10.2로 WCAG 2.1 A·AA 규칙을 핵심 화면에 돌립니다. 대상 화면은 로그인, 파일, 초기 설정 점검, 설정, 관리, 앱 센터, 휴지통, 캘린더, 주소록, Ctrl+K이고, 1440px와 390px 두 너비에서 검사합니다.
 
 - 화면 밀도 메뉴의 `aria-checked`는 `[data-density]:not(html)`에만 붙입니다. `<html data-density>`에는 붙이지 않습니다.
 - 캘린더는 행 요소가 없는 CSS 그리드라서 `role="group"`으로 노출합니다. 요일 머리글은 `aria-hidden`입니다. 날짜 버튼마다 날짜와 일정 개수를 이름으로 읽어 줍니다. 이 속성은 `ui-design-r220.js`에서 붙여서, 화면에 보이는 HTML은 바뀌지 않습니다.
