@@ -102,7 +102,7 @@ def download(m,name,directory):
   os.replace(tmp,path);return path
  finally:
   with contextlib.suppress(FileNotFoundError):os.unlink(tmp)
-def check_quiet(data):
+def check_quiet(data,appstate):
  with sqlite3.connect(f'file:{data}/.shnas.db?mode=ro',uri=True,timeout=3) as db:
   cols={r[1] for r in db.execute('PRAGMA table_info(upload_sessions)')};checked=False
   for field,cut in [('lease_until',int(time.time())),('lease_expires',int(time.time())),('updated',int(time.time())-120),('last_activity',int(time.time())-120)]:
@@ -110,6 +110,8 @@ def check_quiet(data):
     checked=True
     if db.execute("SELECT COUNT(*) FROM upload_sessions WHERE state IN ('created','uploading') AND "+field+'>?',(cut,)).fetchone()[0]:raise ValueError('active uploads; retry later')
   if not checked:raise ValueError('unknown upload lease schema')
+ with sqlite3.connect(f'file:{appstate}/state.sqlite?mode=ro',uri=True,timeout=3) as db:
+  if db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]:raise ValueError('app operation active; retry later')
 def apply_release(m,repo,state,ignore_rollout=False):
  if os.geteuid()!=0:raise ValueError('apply requires root')
  repo=repo.resolve();state=state.resolve();state.mkdir(parents=True,exist_ok=True);os.chmod(state,0o700)
@@ -123,10 +125,10 @@ def apply_release(m,repo,state,ignore_rollout=False):
   before=json.loads(run(['docker','inspect','shnas-web']))[0]
   if before['Image'] not in spec['compatible_from']:raise ValueError('current image is not in the tested upgrade paths')
   if run(['docker','exec','shnas-web','sha256sum','/usr/local/bin/shnas']).decode().split()[0]!=spec['backend_sha256']:raise ValueError('backend migration gate required')
-  compose=repo/'compose.yaml';oldcompose=compose.read_bytes()
-  data=next(Path(x['Source']) for x in before['Mounts'] if x['Destination']=='/data');check_quiet(data)
+  compose=repo/'compose.yaml';oldcompose=compose.read_bytes();agent=Path('/usr/local/libexec/shnas/app-center/app_center.py');oldagent=agent.read_bytes();helper=agent.with_name('app_center_manifest.py');oldhelper=helper.read_bytes() if helper.exists() else None
+  cfg=json.loads(Path('/etc/shnas/app-center/config.json').read_text());data=next(Path(x['Source']) for x in before['Mounts'] if x['Destination']=='/data');check_quiet(data,cfg['state_root'])
   if shutil.disk_usage(state).free<3*1024**3:raise ValueError('need 3 GiB free space')
-  imagefile=download(m,'server-image',state/'downloads')
+  imagefile=download(m,'server-image',state/'downloads');agentfile=download(m,'app-center',state/'downloads');helperfile=download(m,'app-center-manifest',state/'downloads') if 'app-center-manifest' in m['artifacts'] else None
   run(['docker','load','--input',str(imagefile)])
   loaded=json.loads(run(['docker','image','inspect',spec['image_tag']]))[0]
   if loaded['Id']!=spec['image_id'] or loaded['Architecture']!=arch:raise ValueError('loaded image mismatch')
@@ -136,19 +138,27 @@ def apply_release(m,repo,state,ignore_rollout=False):
   text,count=re.subn(pattern,lambda match:match[1]+spec['image_tag'],text)
   if count!=1:raise ValueError('unrecognized compose web layout')
   composecmd=['docker','compose','--project-directory',str(repo),'-f',str(compose)]
-  backup=state/('rollback-'+str(m['sequence'])+'-'+str(time.time_ns()));backup.mkdir(mode=0o700);atomic(backup/'compose.yaml',oldcompose)
-  check_quiet(data);switched=False
+  backup=state/('rollback-'+str(m['sequence'])+'-'+str(time.time_ns()));backup.mkdir(mode=0o700);atomic(backup/'compose.yaml',oldcompose);atomic(backup/'app_center.py',oldagent)
+  if oldhelper is not None:atomic(backup/'app_center_manifest.py',oldhelper)
+  check_quiet(data,cfg['state_root']);switched=False
   def identity(c):return {'env':sorted(c['Config']['Env']),'user':c['Config']['User'],'mounts':sorted((x['Source'],x['Destination'],x['RW']) for x in c['Mounts']),'readonly':c['HostConfig']['ReadonlyRootfs'],'caps':c['HostConfig']['CapDrop'],'security':c['HostConfig']['SecurityOpt'],'ports':c['HostConfig']['PortBindings']}
   try:
-   switched=True;atomic(compose,text.encode(),compose.stat().st_mode&0o777)
-   run(composecmd+['config','--quiet'])
+   run(['systemctl','stop','shnas-app-center.service']);switched=True
+   with sqlite3.connect(f"file:{cfg['state_root']}/state.sqlite?mode=ro",uri=True) as src,sqlite3.connect(backup/'app-center.sqlite') as dst:src.backup(dst)
+   if helperfile:atomic(helper,helperfile.read_bytes(),0o644)
+   atomic(agent,agentfile.read_bytes(),0o644);atomic(compose,text.encode(),compose.stat().st_mode&0o777)
+   run(composecmd+['config','--quiet']);run(['systemctl','start','shnas-app-center.service'])
    run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','--timeout','60','web'],timeout=180)
    after=json.loads(run(['docker','inspect','shnas-web']))[0]
    if after['Image']!=spec['image_id'] or after['State'].get('Health',{}).get('Status')!='healthy' or identity(before)!=identity(after):raise ValueError('runtime verification failed')
+   if run(['systemctl','is-active','shnas-app-center.service']).strip()!=b'active':raise ValueError('app center did not start')
    atomic(receipt,json.dumps({'sequence':m['sequence'],'image':after['Image'],'backup':str(backup),'installed_at':int(time.time())},indent=2).encode());print('Installed '+m['version']+'; rollback saved in '+str(backup))
   except BaseException:
    if switched:
-    atomic(compose,oldcompose,0o644);run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','web'],timeout=180)
+    atomic(agent,oldagent,0o644)
+    if oldhelper is None:helper.unlink(missing_ok=True)
+    else:atomic(helper,oldhelper,0o644)
+    atomic(compose,oldcompose,0o644);run(['systemctl','restart','shnas-app-center.service']);run(composecmd+['up','-d','--no-deps','--wait','--wait-timeout','90','web'],timeout=180)
    raise
 
 def publish(a):
@@ -167,8 +177,8 @@ def publish(a):
   finally:
    with contextlib.suppress(FileNotFoundError):os.unlink(tmp)
  artifacts={}
- for name,path in [('server-image',image),('android-apk',a.apk),('updater',Path(__file__)),('public-key',KEY)]:
-  filename={'android-apk':'android-'+str(a.apk_code)+'.apk','updater':stem+'-official-update.py','public-key':'official-ed25519.pem'}.get(name,path.name);dest=art/filename
+ for name,path in [('server-image',image),('app-center',a.agent),('app-center-manifest',a.agent.with_name('app_center_manifest.py')),('android-apk',a.apk),('updater',Path(__file__)),('public-key',KEY)]:
+  filename={'app-center':stem+'-app-center.py','app-center-manifest':stem+'-app-center-manifest.py','android-apk':'android-'+str(a.apk_code)+'.apk','updater':stem+'-official-update.py','public-key':'official-ed25519.pem'}.get(name,path.name);dest=art/filename
   if dest!=path:
    if dest.exists() and sha(dest)!=sha(path):raise ValueError('immutable artifact already differs: '+filename)
    if not dest.exists():atomic(dest,path.read_bytes(),0o644)
@@ -186,7 +196,7 @@ def main():
  ap=subs.add_parser('apply');ap.add_argument('--repo',type=Path,required=True);ap.add_argument('--ignore-rollout',action='store_true',help='install now even if this NAS is outside the staged rollout')
  for x in (c,d,ap):x.add_argument('--state',type=Path,default=STATE);x.add_argument('--channel',choices=CHANNELS,help='default: the channel saved in STATE/channel, else stable')
  ch=subs.add_parser('channel',help='show or save the update channel for this NAS');ch.add_argument('name',nargs='?',choices=CHANNELS);ch.add_argument('--state',type=Path,default=STATE)
- pub=subs.add_parser('publish');pub.add_argument('--image',required=True);pub.add_argument('--sequence',type=int,required=True);pub.add_argument('--compatible-from',action='append',required=True);pub.add_argument('--apk',type=Path,required=True);pub.add_argument('--apk-version',required=True);pub.add_argument('--apk-code',type=int,required=True);pub.add_argument('--notes',type=Path,required=True);pub.add_argument('--key',type=Path,required=True);pub.add_argument('--output',type=Path,required=True);pub.add_argument('--channel',choices=CHANNELS,default='stable');pub.add_argument('--rollout',type=int,default=100,help='percent of NAS installs offered this release')
+ pub=subs.add_parser('publish');pub.add_argument('--image',required=True);pub.add_argument('--sequence',type=int,required=True);pub.add_argument('--compatible-from',action='append',required=True);pub.add_argument('--agent',type=Path,required=True);pub.add_argument('--apk',type=Path,required=True);pub.add_argument('--apk-version',required=True);pub.add_argument('--apk-code',type=int,required=True);pub.add_argument('--notes',type=Path,required=True);pub.add_argument('--key',type=Path,required=True);pub.add_argument('--output',type=Path,required=True);pub.add_argument('--channel',choices=CHANNELS,default='stable');pub.add_argument('--rollout',type=int,default=100,help='percent of NAS installs offered this release')
  a=p.parse_args()
  if a.command=='publish':publish(a);return
  if a.command=='channel':
@@ -197,6 +207,6 @@ def main():
   out={k:m[k] for k in ('version','sequence','channel','notes','server','android')};out['rollout']=m.get('rollout',100);out['following']=channel
   out['offered']=eligible(m,install_id(a.state));print(json.dumps(out,ensure_ascii=False,indent=2))
  elif a.command=='download':
-  for name in (['android-apk'] if a.component=='android' else ['server-image']):print(download(m,name,a.output))
+  for name in (['android-apk'] if a.component=='android' else [n for n in ('server-image','app-center','app-center-manifest') if n in m['artifacts']]):print(download(m,name,a.output))
  else:apply_release(m,a.repo,a.state,a.ignore_rollout)
 if __name__=='__main__':main()

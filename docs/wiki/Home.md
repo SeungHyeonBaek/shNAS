@@ -23,6 +23,7 @@ shNAS의 구현과 기능을 영역별로 정리한 문서입니다. 각 페이�
 | [프로토콜](Protocols.md) | WebDAV, CalDAV, CardDAV, SMB, Google 캘린더 |
 | [스냅샷·백업·복구](Recovery.md) | 스냅샷, 암호화 백업, 복구 훈련 |
 | [저장소](Storage.md) | 파일시스템 백엔드, RAID 풀, 디스크 상태 |
+| [앱 센터와 애드온](App-Center.md) | 공식 카탈로그, 로컬 애드온, 백신 |
 | [알림](Notifications.md) | 웹 푸시, 메일, 댓글·멘션 |
 | [클라이언트](Clients.md) | Android 앱, 동기화 CLI, 데스크톱 동기화 |
 | [웹 UI](Web-UI.md) | 페이지 구성, 스크립트, 디자인 시스템 |

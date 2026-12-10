@@ -1,0 +1,15 @@
+{
+  "parent": "638a6e5",
+  "stylesheet": "app-center-r217.css",
+  "sha256": "ad1c7d44d6ac9e0e46536b3b10081196f47b9cd89f2183e5102b2852f4fcee0c",
+  "markup": [
+    [
+      "<button data-page=\"appcenter\" aria-current=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><use href=\"#i-grid\"/></svg><span data-i18n=\"page.appcenter\">앱 센터</span></button>",
+      ""
+    ],
+    [
+      "<section id=\"appcenterPage\" class=\"workspace hidden\" aria-labelledby=\"appCenterHeading\"><header class=\"ac-hero\"><div><p class=\"ac-kicker\">shNAS · APP CENTER</p><h2 id=\"appCenterHeading\">필요한 기능을, 내 NAS에.</h2><p id=\"appCenterSubtitle\" class=\"ac-subtitle\">검토한 패키지를 선택하고, 권한과 자원을 확인한 뒤 설치하세요.</p><p id=\"appCenterCount\" class=\"ac-count\"></p></div><button id=\"appCenterRefresh\" type=\"button\" aria-label=\"앱 목록 새로고침\">새로고침</button></header><nav id=\"appCenterTabs\" class=\"ac-tabs\" aria-label=\"앱 목록 분류\"></nav><div class=\"ac-toolbar\"><div id=\"appCenterCategories\" class=\"ac-categories\" aria-label=\"앱 분야\"></div><label class=\"ac-search\"><span class=\"sr-only\">앱 검색</span><input id=\"appCenterSearch\" type=\"search\" maxlength=\"100\" placeholder=\"앱 이름이나 기능 검색\" autocomplete=\"off\"></label></div><aside id=\"appCenterAccess\" class=\"ac-access\"></aside><p id=\"appCenterStatus\" role=\"status\" aria-live=\"polite\"></p><div id=\"appCenterGrid\" class=\"ac-grid\"></div><section id=\"appCenterJobs\" aria-label=\"최근 앱 작업\"></section></section>",
+      ""
+    ]
+  ]
+}

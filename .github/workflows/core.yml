@@ -39,6 +39,15 @@ jobs:
                   for case in ('backup::tests::format_v2_fixture_remains_verifiable_and_restorable', 'backup::tests::format_v3_restores_empty_directories_and_authenticated_metadata'):
                       subprocess.run(['sudo', artifact['executable'], '--exact', case, '--test-threads=1'], check=True)
           PYTHON
+      - name: Check App Center addon manifests and security boundaries
+        run: |
+          python3 -m pip install --user aiohttp==3.14.3
+          cd scripts
+          python3 r223_addon_test.py --output ../addon-checks.json
+          for m in ../docs/examples/addons/*.shnas.json; do python3 app_center.py --check-manifest "$m"; done
+          for c in ../deploy/app-center/catalog.json ../deploy/app-center/catalog-seed.json; do python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['v']==1 and isinstance(d['apps'],list)" "$c"; done
+          cargo build --manifest-path ../rust/Cargo.toml --locked
+          python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output ../app-security.json
       - name: Build the exact locked dependency graph
         run: cargo build --manifest-path rust/Cargo.toml --locked
       - name: Build and verify public compression artifacts
@@ -134,13 +143,19 @@ jobs:
       - name: Gate transfer integrity and prepared ZIP lifecycles
         run: python3 scripts/r216_transfer_http.py --binary rust/target/debug/shnas --web web --jobs --output transfer-http
 
-      - name: Web app syntax, upload intent and updater checks
+      - name: App Center syntax, upload intent and updater checks
         run: |
           node --check web/app-ui-r217.js
+          node --check web/app-center-r217.js
           SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
           node scripts/r205_transport_race_test.js web/app-ui-r217.js
-          python3 -m py_compile scripts/official_update.py scripts/release_admin.py
+          python3 -m py_compile scripts/app_center.py scripts/official_update.py scripts/release_admin.py scripts/r217_app_security_test.py scripts/r217_app_guard_test.py scripts/r217_app_e2e_test.py
           python3 scripts/update_channels_test.py
+      - name: App Center input and NAS authentication boundary
+        run: |
+          python3 -m pip install -r deploy/app-center/requirements.txt
+          python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
+          python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json
   dependency-audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
