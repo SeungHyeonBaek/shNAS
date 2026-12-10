@@ -9,7 +9,7 @@ cargo build --manifest-path rust/Cargo.toml --locked
 docker build -t shnas-rust:local .
 ```
 
-Rust 1.88을 기준으로 합니다.
+Rust 1.99.1을 기준으로 합니다.
 
 ## 테스트
 

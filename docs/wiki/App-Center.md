@@ -10,13 +10,9 @@
 
 ## 공식 카탈로그
 
-| 분류 | 앱 |
-| --- | --- |
-| 미디어 | Navidrome, Jellyfin, Audiobookshelf |
-| 생산성 | Memos, Actual Budget, Linkding |
-| 지식 | Trilium |
-| 공유 | PairDrop, Syncthing |
-| 개발 | IT-Tools, CyberChef, Gitea |
+r236부터 공식 카탈로그(`deploy/app-center/catalog.json`)는 비어 있습니다. 설치하는 사람이 없던 앱 12개를 기본 목록에서 뺐습니다. 필요한 앱은 로컬 애드온으로 추가하거나, 모든 사용자에게 필요한 앱이면 카탈로그에 PR로 추가합니다. 앱 센터 테스트는 `scripts/fixtures/app_center_test_catalog.json`의 고정된 레시피를 씁니다.
+
+기본으로 설치되는 기능 앱(ClamAV 백신, ONLYOFFICE 문서 편집, rHWP 뷰어, Google Calendar)은 아래 "기능 앱"에 있고 그대로 유지됩니다.
 
 ## 로컬 애드온
 

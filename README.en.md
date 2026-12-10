@@ -1,0 +1,71 @@
+# shNAS
+
+[한국어](README.md) · **English**
+
+shNAS is a self-hosted NAS for individuals and small teams. A single Rust backend handles files, sharing, the encrypted secure folder, calendars and contacts, backups and snapshots, and the web UI and Android app use the same API.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `rust/` | Core server (axum): authentication, files and secure folder, sharing, WebDAV, CalDAV/CardDAV, backups, storage pools |
+| `web/` | Web UI, served as static files with no build step |
+| `scripts/app_center.py` | App Center service (Python, aiohttp): installs, updates and backs up Docker apps and local add-ons |
+| `scripts/app_center_manifest.py` | Add-on manifest validation and shared App Center helpers |
+| `scripts/official_update.py` | Checks, downloads and applies signed official updates from shnas.cloud |
+| `android/` | Android client |
+| `clients/` | Sync CLI and desktop sync app |
+| `deploy/` | App catalog, systemd units, nginx config, release public key |
+| `docs/` | User and operator guides, starting at [docs/wiki/Home.md](docs/wiki/Home.md) (Korean) |
+
+## Running it yourself
+
+You need Docker and Docker Compose.
+
+```sh
+cp .env.example .env
+# Replace every replace-with-... value in .env with a random value, e.g. openssl rand -base64 32
+docker build -t shnas-rust:local .
+# Point the service images in compose.yaml at the tag you built, then start it.
+docker compose up -d web
+```
+
+The web UI is at `http://127.0.0.1:8080`. Put it behind a TLS reverse proxy before exposing it to the internet.
+
+## Development
+
+```sh
+# Backend tests (Rust 1.99.1)
+cargo test --manifest-path rust/Cargo.toml --locked -- --test-threads=1
+
+# App Center tests
+python3 -m pip install aiohttp==3.14.3
+cd scripts
+python3 r223_addon_test.py --output /tmp/addon-checks.json
+python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /tmp/app-security.json
+```
+
+For the web UI, edit the files in `web/` and reload the page. The full set of checks CI runs is in [.github/workflows](.github/workflows).
+
+## Extending shNAS
+
+- **Local add-ons**: any app that runs from a single Docker image can be added to the App Center with one manifest file. An add-on is installed only on the NAS where you register it. See [docs/addons.en.md](docs/addons.en.md).
+- **Official updates**: official releases are signed and published from the shnas.cloud update server. See the [update guide](docs/wiki/Updates.md) (Korean).
+- **Official app catalog**: the catalog in `deploy/app-center/catalog.json` ships empty. Apps meant for every user are added there by pull request.
+- **Core features**: change the relevant module in `rust/src`. Please read [CONTRIBUTING.en.md](CONTRIBUTING.en.md) first.
+
+## Updates
+
+Official updates are published at `https://shnas.cloud/updates/stable.json`. Releases are signed with Ed25519, and the NAS verifies them against the public key in [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem).
+
+```sh
+python3 scripts/official_update.py check
+```
+
+## Security
+
+Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
+
+## License
+
+[MIT](LICENSE)

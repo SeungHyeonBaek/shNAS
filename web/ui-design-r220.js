@@ -7,10 +7,9 @@
   const crumbs=document.getElementById('crumbs');
   function labels(){
     const ko=root.lang.startsWith('ko');
-    const standard=root.dataset.customTheme!=='persona4';
     const copy={quick:['빠른 실행','Quick actions']};
     for(const node of document.querySelectorAll('[data-design-copy]')){const value=copy[node.dataset.designCopy]?.[ko?0:1];if(value&&node.textContent!==value)node.textContent=value;}
-    for(const [id,value] of [['scope-home',standard?(ko?'내 파일':'My files'):'Home'],['scope-shared',standard?(ko?'공유 파일':'Shared files'):'Shared']]){
+    for(const [id,value] of [['scope-home',ko?'내 파일':'My files'],['scope-shared',ko?'공유 파일':'Shared files']]){
       const node=document.getElementById(id);if(node&&node.textContent!==value)node.textContent=value;
     }
     // Only built-in roots are translated. Team folders and user filenames remain exact.
@@ -21,11 +20,11 @@
     const original=first.dataset.designRoot||first.textContent;
     if(!['Home','Shared'].includes(original))return;
     first.dataset.designRoot=original;
-    const value=standard?(original==='Home'?(ko?'내 파일':'My files'):(ko?'공유 파일':'Shared files')):original;
+    const value=original==='Home'?(ko?'내 파일':'My files'):(ko?'공유 파일':'Shared files');
     if(first.textContent!==value)first.textContent=value;
   }
   const observer=new MutationObserver(labels);
-  observer.observe(root,{attributes:true,attributeFilter:['lang','data-custom-theme']});
+  observer.observe(root,{attributes:true,attributeFilter:['lang']});
   if(crumbs)observer.observe(crumbs,{childList:true,subtree:true});
   document.addEventListener('click',event=>{
     if(!density?.open)return;
@@ -126,14 +125,14 @@
     empty.hidden=!!list.children.length;empty.textContent=ko?'일치하는 작업이 없습니다.':'No matching actions.';
   }
   function localizeCommand(){const ko=root.lang.startsWith('ko');trigger.setAttribute('aria-label',ko?'빠른 실행 (Ctrl+K)':'Quick actions (Ctrl+K)');trigger.title=trigger.getAttribute('aria-label');document.getElementById('designQuickStart')?.setAttribute('aria-label',trigger.title);dialog.querySelector('h2').textContent=ko?'무엇을 할까요?':'What would you like to do?';input.placeholder=ko?'파일, 설정, 작업 검색…':'Search files, settings, actions…';input.setAttribute('aria-label',ko?'빠른 실행 검색':'Search quick actions');dialog.querySelector('.design-command-close').setAttribute('aria-label',ko?'닫기':'Close');dialog.querySelector('.design-command-hint').textContent=ko?'키보드로 선택하고 실행':'Navigate and run with your keyboard';}
-  function open(){if(app.classList.contains('hidden')||root.dataset.customTheme==='persona4')return;opener=document.activeElement;dialog.returnValue='';localizeCommand();input.value='';render();if(!dialog.open)dialog.showModal();input.focus();}
+  function open(){if(app.classList.contains('hidden'))return;opener=document.activeElement;dialog.returnValue='';localizeCommand();input.value='';render();if(!dialog.open)dialog.showModal();input.focus();}
   trigger.addEventListener('click',open);document.getElementById('designQuickStart')?.addEventListener('click',open);
   input.addEventListener('input',render);
   dialog.querySelector('.design-command-close').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});
   dialog.addEventListener('close',()=>{if(dialog.open)return;if(dialog.returnValue!=='action'&&opener?.isConnected)opener.focus({preventScroll:true});input.value='';list.replaceChildren();});
   dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dialog.close();return;}const buttons=[...list.querySelectorAll('button')];if(!buttons.length)return;if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();const i=buttons.indexOf(document.activeElement),step=event.key==='ArrowDown'?1:-1;buttons[i<0?(step>0?0:buttons.length-1):(i+step+buttons.length)%buttons.length].focus();}else if(event.key==='Enter'&&event.target===input){event.preventDefault();buttons[0].click();}});
-  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!event.altKey&&!event.isComposing&&!app.classList.contains('hidden')&&root.dataset.customTheme!=='persona4'){if((document.querySelector('dialog[open]')&&!dialog.open)||!document.querySelector('#viewer')?.classList.contains('hidden'))return;event.preventDefault();event.stopImmediatePropagation();if(dialog.open)dialog.close();else open();}},true);
+  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!event.altKey&&!event.isComposing&&!app.classList.contains('hidden')){if((document.querySelector('dialog[open]')&&!dialog.open)||!document.querySelector('#viewer')?.classList.contains('hidden'))return;event.preventDefault();event.stopImmediatePropagation();if(dialog.open)dialog.close();else open();}},true);
   const previousBack=window.shnasHandleMediaBack;
   window.shnasHandleMediaBack=function(...args){if(dialog.open){dialog.close();return true;}return typeof previousBack==='function'?previousBack.apply(this,args):false;};
   const search=document.getElementById('search');if(search)search.setAttribute('aria-keyshortcuts','/');

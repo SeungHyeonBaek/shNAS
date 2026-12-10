@@ -1,7 +1,7 @@
 'use strict';
 // Runs the actual candidate pagination function with controlled promises.
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const app=fs.readFileSync(process.argv[2]||path.resolve(__dirname,'../web/app.js'),'utf8');
+const app=fs.readFileSync(process.argv[2]||path.resolve(__dirname,'../web/app-ui-r217.js'),'utf8');
 const start=app.indexOf('async function loadNextFilePage('),end=app.indexOf('\nasync function loadAllFilePages(',start);
 if(start<0||end<0)throw Error('Pagination function anchors missing');const code=app.slice(start,end);
 function fixture(){let resolve,reject,calls=0,renders=0;const promise=new Promise((a,b)=>{resolve=a;reject=b});const nodes={count:{},statItems:{},statFolders:{}};

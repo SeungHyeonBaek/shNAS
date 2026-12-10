@@ -1,5 +1,7 @@
 # shNAS
 
+**한국어** · [English](README.en.md)
+
 shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 하나가 파일, 공유, 보안폴더, 캘린더·주소록, 백업, 스냅샷을 처리하고, 웹과 Android 앱이 같은 API를 사용합니다.
 
 ## 구성
@@ -49,7 +51,7 @@ python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /
 
 - **로컬 애드온**: Docker 이미지 하나로 동작하는 앱은 매니페스트 파일 하나로 앱 센터에 추가할 수 있습니다. 애드온은 등록한 NAS에만 설치됩니다. [docs/addons.md](docs/addons.md)
 - **공식 업데이트**: 공식 릴리스는 shnas.cloud 중앙 서버에서 서명되어 배포됩니다. 사용 방법은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
-- **공식 앱 카탈로그**: 모든 사용자에게 제공할 앱은 `deploy/app-center/catalog.json`에 PR로 추가합니다.
+- **공식 앱 카탈로그**: `deploy/app-center/catalog.json`은 비어 있는 상태로 배포됩니다. 모든 사용자에게 제공할 앱은 여기에 PR로 추가합니다.
 - **핵심 기능**: `rust/src`의 해당 모듈을 수정합니다. 시작 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.
 
 ## 업데이트
