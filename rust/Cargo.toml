@@ -2,7 +2,7 @@
 name = "shnas"
 version = "2.2.3"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.99"
 
 [dependencies]
 aes-gcm = "0.10"
