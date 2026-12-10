@@ -19,7 +19,6 @@ shNAS는 Rust(axum 0.8, tokio) 서버 하나가 핵심 기능을 담당하고, �
 | `samba` | SMB 공유 |
 | `clamav` | 백신 엔진. clamd INSTREAM으로만 접근 |
 
-앱 센터는 Compose 밖에서 `shnas-app-center.service`(systemd)로 실행되는 Python(aiohttp) 서비스입니다. 자세한 내용은 [앱 센터](App-Center.md)를 보세요.
 
 ## 요청 흐름
 
@@ -27,7 +26,6 @@ shNAS는 Rust(axum 0.8, tokio) 서버 하나가 핵심 기능을 담당하고, �
 flowchart LR
   B[브라우저 / Android / 동기화 클라이언트] --> N[nginx TLS 게이트웨이]
   N -->|/api, /s, /d, /dav ...| W[web 컨테이너]
-  N -->|/api/v2/app-center/| A[앱 센터 서비스]
   N -->|/updates/| U[shnas.cloud 업데이트 파일]
   W --> DB[(SQLite)]
   W --> FS[(NAS_ROOT 파일)]
