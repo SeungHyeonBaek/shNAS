@@ -27,6 +27,7 @@ const FEATURE_NAMES: [&str; 9] = [
     "pim",
     "federation",
 ];
+const DEFAULT_ON: [&str; 3] = ["media", "resumable_upload", "pim"];
 
 struct MigrationLock(File);
 impl Drop for MigrationLock {
@@ -1429,8 +1430,11 @@ fn create_fresh_schema(conn: &mut Connection) -> Result<()> {
     for version in 1..=BASE_SCHEMA_VERSION {
         tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)", params![version, now])?;
     }
+    // A fresh NAS should upload, preview media, and keep a calendar out of
+    // the box. Features that need an operator decision (backup targets, federation) start off.
     for name in FEATURE_NAMES {
-        tx.execute("INSERT INTO feature_flags(name,enabled) VALUES(?,0)", params![name])?;
+        let enabled = i64::from(DEFAULT_ON.contains(&name));
+        tx.execute("INSERT INTO feature_flags(name,enabled) VALUES(?,?)", params![name, enabled])?;
     }
     tx.commit()?;
     Ok(())
