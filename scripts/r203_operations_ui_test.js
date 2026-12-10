@@ -17,11 +17,12 @@ check(warningText({v:1,warnings:['backup-recovery-point-stale','operator-notific
 const root=path.resolve(__dirname,'..');
 const index=fs.readFileSync(path.join(root,'web/index.html'),'utf8');
 const sw=fs.readFileSync(path.join(root,'web/sw.js'),'utf8');
-for(const name of ['operations-r203.js','operations-r203.css']){
- const url='/assets/'+name+'?v='+(name.endsWith('.js')?'20261030-r233-a11y':'20260917-r205-quality');
- check(index.includes(url),'HTML must load '+name);
- check(sw.includes(url),'service worker must cache the identical URL for '+name);
+for(const name of ['operations-r203.js','shnas.css']){
+ const url=new RegExp('/assets/'+name.replace('.','\\.')+'\\?v=[^"\']+').exec(index)?.[0];
+ check(url,'HTML must load '+name);
+ check(url&&sw.includes(url),'service worker must cache the identical URL for '+name);
 }
+check(/\.ops-warning\b/.test(fs.readFileSync(path.join(root,'web/shnas.css'),'utf8')),'the operations banner must be styled by the design system');
 const pageRevision=/<meta name="shnas-release" content="r(\d+)-/.exec(index);
 const cacheRevision=/const VERSION='shnas-shell-v(\d+)-[a-z0-9-]+-\d{8}'/.exec(sw);
 check(pageRevision&&cacheRevision&&Number(pageRevision[1])===Number(cacheRevision[1]),'shell cache must track the current page release');

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
-const root=path.resolve(__dirname,'..'),ui=fs.readFileSync(path.join(root,'web/recovery-r205.js'),'utf8'),source=fs.readFileSync(path.join(root,'web/app.js'),'utf8');
+const root=path.resolve(__dirname,'..'),ui=fs.readFileSync(path.join(root,'web/recovery-r205.js'),'utf8'),source=fs.readFileSync(path.join(root,'web/app-ui-r217.js'),'utf8');
 const {markup}=require('../web/recovery-r205.js');const checks=[];function test(name,fn){fn();checks.push({name,passed:true})}
 function value(){return {v:1,evidence_source:'local-catalog',remote_checked:false,checked_at:1000,truncated:false,summary:{active:1,latest_tested:0,missing:0,unverified:1},schedules:[{id:'s',scope:'home',status:'attention',next_action:'run-isolated-restore-test',backup:{finished:990},restore_test:null,tested_snapshot_age_seconds:null}]}}
 test('missing-response-is-not-healthy',()=>assert.match(markup(null),/unavailable/));
