@@ -1,3 +1,8 @@
 # cargo-audit exceptions. Each entry needs a reason and a revisit condition.
 [advisories]
-ignore = []
+ignore = [
+    # chrono is unmaintained: no vulnerability and no fixed release. It formats local time and
+    # WebDAV/iCalendar dates in about 22 places. Revisit: replace it with jiff or time, or drop
+    # this entry as soon as a maintained release or a security advisory appears.
+    "RUSTSEC-2026-0543",
+]
