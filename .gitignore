@@ -39,6 +39,7 @@ web/**/*.br
 /PROJECT_STATUS.md
 /docs/*
 !/docs/addons.md
+!/docs/addons.en.md
 !/docs/examples/
 !/docs/third_party/
 !/docs/wiki/
