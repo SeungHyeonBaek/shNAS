@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The parent commit is the comparison base for the web asset cache-token guard.
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: actions/setup-node@v7
         with:
@@ -52,9 +54,14 @@ jobs:
           python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output ../app-security.json
       - name: Build the exact locked dependency graph
         run: cargo build --manifest-path rust/Cargo.toml --locked
+      - name: Check changed web assets got a new cache token
+        # A pull_request checkout is the merge commit, so HEAD^ is the base branch tip;
+        # on a push to master it is the previous master.
+        run: node scripts/asset_version_guard.js --base HEAD^
       - name: Build and verify public compression artifacts
         run: |
-          python3 scripts/precompress_assets.py web --manifest public-assets.json
+          python3 -m pip install --user brotli==1.2.1
+          python3 scripts/precompress_assets.py web --brotli require --manifest public-assets.json
           python3 scripts/verify_public_assets.py web
           python3 scripts/test_verify_public_assets.py
           node scripts/r205_shell_asset_test.js

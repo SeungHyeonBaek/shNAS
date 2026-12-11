@@ -282,11 +282,9 @@ self.addEventListener('fetch',event=>{
  if(request.method!=='GET'||request.headers.has('Authorization')||url.origin!==location.origin||url.pathname.startsWith('/api/')||(!SHELL.includes(shellKey(url))&&!OPTIONAL_UI.includes(shellKey(url))))return;
  event.respondWith((async()=>{const cache=await caches.open(VERSION),cached=await cache.match(request,{ignoreSearch:false});if(cached)return cached;const response=await fetch(request);if(OPTIONAL_UI.includes(shellKey(url))&&response.ok&&response.type!=='opaque'){const pending=cache.put(request,response.clone()).catch(()=>{});event.waitUntil(pending);}return response;})());
 });
-// Keep the mobile hotfix available when the PWA/Android shell is offline.  The
-// legacy r176 asset URLs remain in SHELL for compatibility; these two files are
-// intentionally separate because their URLs are immutable in browser caches.
+// Keep the mobile helper available when the PWA/Android shell is offline. Every URL
+// here must exist: cache.addAll rejects on a single 404 and the whole install fails.
 const MOBILE_SHELL=[
- '/assets/shnas-mobile-r195.css?v=20260903-r195-mobile-upload-fab-compact',
  '/assets/shnas-mobile-r195.js?v=20261210-r236-clean'
 ];
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(MOBILE_SHELL))));
