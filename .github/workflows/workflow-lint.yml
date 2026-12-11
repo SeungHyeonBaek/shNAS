@@ -1,0 +1,24 @@
+name: Workflow lint
+on:
+  push:
+    paths: ['.github/workflows/**']
+  pull_request:
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shnas-workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  actionlint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # actionlint checks YAML structure, expressions, action inputs and run: scripts
+      # (shellcheck is bundled in the image). Pinned by digest like the rest of CI.
+      - name: Lint GitHub Actions workflows
+        run: docker run --rm -v "$PWD":/repo:ro -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

@@ -71,15 +71,18 @@ jobs:
         shell: bash
         run: |
           cd dist/sync-client/packages
+          # Write outside the package folder first so the list never includes its own output.
+          sums="$RUNNER_TEMP/SHA256SUMS"
           if command -v sha256sum >/dev/null 2>&1; then
             find . -maxdepth 1 -type f ! -name SHA256SUMS -print | LC_ALL=C sort | while IFS= read -r package; do
               sha256sum "$package"
-            done > SHA256SUMS
+            done > "$sums"
           else
             find . -maxdepth 1 -type f ! -name SHA256SUMS -print | LC_ALL=C sort | while IFS= read -r package; do
               shasum -a 256 "$package"
-            done > SHA256SUMS
+            done > "$sums"
           fi
+          mv "$sums" SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
@@ -105,5 +108,5 @@ jobs:
           done
           mkdir release-assets
           find dist -type f ! -name SHA256SUMS -exec cp '{}' release-assets/ \;
-          (cd release-assets && sha256sum * > SHA256SUMS)
+          (cd release-assets && sha256sum -- * > SHA256SUMS)
           gh release create "${GITHUB_REF_NAME}" release-assets/* --verify-tag --title "shNAS Sync ${GITHUB_REF_NAME}" --generate-notes
