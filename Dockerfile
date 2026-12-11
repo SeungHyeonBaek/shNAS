@@ -1,5 +1,5 @@
 FROM rust:1.99.1-alpine3.24@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS build
-RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf python3
+RUN apk add --no-cache musl-dev gcc openssl-dev openssl-libs-static pkgconf python3 py3-brotli
 WORKDIR /src
 # Production defaults to the tunable optimized profile; builders can
 # still pass --build-arg SHNAS_CARGO_PROFILE=release for an immediate rollback/A-B baseline.
@@ -18,7 +18,7 @@ RUN touch src/main.rs \
 
 COPY scripts/precompress_assets.py /src/precompress_assets.py
 COPY web /public
-RUN python3 /src/precompress_assets.py /public --manifest /src/public-assets.json
+RUN python3 /src/precompress_assets.py /public --brotli require --manifest /src/public-assets.json
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # The pinned 3.24.4 base still ships openssl 3.5.9-r0, busybox 1.37.0-r31 and

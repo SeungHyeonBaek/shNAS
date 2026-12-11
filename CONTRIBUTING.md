@@ -14,7 +14,7 @@
 - 백엔드는 `rust/src`의 기존 모듈 구조를 따릅니다. 새 HTTP 기능은 인증(`auth`)과 경로 검사(`paths::safe_path`)를 반드시 거칩니다.
 - 데이터베이스 스키마를 바꾸면 마이그레이션과 테스트를 함께 추가합니다.
 - 웹 UI는 기존 디자인 토큰과 컴포넌트 규칙을 사용합니다. 새 색·반경·그림자를 임의로 만들지 않습니다.
-- JS·CSS 파일을 바꾸면 `web/index.html`의 `?v=` 값과 `web/sw.js`의 캐시 이름을 함께 올립니다.
+- JS·CSS 파일을 바꾸면 `node scripts/asset_version_guard.js --base origin/master --bump YYYYMMDD-rNNN-주제`로 `?v=` 값, `web/sw.js` 캐시 이름, 릴리스 meta를 함께 올립니다. CI가 토큰을 올리지 않은 변경과 없는 파일을 가리키는 URL을 막습니다.
 - 비밀값, 실제 사용자 데이터, 개인 주소는 커밋하지 않습니다. 설정 예시는 `.env.example`에만 둡니다.
 - 빌드 산출물, 스크린샷, 검증 로그는 커밋하지 않습니다.
 

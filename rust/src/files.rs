@@ -377,16 +377,21 @@ fn usage_age()->i64{std::env::var("NAS_USAGE_OBSERVATION_SECONDS").ok().and_then
 fn usage_observation(config:&Config,namespace:&str)->Result<UsageObservation>{
     let policy=usage_policy(namespace)?;let root=usage_root(config,namespace)?;let metadata=fs::symlink_metadata(&root)?;if !metadata.is_dir()||metadata.file_type().is_symlink(){bail!("quota-source-unavailable")}
     let now=auth::now();let conn=db::open_readonly(&config.db)?;let sequence=usage_sequence(&conn,namespace)?;
-    let row=conn.query_row("SELECT used_bytes,state,checked_at,observed_seq,root_device,root_inode,attempted_at FROM quota_shadow WHERE namespace=? AND kind=? AND policy_version=1",params![namespace,policy],|row|Ok((row.get::<_,i64>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,i64>(6)?))).optional()?;drop(conn);
+    let row=conn.query_row("SELECT used_bytes,state,checked_at,observed_seq,root_device,root_inode,attempted_at FROM quota_shadow WHERE namespace=? AND kind=? AND policy_version=1",params![namespace,policy],|row|Ok((row.get::<_,i64>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,i64>(6)?))).optional()?;
+    let key=format!("{namespace}:{policy}");
+    // Every /me and listing of a stale namespace reaches the queueing step below. Once the
+    // observation is queued, learning that here keeps those requests off SQLite's write lock.
+    let already_queued=row.is_some()&&conn.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE kind='quota.observe' AND dedupe_key=? AND state IN ('queued','running'))",params![key],|r|r.get::<_,bool>(0))?;
+    drop(conn);
     let same_root=row.as_ref().is_some_and(|row|row.4==metadata.dev() as i64&&row.5==metadata.ino() as i64);
     let mut result=UsageObservation{bytes:None,state:"unknown".into(),checked_at:0,sequence:0,policy:policy.into()};
     if let Some(row)=row.as_ref().filter(|_|same_root){result.checked_at=row.2;result.sequence=row.3;if row.2>0{result.bytes=Some(row.0.max(0) as u64);}result.state=if row.1=="fresh"&&(row.3!=sequence||row.2<now-usage_age()){"stale".into()}else{row.1.clone()};}
     if !same_root&&row.as_ref().is_some_and(|row|row.1=="error"){result.state="error".into();}
     let should_queue=result.state!="fresh"&&!row.as_ref().is_some_and(|row|row.1=="error"&&row.6>now-usage_age());
-    if should_queue{
+    if should_queue&&!already_queued{
         let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO quota_shadow(namespace,kind,state) VALUES(?,?,'unknown') ON CONFLICT(namespace,kind) DO NOTHING",params![namespace,policy])?;
-        let key=format!("{namespace}:{policy}");let queued=crate::jobs::enqueue_in(&tx,"quota.observe",Some(&key),&json!({"v":1,"namespace":namespace,"policy":policy}),3)?;tx.commit()?;if queued{perf::job_enqueued();crate::jobs::wake(config);}
+        let queued=crate::jobs::enqueue_in(&tx,"quota.observe",Some(&key),&json!({"v":1,"namespace":namespace,"policy":policy}),3)?;tx.commit()?;if queued{perf::job_enqueued();crate::jobs::wake(config);}
     }Ok(result)
 }
 fn usage_lease(tx:&rusqlite::Transaction<'_>,job:&crate::jobs::Job,owner:&str)->Result<()>{let owns:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>MAX(?,CAST(strftime('%s','now') AS INTEGER)))",params![job.id,owner,job.fence,auth::now()],|row|row.get(0))?;if !owns{bail!("quota-observation-lease-lost")}Ok(())}
