@@ -189,7 +189,7 @@ def main():
     check('the file is still there and nobody was signed out', intact())
     check('every service runs the new version', set(services().values()) == {'running'}, services())
 
-    broken = publish('a version that cannot start', 'Dockerfile', lambda text: text.replace('CMD ["shnas","server"]', 'CMD ["false"]'))
+    broken = publish('a version that cannot start', 'compose.yaml', lambda text: text.replace('command: ["shnas", "server"]', 'command: ["shnas", "broken"]'))
     seen = button(broken)
     check('a broken version is undone by itself', (seen['current'], (seen['error'] or {}).get('code')) == (second, 'rolled-back') and 'second version' in page(), seen)
     check('with the file and the sign-in intact', intact())
