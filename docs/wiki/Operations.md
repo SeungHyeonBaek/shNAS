@@ -29,7 +29,7 @@
 
 ## systemd 유닛
 
-`deploy/systemd/`에 있습니다. 위의 타이머 세 개는 `sudo python3 scripts/install_host_services.py`로 설치합니다([저장소](Storage.md)).
+`deploy/systemd/`에 있습니다. 타이머 세 개와 앱 센터는 `sudo python3 scripts/install_host_services.py`로 설치합니다([저장소](Storage.md)).
 
 | 유닛 | 역할 |
 | --- | --- |

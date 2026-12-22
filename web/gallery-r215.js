@@ -5,7 +5,7 @@ let state=null,serial=0;
 const text=(ko,en)=>document.documentElement.lang.startsWith('ko')?ko:en;
 const viewerClosed=()=>document.getElementById('viewer')?.classList.contains('hidden');
 function live(s){return !!s&&state===s&&!s.abort.signal.aborted&&s.generation===sessionGeneration&&s.owner===me?.id&&s.scope===scope&&s.path===path&&gallery&&currentPage==='files';}
-function reset(){serial++;if(state){state.abort.abort();state.observer?.disconnect();state.moreObserver?.disconnect();state.queue.length=0;state.pager?.remove();}state=null;}
+function reset(){serial++;if(state){state.abort.abort();state.observer?.disconnect();state.moreObserver?.disconnect();state.queue.length=0;state.bar?.remove();state.pager?.remove();}state=null;}
 function context(s){return {source:'gallery',generation:s.generation,scope:s.scope,owner:s.owner,rows:s.rows,galleryEpoch:s.epoch};}
 function current(c){return live(state)&&c.galleryEpoch===state.epoch;}
 function sleep(ms,signal){return new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(new DOMException('Cancelled','AbortError'));};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);if(signal.aborted)return abort();signal.addEventListener('abort',abort,{once:true});});}
@@ -35,24 +35,58 @@ function setSearching(value){if(!live(state))return;state.pager.hidden=!!value;i
 function renderPager(s){
  if(!live(s))return;
  s.more.disabled=s.loading;s.more.hidden=!s.cursor&&!s.error;s.more.textContent=s.loading?text('불러오는 중…','Loading…'):s.error?text('다시 시도','Retry'):text('더 보기','Load more');
- s.status.textContent=s.error?text('다음 항목을 불러오지 못했습니다. 현재 목록은 유지됩니다.','Could not load more. Your current list is preserved.'):s.loading?text('다음 항목을 불러오는 중','Loading more items'):s.cursor?text(s.rows.length+'개 표시 중',s.rows.length+' items loaded'):text(s.rows.length+'개 · 마지막 항목',s.rows.length+' items · End of list');
+ s.status.textContent=s.error?text('다음 항목을 불러오지 못했습니다. 현재 목록은 유지됩니다.','Could not load more. Your current list is preserved.'):s.loading?text('다음 항목을 불러오는 중','Loading more items'):s.cursor?text(s.rows.length+'개 표시 중',s.rows.length+' items loaded'):(s.rows.length?text(s.rows.length+'개 · 마지막 항목',s.rows.length+' items · End of list')+(s.others?' ·':''):text('이 폴더에는 사진이나 동영상이 없습니다.','No photos or videos in this folder.'))+(s.others?text(' 사진이 아닌 파일 '+s.others+'개는 목록 보기에서 볼 수 있습니다.',' '+s.others+' other files are in the list view.'):'');
  document.getElementById('count').textContent=t('gallery.count',s.rows.length);
  window.ShNASMediaNavigation?.sync();
 }
-function append(s,rows){
+// The folder view lists exactly what the normal view lists: same folder, same order.
+function appendListing(s,items){
+ const media=[],folders=document.createDocumentFragment();
+ for(const item of items){
+  if(s.paths.has(item.path))continue;
+  if(item.directory){
+   s.paths.add(item.path);s.folders++;
+   const card=document.createElement('button');card.type='button';card.className='media-card media-folder';card.dataset.folderPath=item.path;card.setAttribute('aria-label',t('item.open',item.name));
+   card.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#'+(item.encrypted_vault?'i-folder-lock':'i-folder')+'"></use></svg>';
+   const name=document.createElement('span');name.textContent=item.name;card.append(name);
+   card.addEventListener('click',()=>{if(live(s))openItem(item);});folders.append(card);
+  }else if(['image','video'].includes(mediaKind(item)))media.push(item);
+  else{s.paths.add(item.path);s.others++;}
+ }
+ // Folders come first in the listing, so they are complete before the first photo.
+ document.getElementById('fileList').append(folders);
+ addCards(s,media,item=>item);
+}
+function append(s,rows){addCards(s,rows,row=>({name:row.path.split('/').pop(),path:row.path,directory:false,size:row.size,modified:row.modified,revision:String(row.modified||0),mediaGalleryUrl:row.url,type:row.kind==='video'?'video/mp4':row.kind==='audio'?'audio/mpeg':'image/'+(row.path.toLowerCase().endsWith('.png')?'png':'jpeg')}));}
+function addCards(s,rows,toEntry){
  const host=document.getElementById('fileList'),fragment=document.createDocumentFragment();
  for(const row of rows){
-  if(s.ids.has(row.id)||s.paths.has(row.path))continue;
-  s.ids.add(row.id);s.paths.add(row.path);
-  const entry={name:row.path.split('/').pop(),path:row.path,directory:false,size:row.size,modified:row.modified,revision:String(row.modified||0),mediaGalleryUrl:row.url,type:row.kind==='video'?'video/mp4':row.kind==='audio'?'audio/mpeg':'image/'+(row.path.toLowerCase().endsWith('.png')?'png':'jpeg')};s.rows.push(entry);
-  const card=document.createElement('button');card.type='button';card.className='media-card';card.dataset.mediaPath=entry.path;card.dataset.mediaKind=row.kind;card.setAttribute('aria-label',t('item.open',entry.name));
+  if(s.paths.has(row.path))continue;
+  s.paths.add(row.path);const entry=toEntry(row);s.rows.push(entry);
+  const card=document.createElement('button');card.type='button';card.className='media-card';card.dataset.mediaPath=entry.path;card.dataset.mediaKind=row.kind||mediaKind(entry);card.setAttribute('aria-label',t('item.open',entry.name));
   const loading=document.createElement('span');loading.className='media-loading';loading.setAttribute('role','status');loading.setAttribute('aria-label',t('gallery.preparing'));card.append(loading);
   card.addEventListener('click',()=>{if(live(s))openViewer(entry,'preview',context(s));});fragment.append(card);
   s.entries.set(card,entry);
  }
  host.append(fragment);
  for(const [card,entry] of s.entries){if(card.dataset.observed)continue;card.dataset.observed='1';if(s.observer)s.observer.observe(card);else if(s.queue.length+s.active<24)queueThumb(s,card,entry);}
- document.getElementById('empty').classList.toggle('hidden',s.rows.length>0);
+ document.getElementById('empty').classList.toggle('hidden',s.rows.length+s.folders+s.others>0);
+}
+async function loadListing(s,cursor){
+ const before=s.rows.length;
+ // A folder of documents must not need one click per page to reach its first photo.
+ for(let page=0;page<10;page++){
+  const params=new URLSearchParams({scope:s.scope,path:s.path,paged:'1',limit:'200',sort:sortKey,ascending:ascending?'1':'0'});if(cursor)params.set('cursor',cursor);
+  const vaults=!cursor&&s.scope==='home'&&!s.path&&!me?.guest?loadVaultSummary({summary:true}).catch(()=>null):null;
+  const d=await json('/api/v2/files/list?'+params,{signal:s.abort.signal,sessionGeneration:s.generation}),secure=await vaults;if(!live(s))return false;
+  if(!Array.isArray(d.items))throw Error('invalid-gallery-page');
+  const next=typeof d.next_cursor==='string'?d.next_cursor:'';
+  if(next&&(next===cursor||s.cursors.has(next)))throw Error('repeated-gallery-cursor');
+  if(cursor)s.cursors.add(cursor);
+  appendListing(s,(secure?.vaults||[]).map(vaultHomeItem).concat(d.items));s.cursor=cursor=next;s.loaded=true;
+  if(!next||s.rows.length>before)break;
+ }
+ return true;
 }
 async function loadMore(){
  const s=state;if(!live(s))return false;if(s.pending)return s.pending;if(s.loaded&&!s.cursor)return false;
@@ -60,7 +94,8 @@ async function loadMore(){
  s.loading=true;s.error=false;renderPager(s);
  const task=(async()=>{
   try{
-   const params=new URLSearchParams({scope:s.scope,limit:'100'});if(cursor)params.set('cursor',cursor);
+   if(!s.deep)return await loadListing(s,cursor);
+   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100'});if(cursor)params.set('cursor',cursor);
    const d=await json('/api/v2/media/gallery?'+params,{signal:s.abort.signal,sessionGeneration:s.generation});if(!live(s))return false;
    if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||d.items.length>100||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor.length<=8192))throw Error('invalid-gallery-page');
    if(!d.items.every(x=>x&&['id','path','kind','size','modified','created','url'].every(k=>Object.hasOwn(x,k))&&typeof x.id==='string'&&typeof x.path==='string'&&typeof x.kind==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error('invalid-gallery-entry');
@@ -73,7 +108,9 @@ async function loadMore(){
 }
 async function open(){
  reset();const host=document.getElementById('fileList');host.className='file-list media-gallery';host.replaceChildren();document.getElementById('listHeader').hidden=true;document.getElementById('listError').classList.add('hidden');document.getElementById('empty').classList.add('hidden');
- const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,abort:new AbortController(),rows:[],ids:new Set(),paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
+ const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep:gallerySubfolders,folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
+ const bar=document.createElement('div'),deep=document.createElement('button');bar.className='gallery-bar';deep.type='button';deep.className='quiet';deep.id='gallerySubfolders';deep.textContent=text('하위 폴더 사진까지 보기','Include subfolders');deep.setAttribute('aria-pressed',String(s.deep));
+ deep.addEventListener('click',()=>{if(!live(s))return;gallerySubfolders=!s.deep;void open();document.getElementById('gallerySubfolders')?.focus();});bar.append(deep);host.before(bar);s.bar=bar;
  const pager=document.createElement('div');pager.className='gallery-pager';pager.dataset.galleryPager='true';const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');const more=document.createElement('button');more.type='button';more.dataset.galleryMore='true';more.addEventListener('click',()=>{if(live(s))void loadMore();});pager.append(status,more);host.after(pager);Object.assign(s,{pager,status,more});
  if(typeof IntersectionObserver==='function'){
   s.observer=new IntersectionObserver(events=>{for(const item of events)if(item.isIntersecting){s.observer.unobserve(item.target);queueThumb(s,item.target,s.entries.get(item.target));}},{rootMargin:'180px 0px'});

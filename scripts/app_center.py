@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """App lifecycle service. Local addons use a strict, digest-pinned manifest."""
 from __future__ import annotations
-import argparse,asyncio,contextlib,hashlib,hmac,ipaddress,json,os,platform,re,secrets,shutil,sqlite3,subprocess,sys,tarfile,time
+import argparse,asyncio,contextlib,hashlib,hmac,ipaddress,json,os,platform,re,secrets,shutil,socket,sqlite3,stat,subprocess,sys,tarfile,time
 from pathlib import Path
 from urllib.parse import urlsplit
 from aiohttp import web,ClientSession,ClientTimeout,WSMsgType,DummyCookieJar
@@ -354,7 +354,7 @@ class Engine:
 
 class Service:
  def __init__(self,cfg,engine):
-  self.cfg=cfg;self.engine=engine;self.client=None;self.limit=asyncio.Semaphore(20);self.tickets={};self.sessions={};self.origin=cfg['origin'].rstrip('/');self.base=cfg['backend'].rstrip('/');p=urlsplit(self.base)
+  self.cfg=cfg;self.engine=engine;self.client=None;self.limit=asyncio.Semaphore(20);self.tickets={};self.sessions={};self.origin=cfg['origin'].rstrip('/');self.origins={self.origin,self.origin.replace('http://127.0.0.1:','http://localhost:')};self.base=cfg['backend'].rstrip('/');p=urlsplit(self.base)
   if p.scheme!='http' or p.hostname not in ('127.0.0.1','localhost') or p.path:fail('invalid-catalog')
   host=cfg.get('public_base','')
   if host and (not re.fullmatch(r'[a-z0-9.-]+',host) or host.endswith('.trycloudflare.com')):fail('invalid-catalog')
@@ -395,7 +395,7 @@ class Service:
    if r.status!=200:fail('forbidden')
    await r.content.read(65536)
   if write:
-   if headers.get('Origin') and headers['Origin']!=self.origin:fail('origin-invalid')
+   if headers.get('Origin') and headers['Origin'] not in self.origins:fail('origin-invalid')
    sent=headers.get('X-CSRF-Token','');expected=data.get('csrf','')
    if not sent or not expected or not hmac.compare_digest(sent,expected):fail('csrf-invalid')
    async with self.client.get(self.base+'/api/health') as r:
@@ -536,6 +536,16 @@ def firewall():
   if subprocess.run(base+['-C',chain,*parts],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:subprocess.run(base+['-I',chain,'1',*parts],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  rule('INPUT',['-i','snapp+','-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
  for cidr in ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/4','240.0.0.0/4']:rule('DOCKER-USER',['-i','snapp+','-d',cidr,'-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
+def control_socket(path):
+ """Private socket in the data folder: the shNAS container reaches the service without an open port."""
+ parent=os.lstat(path.parent)
+ # The container owns the data folder, so it could swap this directory for a link.
+ if not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=os.geteuid() or parent.st_mode&0o022:raise SystemExit('control socket folder is not private')
+ path.unlink(missing_ok=True);s=socket.socket(socket.AF_UNIX);old=os.umask(0o177)
+ try:s.bind(str(path))
+ finally:os.umask(old)
+ if os.geteuid()==0:os.chown(path,1000,1000,follow_symlinks=False)
+ return s
 def main():
  p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--check-manifest',type=Path);p.add_argument('--firewall-only',action='store_true');a=p.parse_args()
  if a.check_manifest:
@@ -545,5 +555,6 @@ def main():
  if a.firewall_only:firewall();return
  cfg=json.loads(a.config.read_text())
  if cfg.get('firewall',True):firewall()
- service=Service(cfg,Engine(cfg));web.run_app(service.app(),host='127.0.0.1',port=cfg.get('listen_port',56770),access_log=None,print=None,shutdown_timeout=20)
+ if not cfg.get('listen_port',56770) and not cfg.get('socket'):p.error('config needs listen_port or socket')
+ service=Service(cfg,Engine(cfg));port=cfg.get('listen_port',56770);web.run_app(service.app(),host='127.0.0.1' if port else None,port=port or None,sock=control_socket(Path(cfg['socket'])) if cfg.get('socket') else None,access_log=None,print=None,shutdown_timeout=20)
 if __name__=='__main__':main()

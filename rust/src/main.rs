@@ -1,3 +1,4 @@
+mod app_center_proxy;
 mod archive_jobs;
 mod transfer_http;
 #[cfg(test)]

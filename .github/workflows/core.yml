@@ -175,6 +175,7 @@ jobs:
           python3 -m pip install -r deploy/app-center/requirements.txt
           python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
           python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json
+          python3 scripts/app_center_socket_test.py --binary rust/target/debug/shnas
   dependency-audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
