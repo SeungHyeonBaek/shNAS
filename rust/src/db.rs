@@ -42,12 +42,33 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(value)
 }
 
+/// Root (the maintenance service, or an administrator's command) must not leave files
+/// that the web server, which owns the data folder, cannot open. Only root's own files change.
+fn hand_over(path: &Path) -> Result<()> {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    if unsafe { libc::geteuid() } != 0 { return Ok(()); }
+    let Some(parent) = path.parent() else { return Ok(()) };
+    let owner = fs::metadata(parent)?;
+    let file = match fs::symlink_metadata(path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    if owner.uid() == 0 || file.uid() != 0 || !file.is_file() || file.nlink() != 1 { return Ok(()); }
+    let raw = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    if unsafe { libc::lchown(raw.as_ptr(), owner.uid(), owner.gid()) } != 0 {
+        return Err(std::io::Error::last_os_error()).with_context(|| format!("hand over {}", path.display()));
+    }
+    Ok(())
+}
+
 fn migration_lock(path: &Path) -> Result<MigrationLock> {
     if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
     let lock_path = sidecar(path, ".migration.lock");
     let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600)
         .open(&lock_path).with_context(|| format!("open migration lock {}", lock_path.display()))?;
     fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600))?;
+    hand_over(&lock_path)?;
     let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
     if rc != 0 { return Err(std::io::Error::last_os_error()).context("lock schema migration"); }
     Ok(MigrationLock(file))
@@ -55,6 +76,7 @@ fn migration_lock(path: &Path) -> Result<MigrationLock> {
 
 fn private_sqlite_files(path: &Path) -> Result<()> {
     for candidate in [path.to_path_buf(), sidecar(path, "-wal"), sidecar(path, "-shm")] {
+        hand_over(&candidate)?;
         match fs::set_permissions(&candidate, fs::Permissions::from_mode(0o600)) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -1584,6 +1606,16 @@ mod tests {
         assert_eq!(super::unexpected_fresh_root_entry(root).unwrap().as_deref(),Some(".media-artifacts"));
         std::fs::remove_file(root.join(".media-artifacts/used")).unwrap();std::fs::write(root.join("photo.jpg"),"x").unwrap();
         assert_eq!(super::unexpected_fresh_root_entry(root).unwrap().as_deref(),Some("photo.jpg"));
+    }
+
+    #[test]
+    fn root_leaves_the_database_to_the_owner_of_the_data_folder(){
+        use std::os::unix::{ffi::OsStrExt,fs::MetadataExt};
+        if unsafe{libc::geteuid()}!=0{return}
+        let tmp=tempfile::tempdir().unwrap();let config=crate::config::Config::test(tmp.path());let parent=config.db.parent().unwrap();
+        let raw=std::ffi::CString::new(parent.as_os_str().as_bytes()).unwrap();assert_eq!(unsafe{libc::chown(raw.as_ptr(),1000,1000)},0);
+        super::ensure_current_schema(&config).unwrap();
+        for path in [config.db.clone(),super::sidecar(&config.db,".migration.lock")]{assert_eq!(std::fs::metadata(&path).unwrap().uid(),1000,"{}",path.display());}
     }
 
     #[test]
