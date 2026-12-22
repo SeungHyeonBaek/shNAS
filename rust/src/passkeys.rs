@@ -456,7 +456,7 @@ fn authentication_finish_inner(config: &Config, peer: SocketAddr, headers: &Head
     let mut response = auth::v2_json(StatusCode::OK, json!({"v":1,"csrf":csrf,"user":user.username,"restricted":restricted,"passkey":true}));
     response.headers_mut().append(
         "set-cookie",
-        HeaderValue::from_str(&format!("nas_session={sid}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}", config.session_ttl))?,
+        HeaderValue::from_str(&auth::login_cookie(auth::session_cookie_name(secure), &sid, true, config.session_ttl, true, secure))?,
     );
     response.headers_mut().append(
         "set-cookie",

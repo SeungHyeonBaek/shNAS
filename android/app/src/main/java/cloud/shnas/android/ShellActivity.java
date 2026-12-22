@@ -450,7 +450,7 @@ public final class ShellActivity extends FragmentActivity {
                 String value = part.trim();
                 if (value.isEmpty() || !value.contains("=")) continue;
                 String name = value.substring(0, value.indexOf('='));
-                String flags = name.equals("nas_session") || name.startsWith("nas_device_") ? "; HttpOnly" : "";
+                String flags = name.endsWith("nas_session") || name.startsWith("nas_device_") ? "; HttpOnly" : "";
                 cookies.setCookie(home(), value + "; Path=/; Secure; SameSite=Strict" + flags);
             }
             if (Build.VERSION.SDK_INT >= 21) cookies.flush();
