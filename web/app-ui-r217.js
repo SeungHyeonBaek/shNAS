@@ -7,7 +7,7 @@ function loadUIFeature(name){
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
  if(ready())return Promise.resolve();
- const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r233-a11y':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
+ const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name]+'?v='+(name==='admin'?'20261030-r233-a11y':name==='gallery'?'20261222-r244-gallery-folder':'20261019-r215-continuity');script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
 }
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -2668,7 +2668,7 @@ function setUploadPanelDismissed(value){
 }
 window.__shnasSetUploadPanelDismissed=setUploadPanelDismissed;
 let currentPage='files';
-let csrf='',me=null,capabilities={media:false,resumable_upload:false,notifications:false,comments:false,mentions:false,totp:false,oidc:false,ldap:false,sync_tokens:false,fulltext_search:false},scope='home',path='',items=[],selected=new Set(),grid=false,gallery=false,ascending=true,sortKey='name',listGeneration=0,listAbort=null,quotaAbort=null,uploads=[],uploadPanelDismissed=readUploadPanelDismissed(),sessionGeneration=0,drawerFocus=null,transitioning=false,totpHandoffActive=false,totpEnrollmentId='',privacyMode=false,vaultKey=null,vaultMeta=null;
+let csrf='',me=null,capabilities={media:false,resumable_upload:false,notifications:false,comments:false,mentions:false,totp:false,oidc:false,ldap:false,sync_tokens:false,fulltext_search:false},scope='home',path='',items=[],selected=new Set(),grid=false,gallery=false,gallerySubfolders=false,ascending=true,sortKey='name',listGeneration=0,listAbort=null,quotaAbort=null,uploads=[],uploadPanelDismissed=readUploadPanelDismissed(),sessionGeneration=0,drawerFocus=null,transitioning=false,totpHandoffActive=false,totpEnrollmentId='',privacyMode=false,vaultKey=null,vaultMeta=null;
 // Public Shared storage is an explicit, page-lifetime choice. The server still
 // issues a restricted anonymous capability internally, but a reload must return
 // to the login gate instead of silently restoring that capability.
@@ -7478,7 +7478,7 @@ if('serviceWorker'in navigator){
   reg.update().then(()=>activateWaiting(reg.waiting)).catch(()=>{});
  }).catch(()=>{});
 }
-$('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{window.ShNASGallery?.reset();$('#fileList').className='file-list';renderFiles()}};
+$('#galleryToggle').onclick=()=>{gallery=!gallery;$('#galleryToggle').setAttribute('aria-pressed',String(gallery));setIcon('#galleryToggle',gallery?'i-list':'i-gallery');setTip('#galleryToggle',gallery?'tip.listView':'tip.gallery');if(gallery)loadGallery();else{window.ShNASGallery?.reset();$('#fileList').className='file-list';void loadFiles()}};
 $('#deleteSelected').onclick=async()=>{
  if(!selected.size)return toast(t('select.needed'),true);
  const targets=[...selected],entries=targets.map(p=>items.find(x=>x.path===p));if(!me?.guest&&entries.every(x=>x&&!x.encrypted_vault&&!x.encrypted_vault_item&&!x.encrypted_vault_folder)){const generation=sessionGeneration,owner=me?.id,requestedScope=scope;try{await loadUIFeature('actions');if(generation===sessionGeneration&&owner===me?.id&&requestedScope===scope)return await window.ShNASFileActions.deleteFiles(entries);}catch(error){toast(error.message,true);}return;}if(!await confirmAction(t('confirm.trashMany',targets.length)))return;

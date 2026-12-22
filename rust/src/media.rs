@@ -67,10 +67,17 @@ pub fn process_index_outbox(config:&Config,limit:i64)->Result<usize>{
     }Ok(processed)
 }
 fn load_user(config:&Config,id:&str)->Result<SessionUser>{let conn=db::open_readonly(&config.db)?;conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,password_changed,privacy_mode,display_name,email,timezone,locale FROM users WHERE id=?",params![id],|r|Ok(SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)}
-pub fn gallery(config:&Config,user:&SessionUser,scope:&str,limit:i64,cursor:&str)->Result<(Vec<Value>,Option<String>)>{
+/// Photos and videos below `path`, newest first. Like the file list, a shared or team
+/// folder shows everyone's files: `scope_root` has already checked access to the scope.
+/// Guests keep to their own rows, because public files reach them only through `public_files`.
+pub fn gallery(config:&Config,user:&SessionUser,scope:&str,path:&str,limit:i64,cursor:&str)->Result<(Vec<Value>,Option<String>)>{
     require(config)?;let root=auth::scope_root(config,user,scope)?;let conn=db::open_readonly(&config.db)?;
     let row_json=|r:&rusqlite::Row<'_>|->rusqlite::Result<Value>{Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"size":r.get::<_,i64>(3)?,"modified":r.get::<_,i64>(4)?,"created":r.get::<_,i64>(5)?,"sha256":r.get::<_,Option<String>>(6)?,"captured_at":r.get::<_,Option<i64>>(7)?,"mime":r.get::<_,String>(8)?}))};
-    let rows=if cursor.is_empty(){let mut s=conn.prepare("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE owner_id=? AND scope=? ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?")?;s.query_map(params![user.id,scope,limit+1],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?}else{let pivot=conn.query_row("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE id=? AND owner_id=? AND scope=?",params![cursor,user.id,scope],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("invalid-cursor")?;let mut s=conn.prepare("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE owner_id=? AND scope=? AND (COALESCE(captured_at,created)<? OR (COALESCE(captured_at,created)=? AND id<?)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?")?;s.query_map(params![user.id,scope,pivot.0,pivot.0,pivot.1,limit+1],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let folder=if path.is_empty(){String::new()}else{format!("{}/",files::rel(&paths::user_path(&root,path)?,&root)?)};
+    let everyone=scope!="home"&&!user.guest;
+    const IN_FOLDER:&str="scope=?2 AND (owner_id=?1 OR ?7) AND substr(path,1,length(?3))=?3";
+    let(created,id)=if cursor.is_empty(){(i64::MAX,String::new())}else{conn.query_row(&format!("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE {IN_FOLDER} AND id=?4"),params![user.id,scope,folder,cursor,"",0,everyone],|r|Ok((r.get(0)?,r.get(1)?))).optional()?.context("invalid-cursor")?};
+    let rows=conn.prepare(&format!("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE {IN_FOLDER} AND (COALESCE(captured_at,created)<?4 OR (COALESCE(captured_at,created)=?4 AND id<?5)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?6"))?.query_map(params![user.id,scope,folder,created,id,limit+1,everyone],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let more=rows.len() as i64>limit;let rows=rows.into_iter().take(limit as usize).collect::<Vec<_>>();
     // Legacy rows may predate namespace reservation. Do not expose their
     // metadata; advance the underlying cursor even if a page contains only
@@ -83,7 +90,7 @@ pub fn gallery(config:&Config,user:&SessionUser,scope:&str,limit:i64,cursor:&str
     }
     Ok((visible,next))
 }
-pub fn asset(config:&Config,user:&SessionUser,id:&str)->Result<(PathBuf,String)>{require(config)?;let conn=db::open_readonly(&config.db)?;let(scope,path)=conn.query_row("SELECT scope,path FROM media_assets WHERE id=? AND owner_id=?",params![id,user.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("not-found")?;let root=auth::scope_root(config,user,&scope)?;Ok((paths::user_path(&root,&path)?,Path::new(&path).file_name().and_then(|v|v.to_str()).unwrap_or("media").to_owned()))}
+pub fn asset(config:&Config,user:&SessionUser,id:&str)->Result<(PathBuf,String)>{require(config)?;let conn=db::open_readonly(&config.db)?;let(scope,path)=conn.query_row("SELECT scope,path FROM media_assets WHERE id=? AND (owner_id=? OR (scope<>'home' AND ?))",params![id,user.id,!user.guest],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?.context("not-found")?;let root=auth::scope_root(config,user,&scope)?;Ok((paths::user_path(&root,&path)?,Path::new(&path).file_name().and_then(|v|v.to_str()).unwrap_or("media").to_owned()))}
 pub fn artifact_root(config:&Config)->Result<PathBuf>{let configured=std::env::var("NAS_MEDIA_ARTIFACT_ROOT").ok().map(PathBuf::from).unwrap_or_else(||config.root.join(".media-artifacts"));if configured!=config.root.join(".media-artifacts"){bail!("media-artifact-root-invalid")};fs::create_dir_all(&configured)?;Ok(configured)}
 pub fn artifact_path(config:&Config,user:&SessionUser,scope:&str,id:&str)->Result<PathBuf>{if id.len()<20||id.len()>128||!id.chars().all(|c|c.is_ascii_alphanumeric()||c=='_'||c=='-'){bail!("invalid-media-artifact")};let root=artifact_root(config)?;let ns=if scope=="shared"{root.join("shared")}else if let Some(team)=scope.strip_prefix("team:"){root.join("teams").join(team)}else if scope=="home"{root.join("homes").join(&user.id)}else{bail!("invalid-media-artifact")};let d=ns.join("derivatives");fs::create_dir_all(&d)?;Ok(d.join(format!("{id}.jpg")))}
 pub fn migrate_legacy_jobs(config:&Config)->Result<usize>{
@@ -306,8 +313,36 @@ mod authorization_tests {
         assert_eq!(derivative_artifact(&config,&current,&id).unwrap_err().to_string(),"reserved-path");
         assert_eq!(fs::read(artifact).unwrap(),b"private cached derivative");
         db::open(&config.db).unwrap().execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime) SELECT 'legacy-reserved',owner_id,scope,'.uploads/photo.jpg',kind,size,modified,created+1,content_sha256,captured_at,mime FROM media_assets WHERE id=?",params![asset_id]).unwrap();
-        let(hidden,next)=gallery(&config,&current,"home",1,"").unwrap();assert!(hidden.is_empty());assert_eq!(next.as_deref(),Some("legacy-reserved"));
-        let(visible,next)=gallery(&config,&current,"home",1,next.as_deref().unwrap()).unwrap();assert_eq!(visible.len(),1);assert_eq!(visible[0]["id"],asset_id);assert!(next.is_none());
+        let(hidden,next)=gallery(&config,&current,"home","",1,"").unwrap();assert!(hidden.is_empty());assert_eq!(next.as_deref(),Some("legacy-reserved"));
+        let(visible,next)=gallery(&config,&current,"home","",1,next.as_deref().unwrap()).unwrap();assert_eq!(visible.len(),1);assert_eq!(visible[0]["id"],asset_id);assert!(next.is_none());
+    }
+}
+
+#[cfg(test)]
+mod gallery_tests {
+    use super::*;
+
+    #[test]
+    fn gallery_keeps_to_the_open_folder_and_shows_shared_files_to_everyone(){
+        let tmp=tempfile::tempdir().unwrap();let config=Config::test(tmp.path());db::initialize(&config).unwrap();
+        let conn=db::open(&config.db).unwrap();
+        for id in ["ann","bob"]{conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?1,?1,'user','x',0,'active',0)",params![id]).unwrap();fs::create_dir_all(config.root.join("homes").join(id)).unwrap();}
+        conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='media'",[]).unwrap();
+        fs::create_dir_all(config.root.join("shared/trip")).unwrap();fs::create_dir_all(config.root.join("homes/ann/trip%")).unwrap();
+        let add=|id:&str,owner:&str,scope:&str,path:&str,at:i64|{conn.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created) VALUES(?,?,?,?,'photo',1,0,?)",params![id,owner,scope,path,at]).unwrap();};
+        add("a1","ann","home","top.jpg",1);add("a2","ann","home","trip%/one.jpg",2);add("a3","ann","home","tripod/two.jpg",3);add("a4","ann","home","trip%/deep/three.jpg",4);
+        add("s1","ann","shared","trip/x.jpg",5);add("s2","bob","shared","y.jpg",6);
+        let ann=load_user(&config,"ann").unwrap();let bob=load_user(&config,"bob").unwrap();
+        let ids=|user:&SessionUser,scope:&str,path:&str|gallery(&config,user,scope,path,50,"").unwrap().0.iter().map(|row|row["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(ids(&ann,"home",""),["a4","a3","a2","a1"]);
+        assert_eq!(ids(&ann,"home","trip%"),["a4","a2"]);
+        assert!(ids(&bob,"home","").is_empty());
+        assert_eq!(ids(&ann,"shared",""),["s2","s1"]);assert_eq!(ids(&bob,"shared","trip"),["s1"]);
+        // Pages of a folder follow on from each other, and never from a file outside it.
+        let(first,next)=gallery(&config,&ann,"home","trip%",1,"").unwrap();assert_eq!(first[0]["id"],"a4");
+        let(second,end)=gallery(&config,&ann,"home","trip%",1,next.as_deref().unwrap()).unwrap();assert_eq!(second[0]["id"],"a2");assert!(end.is_none());
+        assert!(gallery(&config,&ann,"home","trip%",1,"a1").is_err());assert!(gallery(&config,&ann,"home","../bob",1,"").is_err());
+        assert!(asset(&config,&bob,"s1").is_ok());assert_eq!(asset(&config,&bob,"a1").unwrap_err().to_string(),"not-found");
     }
 }
 
