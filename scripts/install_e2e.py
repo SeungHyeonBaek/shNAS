@@ -42,7 +42,8 @@ def main():
     from r205_foundation_http import Client
     from r210_security_http import code
 
-    base = Path(tempfile.mkdtemp(prefix='shnas-install-'))
+    # Not /tmp: the host services have a private one and would not find the folder.
+    base = Path(tempfile.mkdtemp(prefix='shnas-install-', dir=Path.home()))
     upstream, nas = base / 'upstream', base / 'nas'
 
     def publish(title, path, change):
