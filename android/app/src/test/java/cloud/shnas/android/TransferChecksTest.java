@@ -1,9 +1,11 @@
 package cloud.shnas.android;
+import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import java.net.URL;
 import java.util.Set;
 public class TransferChecksTest {
+ @Before public void server(){ServerAddress.useForTest("shnas.cloud");}
  @Test public void emptyNeverSendsInvalidRange() throws Exception {assertEquals(0,TransferChecks.partCount(0,8388608));assertEquals(0,TransferChecks.confirmed(0,8388608,Set.of()));}
  @Test public void exactPartCountsAndTail() throws Exception {assertEquals(1,TransferChecks.partCount(1,8388608));assertEquals(1,TransferChecks.partCount(8388608,8388608));assertEquals(2,TransferChecks.partCount(8388609,8388608));assertEquals(1,TransferChecks.confirmed(8388609,8388608,Set.of(1)));}
  @Test public void invalidPartsRejected() throws Exception {for(int i:new int[]{-1,1,100}){try{TransferChecks.confirmed(1,8388608,Set.of(i));fail();}catch(java.io.IOException expected){}}}

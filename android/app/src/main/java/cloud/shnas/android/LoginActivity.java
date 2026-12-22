@@ -61,6 +61,7 @@ public final class LoginActivity extends Activity {
         passkey=Ui.button(this,"Passkey로 로그인");root.addView(passkey);
         root.addView(Ui.text(this,"Passkey는 Android가 지문·생체인증 또는 기기 PIN·패턴·비밀번호로 확인합니다."));
         status=Ui.text(this,"");root.addView(status);
+        Button server=Ui.button(this,"서버: "+ServerAddress.authority()+" · 바꾸기");root.addView(server);server.setOnClickListener(v->ServerActivity.confirmChange(this));
         login.setOnClickListener(v->doLogin());
         passkey.setOnClickListener(v->doPasskeyLogin());
         setContentView(scroll);

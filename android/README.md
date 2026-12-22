@@ -11,8 +11,8 @@ Native Android client for shNAS. This module is intentionally independent from A
 - Android 14+ large transfers: User-Initiated Data Transfer `JobService`
 - Android 8-13 fallback: foreground `dataSync` service
 - Network: HTTPS only
-- Main control plane: `https://shnas.cloud`
-- Direct data plane: discovered through `/api/v2/upload-token`; falls back to the main origin if unavailable
+- Server: chosen on first start (`ServerActivity`), https only, any port. Installations from before 0.3.0 keep `shnas.cloud`
+- Direct data plane: discovered through `/api/v2/upload-token` and accepted only at `upload.<server>`; otherwise the main origin is used
 
 ## Build
 
@@ -77,7 +77,9 @@ contract. A successful login alone does not start enrollment. Registration start
 requires a purpose-bound proof in `X-Shnas-Step-Up`; the native API has no
 no-argument registration method.
 
-The Android app never sends shNAS login cookies to the direct upload host. The main origin mints a short-lived upload-only Bearer token, and nginx exposes only resumable/Vault upload endpoints on `upload.shnas.cloud`.
+The Android app never sends shNAS login cookies to the direct upload host. The main origin mints a short-lived upload-only Bearer token, and the upload host exposes only resumable/Vault upload endpoints.
+
+Cookies, the native bridge and uploads are bound to the chosen server (`ServerAddress`). Changing the server erases the app's data first, so queued files and sign-ins never reach another server.
 
 Vault passphrases are not stored. The unlocked 256-bit Vault data key remains in memory while the UI is unlocked; a per-upload copy is sealed with Android Keystore so a background transfer can resume after process restart. Server-side Vault data remains AES-256-GCM ciphertext.
 

@@ -3,26 +3,27 @@ package cloud.shnas.android;
 import java.net.URI;
 import java.net.URISyntaxException;
 
-/** Exact HTTPS origin checks shared by native navigation and upload setup. */
+/** Exact HTTPS origin checks against a {@link ServerAddress} authority. */
 final class TrustedOrigin {
     private TrustedOrigin() { }
 
-    static boolean page(String raw, String expectedHost) {
-        return accepts(raw, expectedHost, false);
+    static boolean page(String raw, String expected) {
+        return accepts(raw, expected, false);
     }
 
-    static boolean base(String raw, String expectedHost) {
-        return accepts(raw, expectedHost, true);
+    static boolean base(String raw, String expected) {
+        return accepts(raw, expected, true);
     }
 
-    private static boolean accepts(String raw, String expectedHost, boolean originOnly) {
-        if (raw == null || expectedHost == null) return false;
+    private static boolean accepts(String raw, String expected, boolean originOnly) {
+        if (raw == null || expected == null || expected.isEmpty()) return false;
         try {
             URI uri = new URI(raw);
             if (!"https".equalsIgnoreCase(uri.getScheme())
-                    || !expectedHost.equalsIgnoreCase(uri.getHost())
-                    || uri.getRawUserInfo() != null
-                    || (uri.getPort() != -1 && uri.getPort() != 443)) return false;
+                    || uri.getHost() == null || uri.getRawUserInfo() != null) return false;
+            int port = uri.getPort();
+            String authority = port == -1 || port == 443 ? uri.getHost() : uri.getHost() + ":" + port;
+            if (!expected.equalsIgnoreCase(authority)) return false;
             if (!originOnly) return true;
             String path = uri.getRawPath();
             return (path == null || path.isEmpty() || "/".equals(path))

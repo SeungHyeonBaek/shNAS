@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ApiClient {
-    public static final String MAIN_BASE = "https://shnas.cloud";
     private static final String DIRECT_BASE = "direct.base";
     private static final String DIRECT_TOKEN = "direct.token";
     private static final String DIRECT_EXPIRES = "direct.expires";
@@ -153,16 +152,7 @@ public final class ApiClient {
     }
 
     static boolean isAllowedDirectBase(String raw) {
-        if (raw == null || raw.isEmpty()) return false;
-        try {
-            URL url = new URL(raw);
-            return "https".equalsIgnoreCase(url.getProtocol())
-                    && "upload.shnas.cloud".equalsIgnoreCase(url.getHost())
-                    && (url.getPort() == -1 || url.getPort() == 443)
-                    && (url.getPath().isEmpty() || "/".equals(url.getPath()))
-                    && url.getQuery() == null && url.getRef() == null
-                    && url.getUserInfo() == null;
-        } catch (Exception ignored) { return false; }
+        return TrustedOrigin.base(raw, ServerAddress.uploadAuthority());
     }
 
     /** Interrupting a Java thread does not reliably abort Android's blocking URL connection. */
@@ -242,12 +232,9 @@ public final class ApiClient {
 
     private HttpURLConnection open(String method, String path, boolean csrf, boolean uploadPlane) throws Exception {
         boolean direct = uploadPlane && hasDirectUpload();
-        String base = direct ? secure.getString(DIRECT_BASE) : MAIN_BASE;
+        String base = direct ? secure.getString(DIRECT_BASE) : ServerAddress.origin();
         URL url = new URL(path.startsWith("http://") || path.startsWith("https://") ? path : base + (path.startsWith("/") ? path : "/" + path));
         if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("HTTPS가 아닌 서버는 허용하지 않습니다.");
-        if (direct && uploadPlane && !"upload.shnas.cloud".equalsIgnoreCase(url.getHost())) {
-            throw new IOException("허용되지 않은 직접 업로드 주소입니다.");
-        }
         if (!TransferChecks.trusted(url,direct)) throw new IOException("허용되지 않은 NAS 서버 주소입니다.");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod(method);
