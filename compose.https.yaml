@@ -1,0 +1,36 @@
+# Automatic HTTPS for NAS_PUBLIC_ORIGIN. scripts/setup.py --url enables this file through
+# COMPOSE_FILE in .env. Ports 80 and 443 must be reachable for a public certificate.
+services:
+  https:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-shnas}-https
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      NAS_SITE_HOST: ${NAS_SITE_HOST:?run scripts/setup.py --url}
+      NAS_SITE_TLS: ${NAS_SITE_TLS:-}
+      NAS_SITE_HSTS: ${NAS_SITE_HSTS:-0}
+    ports:
+      - "${NAS_HTTP_PORT:-80}:80"
+      - "${NAS_HTTPS_PORT:-443}:443"
+      - "${NAS_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - https-certificates:/data
+      - https-config:/config
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
+    networks:
+      default:
+        # shNAS trusts forwarded client addresses from exactly this container.
+        ipv4_address: ${NAS_NETWORK_PREFIX:-10.231.76}.2
+
+volumes:
+  https-certificates:
+  https-config:

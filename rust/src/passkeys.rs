@@ -1,4 +1,4 @@
-use crate::{auth, config::Config, db, security, security_stepup};
+use crate::{auth, config::Config, db, public_origin, security, security_stepup};
 use anyhow::{bail, Context, Result};
 use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -76,8 +76,7 @@ fn build_webauthn(rp_id: &str, rp_origin: &str, android_origins: &str) -> Result
 }
 
 fn webauthn() -> Result<Webauthn> {
-    let rp_id = std::env::var("NAS_PASSKEY_RP_ID").unwrap_or_else(|_| "shnas.cloud".into());
-    let rp_origin = std::env::var("NAS_PASSKEY_ORIGIN").unwrap_or_else(|_| "https://shnas.cloud".into());
+    let (rp_id, rp_origin) = public_origin::passkey()?;
     let android = std::env::var("NAS_PASSKEY_ANDROID_ORIGINS").unwrap_or_default();
     build_webauthn(&rp_id, &rp_origin, &android)
 }
@@ -184,8 +183,7 @@ fn padded_auth_options(config:&Config,username:&str,mut options:Value)->Value {
     }
     options
 }
-fn dummy_auth_options(config:&Config,username:&str)->Value {
-    let rp_id=std::env::var("NAS_PASSKEY_RP_ID").unwrap_or_else(|_|"shnas.cloud".into());
+fn dummy_auth_options(config:&Config,rp_id:&str,username:&str)->Value {
     padded_auth_options(config,username,json!({"challenge":security::random_token(32),"timeout":300000,
         "rpId":rp_id,"allowCredentials":[],"userVerification":"preferred"}))
 }
@@ -203,6 +201,7 @@ fn error_response(error: anyhow::Error) -> Response {
         "passkey-login-throttled"|"passkey-capacity"|"security-budget-capacity" => (StatusCode::TOO_MANY_REQUESTS, "passkey-login-throttled"),
         "step-up-required"|"step-up-session-invalid"|"step-up-existing-factor-required"|"step-up-forbidden"|"step-up-method-unavailable" => (StatusCode::FORBIDDEN, code.as_str()),
         "invalid-step-up-purpose"|"invalid-step-up-target"|"invalid-step-up-dto" => (StatusCode::BAD_REQUEST, code.as_str()),
+        "passkey-not-configured"|"public-origin-invalid" => (StatusCode::CONFLICT,"passkey-not-configured"),
         "passkey-limit" => (StatusCode::CONFLICT,"passkey-limit"),
         "step-up-capacity"|"step-up-throttled" => (StatusCode::TOO_MANY_REQUESTS,"step-up-throttled"),
         _ => {
@@ -325,10 +324,12 @@ fn authentication_start_inner(config: &Config, peer: SocketAddr, headers: &Heade
     let row:Option<(String,i64,i64)>=conn.query_row("SELECT id,session_epoch,factor_version FROM users WHERE username=? COLLATE NOCASE AND guest=0 AND state NOT IN ('disabled','retired')",params![username],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     let (user_id,session_epoch,factor_version)=row.unwrap_or((String::new(),0,0));
     let keys=load_passkeys(&conn,&user_id)?;
+    // Checked for every account alike, so an unconfigured server reveals nothing about accounts.
+    let (rp_id,_)=public_origin::passkey()?;
     let (options,state)=if keys.is_empty() {
         // The same successful DTO and descriptor count for an unknown account
         // and an account with credentials. The dummy can never authenticate.
-        (dummy_auth_options(config,username),None)
+        (dummy_auth_options(config,&rp_id,username),None)
     } else {
         let values=keys.iter().map(|(_,value)|value.clone()).collect::<Vec<_>>();
         let (challenge,state)=webauthn()?.start_passkey_authentication(&values).map_err(|_|anyhow::anyhow!("passkey-unavailable"))?;
@@ -580,7 +581,7 @@ mod tests {
     #[test]
     fn dummy_options_are_shape_stable_without_revealing_missing_user_errors() {
         let tmp=tempfile::tempdir().unwrap();let config=Config::test(tmp.path());
-        let first=dummy_auth_options(&config,"SomeUser");let second=dummy_auth_options(&config,"someuser");
+        let first=dummy_auth_options(&config,"nas.example.com","SomeUser");let second=dummy_auth_options(&config,"nas.example.com","someuser");
         assert_eq!(first["allowCredentials"],second["allowCredentials"]);
         assert_ne!(first["challenge"],second["challenge"]);
         assert_eq!(first["userVerification"],"required");

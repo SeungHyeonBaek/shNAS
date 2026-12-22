@@ -75,16 +75,11 @@ struct TokenResponse {
 }
 
 fn oauth_redirect_uri() -> Result<String> {
-    let redirect_uri = std::env::var("NAS_GOOGLE_CALENDAR_REDIRECT_URI")
-        .or_else(|_| std::env::var("NAS_GOOGLE_REDIRECT_URI"))
-        .unwrap_or_else(|_| {
-            let origin=std::env::var("NAS_PUBLIC_ORIGIN").unwrap_or_default();
-            let origin=origin.trim().trim_end_matches('/');
-            if origin.is_empty(){"https://shnas.cloud/api/v2/integrations/google-calendar/callback".into()}
-            else{format!("{origin}/api/v2/integrations/google-calendar/callback")}
-        })
-        .trim()
-        .to_owned();
+    // Compose passes unset options as empty strings, so empty means "not set" here.
+    let redirect_uri = ["NAS_GOOGLE_CALENDAR_REDIRECT_URI", "NAS_GOOGLE_REDIRECT_URI"].into_iter()
+        .filter_map(|name| std::env::var(name).ok()).map(|value| value.trim().to_owned()).find(|value| !value.is_empty())
+        .or_else(|| crate::public_origin::configured().map(|origin| format!("{origin}/api/v2/integrations/google-calendar/callback")))
+        .unwrap_or_default();
     if redirect_uri.is_empty() { bail!("google-calendar-invalid-redirect") }
     let parsed = url::Url::parse(&redirect_uri).context("google-calendar-invalid-redirect")?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {

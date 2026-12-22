@@ -11,7 +11,7 @@ class SetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'scripts/setup.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'scripts/setup.py'):
             shutil.copy(REPO / name, self.repo / name)
 
     def tearDown(self):
@@ -55,6 +55,55 @@ class SetupTests(unittest.TestCase):
         shown = self.run_setup().stdout
         # Schedules, thumbnails and notifications run outside the web container.
         self.assertIn('docker compose up -d\n', shown)
+
+    def settings(self):
+        return dict(line.split('=', 1) for line in (self.repo / '.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
+
+    def test_url_connects_https_office_and_passkeys_to_the_owner_address(self):
+        done = self.run_setup('--url', 'https://nas.example.com')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        env = self.settings()
+        self.assertEqual(env['NAS_PUBLIC_ORIGIN'], 'https://nas.example.com')
+        self.assertEqual(env['NAS_OFFICE_PUBLIC_URL'], 'https://nas.example.com/office-server')
+        self.assertIn('compose.https.yaml', env['COMPOSE_FILE'])
+        self.assertEqual((env['NAS_SITE_HOST'], env['NAS_SITE_TLS'], env['NAS_SITE_HSTS']), ('nas.example.com', '', '31536000'))
+        self.assertIn(env['NAS_NETWORK_PREFIX'] + '.2', env['NAS_TRUSTED_PROXIES'].split(','))
+
+    def test_no_url_leaves_the_address_empty_instead_of_using_another_site(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        env = self.settings()
+        self.assertEqual(env['NAS_PUBLIC_ORIGIN'], '')
+        self.assertNotIn('compose.https.yaml', env['COMPOSE_FILE'])
+        self.assertNotIn('shnas.cloud', (self.repo / '.env').read_text())
+
+    def test_own_proxy_and_self_signed_modes(self):
+        self.assertNotEqual(self.run_setup('--own-proxy').returncode, 0)
+        self.assertNotEqual(self.run_setup('--url', 'https://nas.example.com', '--own-proxy', '--self-signed').returncode, 0)
+        self.assertEqual(self.run_setup('--url', 'https://nas.example.com', '--own-proxy').returncode, 0)
+        self.assertNotIn('compose.https.yaml', self.settings()['COMPOSE_FILE'])
+        (self.repo / '.env').unlink()
+        self.assertEqual(self.run_setup('--url', 'https://nas.home.arpa', '--self-signed').returncode, 0)
+        env = self.settings()
+        self.assertEqual((env['NAS_SITE_TLS'], env['NAS_SITE_HSTS']), ('tls internal', '0'))
+
+    def test_only_an_address_a_certificate_can_use_is_accepted(self):
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import setup
+        self.assertEqual(setup.public_host('https://nas.example.com/'), 'nas.example.com')
+        for url in ('nas.example.com', 'http://nas.example.com', 'https://nas.example.com:8443', 'https://192.168.0.5', 'https://nas',
+                    'https://nas.example.com/x', 'https://a@nas.example.com', 'https://nas.example.com {'):
+            with self.assertRaises(SystemExit, msg=url):
+                setup.public_host(url)
+
+    def test_network_avoids_routes_already_in_use(self):
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import setup
+        routes = Path(self.tmp.name) / 'route'
+        head = 'Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n'
+        routes.write_text(head + 'eth0 00000000 0100000A 3 0 0 0 00000000 0 0 0\n')
+        self.assertEqual(setup.free_network(str(routes)), '10.231.76')
+        routes.write_text(head + 'br0 004CE70A 00000000 1 0 0 0 00FEFFFF 0 0 0\n')  # 10.231.76.0/23
+        self.assertEqual(setup.free_network(str(routes)), '10.231.78')
 
     @unittest.skipUnless(shutil.which('docker'), 'docker is required')
     def test_every_default_service_image_is_built_or_pinned_to_a_registry(self):
