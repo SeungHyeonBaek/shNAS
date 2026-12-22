@@ -6,6 +6,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'scripts'))
 from r205_foundation_http import Client, server, verifier
+from install_host_services import app_center_python
 
 
 def free_port():
@@ -62,7 +63,10 @@ def main():
             path = '/api/v2/app-center/'
             status, body = boss.request('GET', path + 'catalog')
             check('without the service the page can say so', status == 404 and body['error']['code'] == 'not-found', (status, body))
-            command = [sys.executable, '-I', '-B', str(dest / 'usr/local/libexec/shnas/app-center/app_center.py'), '--config', str(config)]
+            # The service sees only the Python environment the installer makes for it.
+            app_center_python(dest)
+            code = dest / 'usr/local/libexec/shnas'
+            command = [str(code / 'app-center-python/bin/python3'), '-I', '-B', str(code / 'app-center/app_center.py'), '--config', str(config)]
             service = subprocess.Popen(command)
             try:
                 sock = Path(cfg['socket'])
@@ -70,6 +74,8 @@ def main():
                     status, body = boss.request('GET', path + 'catalog')
                     if status == 200:
                         break
+                    if service.poll() is not None:
+                        raise SystemExit('the App Center stopped right after starting')
                     time.sleep(.1)
                 check('an administrator opens the App Center', status == 200 and body['can_manage'] is True, (status, body))
                 check('only the shNAS account may use the socket', stat.S_IMODE(sock.stat().st_mode) == 0o600)
