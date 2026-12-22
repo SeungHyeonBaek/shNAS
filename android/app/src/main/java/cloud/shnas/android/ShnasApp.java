@@ -28,7 +28,7 @@ public final class ShnasApp extends Application implements Configuration.Provide
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(
                     UPLOAD_CHANNEL_ID, getString(R.string.upload_channel), NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("대용량 파일과 보안 폴더 업로드 진행 상태");
+            channel.setDescription(getString(R.string.upload_channel_detail));
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
     }

@@ -5,53 +5,57 @@ import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.ViewGroup;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Switch;
-import android.widget.TextView;
-import android.widget.Toast;
 
 public final class AutoBackupActivity extends Activity {
     private static final int MEDIA_PERMISSION_REQUEST = 6104;
     private AutoBackupPrefs prefs;
     private Switch enabled, wifiOnly, chargingOnly, photos, videos;
     private EditText destination;
-    private TextView permissionStatus;
+    private LinearLayout permission;
     private boolean pendingRunNow;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = new AutoBackupPrefs(this);
-        setTitle("사진/동영상 자동 백업");
+        LinearLayout root = Ui.scrollPage(this, R.string.backup_title, true);
+        root.addView(Ui.text(this, getString(R.string.backup_intro)));
+        LinearLayout main = Ui.card(this); root.addView(main);
+        enabled = Ui.toggle(this, R.string.backup_enabled, prefs.enabled()); main.addView(enabled);
 
-        LinearLayout root = Ui.column(this);
-        ScrollView scroll = new ScrollView(this); scroll.addView(root);
-        setContentView(scroll);
+        permission = Ui.card(this); root.addView(permission);
+        permission.addView(Ui.text(this, getString(R.string.backup_permission_needed)));
+        Button allow = Ui.button(this, getString(R.string.backup_permission)); allow.setOnClickListener(v -> requestMediaPermissions()); permission.addView(allow);
 
-        TextView intro = text("새 사진과 동영상을 Android 백그라운드 작업으로 찾아 shNAS에 원본 그대로 업로드합니다.");
-        root.addView(intro);
-        enabled = toggle("자동 백업 사용", prefs.enabled()); root.addView(enabled);
-        wifiOnly = toggle("Wi-Fi에서만 업로드", prefs.wifiOnly()); root.addView(wifiOnly);
-        chargingOnly = toggle("충전 중에만 업로드", prefs.chargingOnly()); root.addView(chargingOnly);
-        photos = toggle("사진 포함", prefs.includePhotos()); root.addView(photos);
-        videos = toggle("동영상 포함", prefs.includeVideos()); root.addView(videos);
+        LinearLayout what = Ui.card(this); root.addView(what);
+        what.addView(Ui.label(this, getString(R.string.backup_what)));
+        photos = Ui.toggle(this, R.string.backup_photos, prefs.includePhotos()); what.addView(photos);
+        videos = Ui.toggle(this, R.string.backup_videos, prefs.includeVideos()); what.addView(videos);
 
-        TextView pathLabel = text("shNAS 저장 경로 (촬영 연/월이 자동으로 뒤에 붙습니다)"); root.addView(pathLabel);
-        destination = Ui.edit(this, "", false); destination.setText(prefs.destination()); root.addView(destination, matchWrap());
-        permissionStatus = text(""); root.addView(permissionStatus);
+        LinearLayout when = Ui.card(this); root.addView(when);
+        when.addView(Ui.label(this, getString(R.string.backup_when)));
+        wifiOnly = Ui.toggle(this, R.string.backup_wifi, prefs.wifiOnly()); when.addView(wifiOnly);
+        chargingOnly = Ui.toggle(this, R.string.backup_charging, prefs.chargingOnly()); when.addView(chargingOnly);
 
-        Button permission = Ui.button(this, "사진/동영상 접근 권한 확인"); permission.setOnClickListener(v -> requestMediaPermissions()); root.addView(permission, matchWrap());
-        Button save = Ui.button(this, "저장"); save.setOnClickListener(v -> save(false)); root.addView(save, matchWrap());
-        Button now = Ui.primaryButton(this, "저장하고 지금 백업"); now.setOnClickListener(v -> save(true)); root.addView(now, matchWrap());
+        LinearLayout where = Ui.card(this); root.addView(where);
+        where.addView(Ui.label(this, getString(R.string.backup_folder)));
+        destination = Ui.edit(this, getString(R.string.backup_folder), false); destination.setText(prefs.destination()); where.addView(destination);
+        where.addView(Ui.text(this, getString(R.string.backup_folder_hint)));
+
+        Button save = Ui.primaryButton(this, getString(R.string.backup_save)); save.setOnClickListener(v -> save(false)); root.addView(save);
+        Button now = Ui.button(this, getString(R.string.backup_now)); now.setOnClickListener(v -> save(true)); root.addView(now);
+        photos.setOnCheckedChangeListener((view, on) -> refreshPermissionStatus());
+        videos.setOnCheckedChangeListener((view, on) -> refreshPermissionStatus());
         refreshPermissionStatus();
     }
 
     private void save(boolean runNow) {
         if (!photos.isChecked() && !videos.isChecked()) {
-            Toast.makeText(this, "사진 또는 동영상 중 하나는 선택해야 합니다.", Toast.LENGTH_SHORT).show(); return;
+            Ui.toast(this, getString(R.string.backup_choose)); return;
         }
         prefs.save(enabled.isChecked(), wifiOnly.isChecked(), chargingOnly.isChecked(), photos.isChecked(), videos.isChecked(), destination.getText().toString());
         AutoBackupScheduler.reconcile(this);
@@ -59,9 +63,8 @@ public final class AutoBackupActivity extends Activity {
         pendingRunNow = runNow && needsPermission;
         if (needsPermission) requestMediaPermissions();
         else if (runNow && enabled.isChecked()) AutoBackupScheduler.runNow(this);
-        String message = runNow && needsPermission ? "권한을 허용하면 바로 백업을 시작합니다."
-                : runNow ? "자동 백업 작업을 예약했습니다." : "자동 백업 설정을 저장했습니다.";
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        boolean waiting = pendingRunNow, started = runNow && enabled.isChecked();
+        Ui.toast(this, getString(waiting ? R.string.backup_after_permission : started ? R.string.backup_started : R.string.backup_saved));
         refreshPermissionStatus();
     }
 
@@ -86,8 +89,11 @@ public final class AutoBackupActivity extends Activity {
     }
 
     private void refreshPermissionStatus() {
-        if (permissionStatus != null) permissionStatus.setText(hasMediaPermission() ? "미디어 접근 권한: 허용됨" : "미디어 접근 권한: 필요함");
+        permission.setVisibility(hasMediaPermission() ? View.GONE : View.VISIBLE);
     }
+
+    /** Access may have been changed in the phone's settings meanwhile. */
+    @Override protected void onResume() { super.onResume(); refreshPermissionStatus(); }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -97,9 +103,4 @@ public final class AutoBackupActivity extends Activity {
             pendingRunNow = false;
         }
     }
-
-    private Switch toggle(String label, boolean checked) { Switch view = new Switch(this); view.setText(label); view.setTextColor(Ui.INK); view.setMinHeight(Ui.dp(this,48)); view.setChecked(checked); return view; }
-    private TextView text(String value) { TextView view = Ui.text(this,value); view.setPadding(0,dp(8),0,dp(8)); return view; }
-    private ViewGroup.LayoutParams matchWrap() { return new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 }

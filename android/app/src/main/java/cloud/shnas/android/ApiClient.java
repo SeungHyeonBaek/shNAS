@@ -100,7 +100,6 @@ public final class ApiClient {
     }
 
     public JSONObject getJson(String path) throws Exception { return requestJson("GET", path, null, false, false); }
-    public JSONObject postJson(String path, JSONObject body) throws Exception { return requestJson("POST", path, body, true, false); }
     public JSONObject deleteJson(String path) throws Exception { return requestJson("DELETE", path, null, true, false); }
 
     public JSONObject uploadGetJson(String path) throws Exception { prepareUploadPlane(); boolean direct=hasDirectUpload(); try{return requestJson("GET",path,null,false,direct);}catch(Exception e){if(direct&&transportFailure(e)){clearDirectAfterFailure();return requestJson("GET",path,null,false,false);}throw e;} }

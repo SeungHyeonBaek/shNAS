@@ -125,14 +125,14 @@ public final class ShellActivity extends FragmentActivity {
         }
         openSecuritySettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SECURITY_SETTINGS, false);
         credentialManager = CredentialManager.create(this);
-        getWindow().setStatusBarColor(Color.rgb(37, 38, 33));
-        getWindow().setNavigationBarColor(Color.rgb(37, 38, 33));
+        getWindow().setStatusBarColor(getColor(R.color.frame));
+        getWindow().setNavigationBarColor(getColor(R.color.frame));
         getWindow().getDecorView().setSystemUiVisibility(0);
 
         FrameLayout safeRoot = new FrameLayout(this);
-        safeRoot.setBackgroundColor(Color.rgb(37, 38, 33));
+        safeRoot.setBackgroundColor(getColor(R.color.frame));
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(37, 38, 33));
+        web.setBackgroundColor(getColor(R.color.paper));
         safeRoot.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(safeRoot);

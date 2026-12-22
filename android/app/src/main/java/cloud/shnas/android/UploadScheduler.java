@@ -112,7 +112,6 @@ public final class UploadScheduler {
             }
         },"shnas-remote-cleanup").start();
     }
-    private static boolean isActiveState(String state){return "queued".equals(state)||"uploading".equals(state)||"retrying".equals(state)||"verifying".equals(state)||"paused".equals(state)||"offline".equals(state);}
     private static boolean deleteRemoteWithRetry(Context app,UploadDb.Job job){
         for(int attempt=0;attempt<3;attempt++){
             if(deleteRemote(app,job))return true;

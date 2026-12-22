@@ -2,17 +2,20 @@ package cloud.shnas.android;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.os.Build;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -24,103 +27,84 @@ public final class UploadQueueActivity extends Activity {
     private final ArrayList<UploadDb.Job> rows = new ArrayList<>();
     private QueueAdapter adapter;
     private TextView summary;
+    private LinearLayout active;
+    private Button cancel, clearFailed, clearDone;
     private final Runnable tick = new Runnable() {
         @Override public void run() { refresh(); timer.postDelayed(this, 1000); }
     };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.BACKGROUND);
-        final int baseBottom = root.getPaddingBottom();
-        if (Build.VERSION.SDK_INT >= 23) {
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                int bottom = Build.VERSION.SDK_INT >= 30
-                        ? insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-                        : insets.getSystemWindowInsetBottom();
-                view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), baseBottom + bottom);
-                return insets;
-            });
-            root.requestApplyInsets();
-        }
-
-        root.addView(Ui.title(this, "업로드 큐"));
-        LinearLayout actions = Ui.row(this);
-        Button resume = Ui.primaryButton(this, "모두 재개");
-        Button pause = Ui.button(this, "일시중지");
-        Button cancel = Ui.dangerButton(this, "전체 취소");
-        actions.addView(resume, Ui.weight());
-        actions.addView(pause, Ui.weight());
-        actions.addView(cancel, Ui.weight());
-        root.addView(actions);
-        LinearLayout cleanup = Ui.row(this);
-        Button clearFailed = Ui.dangerButton(this, "실패 삭제");
-        Button clearDone = Ui.button(this, "완료 지우기");
-        cleanup.addView(clearFailed, Ui.weight());
-        cleanup.addView(clearDone, Ui.weight());
-        root.addView(cleanup);
+        LinearLayout root = Ui.page(this, R.string.queue_title, true);
         summary = Ui.text(this, "");
         root.addView(summary);
+        Button resume = Ui.primaryButton(this, getString(R.string.queue_resume_all));
+        Button pause = Ui.button(this, getString(R.string.pause));
+        cancel = Ui.dangerButton(this, getString(R.string.queue_cancel_all));
+        active = Ui.buttons(this, resume, pause, cancel);
+        root.addView(active);
+        clearFailed = Ui.linkButton(this, getString(R.string.queue_clear_failed));
+        clearDone = Ui.linkButton(this, getString(R.string.queue_clear_done));
+        root.addView(Ui.buttons(this, clearFailed, clearDone));
 
         ListView list = new ListView(this);
+        list.setDivider(new ColorDrawable(getColor(R.color.line)));
+        list.setDividerHeight(Ui.dp(this, 1));
         adapter = new QueueAdapter();
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(root);
 
         resume.setOnClickListener(v -> {
-            if (!UploadScheduler.resumeAllFromForeground(this)) Ui.toast(this, "업로드 작업을 시작하지 못했습니다.");
+            if (!UploadScheduler.resumeAllFromForeground(this)) Ui.toast(this, getString(R.string.queue_start_failed));
             refresh();
         });
         pause.setOnClickListener(v -> { UploadScheduler.pauseAll(this); refresh(); });
         cancel.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("전체 업로드 취소")
-                .setMessage("진행 중인 업로드와 서버의 임시 예약을 모두 취소할까요?")
-                .setNegativeButton("닫기", null)
-                .setPositiveButton("전체 취소", (dialog, which) -> { UploadScheduler.cancelAll(this); refresh(); })
+                .setTitle(R.string.queue_cancel_title)
+                .setMessage(R.string.queue_cancel_detail)
+                .setNegativeButton(R.string.close, null)
+                .setPositiveButton(R.string.queue_cancel_all, (dialog, which) -> { UploadScheduler.cancelAll(this); refresh(); })
                 .show());
         clearFailed.setOnClickListener(v -> { UploadScheduler.clearFailed(this); refresh(); });
         clearDone.setOnClickListener(v -> { ShnasApp.from(this).uploads().clearDone(); refresh(); });
-        list.setOnItemLongClickListener((parent, view, position, id) -> { showActions(rows.get(position)); return true; });
+        list.setOnItemClickListener((parent, view, position, id) -> { if (position < rows.size()) showActions(rows.get(position)); });
     }
 
     private void refresh() {
         List<UploadDb.Job> all = ShnasApp.from(this).uploads().all();
         rows.clear();
         long total = 0, done = 0;
-        int remaining = 0, failed = 0;
+        int remaining = 0, failed = 0, finished = 0;
         for (UploadDb.Job job : all) {
             if ("revoked".equals(job.state)) continue;
             rows.add(job);
             total += Math.max(0, job.size);
             done += job.effectiveDoneBytes();
             if ("failed".equals(job.state) || "expired".equals(job.state)) failed++;
-            else if (!"done".equals(job.state)) remaining++;
+            else if ("done".equals(job.state)) finished++;
+            else remaining++;
         }
         int percent = total <= 0 ? (remaining > 0 ? 0 : 100) : (int) Math.min(100, done * 100 / total);
         long speed = UploadEngine.currentOverallSpeedBps();
-        String detail = "남은 파일 " + remaining + "개 · 전체 " + percent + "% · " + Ui.bytes(done) + " / " + Ui.bytes(total);
-        if (speed > 0 && total > done) detail += " · " + Ui.bytes(speed) + "/s · 남은 시간 " + eta(Math.ceil((double) (total - done) / speed));
-        else if (remaining > 0) detail += " · 속도 계산 중";
-        if (failed > 0) detail += " · 실패 " + failed + "개";
-        summary.setText(detail);
+        String detail = rows.isEmpty() ? getString(R.string.queue_empty)
+                : getString(R.string.queue_summary, Ui.files(this, remaining), percent, Ui.bytes(done), Ui.bytes(total));
+        if (speed > 0 && total > done) detail += "\n" + getString(R.string.queue_speed, Ui.bytes(speed), Ui.eta(this, Math.ceil((double) (total - done) / speed)));
+        if (failed > 0) detail += " · " + getString(R.string.queue_failed, failed);
+        if (!detail.contentEquals(summary.getText())) summary.setText(detail);
+        // Only offer what would do something right now.
+        active.setVisibility(remaining > 0 ? View.VISIBLE : View.GONE);
+        clearFailed.setVisibility(failed > 0 ? View.VISIBLE : View.GONE);
+        clearDone.setVisibility(finished > 0 ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
-    }
-
-    private static String eta(double seconds) {
-        long value = Math.max(1, (long) seconds);
-        if (value < 60) return value + "초";
-        long minutes = (value + 59) / 60;
-        if (minutes < 60) return minutes + "분";
-        long hours = minutes / 60, rest = minutes % 60;
-        return rest == 0 ? hours + "시간" : hours + "시간 " + rest + "분";
     }
 
     private void showActions(UploadDb.Job job) {
         final boolean done = "done".equals(job.state);
         final boolean failed = "failed".equals(job.state) || "expired".equals(job.state);
         final boolean paused = "paused".equals(job.state) || "offline".equals(job.state);
-        final String[] actions = actionsFor(job.state);
+        final int[] labels = actionsFor(job.state);
+        final String[] actions = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) actions[i] = getString(labels[i]);
         new AlertDialog.Builder(this).setTitle(job.name).setItems(actions, (dialog, which) -> {
             if (done) {
                 ShnasApp.from(this).uploads().delete(job.id);
@@ -138,49 +122,75 @@ public final class UploadQueueActivity extends Activity {
         }).show();
     }
 
-    static String[] actionsFor(String state) {
-        if ("done".equals(state)) return new String[]{"큐에서 제거"};
-        if ("failed".equals(state) || "expired".equals(state)) return new String[]{"재시도", "실패 삭제"};
-        if ("paused".equals(state) || "offline".equals(state)) return new String[]{"재개", "취소"};
-        return new String[]{"일시중지", "취소"};
+    static int[] actionsFor(String state) {
+        if ("done".equals(state)) return new int[]{R.string.queue_remove};
+        if ("failed".equals(state) || "expired".equals(state)) return new int[]{R.string.queue_retry, R.string.queue_remove};
+        if ("paused".equals(state) || "offline".equals(state)) return new int[]{R.string.queue_resume, R.string.cancel};
+        return new int[]{R.string.pause, R.string.cancel};
     }
 
     @Override protected void onResume() { super.onResume(); timer.post(tick); }
     @Override protected void onPause() { timer.removeCallbacks(tick); super.onPause(); }
     @Override protected void onDestroy() { timer.removeCallbacks(tick); super.onDestroy(); }
 
-    private final class QueueAdapter extends ArrayAdapter<UploadDb.Job> {
-        QueueAdapter() { super(UploadQueueActivity.this, android.R.layout.simple_list_item_2, android.R.id.text1, rows); }
+    private static final class Row { TextView name, detail; ProgressBar bar; }
+
+    private final class QueueAdapter extends BaseAdapter {
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int position) { return rows.get(position); }
+        @Override public long getItemId(int position) { return position; }
 
         @Override public View getView(int position, View convert, ViewGroup parent) {
-            View view = super.getView(position, convert, parent);
-            TextView title = view.findViewById(android.R.id.text1);
-            TextView detail = view.findViewById(android.R.id.text2);
+            Context c = UploadQueueActivity.this;
+            Row row;
+            if (convert == null) {
+                row = new Row();
+                LinearLayout view = new LinearLayout(c);
+                view.setOrientation(LinearLayout.VERTICAL);
+                view.setPadding(0, Ui.dp(c, 8), 0, Ui.dp(c, 8));
+                row.name = Ui.label(c, "");
+                row.name.setTextSize(15);
+                row.name.setSingleLine(true);
+                row.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                row.name.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 4));
+                row.bar = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+                row.bar.setProgressTintList(ColorStateList.valueOf(getColor(R.color.focus)));
+                row.detail = Ui.text(c, "");
+                row.detail.setTextSize(13);
+                view.addView(row.name);
+                view.addView(row.bar, Ui.wide());
+                view.addView(row.detail);
+                view.setTag(row);
+                convert = view;
+            } else row = (Row) convert.getTag();
             UploadDb.Job job = rows.get(position);
-            title.setText(("vault".equals(job.kind) ? "🔒 " : "") + job.name + " · " + job.percent() + "%");
-            String text = stateLabel(job.state) + " · " + Ui.bytes(job.effectiveDoneBytes()) + " / " + Ui.bytes(job.size);
-            if ("uploading".equals(job.state) && job.speedBps > 0) {
-                text += " · " + Ui.bytes(job.speedBps) + "/s";
-            }
-            if (job.error != null && !job.error.isEmpty()) text += " · " + job.error;
-            detail.setText(text);
-            title.setTextColor(Ui.INK);
-            detail.setTextColor(Ui.MUTED);
-            return view;
+            boolean failed = "failed".equals(job.state) || "expired".equals(job.state), done = "done".equals(job.state);
+            row.name.setText(job.name);
+            row.bar.setProgress(job.percent());
+            row.bar.setVisibility(failed || done ? View.GONE : View.VISIBLE);
+            String text = getString(stateLabel(job.state)) + " · " + (done ? Ui.bytes(job.size) : Ui.bytes(job.effectiveDoneBytes()) + " / " + Ui.bytes(job.size));
+            if ("vault".equals(job.kind)) text = getString(R.string.queue_vault) + " · " + text;
+            if ("uploading".equals(job.state) && job.speedBps > 0) text += " · " + Ui.bytes(job.speedBps) + "/s";
+            if (failed && job.error != null && !job.error.isEmpty()) text += "\n" + job.error;
+            row.detail.setText(text);
+            row.detail.setTextColor(getColor(failed ? R.color.danger : R.color.muted));
+            return convert;
         }
     }
 
-    private static String stateLabel(String state) {
-        if ("queued".equals(state)) return "대기 중";
-        if ("uploading".equals(state)) return "업로드 중";
-        if ("retrying".equals(state)) return "재시도 중";
-        if ("verifying".equals(state)) return "확인 중";
-        if ("paused".equals(state)) return "일시중지";
-        if ("offline".equals(state)) return "네트워크 대기";
-        if ("failed".equals(state)) return "실패";
-        if ("expired".equals(state)) return "만료됨";
-        if ("done".equals(state)) return "완료";
-        if ("revoked".equals(state)) return "취소됨";
-        return state == null || state.isEmpty() ? "상태 확인 중" : state;
+    private static int stateLabel(String state) {
+        switch (state == null ? "" : state) {
+            case "queued": return R.string.state_queued;
+            case "uploading": return R.string.state_uploading;
+            case "retrying": return R.string.state_retrying;
+            case "verifying": return R.string.state_verifying;
+            case "paused": return R.string.state_paused;
+            case "offline": return R.string.state_offline;
+            case "failed": return R.string.state_failed;
+            case "expired": return R.string.state_expired;
+            case "done": return R.string.state_done;
+            case "revoked": return R.string.state_revoked;
+            default: return R.string.state_unknown;
+        }
     }
 }

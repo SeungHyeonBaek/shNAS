@@ -6,12 +6,14 @@
 
 | 기능 | 클래스 |
 | --- | --- |
-| 로그인과 세션 | `LoginActivity`, `SessionStore`, `SecureStore` |
-| 웹 UI 셸 | `ShellActivity`, `MainActivity`, `TrustedOrigin` |
+| 서버 연결, 로그인과 세션 | `ServerActivity`, `LoginActivity`, `SessionStore`, `SecureStore` |
+| 웹 UI 셸 | `ShellActivity`, `TrustedOrigin` |
 | 업로드 큐 | `UploadEngine`, `UploadDb`, `UploadForegroundService`, `UploadJobService`, `UploadQueueActivity` |
 | 사진·동영상 자동 백업 | `AutoBackupActivity`, `AutoBackupWorker`, `MediaBackupScanner`, `BootReceiver` |
-| 보안 폴더 | `VaultActivity`, `VaultCrypto` |
+| 보안 폴더 업로드 암호화 | `VaultCrypto` |
 | 미디어 전체 화면 | `MediaFullscreenController`, `MediaViewport` |
+
+앱 자체 화면(서버 연결, 로그인, 업로드 목록, 사진 자동 백업)은 `Ui`의 공통 부품으로 만듭니다. 색은 `res/values/colors.xml`과 `values-night`에 있고 `web/shnas.css`와 같은 값을 쓰며, 휴대폰의 밝은 모드와 어두운 모드를 따릅니다. 문구는 영어(`values`)와 한국어(`values-ko`)를 함께 고칩니다.
 
 업로드는 사용자 시작 작업(`RUN_USER_INITIATED_JOBS`)과 포그라운드 서비스로 실행되어 화면을 꺼도 이어집니다. `/.well-known/assetlinks.json`으로 앱 링크를 검증합니다.
 

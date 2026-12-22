@@ -1,0 +1,18 @@
+<!-- The same palette as web/shnas.css, so native screens and the web shell look like one app. -->
+<resources>
+    <color name="paper">#F4F5F0</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="sunken">#EEF0E9</color>
+    <color name="ink">#181D17</color>
+    <color name="muted">#5F695A</color>
+    <color name="line">#E2E5DC</color>
+    <color name="line_strong">#CDD3C4</color>
+    <color name="hover">#E4E9D8</color>
+    <color name="focus">#4F6B1B</color>
+    <color name="danger">#C0392B</color>
+    <color name="danger_bg">#FDECEA</color>
+    <color name="accent">#D0F25E</color>
+    <color name="accent_pressed">#BFE33F</color>
+    <color name="accent_ink">#1B2210</color>
+    <color name="frame">#151A15</color>
+</resources>

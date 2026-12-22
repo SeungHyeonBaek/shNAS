@@ -82,6 +82,7 @@ jobs:
           node scripts/r214_ui_contract_test.js
           for asset in web/*r215.js web/app-ui-r217.js; do node --check "$asset"; done
           node scripts/r215_unit_test.js
+          node scripts/audit_label_test.js
           node scripts/r215_admin_extraction_test.js
           node scripts/r215_sw_cache_test.js
           python3 scripts/style_system_check.py

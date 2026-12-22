@@ -37,10 +37,8 @@
         </provider>
 
         <activity android:name=".UploadQueueActivity" android:exported="false" />
-        <activity android:name=".AutoBackupActivity" android:exported="false" />
-        <activity android:name=".VaultActivity" android:exported="false" />
-        <activity android:name=".MainActivity" android:exported="false" />
-        <activity android:name=".LoginActivity" android:exported="false" />
+        <activity android:name=".AutoBackupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ServerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ShellActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
             <intent-filter>
