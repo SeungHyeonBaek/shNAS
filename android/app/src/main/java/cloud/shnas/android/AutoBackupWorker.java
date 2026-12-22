@@ -43,8 +43,8 @@ public final class AutoBackupWorker extends Worker {
     private static ForegroundInfo foreground(Context context) {
         Notification.Builder builder = new Notification.Builder(context, ShnasApp.UPLOAD_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle("shNAS 사진 백업")
-                .setContentText("사진과 동영상을 안전하게 백업하는 중")
+                .setContentTitle(context.getString(R.string.notify_backup))
+                .setContentText(context.getString(R.string.notify_backup_detail))
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_PROGRESS);
         if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);

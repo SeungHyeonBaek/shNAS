@@ -23,6 +23,18 @@ pub fn password_hash(password: &str) -> String {
     format!("pbkdf2_sha256${PASSWORD_ROUNDS}${}${}", B64.encode(salt), B64.encode(out))
 }
 
+/// Hashes several secrets at once. Each hash is slow on purpose, so ten recovery codes in a
+/// row kept people waiting for seconds; the order of the result matches the input.
+pub fn password_hashes(values: &[String]) -> Vec<String> {
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, 4);
+    let chunk = values.len().div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        let running: Vec<_> = values.chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(|value| password_hash(value)).collect::<Vec<_>>())).collect();
+        running.into_iter().flat_map(|worker| worker.join().expect("hash worker")).collect()
+    })
+}
+
 pub fn verify_password(password: &str, verifier: &str) -> bool {
     if verifier.len()>MAX_PASSWORD_VERIFIER_BYTES{return false}
     let mut parts=verifier.split('$');
@@ -106,6 +118,13 @@ mod tests{
     #[test]
     fn password_hash_uses_random_salt_and_verifies(){
         let first=password_hash("correct horse battery staple");let second=password_hash("correct horse battery staple");assert_ne!(first,second,"identical passwords must receive independent random salts");assert!(verify_password("correct horse battery staple",&first));assert!(verify_password("correct horse battery staple",&second));assert!(!verify_password("wrong",&first));
+    }
+
+    #[test]
+    fn hashing_several_codes_at_once_keeps_their_order(){
+        let codes:Vec<String>=(0..5).map(|n|format!("code-{n}")).collect();let hashes=password_hashes(&codes);
+        assert_eq!(hashes.len(),5);for(code,hash)in codes.iter().zip(&hashes){assert!(verify_password(code,hash))}
+        assert!(password_hashes(&[]).is_empty());
     }
 
     #[test]

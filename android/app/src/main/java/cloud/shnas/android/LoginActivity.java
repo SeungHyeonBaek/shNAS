@@ -6,11 +6,12 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.view.ViewGroup;
+import android.text.InputType;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.credentials.Credential;
@@ -34,6 +35,7 @@ public final class LoginActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Executor mainExecutor=command->runOnUiThread(command);
     private EditText username,password,totp,recovery;
+    private LinearLayout factor,codeBox,recoveryBox;
     private TextView status;
     private Button login,passkey;
     private CredentialManager credentialManager;
@@ -47,35 +49,48 @@ public final class LoginActivity extends Activity {
     }
 
     private void build(){
-        ScrollView scroll=new ScrollView(this);LinearLayout root=Ui.column(this);root.setBackgroundColor(Ui.BACKGROUND);scroll.addView(root,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(Ui.title(this,"shNAS"));
-        root.addView(Ui.text(this,"Android 네이티브 클라이언트 · HTTPS 전용"));
-        username=Ui.edit(this,"사용자 이름",false);
-        password=Ui.edit(this,"비밀번호",true);
-        totp=Ui.edit(this,"2단계 인증 코드 (필요한 경우)",false);
-        recovery=Ui.edit(this,"복구 코드 (선택)",false);
-        root.addView(username);root.addView(password);root.addView(totp);root.addView(recovery);
-        root.addView(Ui.gap(this,12));
-        login=Ui.primaryButton(this,"비밀번호로 로그인");root.addView(login);
-        root.addView(Ui.gap(this,8));
-        passkey=Ui.button(this,"Passkey로 로그인");root.addView(passkey);
-        root.addView(Ui.text(this,"Passkey는 Android가 지문·생체인증 또는 기기 PIN·패턴·비밀번호로 확인합니다."));
-        status=Ui.text(this,"");root.addView(status);
-        Button server=Ui.button(this,"서버: "+ServerAddress.authority()+" · 바꾸기");root.addView(server);server.setOnClickListener(v->ServerActivity.confirmChange(this));
+        LinearLayout root=Ui.scrollPage(this,R.string.login_title,false);
+        root.addView(Ui.text(this,ServerAddress.authority()));
+        username=field(root,R.string.login_username,false,View.AUTOFILL_HINT_USERNAME);
+        password=field(root,R.string.login_password,true,View.AUTOFILL_HINT_PASSWORD);
+        password.setImeOptions(EditorInfo.IME_ACTION_GO);
+
+        // Shown only after the server asks for the second step.
+        factor=new LinearLayout(this);factor.setOrientation(LinearLayout.VERTICAL);factor.setVisibility(View.GONE);root.addView(factor,Ui.wide());
+        codeBox=new LinearLayout(this);codeBox.setOrientation(LinearLayout.VERTICAL);factor.addView(codeBox,Ui.wide());
+        totp=field(codeBox,R.string.login_code,false,null);totp.setInputType(InputType.TYPE_CLASS_NUMBER);
+        recoveryBox=new LinearLayout(this);recoveryBox.setOrientation(LinearLayout.VERTICAL);recoveryBox.setVisibility(View.GONE);factor.addView(recoveryBox,Ui.wide());
+        recovery=field(recoveryBox,R.string.login_recovery,false,null);
+        Button swap=Ui.linkButton(this,getString(R.string.login_use_recovery));factor.addView(swap);
+        swap.setOnClickListener(v->{
+            boolean code=recoveryBox.getVisibility()==View.VISIBLE;
+            codeBox.setVisibility(code?View.VISIBLE:View.GONE);recoveryBox.setVisibility(code?View.GONE:View.VISIBLE);
+            swap.setText(code?R.string.login_use_recovery:R.string.login_use_code);totp.setText("");recovery.setText("");(code?totp:recovery).requestFocus();
+        });
+        for(EditText last:new EditText[]{password,totp,recovery}){last.setImeOptions(EditorInfo.IME_ACTION_GO);last.setOnEditorActionListener((v,action,event)->{if(login.isEnabled())doLogin();return true;});}
+
+        status=Ui.status(this);root.addView(status);
+        login=Ui.primaryButton(this,getString(R.string.login_submit));((LinearLayout.LayoutParams)login.getLayoutParams()).topMargin=Ui.dp(this,18);root.addView(login);
+        passkey=Ui.button(this,getString(R.string.login_passkey));if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P)root.addView(passkey);
+        Button server=Ui.linkButton(this,getString(R.string.server_change));root.addView(server);server.setOnClickListener(v->ServerActivity.confirmChange(this));
         login.setOnClickListener(v->doLogin());
         passkey.setOnClickListener(v->doPasskeyLogin());
-        setContentView(scroll);
+    }
+
+    private EditText field(LinearLayout parent,int name,boolean secret,String autofill){
+        parent.addView(Ui.label(this,getString(name)));
+        EditText view=Ui.edit(this,getString(name),secret);if(autofill!=null)view.setAutofillHints(autofill);parent.addView(view);return view;
     }
 
     private void validateExisting(){
-        setBusy(true,"기존 세션 확인 중...");
-        io.execute(()->{try{ShnasApp.from(this).api().getJson("/api/v2/me");runOnUiThread(this::openMain);}catch(Exception e){ShnasApp.from(this).session().clearSession();runOnUiThread(()->setBusy(false,"다시 로그인해 주세요."));}});
+        setBusy(true,R.string.login_session_check);
+        io.execute(()->{try{ShnasApp.from(this).api().getJson("/api/v2/me");runOnUiThread(this::openMain);}catch(Exception e){ShnasApp.from(this).session().clearSession();runOnUiThread(()->setBusy(false,R.string.login_again));}});
     }
 
     private void doLogin(){
         String u=username.getText().toString().trim(),p=password.getText().toString();
-        if(u.isEmpty()||p.isEmpty()){status.setText("사용자 이름과 비밀번호를 입력하세요.");return;}
-        setBusy(true,"로그인 중...");
+        if(u.isEmpty()||p.isEmpty()){Ui.say(status,getString(R.string.login_missing),true);return;}
+        setBusy(true,R.string.login_working);
         io.execute(()->{
             try{
                 JSONObject result=ShnasApp.from(this).api().login(u,p,totp.getText().toString(),recovery.getText().toString());
@@ -84,18 +99,18 @@ public final class LoginActivity extends Activity {
                     password.setText("");totp.setText("");recovery.setText("");
                     if(restricted)openMain();else offerPasskeyRegistration();
                 });
-            }catch(Exception e){runOnUiThread(()->setBusy(false,friendly(e)));}
+            }catch(Exception e){runOnUiThread(()->loginFailed(e));}
         });
     }
 
     private void offerPasskeyRegistration(){
         if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){openMain();return;}
-        setBusy(false,"");
+        setBusy(false,0);
         new AlertDialog.Builder(this)
-                .setTitle("Passkey 등록")
-                .setMessage("보안 설정에서 기존 인증수단을 다시 확인한 뒤 이 기기에 Passkey를 등록할 수 있습니다. 다음부터 지문·생체인증 또는 기기 잠금으로 로그인합니다.")
-                .setNegativeButton("나중에",(dialog,which)->openMain())
-                .setPositiveButton("보안 설정 열기",(dialog,which)->beginPasskeyRegistration())
+                .setTitle(R.string.passkey_offer)
+                .setMessage(R.string.passkey_offer_detail)
+                .setNegativeButton(R.string.passkey_offer_later,(dialog,which)->openMain())
+                .setPositiveButton(R.string.passkey_offer_open,(dialog,which)->beginPasskeyRegistration())
                 .setOnCancelListener(dialog->openMain())
                 .show();
     }
@@ -109,10 +124,10 @@ public final class LoginActivity extends Activity {
     }
 
     private void doPasskeyLogin(){
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){status.setText("Android 9 이상에서 Passkey를 사용할 수 있습니다.");return;}
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){Ui.say(status,getString(R.string.passkey_android9),true);return;}
         String u=username.getText().toString().trim();
-        if(u.isEmpty()){status.setText("Passkey를 사용할 사용자 이름을 입력하세요.");username.requestFocus();return;}
-        setBusy(true,"Passkey 확인 준비 중...");
+        if(u.isEmpty()){Ui.say(status,getString(R.string.passkey_username),true);username.requestFocus();return;}
+        setBusy(true,R.string.passkey_preparing);
         io.execute(()->{
             try{
                 JSONObject start=ShnasApp.from(this).api().passkeyAuthStart(u);
@@ -124,7 +139,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void getPasskey(String user,String challengeId,String options){
-        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){setBusy(false,"Android 9 이상에서 Passkey를 사용할 수 있습니다.");return;}
+        if(Build.VERSION.SDK_INT<Build.VERSION_CODES.P){setBusy(false,R.string.passkey_android9);return;}
         try{
             credentialSignal=new CancellationSignal();
             GetPublicKeyCredentialOption option=new GetPublicKeyCredentialOption(options,null,Collections.emptySet());
@@ -134,12 +149,12 @@ public final class LoginActivity extends Activity {
                         @Override public void onResult(GetCredentialResponse response){
                             Credential credential=response.getCredential();
                             if(!(credential instanceof PublicKeyCredential)){
-                                setBusy(false,"지원되지 않는 사용자 인증 정보입니다.");return;
+                                setBusy(false,R.string.passkey_unsupported);return;
                             }
                             finishPasskeyLogin(user,challengeId,((PublicKeyCredential)credential).getAuthenticationResponseJson());
                         }
                         @Override public void onError(GetCredentialException e){
-                            if(e instanceof NoCredentialException){setBusy(false,"이 계정에 등록된 Passkey가 없습니다. 비밀번호로 로그인해 주세요.");return;}
+                            if(e instanceof NoCredentialException){setBusy(false,R.string.passkey_none);return;}
                             setBusy(false,friendly(e));
                         }
                     });
@@ -147,7 +162,7 @@ public final class LoginActivity extends Activity {
     }
 
     private void finishPasskeyLogin(String user,String challengeId,String credentialJson){
-        setBusy(true,"Passkey 로그인 확인 중...");
+        setBusy(true,R.string.passkey_verifying);
         io.execute(()->{
             try{
                 ShnasApp.from(this).api().passkeyAuthFinish(user,challengeId,credentialJson);
@@ -156,25 +171,33 @@ public final class LoginActivity extends Activity {
         });
     }
 
-    private String friendly(Exception e){
-        if(e instanceof ApiException){
-            ApiException api=(ApiException)e;
-            switch(api.code){
-                case "passkey-unavailable": return "이 계정에 등록된 Passkey가 없습니다. 먼저 비밀번호로 로그인해 Passkey를 등록하세요.";
-                case "passkey-login-throttled": return "Passkey 시도가 너무 많습니다. 잠시 후 다시 시도하세요.";
-                case "passkey-challenge-invalid": return "Passkey 요청이 만료되었거나 이미 사용되었습니다. 다시 시도하세요.";
-                case "passkey-verification-failed": return "Passkey 확인에 실패했습니다. 다시 시도하거나 비밀번호로 로그인하세요.";
-                case "passkey-recent-login-required": return "Passkey 등록 전에 비밀번호로 다시 로그인해 주세요.";
-                case "passkey-already-registered": return "이미 등록된 Passkey입니다.";
-            }
+    /** The server answers with codes; people get a sentence that says what to do. */
+    private int friendly(Exception e){
+        if(e instanceof GetCredentialException)return R.string.passkey_cancelled;
+        switch(e instanceof ApiException?((ApiException)e).code:""){
+            case "invalid-credentials": return R.string.login_wrong;
+            case "two-factor-required": return totp.length()+recovery.length()>0?R.string.login_code_wrong:R.string.login_code_needed;
+            case "two-factor-replayed": return R.string.login_code_replayed;
+            case "login-throttled": case "login-busy": case "passkey-login-throttled": return R.string.login_throttled;
+            case "passkey-unavailable": return R.string.passkey_none;
+            case "passkey-challenge-invalid": return R.string.passkey_expired;
+            case "passkey-verification-failed": return R.string.passkey_rejected;
+            default: return R.string.login_failed;
         }
-        String message=e==null?"":e.getMessage();
-        if(message==null||message.trim().isEmpty())message="Passkey 작업이 취소되었거나 사용할 수 없습니다.";
-        return message;
     }
 
-    private void setBusy(boolean busy,String message){
-        login.setEnabled(!busy);passkey.setEnabled(!busy);username.setEnabled(!busy);password.setEnabled(!busy);totp.setEnabled(!busy);recovery.setEnabled(!busy);status.setText(message==null?"":message);
+    private void loginFailed(Exception e){
+        int message=friendly(e);boolean asked=message==R.string.login_code_needed;
+        setBusy(false,message);
+        if(asked)Ui.say(status,getString(message),false);
+        if(e instanceof ApiException&&((ApiException)e).code.startsWith("two-factor-re")){
+            factor.setVisibility(View.VISIBLE);totp.setText("");recovery.setText("");(recoveryBox.getVisibility()==View.VISIBLE?recovery:totp).requestFocus();
+        }
+    }
+
+    private void setBusy(boolean busy,int message){
+        for(View view:new View[]{login,passkey,username,password,totp,recovery})view.setEnabled(!busy);
+        Ui.say(status,message==0?"":getString(message),!busy);
     }
 
     private void openMain(){startActivity(new Intent(this,ShellActivity.class));finish();}

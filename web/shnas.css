@@ -236,6 +236,7 @@ fieldset{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:v
 legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 .form{display:grid;gap:14px}
 .form>button[type=submit],.form>button.lime{justify-self:start}
+#stepUpForm>button{justify-self:stretch}
 .filter-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
 .filter-bar label{flex:1 1 180px;min-width:0}
 .filter-bar label:has(>input[type=checkbox]){flex:0 0 auto;min-height:40px}
@@ -565,7 +566,7 @@ html[data-theme=dark] .upload-row progress::-webkit-progress-value{background:va
 .mobile-upload-fab{display:none}
 
 /* ───────────────────────── Overlays ───────────────────────── */
-#toast{position:fixed;left:50%;bottom:24px;z-index:1000;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
+#toast{position:fixed;inset:auto auto 24px 50%;margin:0;padding:0;border:0;overflow:visible;background:none;color:inherit;z-index:1000;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
 .toast{pointer-events:auto;max-width:520px;padding:11px 16px;border-radius:12px;background:var(--ink);color:var(--paper);font-size:13.5px;font-weight:550;box-shadow:var(--shadow-lg);animation:shnas-rise .18s var(--ease)}
 .toast.bad{background:var(--danger);color:#fff}
 html[data-theme=dark] .toast{background:#2a3127;color:var(--ink)}
@@ -605,6 +606,8 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 .design-command-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 8px}
 .design-command-head h2{font-size:15px;font-weight:700}
 .design-command-close{min-height:28px;padding:0 8px;font:600 11px/1 var(--mono);color:var(--muted)}
+/* A phone has no Esc key. */
+@media (hover:none),(max-width:640px){.design-command-close{width:44px;min-height:44px;font-size:0}.design-command-close::before{content:"×";font:400 24px/1 var(--font)}}
 .design-command>input{margin:0 18px 8px;width:calc(100% - 36px)!important;min-height:46px!important;font-size:15px!important}
 .design-command-list{display:grid;gap:1px;padding:4px 10px 10px;overflow:auto}
 .design-command-list button{justify-content:flex-start;gap:12px;min-height:44px;padding:0 10px;border:0;border-radius:10px;background:transparent;text-align:left;font-weight:550}
@@ -617,13 +620,16 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 .setup-checklist{width:min(560px,calc(100vw - 24px))}
 .setup-kicker{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
 .setup-progress{height:6px;margin:4px 18px 10px;border-radius:99px;background:var(--sunken);overflow:hidden}
-.setup-progress span{display:block;height:100%;background:var(--lime);border-radius:inherit;transition:width .3s var(--ease)}
+.setup-progress span{display:block;width:calc(var(--setup-done,0)*100%);height:100%;background:var(--lime);border-radius:inherit;transition:width .3s var(--ease)}
 .setup-lead{padding:0 18px 8px;color:var(--muted);font-size:13.5px}
 .setup-steps{display:grid;gap:8px;margin:0;padding:6px 18px 16px;list-style:none;overflow:auto}
 .setup-step{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r)}
 .setup-step[data-state=done]{background:var(--ok-bg);border-color:transparent}
 .setup-mark{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;background:var(--sunken);font-size:12px;font-weight:700}
 .setup-step[data-state=done] .setup-mark{background:var(--ok);color:#fff}
+.setup-mark svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.setup-step[data-state=locked]{background:var(--sunken);border-color:transparent}
+.setup-step[data-state=locked] b{color:var(--muted)}
 .setup-body{flex:1;min-width:0;display:grid;gap:2px}
 .setup-body small{color:var(--muted)}
 .setup-go{flex:none;min-height:32px;font-size:12.5px}
@@ -770,6 +776,8 @@ tr:last-child td{border-bottom:0}
 .recovery-codes{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;padding:14px;border-radius:var(--r-sm);background:var(--sunken);font-family:var(--mono);font-size:13px}
 .recovery-error{color:var(--danger)}
 .recovery-disclaimer,.recovery-next,.recovery-evidence{font-size:12.5px;color:var(--muted)}
+.totp-handoff{display:grid;gap:12px;margin-bottom:18px}
+.totp-handoff>:is(a,button){justify-self:stretch;justify-content:center;text-align:center}
 .totp-qr{display:grid;place-items:center;padding:14px;border-radius:var(--r);background:#fff;justify-self:center}
 .totp-qr svg,.totp-qr img,.totp-qr canvas{width:200px;height:200px}
 .twofa-toggle{justify-self:start}

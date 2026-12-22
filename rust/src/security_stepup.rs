@@ -92,7 +92,7 @@ fn strong_factor_present(conn: &Connection, user_id: &str) -> Result<bool> {
 pub fn binding(conn: &Connection, user: &auth::SessionUser, purpose: &str, target: &str) -> Result<Binding> {
     let version=active_version(conn,user)?;
     let target=match purpose {
-        "totp-enroll"|"totp-disable"|"passkey-register"|"dav-password" => {
+        "totp-enroll"|"totp-disable"|"recovery-regenerate"|"passkey-register"|"dav-password" => {
             if !target.is_empty() && target!=user.id { bail!("invalid-step-up-target") }
             user.id.clone()
         },
@@ -334,7 +334,7 @@ pub fn totp_confirm(config:&Config,user:&auth::SessionUser,body:&Value)->Result<
     let code=body.get("code").and_then(Value::as_str).unwrap_or("").trim();
     let counter=auth::verify_totp_code(&secret,code,-1).context("invalid-totp")?;
     let codes=auth::recovery_codes();
-    let hashes=codes.iter().map(|code|security::password_hash(code)).collect::<Vec<_>>();
+    let hashes=security::password_hashes(&codes);
     let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     pending(&tx,user,Some(id))?;
     let changed=tx.execute("UPDATE security_credentials SET totp_secret=pending_totp_secret,totp_key_version=pending_totp_key_version,
@@ -359,6 +359,24 @@ pub fn totp_cancel(config:&Config,user:&auth::SessionUser,body:&Value)->Result<V
     clear_pending(&tx,&user.id)?;
     tx.commit()?;
     Ok(json!({"cancelled":true}))
+}
+
+/// New recovery codes can stand in for the second factor, so a signed-in session alone is not enough.
+pub fn recovery_regenerate(config:&Config,user:&auth::SessionUser,token:&str)->Result<Value> {
+    let mut conn=db::open(&config.db)?;
+    // Refuse before the slow hashing; consuming the proof below checks it again.
+    binding(&conn,user,"recovery-regenerate","")?;
+    if token.len()<32 { bail!("step-up-required") }
+    let codes=auth::recovery_codes();let hashes=security::password_hashes(&codes);
+    let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    consume(&tx,config,user,"recovery-regenerate","",token)?;
+    let enabled:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM security_credentials WHERE user_id=? AND totp_secret IS NOT NULL)",params![user.id],|r|r.get(0))?;
+    if !enabled { bail!("totp-not-enabled") }
+    tx.execute("DELETE FROM recovery_codes WHERE user_id=?",params![user.id])?;
+    for hash in hashes {tx.execute("INSERT INTO recovery_codes(user_id,code_hash,used,created) VALUES(?,?,0,?)",params![user.id,hash,auth::now()])?;}
+    tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'security.recovery.regenerated','','{}',?)",params![user.id,auth::now()])?;
+    tx.commit()?;
+    Ok(json!({"recovery_codes":codes}))
 }
 
 pub fn totp_disable(config:&Config,user:&auth::SessionUser,token:&str)->Result<Value> {
@@ -440,6 +458,23 @@ mod tests {
         let conn=db::open(&c.db).unwrap();assert_eq!(conn.query_row("SELECT revoked FROM sessions WHERE id='session-two'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         assert_eq!(conn.query_row("SELECT epoch FROM sessions WHERE id='session-one'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         assert_eq!(conn.query_row("SELECT count(*) FROM security_credentials WHERE pending_totp_secret IS NOT NULL",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    }
+    #[test]
+    fn new_recovery_codes_need_their_own_identity_check() {
+        let(_tmp,c,u)=fixture();
+        assert!(recovery_regenerate(&c,&u,&grant(&c,&u,"recovery-regenerate")).unwrap_err().to_string().contains("totp-not-enabled"));
+        let one=totp_enroll(&c,&u,&grant(&c,&u,"totp-enroll")).unwrap();let secret=BASE32_NOPAD.decode(one["secret"].as_str().unwrap().as_bytes()).unwrap();
+        let first=totp_confirm(&c,&u,&json!({"enrollment_id":one["enrollment_id"],"code":current_code(&secret)})).unwrap();
+        let mut headers=HeaderMap::new();headers.insert("cookie","nas_session=session-one".parse().unwrap());
+        let u=auth::authenticate(&c,&headers,false,false,"/api/v2/security/status").unwrap();
+        let conn=db::open(&c.db).unwrap();let stored=||conn.prepare("SELECT code_hash FROM recovery_codes ORDER BY code_hash").unwrap().query_map([],|r|r.get::<_,String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>();
+        let before=stored();
+        assert!(recovery_regenerate(&c,&u,"").unwrap_err().to_string().contains("step-up-required"));
+        assert!(recovery_regenerate(&c,&u,&"x".repeat(43)).is_err());assert_eq!(stored(),before,"a refused request must keep the old codes");
+        let b=binding(&conn,&u,"recovery-regenerate","").unwrap();let token=issue(&conn,&c,&u,&b,"totp").unwrap()["step_up_token"].as_str().unwrap().to_owned();
+        let next=recovery_regenerate(&c,&u,&token).unwrap();
+        assert_eq!(next["recovery_codes"].as_array().unwrap().len(),10);assert_ne!(next["recovery_codes"],first["recovery_codes"]);assert_eq!(stored().len(),10);
+        assert!(recovery_regenerate(&c,&u,&token).is_err(),"a proof works once");
     }
     #[test]
     fn password_only_cannot_replace_existing_totp_even_after_recent_login() {

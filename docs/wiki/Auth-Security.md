@@ -40,7 +40,7 @@ LDAP는 암호화된 연결만 허용하며, 사용자 필터에 `{username}` �
 
 ## 재인증(step-up)
 
-`security_stepup.rs`는 TOTP 초기화, 저장소 이동처럼 위험한 작업에 짧게 유효한 1회용 증명을 요구합니다. 로그인한 세션만으로는 부족하고, 사용자는 TOTP나 패스키(`/api/v2/passkeys/reauth/{start,finish}`)로 다시 인증해야 합니다. 증명은 작업 목적과 대상에 묶이며, 보호 대상을 바꾸는 트랜잭션 안에서 소비됩니다. 웹에서는 `requestStepUp(purpose,target)`이 이 흐름을 처리하고 요청 본문에 `step_up_token`을 붙입니다.
+`security_stepup.rs`는 TOTP 초기화, 새 복구 코드 발급, 저장소 이동처럼 위험한 작업에 짧게 유효한 1회용 증명을 요구합니다. 로그인한 세션만으로는 부족하고, 사용자는 TOTP나 패스키(`/api/v2/passkeys/reauth/{start,finish}`)로 다시 인증해야 합니다. 증명은 작업 목적과 대상에 묶이며, 보호 대상을 바꾸는 트랜잭션 안에서 소비됩니다. 웹에서는 `requestStepUp(purpose,target)`이 이 흐름을 처리하고 요청 본문에 `step_up_token`을 붙입니다.
 
 ## 게스트·공개 링크 파일 경계
 

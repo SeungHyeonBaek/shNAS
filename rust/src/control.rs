@@ -1811,7 +1811,7 @@ pub fn post(config:&Config,headers:&HeaderMap,path:&str,body:&Value,remote:IpAdd
         "/api/v2/security/totp/confirm"=>Ok(auth::v2_ok(crate::security_stepup::totp_confirm(config,&user,body)?)),
         "/api/v2/security/totp/cancel"=>Ok(auth::v2_ok(crate::security_stepup::totp_cancel(config,&user,body)?)),
         "/api/v2/security/totp/disable"=>Ok(auth::v2_ok(crate::security_stepup::totp_disable(config,&user,crate::security_stepup::supplied_token(headers,body))?)),
-        "/api/v2/security/recovery/regenerate"=>{let codes=auth::recovery_codes();let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;tx.execute("DELETE FROM recovery_codes WHERE user_id=?",params![user.id])?;for code in &codes{tx.execute("INSERT INTO recovery_codes(user_id,code_hash,used,created) VALUES(?,?,0,?)",params![user.id,security::password_hash(code),auth::now()])?;};audit_tx(&tx,Some(&user.id),"security.recovery.regenerated","",json!({}))?;tx.commit()?;Ok(auth::v2_ok(json!({"recovery_codes":codes})))},
+        "/api/v2/security/recovery/regenerate"=>Ok(auth::v2_ok(crate::security_stepup::recovery_regenerate(config,&user,crate::security_stepup::supplied_token(headers,body))?)),
         "/api/v2/groups"=>Ok(auth::v2_json(StatusCode::CREATED,versioned(create_group(config,&user,body.get("name").and_then(Value::as_str).unwrap_or(""))?))),
         "/api/v2/groups/members"=>Ok(auth::v2_ok(set_group_member(config,&user,body)?)),
         "/api/v2/folders"=>Ok(auth::v2_json(StatusCode::CREATED,versioned(create_folder(config,&user,body.get("name").and_then(Value::as_str).unwrap_or(""),body.get("pool").and_then(Value::as_str))?))),

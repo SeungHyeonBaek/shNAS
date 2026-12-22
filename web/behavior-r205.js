@@ -53,13 +53,18 @@
   const r=dialog.getBoundingClientRect();
   return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;
  }
+ // An open dialog covers the page, so messages are lifted above it each time.
+ function raise(host){
+  if(typeof host.showPopover!=='function')return;
+  try{host.popover='manual';if(host.matches(':popover-open'))host.hidePopover();host.showPopover()}catch{}
+ }
  function toast(text,bad=false){
   const host=doc?.getElementById('toast');if(!host)return null;
   const value=String(text??'').slice(0,3000);if(!value)return null;
   const existing=notices.find(e=>e.value===value&&e.bad===!!bad);
   if(existing){existing.count++;existing.node.textContent=value+' ×'+existing.count;existing.restart();return existing.node}
   while(notices.length>=5)(notices.find(e=>!e.node.contains(doc.activeElement))||notices[0]).dismiss();
-  const node=doc.createElement('div');node.className='toast'+(bad?' bad':'');node.textContent=value;node.tabIndex=0;host.append(node);
+  const node=doc.createElement('div');node.className='toast'+(bad?' bad':'');node.textContent=value;node.tabIndex=0;host.append(node);raise(host);
   let timer=0,start=0,remaining=4000,hovered=false,focused=false,closed=false;
   const pause=()=>{if(timer){root.clearTimeout(timer);timer=0;remaining=Math.max(0,remaining-(root.performance.now()-start))}};
   const resume=()=>{if(closed||timer||hovered||focused||doc.hidden)return;start=root.performance.now();timer=root.setTimeout(()=>entry.dismiss(),remaining)};

@@ -80,16 +80,6 @@ public final class VaultCrypto {
         return meta;
     }
 
-    public static JSONObject createFolderDto(String name, String passphrase) throws Exception {
-        byte[] salt = new byte[16]; RANDOM.nextBytes(salt); int iterations = 600000;
-        byte[] passwordKey = derivePasswordKey(passphrase, salt, iterations); byte[] dataKey = randomKey();
-        byte[] wrapped = encrypt(passwordKey, dataKey, "keywrap"); byte[] check = encrypt(passwordKey, CHECK.getBytes(StandardCharsets.UTF_8), "check");
-        JSONObject body = new JSONObject(); body.put("v",1).put("name",name).put("salt",b64s(salt)).put("iterations",iterations).put("crypto_version",2)
-                .put("check_nonce",b64s(java.util.Arrays.copyOfRange(check,0,12))).put("check_ciphertext",b64s(java.util.Arrays.copyOfRange(check,12,check.length)))
-                .put("key_nonce",b64s(java.util.Arrays.copyOfRange(wrapped,0,12))).put("key_ciphertext",b64s(java.util.Arrays.copyOfRange(wrapped,12,wrapped.length)));
-        java.util.Arrays.fill(passwordKey,(byte)0); java.util.Arrays.fill(dataKey,(byte)0); return body;
-    }
-
     public static byte[] randomKey() { byte[] key = new byte[32]; RANDOM.nextBytes(key); return key; }
     public static String sha256Hex(byte[] data) throws Exception { return hex(MessageDigest.getInstance("SHA-256").digest(data)); }
     public static String hex(byte[] data) { StringBuilder s=new StringBuilder(data.length*2);for(byte b:data)s.append(String.format(java.util.Locale.US,"%02x",b&0xff));return s.toString(); }

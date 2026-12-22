@@ -7,12 +7,12 @@ import org.junit.Test;
 
 public final class UploadDbJobTest {
     @Test public void queueActionsMatchEachJobState() {
-        assertArrayEquals(new String[]{"큐에서 제거"}, UploadQueueActivity.actionsFor("done"));
-        assertArrayEquals(new String[]{"재시도", "실패 삭제"}, UploadQueueActivity.actionsFor("failed"));
-        assertArrayEquals(new String[]{"재시도", "실패 삭제"}, UploadQueueActivity.actionsFor("expired"));
-        assertArrayEquals(new String[]{"재개", "취소"}, UploadQueueActivity.actionsFor("paused"));
-        assertArrayEquals(new String[]{"재개", "취소"}, UploadQueueActivity.actionsFor("offline"));
-        assertArrayEquals(new String[]{"일시중지", "취소"}, UploadQueueActivity.actionsFor("uploading"));
+        assertArrayEquals(new int[]{R.string.queue_remove}, UploadQueueActivity.actionsFor("done"));
+        assertArrayEquals(new int[]{R.string.queue_retry, R.string.queue_remove}, UploadQueueActivity.actionsFor("failed"));
+        assertArrayEquals(new int[]{R.string.queue_retry, R.string.queue_remove}, UploadQueueActivity.actionsFor("expired"));
+        assertArrayEquals(new int[]{R.string.queue_resume, R.string.cancel}, UploadQueueActivity.actionsFor("paused"));
+        assertArrayEquals(new int[]{R.string.queue_resume, R.string.cancel}, UploadQueueActivity.actionsFor("offline"));
+        assertArrayEquals(new int[]{R.string.pause, R.string.cancel}, UploadQueueActivity.actionsFor("uploading"));
     }
 
     @Test public void effectiveProgressIncludesLiveBytesButNeverExceedsFile() {
