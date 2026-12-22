@@ -71,13 +71,16 @@ async def exercise(root,nas,output,catalog):
   from urllib.parse import urlsplit
   path=urlsplit(d['url']).path+'?'+urlsplit(d['url']).query
   async with client.get(base+path,headers={'Host':'memos.apps.fixture.test'},allow_redirects=False) as r:
-   check('one-use launch exchanges into session',r.status==303);cookies=r.headers.getall('Set-Cookie',[]);gateway_cookie=cookies[0].split(';')[0]
+   page=await r.text();check('one-use launch exchanges into session',r.status==200 and 'content="0;url=/"' in page and "default-src 'none'" in r.headers['Content-Security-Policy']);cookies=r.headers.getall('Set-Cookie',[]);gateway_cookie=cookies[0].split(';')[0]
    check('gateway cookie secure host scoped',all(k in cookies[0] for k in ['Secure','HttpOnly','SameSite=Strict','Path=/']) and 'Domain=' not in cookies[0])
   async with client.get(base+path,headers={'Host':'memos.apps.fixture.test'},allow_redirects=False) as r:check('launch ticket cannot be replayed',r.status==403)
-  gh={'Host':'memos.apps.fixture.test','Cookie':gateway_cookie+'; nas_session=not-forwarded; app_session=own','X-CSRF-Token':'app-csrf','Authorization':'Bearer app-token'}
+  gh={'Host':'memos.apps.fixture.test','Cookie':gateway_cookie+'; nas_session=not-forwarded; __Host-nas_session=not-forwarded; app_session=own','X-CSRF-Token':'app-csrf','Authorization':'Bearer app-token'}
   async with client.get(base+'/download',headers=gh) as r:
    content=await r.read();check('gateway streams exact bytes',r.status==200 and content==b'fixture-bytes');check('upstream cannot widen cookie Domain','Domain=' not in r.headers.get('Set-Cookie',''));check('app cannot emit nginx internal redirect',not any(k.lower().startswith('x-accel-') for k in r.headers))
   check('NAS cookie and gateway session not forwarded',captured[-1]['cookie']=='app_session=own');check('app own CSRF and credentials preserved',captured[-1]['csrf']=='app-csrf' and captured[-1]['authorization']=='Bearer app-token')
+  async with client.get(base+'/api/v2/app-center/catalog',headers=gh) as r:check('an app address never reaches app management',await r.read()==b'fixture-bytes')
+  for name,wanted in (('memos.apps.fixture.test',200),('unknown.apps.fixture.test',404),('navidrome.apps.fixture.test',404),('apps.fixture.test',404),('memos',404),('memos.apps.fixture.test.evil.test',404)):
+   async with client.get(base+'/_shnas_certificate',params={'domain':name}) as r:check('certificate only for an installed app: '+name,r.status==wanted)
   async with client.get(base+'/',headers={**gh,'Host':'navidrome.apps.fixture.test'}) as r:check('session confined to selected app',r.status==403)
   async with client.post(base+'/write',headers={**gh,'Origin':'https://other.example'},data=b'x') as r:check('app cross-origin write refused',r.status==403)
   async with client.ws_connect(base+'/socket',headers=gh) as ws:

@@ -44,6 +44,8 @@ python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # a name 
 python3 scripts/setup.py --url https://nas.example.com --own-proxy     # you already run a reverse proxy or tunnel
 ```
 
+Each app installed from the App Center opens at its own address, such as `photos.apps.nas.example.com`. Add one DNS record, `*.apps.nas.example.com`, with the same address as the NAS. Details are in the [App Center guide](docs/wiki/App-Center.md#앱을-어디서나-열기) (Korean).
+
 If shNAS is already installed, see the [configuration guide](docs/wiki/Configuration.md#접속-주소와-https) (Korean).
 
 ## Development

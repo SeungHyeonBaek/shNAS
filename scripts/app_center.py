@@ -338,6 +338,16 @@ class Engine:
      else:value['health']='stopped'
     except Failure:value={'health':'unmanaged-conflict'}
    self.status_cache[ident]=(time.monotonic(),value);return dict(value)
+ async def app_names_resolve(self):
+  """Whether the wildcard DNS record exists; without it a launched app only shows a browser error."""
+  base=self.cfg.get('public_base','')
+  if not base:return False
+  known=getattr(self,'dns_seen',None)
+  if known and time.monotonic()-known[0]<60:return known[1]
+  name=next((ident for ident in self.apps if (row:=self.row(ident)) and row['state']!='removed'),'shnas-check')+'.'+base
+  try:found=bool(await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(name,443),3))
+  except (OSError,asyncio.TimeoutError,UnicodeError):found=False
+  self.dns_seen=(time.monotonic(),found);return found
  async def catalog(self,admin):
   apps=[]
   statuses=dict(zip(self.apps,await asyncio.gather(*(self.runtime_status(app) if self.row(ident) and self.row(ident)['state']!='removed' and ident not in self.active else asyncio.sleep(0,result={}) for ident,app in self.apps.items()))))
@@ -350,7 +360,13 @@ class Engine:
    if d.get('health')=='stopped' and d['state']=='running':d['state']='error' if d.get('runtime_state')=='missing' else 'stopped'
    apps.append(d)
   jobs=[dict(x) for x in self.db.execute('SELECT id,app_id,action,state,stage,created,updated,error FROM jobs ORDER BY created DESC LIMIT 30')] if admin else []
-  return {'v':1,'revision':self.revision,'architecture':self.arch,'apps':apps,'jobs':jobs,'can_manage':admin,'disk_free_bytes':shutil.disk_usage(self.root).free if admin else None,'access':{'public_base':self.cfg.get('public_base',''),'configured':bool(self.cfg.get('public_base')),'mode':'separate-origin-gateway' if self.cfg.get('public_base') else 'private-only'},'data_policy':'remove-preserves-data'}
+  return {'v':1,'revision':self.revision,'architecture':self.arch,'apps':apps,'jobs':jobs,'can_manage':admin,'disk_free_bytes':shutil.disk_usage(self.root).free if admin else None,'access':{'public_base':self.cfg.get('public_base',''),'configured':bool(self.cfg.get('public_base')),'mode':'separate-origin-gateway' if self.cfg.get('public_base') else 'private-only','resolves':await self.app_names_resolve() if admin else None},'data_policy':'remove-preserves-data'}
+
+SESSION_COOKIE='__Host-nas_session='
+NAS_COOKIES=('nas_','__host-nas','__host-shnas','__secure-nas')
+# A page of the app's own address continues to the app: browsers hold back the strict cookie
+# on a redirect that began on another site, which is what a separate app domain is.
+OPENING='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=/"><title>shNAS</title><p><a href="/">Continue</a></p>'
 
 class Service:
  def __init__(self,cfg,engine):
@@ -385,7 +401,7 @@ class Service:
  async def authenticate(self,headers,write=False,admin=False):
   forwarded={k:headers[k] for k in ['Cookie','User-Agent','X-NAS-Client-Instance'] if k in headers}
   if not forwarded.get('Cookie') or len(forwarded['Cookie'])>8192:fail('reauthentication-required')
-  forwarded.update({'Host':urlsplit(self.origin).hostname,'X-Forwarded-Proto':'https'})
+  forwarded.update({'Host':urlsplit(self.origin).hostname,'X-Forwarded-Proto':'https' if SESSION_COOKIE in forwarded['Cookie'] else 'http'})
   async with self.client.get(self.base+'/api/v2/me',headers=forwarded,allow_redirects=False) as r:
    if r.status!=200:fail('reauthentication-required')
    data=await r.json();user=data.get('user',{})
@@ -402,7 +418,17 @@ class Service:
     health=await r.json();recovery=health.get('recovery',{})
     if r.status!=200 or recovery.get('read_only') or recovery.get('filesystem_read_only'):fail('recovery-read-only')
   return user,forwarded
+ def app_host(self,request):
+  host=request.host.split(':')[0].lower();base=self.cfg.get('public_base','')
+  return host if base and host.endswith('.'+base) else ''
+ async def certificate_or_app(self,request):return await (self.gateway if self.app_host(request) else self.certificate)(request)
+ async def certificate(self,request):
+  """Caddy asks before requesting a certificate, so made-up names cannot use up the certificate allowance."""
+  base='.'+self.cfg.get('public_base','');name=request.query.get('domain','').lower();ident=name.removesuffix(base)
+  row=self.engine.row(ident) if name==ident+base and ident in self.engine.apps else None
+  return web.Response(status=200 if row and row['state']!='removed' else 404)
  async def api(self,request):
+  if self.app_host(request):return await self.gateway(request)
   if self.limit.locked():return self.error('queue-full')
   async with self.limit:
    try:
@@ -466,7 +492,7 @@ class Service:
  def json(self,value,status=200):return web.json_response(value,status=status,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"})
  def error(self,code):return self.json({'v':1,'error':{'code':code,'message':code}},ERRORS.get(code,503))
  async def gateway(self,request):
-  host=request.host.split(':')[0].lower();base=self.cfg.get('public_base','');ident=host.removesuffix('.'+base) if base and host.endswith('.'+base) else ''
+  host=self.app_host(request);ident=host.removesuffix('.'+self.cfg.get('public_base',''))
   if ident not in self.engine.apps:return web.Response(status=404,text='App gateway is not configured.')
   try:
    if request.path=='/_shnas_launch':
@@ -474,7 +500,7 @@ class Service:
     if not value or value['expires']<=now() or value['id']!=ident:fail('reauthentication-required')
     await self.authenticate(value['headers'],False,True);self.sessions={k:v for k,v in self.sessions.items() if v['expires']>now()}
     if len(self.sessions)>=256:fail('queue-full')
-    token=secrets.token_urlsafe(32);self.sessions[digest(token)]={**value,'expires':now()+3600};r=web.Response(status=303,headers={'Location':'/','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});r.set_cookie('__Host-shnas_app',token,max_age=3600,httponly=True,secure=True,samesite='Strict',path='/');return r
+    token=secrets.token_urlsafe(32);self.sessions[digest(token)]={**value,'expires':now()+3600};r=web.Response(text=OPENING,content_type='text/html',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});r.set_cookie('__Host-shnas_app',token,max_age=3600,httponly=True,secure=True,samesite='Strict',path='/');return r
    session=self.sessions.get(digest(request.cookies.get('__Host-shnas_app','')))
    if not session or session['expires']<=now() or session['id']!=ident:fail('reauthentication-required')
    await self.authenticate(session['headers'],False,True);row=self.engine.row(ident)
@@ -488,7 +514,7 @@ class Service:
   base=await self.engine.target(ident);target=base+request.raw_path
   blocked={'host','cookie','connection','upgrade','content-length','transfer-encoding','proxy-authorization','x-nas-client-instance'}
   forwarded={k:v for k,v in request.headers.items() if k.lower() not in blocked and not k.lower().startswith(('x-forwarded','cf-','x-shnas'))};forwarded.update({'Host':host,'X-Forwarded-Host':host,'X-Forwarded-Proto':'https' if session else request.scheme,'X-Forwarded-For':request.remote or '127.0.0.1'})
-  cookies=[x.strip() for x in request.headers.get('Cookie','').split(';') if x.strip() and not x.strip().split('=',1)[0].lower().startswith(('nas_','__host-shnas','__secure-nas'))]
+  cookies=[x.strip() for x in request.headers.get('Cookie','').split(';') if x.strip() and not x.strip().split('=',1)[0].lower().startswith(NAS_COOKIES)]
   if cookies:forwarded['Cookie']='; '.join(cookies)
   if request.headers.get('Upgrade','').lower()=='websocket':
    outgoing=await self.client.ws_connect(target,headers=forwarded,heartbeat=25,max_msg_size=8*MIB);incoming=web.WebSocketResponse(heartbeat=25,max_msg_size=8*MIB);await incoming.prepare(request)
@@ -522,13 +548,13 @@ class Service:
      if key.lower()=='location' and value.startswith('http://127.0.0.1:'):value='/'+value.split('/',3)[-1]
      response.headers.add(key,value)
    for raw in up.headers.getall('Set-Cookie',[]):
-    if raw.split('=',1)[0].lower().startswith(('nas_','__host-shnas','__secure-nas')):continue
+    if raw.split('=',1)[0].lower().startswith(NAS_COOKIES):continue
     response.headers.add('Set-Cookie',re.sub(r';\s*Domain=[^;]*','',raw,flags=re.I))
    response.headers['Referrer-Policy']='no-referrer';await response.prepare(request)
    async for chunk in up.content.iter_chunked(65536):await response.write(chunk)
    return response
  def app(self):
-  a=web.Application(client_max_size=32768);a.router.add_route('*','/api/v2/app-center/{tail:.*}',self.api);a.router.add_route('*','/{tail:.*}',self.gateway);a.on_startup.append(self.startup);a.on_cleanup.append(self.cleanup);return a
+  a=web.Application(client_max_size=32768);a.router.add_get('/_shnas_certificate',self.certificate_or_app);a.router.add_route('*','/api/v2/app-center/{tail:.*}',self.api);a.router.add_route('*','/{tail:.*}',self.gateway);a.on_startup.append(self.startup);a.on_cleanup.append(self.cleanup);return a
 
 def firewall():
  def rule(chain,parts):
@@ -536,7 +562,7 @@ def firewall():
   if subprocess.run(base+['-C',chain,*parts],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:subprocess.run(base+['-I',chain,'1',*parts],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  rule('INPUT',['-i','snapp+','-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
  for cidr in ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/4','240.0.0.0/4']:rule('DOCKER-USER',['-i','snapp+','-d',cidr,'-m','conntrack','!','--ctstate','ESTABLISHED,RELATED','-j','DROP'])
-def control_socket(path):
+def control_socket(path,owner=1000):
  """Private socket in the data folder: the shNAS container reaches the service without an open port."""
  parent=os.lstat(path.parent)
  # The container owns the data folder, so it could swap this directory for a link.
@@ -544,8 +570,14 @@ def control_socket(path):
  path.unlink(missing_ok=True);s=socket.socket(socket.AF_UNIX);old=os.umask(0o177)
  try:s.bind(str(path))
  finally:os.umask(old)
- if os.geteuid()==0:os.chown(path,1000,1000,follow_symlinks=False)
+ if os.geteuid()==0:os.chown(path,owner,owner,follow_symlinks=False)
  return s
+def sockets(cfg):
+ if not cfg.get('socket'):return None
+ path=Path(cfg['socket']);found=[control_socket(path)]
+ # The HTTPS front end runs as root without extra rights and sees only this one of the two.
+ if cfg.get('public_base'):(path.parent/'gateway').mkdir(mode=0o755,exist_ok=True);found.append(control_socket(path.parent/'gateway/apps.sock',0))
+ return found
 def main():
  p=argparse.ArgumentParser();p.add_argument('--config',type=Path);p.add_argument('--check-manifest',type=Path);p.add_argument('--firewall-only',action='store_true');a=p.parse_args()
  if a.check_manifest:
@@ -556,5 +588,5 @@ def main():
  cfg=json.loads(a.config.read_text())
  if cfg.get('firewall',True):firewall()
  if not cfg.get('listen_port',56770) and not cfg.get('socket'):p.error('config needs listen_port or socket')
- service=Service(cfg,Engine(cfg));port=cfg.get('listen_port',56770);web.run_app(service.app(),host='127.0.0.1' if port else None,port=port or None,sock=control_socket(Path(cfg['socket'])) if cfg.get('socket') else None,access_log=None,print=None,shutdown_timeout=20)
+ service=Service(cfg,Engine(cfg));port=cfg.get('listen_port',56770);web.run_app(service.app(),host='127.0.0.1' if port else None,port=port or None,sock=sockets(cfg),access_log=None,print=None,shutdown_timeout=20)
 if __name__=='__main__':main()

@@ -11,7 +11,7 @@ class SetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'scripts/setup.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'scripts/setup.py'):
             shutil.copy(REPO / name, self.repo / name)
 
     def tearDown(self):
@@ -68,6 +68,24 @@ class SetupTests(unittest.TestCase):
         self.assertIn('compose.https.yaml', env['COMPOSE_FILE'])
         self.assertEqual((env['NAS_SITE_HOST'], env['NAS_SITE_TLS'], env['NAS_SITE_HSTS']), ('nas.example.com', '', '31536000'))
         self.assertIn(env['NAS_NETWORK_PREFIX'] + '.2', env['NAS_TRUSTED_PROXIES'].split(','))
+
+    def test_apps_get_names_of_their_own(self):
+        self.assertEqual(self.run_setup('--url', 'https://nas.example.com').returncode, 0)
+        env = self.settings()
+        self.assertEqual((env['NAS_APP_DOMAIN'], env['NAS_APP_ISSUER']), ('apps.nas.example.com', ''))
+        self.assertTrue(env['COMPOSE_FILE'].endswith('compose.https.yaml:compose.apps.yaml'))
+        (self.repo / '.env').unlink()
+        self.assertEqual(self.run_setup('--url', 'https://nas.example.com', '--own-proxy').returncode, 0)
+        self.assertEqual(self.settings()['NAS_APP_DOMAIN'], '')
+        (self.repo / '.env').unlink()
+        self.assertEqual(self.run_setup('--url', 'https://nas.example.com', '--own-proxy', '--app-domain', 'my-apps.example.net').returncode, 0)
+        self.assertEqual(self.settings()['NAS_APP_DOMAIN'], 'my-apps.example.net')
+        self.assertNotIn('compose.apps.yaml', self.settings()['COMPOSE_FILE'])
+        (self.repo / '.env').unlink()
+        # A wildcard above the NAS address would answer for the NAS itself.
+        for args in (('--app-domain', 'apps.example.com'), ('--url', 'https://nas.example.com', '--app-domain', 'nas.example.com'),
+                     ('--url', 'https://nas.example.com', '--app-domain', 'example.com'), ('--url', 'https://nas.example.com', '--app-domain', 'a b')):
+            self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
 
     def test_no_url_leaves_the_address_empty_instead_of_using_another_site(self):
         self.assertEqual(self.run_setup().returncode, 0)

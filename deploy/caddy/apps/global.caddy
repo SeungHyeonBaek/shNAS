@@ -1,0 +1,4 @@
+# A certificate is requested only for apps that are installed; see certificate() in scripts/app_center.py.
+on_demand_tls {
+	ask http://127.0.0.1:8090/_shnas_certificate
+}

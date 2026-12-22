@@ -44,6 +44,8 @@ python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # 집 안
 python3 scripts/setup.py --url https://nas.example.com --own-proxy     # 이미 쓰는 리버스 프록시나 터널이 있을 때
 ```
 
+앱 센터에서 설치한 앱은 `앱이름.apps.nas.example.com`처럼 앱마다 다른 주소로 열립니다. DNS에 `*.apps.nas.example.com`을 NAS와 같은 주소로 한 번만 추가하세요. 자세한 내용은 [앱 센터 문서](docs/wiki/App-Center.md#앱을-어디서나-열기)에 있습니다.
+
 이미 설치했다면 [설정 문서](docs/wiki/Configuration.md#접속-주소와-https)를 보세요.
 
 ## 개발

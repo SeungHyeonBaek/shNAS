@@ -107,7 +107,7 @@ async function review(app,action){
  }
  const facts=el('dl','ac-facts');facts.append(labelled(tr('메모리 상한','Memory limit'),app.memory_mb+' MiB'),labelled('CPU',String(app.cpu)),labelled(tr('서버 구조','Architecture'),data.architecture));body.append(facts);
  if(action==='update')body.append(el('p','ac-help',tr('검토한 버전의 고정 이미지로 업데이트합니다. 새 애드온 버전은 명세를 가져온 뒤 선택할 수 있습니다.','Updates use the reviewed pinned catalogue, not an unchecked latest tag.')), el('p','ac-warning',tr('기존 앱을 중지하고 데이터를 백업한 뒤 적용합니다. 새 버전의 데이터 변경은 자동 되돌리기를 보장하지 않습니다.','The app stops and its data is backed up first. Automatic data rollback is not guaranteed.')));
- if(!data.access.configured&&action==='install')body.append(el('p','ac-warning',tr('현재 설치는 서버 내부 접속용입니다. 웹·모바일에서 외부 앱을 열려면 별도 앱 도메인 연결이 필요합니다.','This install is private-only. Remote app access needs a separate app domain.')));
+ if(!data.access.configured&&action==='install')body.append(el('p','ac-warning',tr('앱 도메인을 설정하기 전에는 NAS 기기 안에서만 열립니다. 설치한 뒤 접속 안내에서 방법을 볼 수 있습니다.','Until an app domain is set up, the app opens only on the NAS itself. Access shows how after installing.')));
  const status=el('p','ac-error');status.setAttribute('role','status');body.append(status);const footer=el('footer','ac-dialog-actions'),cancel=button(tr('취소','Cancel'),closeDialog),next=button(tr('설치 계획 확인','Review plan'),null,'ac-primary');footer.append(cancel,next);body.append(footer);
  let plan=null,phase=0,reviewSequence=0,requestId=crypto.randomUUID();
  function invalidate(){reviewSequence++;requestId=crypto.randomUUID();phase=0;plan=null;next.textContent=tr('변경 계획 확인','Review plan');status.textContent='';}
@@ -131,23 +131,41 @@ async function review(app,action){
  };
  cancel.focus();
 }
+function dnsHelp(){
+ const box=el('div','ac-warning');
+ box.append(el('p','',tr('이 이름을 아직 찾을 수 없습니다. 도메인을 관리하는 곳에서 아래 DNS 레코드를 NAS와 같은 주소로 추가하세요.','This name cannot be found yet. Where you manage your domain, add this DNS record with the same address as the NAS.')),el('code','ac-path','*.'+data.access.public_base));
+ return box;
+}
 function access(app){
- const {body}=modal(app.name+' · '+tr('접속 안내','Access'));
- body.append(el('p','ac-note',data.access.configured?tr('앱 열기를 사용하면 NAS 관리자 인증 후 별도 앱 주소로 이동합니다. 앱 자체 계정은 별도로 설정합니다.','Launch uses NAS administrator access on a separate app origin. App accounts are configured separately.'):tr('설치된 앱은 서버의 로컬 주소에서 실행됩니다. 현재 외부 앱용 DNS·터널 연결은 설정되지 않았습니다.','The app runs on the server loopback interface. Public app DNS/tunnel is not configured.')));
- if(app.local_port){body.append(el('p','ac-help',tr('서버 내부 주소','Server-local address')),el('code','ac-path','http://127.0.0.1:'+app.local_port));}
- if(!data.access.configured&&app.local_port){body.append(el('p','ac-help',tr('일회성 SSH 접속 예시 — 서버 설정이나 PC 파일을 바꾸지 않습니다.','Example temporary SSH forwarding; no local files are modified.')),el('code','ac-path','ssh -N -L '+app.local_port+':127.0.0.1:'+app.local_port+' ubuntu@oracle'));body.append(el('p','ac-help',tr('공개 접속: 앱마다 별도 HTTPS 호스트를 연결하고 App Center의 별도 출처 게이트웨이로 전달해야 합니다.','Public access requires a separate HTTPS host per app routed through the App Center gateway.')));}
+ const {body}=modal(app.name+' · '+tr('접속 안내','Access')),open=data.access.configured;
+ if(open){
+  body.append(el('p','ac-help',tr('앱 주소','App address')),el('code','ac-path','https://'+app.id+'.'+data.access.public_base));
+  if(data.access.resolves===false)body.append(dnsHelp());
+  body.append(el('p','ac-note',tr('앱 센터의 열기를 누르면 관리자 확인 후 이 주소로 이동합니다. 주소를 직접 입력하면 열리지 않습니다. 앱 자체 계정은 앱 안에서 따로 설정합니다.','Open in the App Center checks that you are an administrator and continues to this address. Typing the address does not open the app. The app keeps its own accounts.')));
+ }else{
+  body.append(el('p','ac-note',tr('이 앱은 지금 NAS 기기 안에서만 열립니다. 어디서나 열려면 앱 전용 도메인을 한 번 설정하세요.','This app currently opens only on the NAS itself. Set up an app domain once to open apps from anywhere.')));
+  const named=location.protocol==='https:'&&/\.[a-z]/i.test(location.hostname),domain='apps.'+(named?location.hostname:tr('<NAS 주소>','<NAS address>')),steps=el('ol','ac-steps');
+  const step=(text,code)=>{const li=el('li','',text);li.append(el('code','ac-path',code));steps.append(li);};
+  step(tr('도메인을 관리하는 곳에서 이 DNS 레코드를 NAS와 같은 주소로 추가합니다.','Where you manage your domain, add this DNS record with the same address as the NAS.'),'*.'+domain);
+  step(tr('NAS 설치 폴더의 .env 파일에 이 줄을 적고, COMPOSE_FILE 줄 끝에는 :compose.apps.yaml을 붙입니다.','In .env in the NAS install folder, set this line and add :compose.apps.yaml to the end of the COMPOSE_FILE line.'),'NAS_APP_DOMAIN='+domain);
+  step(tr('설치 폴더에서 실행합니다.','Run these in the install folder.'),'sudo python3 scripts/install_host_services.py --only app-center\ndocker compose up -d');
+  body.append(steps,el('p','ac-help',tr('인증서는 앱을 처음 열 때 자동으로 발급됩니다. 프록시를 직접 운영한다면 설치 문서의 앱 센터 항목을 보세요.','The certificate is issued automatically when an app is first opened. If you run your own proxy, see the App Center page of the documentation.')));
+  if(app.local_port)body.append(el('p','ac-help',tr('설정하기 전에 잠깐 열어 보려면 내 PC에서 아래 명령을 실행하고 http://127.0.0.1:','To try the app before that, run this on your PC and open http://127.0.0.1:')+app.local_port+tr(' 을 엽니다. 계정은 NAS 기기의 계정입니다.','. Use an account of the NAS machine.')),el('code','ac-path','ssh -N -L '+app.local_port+':127.0.0.1:'+app.local_port+' <'+tr('계정','account')+'>@'+location.hostname));
+ }
  body.append(el('p','ac-note',app.setup||''));
  if(app.library_path)body.append(el('p','ac-help',tr('허용한 경우 연결되는 미디어 폴더','Media folder when permission is granted')),el('code','ac-path',app.library_path));
  const url=app.docs||app.homepage;
  try{const u=new URL(url);if(u.protocol==='https:'){const a=el('a','ac-doc-link',tr('공식 설치·사용 문서 ↗','Official documentation ↗'));a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}}catch{}
 }
 async function launch(app){
- if(!data.access.configured){access(app);return;}const c=capture(),win=window.open('about:blank','_blank');
+ if(!data.access.configured){access(app);return;}
+ // The mobile app has a single window and hands other addresses to the browser.
+ const c=capture(),phone=!!window.ShNASAndroid,win=phone?null:window.open('about:blank','_blank');
  if(win)win.opener=null;
  try{
   const value=await api('launch',{v:1,id:app.id},c),u=new URL(value.url);
   if(u.protocol!=='https:'||u.hostname!==app.id+'.'+data.access.public_base||u.pathname!=='/_shnas_launch')throw Error('app-command-failed');
-  if(!current(c)){win?.close();return;}if(win)win.location.replace(u.href);else{const {body}=modal(tr('앱 열기','Launch'));const a=el('a','ac-doc-link',tr('새 창에서 열기','Open in a new window'));a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
+  if(!current(c)){win?.close();return;}if(win)win.location.replace(u.href);else if(phone)location.href=u.href;else{const {body}=modal(tr('앱 열기','Launch'));const a=el('a','ac-doc-link',tr('새 창에서 열기','Open in a new window'));a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  }catch(e){win?.close();if(current(c))notice(describe(e),true);}
 }
 async function credentials(app){
@@ -190,7 +208,8 @@ function details(app){
 }
 function render(){
  if(!data)return;$('#appCenterImport').hidden=!data.can_manage;$('#appCenterCount').textContent=tr(data.apps.length+'개 설치 패키지 · '+data.apps.filter(a=>a.installed).length+'개 설치됨',data.apps.length+' packages · '+data.apps.filter(a=>a.installed).length+' installed');
- const banner=$('#appCenterAccess');banner.replaceChildren(el('strong','',data.access.configured?tr('별도 앱 주소 연결됨','App gateway configured'):tr('현재 비공개 설치 모드','Private installation mode')),el('p','',data.access.configured?tr('앱은 NAS 화면과 다른 주소에서 열립니다.','Apps open on a separate origin.'):tr('설치·실행·중지·백업은 사용할 수 있습니다. 외부 앱 화면은 별도 DNS·터널 연결 후 열 수 있습니다.','Installation, start, stop and backup are available. Remote app pages require separate DNS/tunnel setup.')));
+ const banner=$('#appCenterAccess');banner.replaceChildren(el('strong','',data.access.configured?data.can_manage&&data.access.resolves===false?tr('앱을 열려면 DNS 레코드가 하나 더 필요합니다','One more DNS record is needed to open apps'):tr('어디서나 앱 열기 켜짐','Apps open from anywhere'):tr('앱이 NAS 안에서만 열림','Apps open only on the NAS')),el('p','',data.access.configured?tr('앱마다 https://앱이름.','Each app opens at https://<app>.')+data.access.public_base+tr(' 주소로 열립니다.','.'):tr('설치와 백업은 바로 쓸 수 있습니다. 어디서나 열려면 앱 도메인을 한 번 설정하세요. 설치한 앱의 접속 안내에 방법이 있습니다.','Installing and backup work now. To open apps from anywhere, set up an app domain once; Access on an installed app shows how.')));
+ if(data.can_manage&&data.access.configured&&data.access.resolves===false)banner.append(dnsHelp());
  if(!data.can_manage)banner.append(el('p','',tr('앱 설치와 관리에는 관리자 권한이 필요합니다.','Administrator access is required to manage apps.')));
  const grid=$('#appCenterGrid');grid.replaceChildren();const match=(name,desc,cat)=> (category==='all'||category===cat)&&(name+' '+desc).toLocaleLowerCase().includes(query.toLocaleLowerCase());
  if(filter==='builtin')for(const app of builtin){if(match(app[1]+app[2],app[4]+app[5],app[3]))grid.append(builtinCard(app));}
