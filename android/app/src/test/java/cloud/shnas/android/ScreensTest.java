@@ -60,6 +60,7 @@ public class ScreensTest {
         float density = activity.getResources().getDisplayMetrics().density;
         for (View view : views) {
             if (view instanceof Button && view.isShown()) assertTrue(name + ": a button is too small to tap: " + ((Button) view).getText(), view.getHeight() >= 48 * density - 1);
+            if (view instanceof Button && view.isShown() && view.getParent() instanceof View) assertTrue(name + ": a button is cut off: " + ((Button) view).getText(), view.getBottom() <= ((View) view.getParent()).getHeight());
             if (view instanceof EditText) assertTrue(name + ": a field has no spoken name", view.getContentDescription() != null);
         }
         Bitmap picture = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
