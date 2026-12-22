@@ -1,7 +1,7 @@
 name: Real install and update
 on:
   pull_request:
-    paths: ['Dockerfile*', 'compose*.yaml', 'scripts/setup.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/system_update.rs', '.github/workflows/install.yml']
+    paths: ['Dockerfile*', 'compose*.yaml', 'scripts/setup.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/workers.rs', 'rust/src/system_update.rs', '.github/workflows/install.yml']
   workflow_dispatch:
 permissions:
   contents: read
