@@ -42,6 +42,16 @@ def prepare(root):
     return True
 
 
+def disks_supported(path='/mnt', mountinfo='/proc/self/mountinfo'):
+    """Docker refuses the disk mount in compose.disks.yaml unless the host mount is shared."""
+    try:
+        rows = [line.split(' - ')[0].split() for line in Path(mountinfo).read_text().splitlines()]
+    except OSError:
+        return False
+    inside = [row for row in rows if row[4] == '/' or path == row[4] or path.startswith(row[4] + '/')]
+    return Path(path).is_dir() and bool(inside) and any(tag.startswith('shared:') for tag in max(inside, key=lambda row: len(row[4]))[6:])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--user', default='owner', help='first administrator (default: owner)')
@@ -58,7 +68,7 @@ def main():
     if root.exists() and any(entry.name != '.shnas-rclone' for entry in root.iterdir()):
         raise SystemExit(f'{root} is not empty; choose another --data-root')
     text = render((REPO / '.env.example').read_text(), {
-        'COMPOSE_FILE': 'compose.yaml:compose.build.yaml',
+        'COMPOSE_FILE': 'compose.yaml:compose.build.yaml' + (':compose.disks.yaml' if disks_supported() else ''),
         'NAS_WEB_PORT': a.port, 'NAS_DATA_ROOT': root, 'NAS_USER': a.user, 'NAS_PASSWORD': password,
         'NAS_SECRET': key(), 'NAS_BOOTSTRAP_TOKEN': key(), 'NAS_DOCRENDER_SECRET': key(),
         'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url, 'NAS_SMB_PASSWORD': secrets.token_urlsafe(18),
@@ -73,7 +83,7 @@ def main():
     print('Next:')
     if not owned:
         print(f'  sudo chown -R {APP_ID}:{APP_ID} {root}')
-    print(f'  docker compose build web\n  docker compose up -d web\n  open http://127.0.0.1:{a.port}')
+    print(f'  docker compose build web\n  docker compose up -d\n  open http://127.0.0.1:{a.port}')
 
 
 if __name__ == '__main__':

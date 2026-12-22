@@ -66,6 +66,26 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 zeroize = "1"
 
 # Exercise cryptography and large-file checks at realistic speed in CI.
+# Password hashing takes 600,000 rounds. Without optimization one sign-in needs many seconds
+# and times out in HTTP tests, so only the hash crates are optimized in development builds.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.hmac]
+opt-level = 3
+
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
+
+[profile.dev.package.block-buffer]
+opt-level = 3
+
+[profile.dev.package.generic-array]
+opt-level = 3
+
 [profile.test]
 opt-level = 1
 debug = 0

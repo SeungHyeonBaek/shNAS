@@ -1,0 +1,17 @@
+# Lets shNAS back up to disks attached to this server. Every disk mounted below
+# NAS_BACKUP_DISKS (default /mnt) appears under "Backup locations", also when it is
+# plugged in later. Needs a Linux host whose mounts are shared, the systemd default.
+services:
+  web:
+    volumes:
+      - type: bind
+        source: ${NAS_BACKUP_DISKS:-/mnt}
+        target: /backup-disks
+        read_only: true
+        bind: {propagation: rslave}
+  maintenance-controller:
+    volumes:
+      - type: bind
+        source: ${NAS_BACKUP_DISKS:-/mnt}
+        target: /backup-disks
+        bind: {propagation: rslave}

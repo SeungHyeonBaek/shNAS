@@ -11,7 +11,7 @@ class SetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'scripts/setup.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'scripts/setup.py'):
             shutil.copy(REPO / name, self.repo / name)
 
     def tearDown(self):
@@ -37,6 +37,24 @@ class SetupTests(unittest.TestCase):
         (used / 'photo.jpg').write_text('x')
         self.assertNotEqual(self.run_setup('--data-root', str(used)).returncode, 0)
         self.assertFalse((self.repo / '.env').exists())
+
+    def test_disk_backups_are_enabled_only_where_docker_can_mount_them(self):
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import setup
+        info = Path(self.tmp.name) / 'mountinfo'
+        disks = Path(self.tmp.name) / 'mnt'
+        disks.mkdir()
+        for tag, expected in (('shared:1 ', True), ('', False), ('master:1 ', False)):
+            info.write_text(f'1 0 8:1 / / rw {tag}- ext4 /dev/sda1 rw\n')
+            self.assertEqual(setup.disks_supported(str(disks), str(info)), expected)
+        info.write_text(f'1 0 8:1 / / rw shared:1 - ext4 /dev/sda1 rw\n2 1 8:2 / {disks} rw - ext4 /dev/sdb1 rw\n')
+        self.assertFalse(setup.disks_supported(str(disks), str(info)))
+        self.assertFalse(setup.disks_supported(str(disks), str(info) + '-missing'))
+
+    def test_install_steps_start_the_background_services(self):
+        shown = self.run_setup().stdout
+        # Schedules, thumbnails and notifications run outside the web container.
+        self.assertIn('docker compose up -d\n', shown)
 
     @unittest.skipUnless(shutil.which('docker'), 'docker is required')
     def test_every_default_service_image_is_built_or_pinned_to_a_registry(self):

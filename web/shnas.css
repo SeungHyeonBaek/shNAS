@@ -638,6 +638,23 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 #shnas-backup-alert span{font-size:13.5px}
 #shnas-backup-alert button{min-height:36px}
 
+/* Backup locations */
+.backup-locations{width:min(640px,calc(100vw - 24px));max-height:min(760px,calc(var(--ui-viewport-height,100dvh) - 48px))}
+.backup-locations-body{display:grid;gap:14px;padding:6px 18px 18px;overflow:auto}
+.backup-locations-body h3{font-size:14px;font-weight:700}
+.backup-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.backup-kind{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-content:stretch;justify-items:start;align-content:start;min-height:72px;padding:12px;text-align:left;white-space:normal}
+.backup-kind small,.backup-location small,.backup-locations label small{font-weight:450;font-size:12.5px;line-height:1.45}
+.backup-location-list{display:grid;gap:8px}
+.backup-location{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r)}
+.backup-location>div{display:grid;gap:2px;flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.backup-actions{display:flex;gap:8px;flex-wrap:wrap}
+.backup-ok{color:var(--ink)}
+.backup-warn{padding:10px 12px;border-radius:var(--r);background:var(--warn-bg);color:var(--ink)}
+.backup-fingerprint{display:block;padding:12px;border:1px solid var(--line);border-radius:var(--r);font-family:var(--mono);overflow-wrap:anywhere;user-select:all}
+.backup-steps{display:grid;gap:8px;margin:0;padding-left:20px}
+.backup-paste{display:grid;gap:6px}
+
 /* ───────────────────────── Pages: shared ───────────────────────── */
 .admin-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .admin-top>div:first-child{min-width:0;flex:1 1 320px;display:grid;gap:4px}

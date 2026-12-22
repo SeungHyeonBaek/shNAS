@@ -25,10 +25,10 @@ Docker와 Docker Compose가 필요합니다.
 ```sh
 python3 scripts/setup.py      # .env와 데이터 폴더를 만들고 첫 관리자 비밀번호를 한 번 보여 줍니다
 docker compose build web      # 서버 빌드. 처음에는 오래 걸립니다
-docker compose up -d web      # 문서 변환·Office·PDF 엔진까지 함께 준비합니다
+docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작업을 모두 시작합니다
 ```
 
-`.env`에는 백업과 2단계 인증을 푸는 키가 들어 있으니 따로 보관하세요. 전체 서비스(WebDAV, 백그라운드 작업, SMB)는 `docker compose up -d`로 켭니다.
+`.env`에는 백업과 2단계 인증을 푸는 키가 들어 있으니 따로 보관하세요. 설치가 끝나면 **관리 → 백업 예약 → 백업 위치**에서 외장 디스크, 다른 NAS, S3 호환 저장소, Google Drive를 연결하세요.
 
 웹 UI는 `http://127.0.0.1:8080`에서 열립니다. 외부에 공개할 때는 TLS 리버스 프록시 뒤에 두세요.
 

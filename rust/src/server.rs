@@ -901,7 +901,30 @@ async fn backup_delete(AxumPath(id):AxumPath<String>,State(state):State<AppState
     let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backups/item"){Ok(v)=>v,Err(r)=>return r};match snapshots::backup_delete(&state.config,&user,&id){Ok(v)=>auth::v2_ok(v),Err(e)=>snapshot_error(e)}
 }
 async fn backup_targets_list(State(state):State<AppState>,headers:HeaderMap)->Response{
-    let _user=match require_admin(&state.config,&headers,false,"/api/v2/admin/backup-targets"){Ok(v)=>v,Err(r)=>return r};match backup::rclone_catalog().await{Ok(targets)=>auth::v2_ok(json!({"v":1,"targets":targets,"presets":[{"kind":"google_drive","label":"Google Drive"},{"kind":"nas","label":"다른 NAS / 서버"},{"kind":"object","label":"S3 / Object Storage"},{"kind":"local","label":"외장·마운트 디스크"}]})),Err(e)=>snapshot_error(e)}
+    let _user=match require_admin(&state.config,&headers,false,"/api/v2/admin/backup-targets"){Ok(v)=>v,Err(r)=>return r};let mut targets=crate::backup_connections::list(&state.config);targets.extend(crate::backup_connections::disks(&state.config));
+    // An unreadable operator rclone.conf must not hide the locations connected here.
+    match backup::rclone_catalog().await{Ok(rows)=>targets.extend(rows),Err(error)=>{if targets.is_empty(){return snapshot_error(error)}eprintln!("backup.catalog failure=operator-config-unavailable")}}
+    match Ok::<_,anyhow::Error>(targets){Ok(targets)=>auth::v2_ok(json!({"v":1,"targets":targets,"presets":[{"kind":"google_drive","label":"Google Drive"},{"kind":"nas","label":"다른 NAS / 서버"},{"kind":"object","label":"S3 / Object Storage"},{"kind":"local","label":"외장·마운트 디스크"}]})),Err(e)=>snapshot_error(e)}
+}
+async fn backup_connection_save(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-connections"){Ok(v)=>v,Err(r)=>return r};match crate::backup_connections::save(&state.config,&user,&body).await{Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::CREATED,v)},Err(e)=>backup_connection_error(e)}
+}
+async fn backup_connection_scan(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let _user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-connections/scan"){Ok(v)=>v,Err(r)=>return r};match crate::backup_connections::scan(&body).await{Ok(v)=>auth::v2_ok(v),Err(e)=>backup_connection_error(e)}
+}
+async fn backup_connection_google_start(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-connections/google/start"){Ok(v)=>v,Err(r)=>return r};match crate::backup_connections::google_start(&user,&body){Ok(v)=>auth::v2_ok(v),Err(e)=>backup_connection_error(e)}
+}
+async fn backup_connection_google_finish(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-connections/google/finish"){Ok(v)=>v,Err(r)=>return r};match crate::backup_connections::google_finish(&state.config,&user,&body).await{Ok(mut v)=>{v["v"]=json!(1);auth::v2_json(StatusCode::CREATED,v)},Err(e)=>backup_connection_error(e)}
+}
+async fn backup_connection_delete(AxumPath(name):AxumPath<String>,State(state):State<AppState>,headers:HeaderMap)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-connections/item"){Ok(v)=>v,Err(r)=>return r};match crate::backup_connections::delete(&state.config,&user,&name){Ok(v)=>auth::v2_ok(v),Err(e)=>backup_connection_error(e)}
+}
+fn backup_connection_error(error:anyhow::Error)->Response{
+    // Internal errors can carry paths or provider text; only stable codes leave the server.
+    let code=error.to_string();let code=if code.starts_with("backup-")&&code.len()<=96&&code.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||matches!(b,b'-'|b':'|b'_')){code}else{"backup-connection-failed".to_owned()};
+    let status=match code.as_str(){"backup-connection-not-found"=>StatusCode::NOT_FOUND,"backup-connection-in-use"|"backup-connection-limit"|"backup-connection-location-changed"=>StatusCode::CONFLICT,_=>StatusCode::BAD_REQUEST};auth::v2_error(&code,status)
 }
 async fn backup_target_probe(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     let _user=match require_admin(&state.config,&headers,true,"/api/v2/admin/backup-targets/probe"){Ok(v)=>v,Err(r)=>return r};let target=field_str(&body,"target","");match backup::rclone_probe(target).await{Ok(mut v)=>{v["v"]=json!(1);auth::v2_ok(v)},Err(e)=>snapshot_error(e)}
@@ -1621,6 +1644,9 @@ pub async fn run()->Result<()> {
         .route("/api/v2/admin/backups/toggle",post(backup_toggle)).route("/api/v2/admin/backups/run",post(backup_run)).route("/api/v2/admin/backups/restore",post(backup_restore)).route("/api/v2/admin/backups/drill",post(backup_drill))
         .route("/api/v2/admin/backups/{id}",delete(backup_delete))
         .route("/api/v2/admin/backup-targets",get(backup_targets_list)).route("/api/v2/admin/backup-targets/probe",post(backup_target_probe))
+        .route("/api/v2/admin/backup-connections",post(backup_connection_save)).route("/api/v2/admin/backup-connections/scan",post(backup_connection_scan))
+        .route("/api/v2/admin/backup-connections/google/start",post(backup_connection_google_start)).route("/api/v2/admin/backup-connections/google/finish",post(backup_connection_google_finish))
+        .route("/api/v2/admin/backup-connections/{name}",delete(backup_connection_delete))
         .route("/api/v2/vault",get(vault_list).post(vault_create))
         .route("/api/v2/vault/{id}/rename",post(vault_rename)).route("/api/v2/vault/{id}",delete(vault_delete_folder))
         .route("/api/v2/vault/items",post(vault_item_create))
