@@ -23,12 +23,12 @@ shNAS is a self-hosted NAS for individuals and small teams. A single Rust backen
 You need Docker and Docker Compose.
 
 ```sh
-cp .env.example .env
-# Replace every replace-with-... value in .env with a random value, e.g. openssl rand -base64 32
-docker build -t shnas-rust:local .
-# Point the service images in compose.yaml at the tag you built, then start it.
-docker compose up -d web
+python3 scripts/setup.py      # writes .env, prepares the data folder and shows the first admin password once
+docker compose build web      # builds the server; slow the first time
+docker compose up -d web      # also prepares the document, Office and PDF engines
 ```
+
+Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in. Run `docker compose up -d` for every service (WebDAV, background workers, SMB).
 
 The web UI is at `http://127.0.0.1:8080`. Put it behind a TLS reverse proxy before exposing it to the internet.
 

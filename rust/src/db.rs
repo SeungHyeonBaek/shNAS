@@ -1478,9 +1478,14 @@ fn unexpected_fresh_root_entry(root: &Path) -> Result<Option<String>> {
         ".shnas.db", ".shnas.db-wal", ".shnas.db-shm", ".shnas.db.migration.lock",
         "shared", "homes", ".provisioning",
     ];
+    // compose.yaml bind-mounts these, so Docker creates them before the first start.
+    // Only an empty real directory counts: anything inside means the root was used before.
+    let mount_points = [".shnas-rclone", ".media-artifacts", ".resource-limits", ".backup-batches"];
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        if mount_points.contains(&name.as_str()) && entry.file_type()?.is_dir()
+            && fs::read_dir(entry.path()).is_ok_and(|mut inside| inside.next().is_none()) { continue; }
         if !reserved.contains(&name.as_str()) { return Ok(Some(name)); }
     }
     Ok(None)
@@ -1567,6 +1572,17 @@ mod tests {
     }
 
     fn column_names(conn:&Connection,table:&str)->Vec<String>{let mut statement=conn.prepare(&format!("PRAGMA table_info({table})")).expect("pragma");statement.query_map([],|row|row.get::<_,String>(1)).expect("columns").collect::<rusqlite::Result<Vec<_>>>().expect("column list")}
+
+    #[test]
+    fn fresh_root_accepts_empty_mount_points_but_not_existing_data(){
+        let tmp=tempfile::tempdir().unwrap();let root=tmp.path();
+        for name in [".shnas-rclone",".media-artifacts","shared"]{std::fs::create_dir(root.join(name)).unwrap();}
+        assert_eq!(super::unexpected_fresh_root_entry(root).unwrap(),None);
+        std::fs::write(root.join(".media-artifacts/used"),"x").unwrap();
+        assert_eq!(super::unexpected_fresh_root_entry(root).unwrap().as_deref(),Some(".media-artifacts"));
+        std::fs::remove_file(root.join(".media-artifacts/used")).unwrap();std::fs::write(root.join("photo.jpg"),"x").unwrap();
+        assert_eq!(super::unexpected_fresh_root_entry(root).unwrap().as_deref(),Some("photo.jpg"));
+    }
 
     #[test]
     fn schema46_to_47_migrates_backup_catalog_and_is_idempotent() {

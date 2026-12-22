@@ -24,9 +24,9 @@ RUN apk add --no-cache \
       "imagemagick=7.1.2.15-r0" \
       "libheif-tools=1.19.8-r1" \
       "libraw-tools=0.21.4-r0" \
-      "libarchive-tools=3.8.3-r0" \
+      "libarchive-tools=3.8.11-r0" \
       "7zip=24.09-r0" \
-      "ghostscript=10.05.1-r0" \
+      "ghostscript=10.08.0-r0" \
       "poppler-utils=25.04.0-r0" \
       "tesseract-ocr=5.5.0-r2" \
       "tesseract-ocr-data-kor=5.5.0-r2" \
