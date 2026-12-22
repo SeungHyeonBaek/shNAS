@@ -4,6 +4,7 @@ mod transfer_http;
 mod hardening_tests;
 mod operations;
 mod backup_connections;
+mod public_origin;
 mod recovery_evidence;
 mod config;
 mod db;

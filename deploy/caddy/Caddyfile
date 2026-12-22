@@ -1,0 +1,45 @@
+# HTTPS front end for one shNAS address. Enabled by `python3 scripts/setup.py --url https://...`.
+# Certificates are requested and renewed automatically.
+{
+	admin off
+	# Header spoofing and slow-header connections are cut off here, before the application.
+	servers {
+		timeouts {
+			read_header 15s
+			idle 5m
+		}
+	}
+}
+
+(client) {
+	# Only the address of the real connection reaches shNAS; Caddy sets X-Forwarded-* itself.
+	header_up -CF-Connecting-IP
+	header_up X-Real-IP {client_ip}
+}
+
+{$NAS_SITE_HOST} {
+	{$NAS_SITE_TLS}
+	header Strict-Transport-Security max-age={$NAS_SITE_HSTS}
+	header -Server
+
+	redir /office-server /office-server/ 308
+	handle_path /office-server/* {
+		reverse_proxy office:80 {
+			import client
+			header_up X-Forwarded-Host {hostport}/office-server
+		}
+	}
+
+	redir /dav /dav/ 308
+	handle /dav/* {
+		reverse_proxy webdav:8081 {
+			import client
+		}
+	}
+
+	handle {
+		reverse_proxy web:8080 {
+			import client
+		}
+	}
+}

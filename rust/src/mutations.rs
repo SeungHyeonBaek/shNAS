@@ -126,7 +126,7 @@ pub fn check_quota_fast(config:&Config,owner_id:Option<&str>,root:&Path,scope:&s
 pub(crate) fn disk_admits(available:u64,increase:u64,reserved:u64,floor:u64)->bool{
     increase.checked_add(reserved).and_then(|v|v.checked_add(floor)).is_some_and(|needed|needed<=available)
 }
-fn require_disk_capacity(root:&Path,increase:u64,reserved:u64)->Result<()>{
+pub(crate) fn require_disk_capacity(root:&Path,increase:u64,reserved:u64)->Result<()>{
     use std::os::unix::ffi::OsStrExt;
     let path=std::ffi::CString::new(root.as_os_str().as_bytes())?;
     let mut stat=std::mem::MaybeUninit::<libc::statvfs>::uninit();

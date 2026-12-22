@@ -111,6 +111,7 @@ def main():
             check('reconnect works', admin.request('POST', API, {**webdav, 'name': made['name']})[0] == 201)
             check('reconnect cannot move existing backups', code_of(admin.request('POST', API, {**webdav, 'name': made['name'], 'folder': 'elsewhere'})[1]) == 'backup-connection-location-changed')
             check('a schedule can use sftp before any vault exists', admin.request('POST', '/api/v2/admin/backups', {'v': 1, 'scope': 'vaults', 'target': ssh_made['target'], 'interval_seconds': 86400, 'keep_count': 3})[0] == 201)
+            check('the database itself can be protected', admin.request('POST', '/api/v2/admin/backups', {'v': 1, 'scope': 'system', 'target': ssh_made['target'], 'interval_seconds': 86400, 'keep_count': 3})[0] == 201)
             _, spare = admin.request('POST', API, {**webdav, 'label': 'spare'})
             check('an unused location can be deleted', admin.request('DELETE', f"{API}/{spare['name']}")[0] == 200 and not any(x.startswith(spare['name']) for x in files()), files())
             (root / 'shared/photo.txt').write_text('keep this photo ' * 1000)
@@ -118,7 +119,7 @@ def main():
                 check(f"backup of {row['scope']} is queued", admin.request('POST', '/api/v2/admin/backups/run', {'v': 1, 'id': row['id']})[0] in (200, 202))
             shared_temp = Path(tempfile.gettempdir()).stat().st_mode
             with worker(wrapper, root, web):
-                rows = wait(lambda: [r for r in admin.request('GET', '/api/v2/admin/backups')[1]['schedules'] if r.get('last_state') in ('succeeded', 'failed')], 2)
+                rows = wait(lambda: [r for r in admin.request('GET', '/api/v2/admin/backups')[1]['schedules'] if r.get('last_state') in ('succeeded', 'failed')], 3)
                 check('the worker really backs up to both servers', all(r['last_state'] == 'succeeded' for r in rows), rows)
                 check('stored data is encrypted', not any(b'keep this photo' in x.read_bytes() for x in store.rglob('*') if x.is_file()) and any(x.is_file() for x in store.rglob('repositories/**/*')))
                 shared = next(r for r in rows if r['scope'] == 'shared')
@@ -127,6 +128,8 @@ def main():
                 check('a restore drill can start', status == 202, drill)
                 drills = wait(lambda: [d for d in admin.request('GET', '/api/v2/admin/backups')[1]['drills'] if d['state'] in ('succeeded', 'failed')], 1)
                 check('the backup restores from the other server', drills[0]['state'] == 'succeeded', drills)
+            staging = root / '.backup-batches'
+            check('staging was on the data disk and is left empty', staging.stat().st_mode & 0o777 == 0o700 and not any(staging.iterdir()), list(staging.iterdir()))
             for name in ('gdrive', 'c-0000000000', '..%2F..%2Frclone'):
                 check(f'unknown name {name}', admin.request('DELETE', f'{API}/{name}')[0] in (404, 400))
             status, body = admin.request('POST', '/api/v2/admin/backup-targets/probe', {'v': 1, 'target': 'file:///backup-disks/usb/shNAS-Backups'})
@@ -157,7 +160,9 @@ def worker(binary, root, web):
     key = lambda: base64.b64encode(os.urandom(32)).decode()
     # The unusable Docker address keeps this test away from any real containers on the machine.
     env.update(NAS_ROOT=str(root), NAS_DB=str(root / '.shnas.db'), NAS_STATIC=str(web), NAS_SECRET=f.SECRET, COMPOSE_PROJECT_NAME='shnas-locations-test', DOCKER_HOST='unix:///nonexistent/docker.sock',
-               NAS_BACKUP_KEK=key(), NAS_BACKUP_KEYRING=base64.b64encode(json.dumps({'1': key()}).encode()).decode(), NAS_BACKUP_KEY_VERSION='1', NAS_WORKER_POLL='1')
+               NAS_BACKUP_KEK=key(), NAS_BACKUP_KEYRING=base64.b64encode(json.dumps({'1': key()}).encode()).decode(), NAS_BACKUP_KEY_VERSION='1', NAS_WORKER_POLL='1',
+        # As shipped: staging sits inside the data root, beside the state a full backup reads.
+        NAS_BACKUP_BATCH_DIR=str(root / '.backup-batches'))
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen([str(binary), 'maintenance'], env=env, stdout=log, stderr=log)
         try:

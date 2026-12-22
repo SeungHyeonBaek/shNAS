@@ -30,7 +30,19 @@ docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작�
 
 `.env`에는 백업과 2단계 인증을 푸는 키가 들어 있으니 따로 보관하세요. 설치가 끝나면 **관리 → 백업 예약 → 백업 위치**에서 외장 디스크, 다른 NAS, S3 호환 저장소, Google Drive를 연결하세요.
 
-웹 UI는 `http://127.0.0.1:8080`에서 열립니다. 외부에 공개할 때는 TLS 리버스 프록시 뒤에 두세요.
+웹 UI는 `http://127.0.0.1:8080`에서 열립니다.
+
+### 내 주소로 접속하기
+
+집 밖에서 쓰려면 첫 단계에서 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.
+
+```sh
+python3 scripts/setup.py --url https://nas.example.com                 # 공개 주소. 80·443 포트가 열려 있어야 함
+python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # 집 안에서만 쓰는 이름
+python3 scripts/setup.py --url https://nas.example.com --own-proxy     # 이미 쓰는 리버스 프록시나 터널이 있을 때
+```
+
+이미 설치했다면 [설정 문서](docs/wiki/Configuration.md#접속-주소와-https)를 보세요.
 
 ## 개발
 

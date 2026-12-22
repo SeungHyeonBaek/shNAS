@@ -1321,7 +1321,11 @@ async fn static_asset(State(state):State<AppState>,AxumPath(path):AxumPath<Strin
     let mut response=match service.try_call(request).await{Ok(response)=>response.map(Body::new),Err(_)=>return StatusCode::NOT_FOUND.into_response()};
     auth::apply_common_headers(response.headers_mut());
     response.headers_mut().insert("vary",HeaderValue::from_static("Accept-Encoding"));
-    if path=="sw.js"&&(response.status().is_success()||response.status()==StatusCode::NOT_MODIFIED){
+    let viewer=match path.as_str(){"hwp-preview.html"=>Some(false),"rhwp-studio-r186.html"|"vendor/rhwp/index.html"=>Some(true),_=>None};
+    if let Some(inline_style)=viewer{
+        auth::embedded_viewer_headers(response.headers_mut(),inline_style);
+        response.headers_mut().insert("cache-control",HeaderValue::from_static("no-store"));
+    }else if path=="sw.js"&&(response.status().is_success()||response.status()==StatusCode::NOT_MODIFIED){
         response.headers_mut().insert("service-worker-allowed",HeaderValue::from_static("/"));
         response.headers_mut().insert("cache-control",HeaderValue::from_static("no-cache"));
     }else if (response.status().is_success()||response.status()==StatusCode::NOT_MODIFIED)&&query.get("v").is_some_and(|v|!v.is_empty()){

@@ -1,4 +1,4 @@
-use crate::{auth, config::Config, db, security, security_stepup};
+use crate::{auth, config::Config, db, public_origin, security, security_stepup};
 use anyhow::{bail, Context, Result};
 use axum::{
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -76,8 +76,7 @@ fn build_webauthn(rp_id: &str, rp_origin: &str, android_origins: &str) -> Result
 }
 
 fn webauthn() -> Result<Webauthn> {
-    let rp_id = std::env::var("NAS_PASSKEY_RP_ID").unwrap_or_else(|_| "shnas.cloud".into());
-    let rp_origin = std::env::var("NAS_PASSKEY_ORIGIN").unwrap_or_else(|_| "https://shnas.cloud".into());
+    let (rp_id, rp_origin) = public_origin::passkey()?;
     let android = std::env::var("NAS_PASSKEY_ANDROID_ORIGINS").unwrap_or_default();
     build_webauthn(&rp_id, &rp_origin, &android)
 }
@@ -184,8 +183,7 @@ fn padded_auth_options(config:&Config,username:&str,mut options:Value)->Value {
     }
     options
 }
-fn dummy_auth_options(config:&Config,username:&str)->Value {
-    let rp_id=std::env::var("NAS_PASSKEY_RP_ID").unwrap_or_else(|_|"shnas.cloud".into());
+fn dummy_auth_options(config:&Config,rp_id:&str,username:&str)->Value {
     padded_auth_options(config,username,json!({"challenge":security::random_token(32),"timeout":300000,
         "rpId":rp_id,"allowCredentials":[],"userVerification":"preferred"}))
 }
@@ -203,6 +201,7 @@ fn error_response(error: anyhow::Error) -> Response {
         "passkey-login-throttled"|"passkey-capacity"|"security-budget-capacity" => (StatusCode::TOO_MANY_REQUESTS, "passkey-login-throttled"),
         "step-up-required"|"step-up-session-invalid"|"step-up-existing-factor-required"|"step-up-forbidden"|"step-up-method-unavailable" => (StatusCode::FORBIDDEN, code.as_str()),
         "invalid-step-up-purpose"|"invalid-step-up-target"|"invalid-step-up-dto" => (StatusCode::BAD_REQUEST, code.as_str()),
+        "passkey-not-configured"|"public-origin-invalid" => (StatusCode::CONFLICT,"passkey-not-configured"),
         "passkey-limit" => (StatusCode::CONFLICT,"passkey-limit"),
         "step-up-capacity"|"step-up-throttled" => (StatusCode::TOO_MANY_REQUESTS,"step-up-throttled"),
         _ => {
@@ -309,13 +308,14 @@ fn registration_finish_inner(config: &Config, user: &auth::SessionUser, body: &V
 }
 
 pub fn authentication_start(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Response {
-    match authentication_start_inner(config, peer, headers, body) {
+    // Checked for every account alike, so an unconfigured server reveals nothing about accounts.
+    match public_origin::passkey().and_then(|(rp_id, _)| authentication_start_inner(config, &rp_id, peer, headers, body)) {
         Ok(value) => auth::v2_ok(value),
         Err(error) => error_response(error),
     }
 }
 
-fn authentication_start_inner(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Result<Value> {
+fn authentication_start_inner(config: &Config, rp_id: &str, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Result<Value> {
     if body.get("v").and_then(Value::as_i64)!=Some(1) {bail!("invalid-passkey-dto")}
     let username=body.get("username").and_then(Value::as_str).unwrap_or("").trim();
     if username.is_empty() || username.len()>128 {bail!("invalid-passkey-dto")}
@@ -328,7 +328,7 @@ fn authentication_start_inner(config: &Config, peer: SocketAddr, headers: &Heade
     let (options,state)=if keys.is_empty() {
         // The same successful DTO and descriptor count for an unknown account
         // and an account with credentials. The dummy can never authenticate.
-        (dummy_auth_options(config,username),None)
+        (dummy_auth_options(config,rp_id,username),None)
     } else {
         let values=keys.iter().map(|(_,value)|value.clone()).collect::<Vec<_>>();
         let (challenge,state)=webauthn()?.start_passkey_authentication(&values).map_err(|_|anyhow::anyhow!("passkey-unavailable"))?;
@@ -565,13 +565,13 @@ mod tests {
         let headers=HeaderMap::new();let username=format!("absent-{}",uuid::Uuid::new_v4());
         let body=json!({"v":1,"username":username});let mut ids=Vec::new();
         for _ in 0..MAX_USER_PENDING {
-            let value=authentication_start_inner(&config,peer,&headers,&body).unwrap();
+            let value=authentication_start_inner(&config,"nas.example.com",peer,&headers,&body).unwrap();
             assert_eq!(value["options"]["allowCredentials"].as_array().unwrap().len(),MAX_USER_KEYS);
             ids.push(value["challenge_id"].as_str().unwrap().to_owned());
         }
-        assert_eq!(authentication_start_inner(&config,peer,&headers,&body).unwrap_err().to_string(),"passkey-capacity");
+        assert_eq!(authentication_start_inner(&config,"nas.example.com",peer,&headers,&body).unwrap_err().to_string(),"passkey-capacity");
         let another=json!({"v":1,"username":format!("other-{}",uuid::Uuid::new_v4())});
-        let allowed=authentication_start_inner(&config,peer,&headers,&another).unwrap();ids.push(allowed["challenge_id"].as_str().unwrap().to_owned());
+        let allowed=authentication_start_inner(&config,"nas.example.com",peer,&headers,&another).unwrap();ids.push(allowed["challenge_id"].as_str().unwrap().to_owned());
         let rejected=authentication_finish_inner(&config,peer,&headers,&json!({"v":1,"username":username,"challenge_id":ids[0],"credential":{}}));
         assert!(rejected.is_err());
         let mut map=AUTHENTICATIONS.lock().unwrap();for id in ids {map.remove(&id);}
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn dummy_options_are_shape_stable_without_revealing_missing_user_errors() {
         let tmp=tempfile::tempdir().unwrap();let config=Config::test(tmp.path());
-        let first=dummy_auth_options(&config,"SomeUser");let second=dummy_auth_options(&config,"someuser");
+        let first=dummy_auth_options(&config,"nas.example.com","SomeUser");let second=dummy_auth_options(&config,"nas.example.com","someuser");
         assert_eq!(first["allowCredentials"],second["allowCredentials"]);
         assert_ne!(first["challenge"],second["challenge"]);
         assert_eq!(first["userVerification"],"required");

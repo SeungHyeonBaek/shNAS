@@ -29,3 +29,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.samba-shared-admin
+
+# Fixed addresses let NAS_TRUSTED_PROXIES name exactly who may report a client address.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${NAS_NETWORK_PREFIX:-10.231.76}.0/25
+          gateway: ${NAS_NETWORK_PREFIX:-10.231.76}.1
+          ip_range: ${NAS_NETWORK_PREFIX:-10.231.76}.64/26
+  document-engine:
+    ipam:
+      config:
+        - subnet: ${NAS_NETWORK_PREFIX:-10.231.76}.128/25
+          gateway: ${NAS_NETWORK_PREFIX:-10.231.76}.129

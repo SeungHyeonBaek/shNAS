@@ -15,6 +15,34 @@
 | `NAS_BOOTSTRAP_TOKEN` | 없음 | 첫 관리자 생성용 토큰 |
 | `NAS_UPLOAD_PUBLIC_BASE` | 없음 | 업로드 전용 공개 주소. https, 경로·쿼리 없음만 허용 |
 
+## 접속 주소와 HTTPS
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `NAS_PUBLIC_ORIGIN` | 없음 | 사람들이 접속하는 https 주소. 패스키와 Google 캘린더 연결이 이 주소에 묶임. 비어 있으면 둘 다 꺼짐 |
+| `NAS_PASSKEY_ORIGIN` / `NAS_PASSKEY_RP_ID` | `NAS_PUBLIC_ORIGIN`과 그 호스트 | 패스키만 다른 주소에 묶을 때 |
+| `NAS_SITE_HOST` | 없음 | `compose.https.yaml`이 인증서를 받을 호스트 이름 |
+| `NAS_SITE_TLS` | 없음 | `tls internal`이면 공개 인증서 대신 자체 서명 인증서 사용 |
+| `NAS_SITE_HSTS` | 0 | 브라우저가 https만 쓰도록 기억할 초 |
+| `NAS_NETWORK_PREFIX` | 설치할 때 정함 | 컨테이너 내부 네트워크의 앞 세 자리. 신뢰할 프록시 주소가 여기서 정해짐 |
+
+`scripts/setup.py --url`로 설치하면 모두 채워집니다. HTTPS는 `compose.https.yaml`의 Caddy가 맡고, 설정은 `deploy/caddy/Caddyfile`에 있습니다.
+
+이미 설치한 NAS에 주소를 붙이려면 `.env`를 이렇게 바꾸고 `docker compose up -d`를 실행합니다. `<앞자리>`는 `.env`의 `NAS_NETWORK_PREFIX` 값입니다.
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.build.yaml:compose.https.yaml   # 기존 값 끝에 :compose.https.yaml 추가
+NAS_PUBLIC_ORIGIN=https://nas.example.com
+NAS_OFFICE_PUBLIC_URL=https://nas.example.com/office-server
+NAS_SITE_HOST=nas.example.com
+NAS_SITE_HSTS=31536000
+NAS_TRUSTED_PROXIES=127.0.0.1,::1,<앞자리>.1,<앞자리>.129,<앞자리>.2
+```
+
+패스키는 등록한 주소에서만 쓸 수 있습니다. 주소를 바꾸면 패스키를 다시 등록해야 합니다.
+
+리버스 프록시를 직접 운영하면 `X-Forwarded-For`를 실제 접속 주소로 덮어쓰고 방문자가 보낸 `CF-Connecting-IP`를 지워야 합니다. 그대로 넘기면 방문자가 주소를 속여 로그인 횟수 제한을 피할 수 있습니다. Cloudflare Tunnel은 이 헤더를 직접 채우므로 지우지 않습니다.
+
 ## 세션과 계정
 
 | 변수 | 기본값 | 설명 |

@@ -30,7 +30,19 @@ docker compose up -d          # starts the web app, document engines, backups an
 
 Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in. After installing, open **Admin → Backup schedules → Backup locations** to connect an external disk, another NAS, S3-compatible storage or Google Drive.
 
-The web UI is at `http://127.0.0.1:8080`. Put it behind a TLS reverse proxy before exposing it to the internet.
+The web UI is at `http://127.0.0.1:8080`.
+
+### Using your own address
+
+To reach the NAS from outside, give the address in the first step. Certificates, the Office editor, WebDAV and passkeys are all set up for it.
+
+```sh
+python3 scripts/setup.py --url https://nas.example.com                 # public address; ports 80 and 443 must be open
+python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # a name used only on your home network
+python3 scripts/setup.py --url https://nas.example.com --own-proxy     # you already run a reverse proxy or tunnel
+```
+
+If shNAS is already installed, see the [configuration guide](docs/wiki/Configuration.md#접속-주소와-https) (Korean).
 
 ## Development
 
