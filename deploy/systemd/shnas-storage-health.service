@@ -6,6 +6,7 @@ After=local-fs.target
 Type=oneshot
 User=root
 Group=root
+EnvironmentFile=/etc/shnas/host.env
 ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/storage_health_collector.py
 Nice=10
 IOSchedulingClass=idle

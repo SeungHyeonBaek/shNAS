@@ -29,14 +29,14 @@
 
 ## systemd 유닛
 
-`deploy/systemd/`에 있습니다.
+`deploy/systemd/`에 있습니다. 위의 타이머 세 개는 `sudo python3 scripts/install_host_services.py`로 설치합니다([저장소](Storage.md)).
 
 | 유닛 | 역할 |
 | --- | --- |
 | `shnas-observability.timer` | 지표 수집(`scripts/observability_collector.py`) |
 | `shnas-storage-health.timer` | 디스크 상태 수집 |
 | `shnas-storage-pool.timer` | RAID 풀 에이전트 |
-| `shnas-rclone-config-sync.path` | rclone 설정 동기화 |
+| `shnas-rclone-config-sync.path` | rclone 설정 동기화. shnas.cloud 서버 전용이며, 다른 설치는 웹 화면의 백업 위치에서 연결합니다 |
 | `shnas-app-center.service` | 앱 센터 |
 
 ## UPS 연동
@@ -45,4 +45,4 @@ UPS 연동은 `scripts/shnas_ups_handler.py`가 처리합니다.
 
 ## 성능 측정
 
-측정 스크립트는 `scripts/s2_http_bench.py`입니다. 대용량 업로드·다운로드, 4KiB 파일 업로드 동시성, 큰 폴더 목록, 메모리와 시작 시간을 잽니다.
+측정 스크립트는 `scripts/http_benchmark.py URL`입니다. 한 주소를 여러 번 동시에 요청해 응답 시간과 전송 속도를 잽니다. 로그인이 필요한 주소는 `--header`로 쿠키를 넘깁니다.
