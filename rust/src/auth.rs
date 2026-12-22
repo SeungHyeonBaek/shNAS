@@ -129,6 +129,21 @@ pub(crate) struct LoginUser {
 
 pub fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 
+/// Over https the session lives in a `__Host-` cookie. Browsers refuse to let any other host
+/// set one, so an app opened under a subdomain of the NAS cannot replace the session.
+pub(crate) const SECURE_SESSION_COOKIE:&str="__Host-nas_session";
+const PLAIN_SESSION_COOKIE:&str="nas_session";
+pub(crate) fn session_cookie_name(secure:bool)->&'static str { if secure { SECURE_SESSION_COOKIE } else { PLAIN_SESSION_COOKIE } }
+
+fn over_https(headers:&HeaderMap)->bool { headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https")) }
+
+fn session_id(headers:&HeaderMap)->String {
+    let mut cookies=parse_cookies(headers);
+    let secure=cookies.remove(SECURE_SESSION_COOKIE);
+    if over_https(headers) { return secure.unwrap_or_default() }
+    secure.or_else(||cookies.remove(PLAIN_SESSION_COOKIE)).unwrap_or_default()
+}
+
 pub(crate) fn login_cookie(name:&str,value:&str,remember:bool,ttl:i64,http_only:bool,secure:bool)->String {
     let mut cookie=format!("{name}={value}");
     if remember { cookie.push_str(&format!("; Max-Age={}",ttl.max(0))); }
@@ -302,7 +317,7 @@ pub(crate) fn federated_session(config:&Config,headers:&HeaderMap,user:&LoginUse
     let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let device=ensure_device(config,&user.id,&supplied,user_agent,&client_instance(headers))?;let(sid,csrf)=make_session(config,user,false,&device)?;let timestamp=now();let conn=db::open(&config.db)?;conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;
     // OIDC is configured with an HTTPS-only redirect URI, so its authenticated
     // cookies must never be weakened merely because a proxy omitted a header.
-    let mut response=StatusCode::SEE_OTHER.into_response();response.headers_mut().insert("location",HeaderValue::from_static("/"));apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,remember,config.session_ttl,true,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/; Secure",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
+    let mut response=StatusCode::SEE_OTHER.into_response();response.headers_mut().insert("location",HeaderValue::from_static("/"));apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie(session_cookie_name(true),&sid,remember,config.session_ttl,true,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,true))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/; Secure",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
 }
 
 /// True when the immediate peer is a configured reverse proxy.
@@ -464,7 +479,7 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     let restricted=expired||user.state=="password_change_required"||user.must_change_password;let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,user_agent,&client_instance(headers))?;let (sid,csrf)=make_session(config,&user,restricted,&device)?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;audit(&conn,Some(&user.id),"login",&remote_ip(peer,headers,config).to_string())?;
     let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};
     let body=json!({"csrf":csrf,"user":user.username,"restricted":restricted});let mut response=(StatusCode::OK,Json(body)).into_response();apply_common_headers(response.headers_mut());
-    response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,req.remember,config.session_ttl,true,secure))?);
+    response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie(session_cookie_name(secure),&sid,req.remember,config.session_ttl,true,secure))?);
     response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,req.remember,config.session_ttl,false,secure))?);
     response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);
     Ok(response)
@@ -489,7 +504,7 @@ pub(crate) fn external_password_session(config:&Config,peer:SocketAddr,headers:&
         }
     }}
     clear_failed(key);conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;let ua=headers.get("user-agent").and_then(|value|value.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua,&client_instance(headers))?;let(sid,csrf)=make_session(config,user,false,&device)?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;audit(&conn,Some(&user.id),"login.ldap",&remote_ip(peer,headers,config).to_string())?;
-    let secure=headers.get("x-forwarded-proto").and_then(|value|value.to_str().ok()).is_some_and(|value|value.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"csrf":csrf,"user":user.username,"restricted":false,"identity_provider":"ldap"}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_session",&sid,remember,config.session_ttl,true,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
+    let secure=headers.get("x-forwarded-proto").and_then(|value|value.to_str().ok()).is_some_and(|value|value.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"csrf":csrf,"user":user.username,"restricted":false,"identity_provider":"ldap"}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie(session_cookie_name(secure),&sid,remember,config.session_ttl,true,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie("nas_csrf",&csrf,remember,config.session_ttl,false,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
 }
 
 
@@ -504,12 +519,12 @@ pub fn guest_login(config:&Config,peer:SocketAddr,headers:&HeaderMap)->Result<Re
     let mut user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username='guest'",[],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
     if user.is_none(){let id=uuid::Uuid::new_v4().to_string();let pw=security::random_token(32);conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;fs::create_dir_all(config.root.join("homes").join(&id))?;user=Some(conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE id=?",params![id],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?}))?)}
     let user=user.unwrap();let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let ua=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,ua,&client_instance(headers))?;let(sid,csrf)=make_session(config,&user,false,&device)?;audit(&conn,Some(&user.id),"login.guest",&ip.to_string())?;clear_failed(&key);
-    let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"request_id":hex::encode(rand::random::<[u8;8]>()),"v":1,"csrf":csrf,"user":user.username,"guest":true}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_session={sid}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
+    let secure=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok()).is_some_and(|v|v.eq_ignore_ascii_case("https"));let secure_attr=if secure{"; Secure"}else{""};let mut response=(StatusCode::OK,Json(json!({"request_id":hex::encode(rand::random::<[u8;8]>()),"v":1,"csrf":csrf,"user":user.username,"guest":true}))).into_response();apply_common_headers(response.headers_mut());response.headers_mut().append("set-cookie",HeaderValue::from_str(&login_cookie(session_cookie_name(secure),&sid,true,config.session_ttl,true,secure))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",config.session_ttl))?);response.headers_mut().append("set-cookie",HeaderValue::from_str(&format!("{}={device}; Max-Age={}; HttpOnly; SameSite=Strict; Path=/{secure_attr}",device_cookie_name(&user.id),config.device_ttl))?);Ok(response)
 }
 
 pub fn authenticate(config:&Config,headers:&HeaderMap,csrf_required:bool,files:bool,path:&str)->Result<SessionUser,Response>{
     if csrf_required&&lifecycle::require_writable(config).is_err(){return Err(v2_error("emergency-read-only",StatusCode::SERVICE_UNAVAILABLE))}
-    let cookies=parse_cookies(headers);let sid=cookies.get("nas_session").cloned().unwrap_or_default();let conn=db::open_readonly(&config.db).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;
+    let sid=session_id(headers);let conn=db::open_readonly(&config.db).map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;
     let row=conn.prepare_cached("SELECT u.id,u.username,u.role,u.state,u.quota_bytes,u.must_change_password,u.session_epoch,u.guest,u.created,COALESCE(u.password_changed,0),COALESCE(u.privacy_mode,0),COALESCE(u.display_name,''),COALESCE(u.email,''),COALESCE(u.timezone,''),COALESCE(u.locale,''),s.csrf,s.expires,s.epoch,s.revoked,s.restricted,COALESCE(s.device_id,'') FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?")
         .map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?
         .query_row(params![sid],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?,r.get::<_,i64>(7)?,r.get::<_,i64>(8)?,r.get::<_,i64>(9)?,r.get::<_,i64>(10)?,r.get::<_,String>(11)?,r.get::<_,String>(12)?,r.get::<_,String>(13)?,r.get::<_,String>(14)?,r.get::<_,String>(15)?,r.get::<_,i64>(16)?,r.get::<_,i64>(17)?,r.get::<_,i64>(18)?,r.get::<_,i64>(19)?,r.get::<_,String>(20)?))).optional().map_err(|_|v2_error("internal-error",StatusCode::INTERNAL_SERVER_ERROR))?;
@@ -672,6 +687,18 @@ mod device_identity_tests {
         assert!(admin_mfa_missing(&conn,&user.id).unwrap());
         conn.execute("INSERT INTO security_credentials(user_id,totp_secret,created) VALUES(?,x'00',1)",params![user.id]).unwrap();
         assert!(!admin_mfa_missing(&conn,&user.id).unwrap());
+    }
+
+    #[test]
+    fn a_subdomain_cannot_replace_the_https_session(){
+        let with=|cookie:&str,proto:Option<&str>|{let mut headers=HeaderMap::new();headers.insert("cookie",cookie.parse().unwrap());if let Some(proto)=proto{headers.insert("x-forwarded-proto",proto.parse().unwrap());}session_id(&headers)};
+        // Any subdomain can add `nas_session` for the parent domain; only the server can set the other one.
+        for cookie in ["__Host-nas_session=mine; nas_session=planted","nas_session=planted; __Host-nas_session=mine"]{
+            assert_eq!(with(cookie,Some("https")),"mine");assert_eq!(with(cookie,None),"mine");
+        }
+        assert_eq!(with("nas_session=planted",Some("https")),"");
+        assert_eq!(with("nas_session=home",None),"home");assert_eq!(with("nas_session=home",Some("http")),"home");
+        assert_eq!(login_cookie(session_cookie_name(true),"abc",true,60,true,true),"__Host-nas_session=abc; Max-Age=60; HttpOnly; SameSite=Strict; Path=/; Secure");
     }
 
     #[test]

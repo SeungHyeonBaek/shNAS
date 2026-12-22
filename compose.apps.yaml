@@ -1,0 +1,11 @@
+# Opens App Center apps at https://<app>.NAS_APP_DOMAIN through the front end in compose.https.yaml.
+# scripts/setup.py --url enables this file. DNS needs one record: *.NAS_APP_DOMAIN -> this machine.
+services:
+  https:
+    environment:
+      NAS_APP_DOMAIN: ${NAS_APP_DOMAIN:?run scripts/setup.py --url}
+      NAS_APP_ISSUER: ${NAS_APP_ISSUER:-}
+    volumes:
+      - ./deploy/caddy/apps:/etc/shnas-apps:ro
+      # Holds only the socket that serves the apps, never the one that manages them.
+      - ${NAS_DATA_ROOT:?run scripts/setup.py}/.app-center/gateway:/run/shnas-apps:ro

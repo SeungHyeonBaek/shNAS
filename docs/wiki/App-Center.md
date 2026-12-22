@@ -18,6 +18,24 @@ sudo python3 scripts/install_host_services.py --only app-center
 
 전용 파이썬 환경을 만들므로 `python3-venv` 패키지와 인터넷 연결이 필요합니다. 주소와 데이터 폴더는 `.env`에서 읽습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. `config.json`에서 직접 바꾼 `public_base` 같은 설정은 유지됩니다. 직접 운영하는 프록시에서 앱 센터로 바로 연결하려면 `listen_port`에 포트를 적습니다(예: `deploy/app-center/nginx-control.conf`).
 
+## 앱을 어디서나 열기
+
+앱마다 `https://<앱 id>.<앱 도메인>` 주소를 씁니다. `scripts/setup.py --url https://nas.example.com`으로 설치하면 앱 도메인은 `apps.nas.example.com`이고, 다른 이름은 `--app-domain`으로 정합니다. DNS에 `*.apps.nas.example.com` 레코드를 NAS와 같은 주소로 하나 추가하면 됩니다. 인증서는 설치한 앱에만, 처음 열 때 자동으로 발급됩니다.
+
+이미 설치한 NAS는 `.env`에 `NAS_APP_DOMAIN=apps.<NAS 주소>`를 적고 `COMPOSE_FILE` 끝에 `:compose.apps.yaml`을 붙인 뒤 다음을 실행합니다. `compose.https.yaml`을 쓰고 있어야 합니다.
+
+```sh
+sudo python3 scripts/install_host_services.py --only app-center
+docker compose up -d
+```
+
+직접 운영하는 프록시를 쓰면 `compose.apps.yaml` 대신 `*.<앱 도메인>`을 `config.json`의 `listen_port`로 전달합니다. 프록시는 `Host`와 WebSocket 헤더를 그대로 넘겨야 합니다.
+
+- 앱은 앱 센터의 **열기**로만 들어갈 수 있습니다. 게이트웨이가 관리자 세션을 확인하고, 앱에는 shNAS 쿠키를 넘기지 않습니다. 관리자가 로그아웃하거나 권한을 잃으면 바로 막힙니다.
+- 그래서 앱의 전용 휴대폰 앱(예: 미디어 서버 앱)은 이 주소로 연결할 수 없습니다. 브라우저에서만 씁니다.
+- NAS 주소의 다른 포트에는 앱을 열지 마세요. 브라우저는 포트가 달라도 쿠키를 같이 씁니다. 하위 도메인은 shNAS 세션 쿠키가 `__Host-`로 시작해 앱이 읽거나 바꿀 수 없습니다.
+- 게이트웨이 소켓(`.app-center/gateway/apps.sock`)만 HTTPS 컨테이너에 보입니다. 앱을 설치하고 지우는 소켓은 보이지 않습니다.
+
 ## 공식 카탈로그
 
 r236부터 공식 카탈로그(`deploy/app-center/catalog.json`)는 비어 있습니다. 설치하는 사람이 없던 앱 12개를 기본 목록에서 뺐습니다. 필요한 앱은 로컬 애드온으로 추가하거나, 모든 사용자에게 필요한 앱이면 카탈로그에 PR로 추가합니다. 앱 센터 테스트는 `scripts/fixtures/app_center_test_catalog.json`의 고정된 레시피를 씁니다.

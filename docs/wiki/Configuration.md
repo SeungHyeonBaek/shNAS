@@ -23,6 +23,8 @@
 | `NAS_PASSKEY_ORIGIN` / `NAS_PASSKEY_RP_ID` | `NAS_PUBLIC_ORIGIN`과 그 호스트 | 패스키만 다른 주소에 묶을 때 |
 | `NAS_SITE_HOST` | 없음 | `compose.https.yaml`이 인증서를 받을 호스트 이름 |
 | `NAS_SITE_TLS` | 없음 | `tls internal`이면 공개 인증서 대신 자체 서명 인증서 사용 |
+| `NAS_APP_DOMAIN` | 없음 | 앱 센터의 앱이 `https://<앱>.NAS_APP_DOMAIN`으로 열림. `--url`로 설치하면 `apps.<NAS 주소>` |
+| `NAS_APP_ISSUER` | 없음 | `internal`이면 앱 주소에도 자체 서명 인증서 사용 |
 | `NAS_SITE_HSTS` | 0 | 브라우저가 https만 쓰도록 기억할 초 |
 | `NAS_NETWORK_PREFIX` | 설치할 때 정함 | 컨테이너 내부 네트워크의 앞 세 자리. 신뢰할 프록시 주소가 여기서 정해짐 |
 

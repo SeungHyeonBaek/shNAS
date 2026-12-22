@@ -77,6 +77,8 @@ def install_app_center(values, root, dest):
     if not config.exists():
         cfg['listen_port'] = 0  # the socket is enough unless a proxy of your own needs a port
     cfg.update(origin=values.get('NAS_PUBLIC_ORIGIN') or local, backend=local, socket=str(root / '.app-center/control.sock'))
+    if values.get('NAS_APP_DOMAIN'):
+        cfg['public_base'] = values['NAS_APP_DOMAIN']
     put(json.dumps(cfg, indent=2).encode() + b'\n', config, 0o600)
     for folder, mode in ((dest / 'var/lib/shnas-app-center', 0o700), (dest / 'var/lib/shnas-app-library', 0o755), (root / '.app-center', 0o755)):
         folder.mkdir(mode=mode, parents=True, exist_ok=True)

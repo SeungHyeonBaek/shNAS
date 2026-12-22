@@ -8,6 +8,8 @@
 
 로그인 시도는 IP와 계정을 함께 추적해 제한합니다(`password_login_allowed`, `password_protocol_admission`). 계정을 바꿔 가며 시도해도 같은 IP로 묶이며, 제한 상태는 DB에 남아 재시작 후에도 유지됩니다. `NAS_PASSWORD_MAX_AGE`를 켜면 오래된 비밀번호는 변경을 요구합니다.
 
+https로 로그인하면 세션 쿠키 이름은 `__Host-nas_session`입니다. 브라우저는 다른 호스트가 이 쿠키를 만들거나 바꾸지 못하게 하므로, 하위 도메인에서 여는 앱이 세션을 바꿔치기할 수 없습니다. https 요청에서는 예전 이름(`nas_session`)을 받지 않습니다. http로만 쓰는 NAS는 `nas_session`을 계속 씁니다.
+
 ## 2단계 인증
 
 TOTP 비밀은 `NAS_TOTP_KEYRING`의 키로 암호화해 저장합니다. 키링에 버전을 두어 새 키로 교체해도 기존 사용자의 비밀을 읽을 수 있습니다. 신뢰 기기로 표시하면 `NAS_DEVICE_TRUST_TTL` 동안 2단계 확인을 생략합니다.

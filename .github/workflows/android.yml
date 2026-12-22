@@ -1,6 +1,7 @@
 name: shNAS Android Java regression
 on:
   push:
+    branches: [master]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']

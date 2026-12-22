@@ -72,6 +72,14 @@ class HostServiceTests(unittest.TestCase):
         self.assertIn(f'ReadWritePaths="{self.data.resolve()}/.app-center"', extra)
         self.assertTrue((self.data / '.app-center').is_dir())
 
+    def test_apps_open_under_the_address_from_setup(self):
+        (self.data / '.shnas.db').touch()
+        with (self.repo / '.env').open('a') as env:
+            env.write('NAS_APP_DOMAIN=apps.nas.example.com\n')
+        self.assertEqual(self.run_install('--only', 'app-center').returncode, 0)
+        cfg = json.loads((self.dest / 'etc/shnas/app-center/config.json').read_text())
+        self.assertEqual(cfg['public_base'], 'apps.nas.example.com')
+
     def test_addresses_without_a_public_certificate_are_not_watched(self):
         for values in ({}, {'NAS_PUBLIC_ORIGIN': ''}, {'NAS_PUBLIC_ORIGIN': 'https://nas.home.arpa', 'NAS_SITE_TLS': 'tls internal'}):
             self.assertIn('SHNAS_TLS_HOST=""', host.host_env(values)[0])

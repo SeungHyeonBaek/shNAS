@@ -2,6 +2,7 @@
 # Certificates are requested and renewed automatically.
 {
 	admin off
+	import /etc/shnas-apps/global*.caddy
 	# Header spoofing and slow-header connections are cut off here, before the application.
 	servers {
 		timeouts {
@@ -16,6 +17,9 @@
 	header_up -CF-Connecting-IP
 	header_up X-Real-IP {client_ip}
 }
+
+# App Center apps, when compose.apps.yaml is in use.
+import /etc/shnas-apps/site*.caddy
 
 {$NAS_SITE_HOST} {
 	{$NAS_SITE_TLS}

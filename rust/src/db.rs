@@ -1486,6 +1486,8 @@ fn unexpected_fresh_root_entry(root: &Path) -> Result<Option<String>> {
         let name = entry.file_name().to_string_lossy().into_owned();
         if mount_points.contains(&name.as_str()) && entry.file_type()?.is_dir()
             && fs::read_dir(entry.path()).is_ok_and(|mut inside| inside.next().is_none()) { continue; }
+        // compose.apps.yaml mounts a folder inside this one, which only ever holds the App Center's sockets.
+        if name == ".app-center" && entry.file_type()?.is_dir() { continue; }
         if !reserved.contains(&name.as_str()) { return Ok(Some(name)); }
     }
     Ok(None)
@@ -1576,7 +1578,7 @@ mod tests {
     #[test]
     fn fresh_root_accepts_empty_mount_points_but_not_existing_data(){
         let tmp=tempfile::tempdir().unwrap();let root=tmp.path();
-        for name in [".shnas-rclone",".media-artifacts","shared"]{std::fs::create_dir(root.join(name)).unwrap();}
+        for name in [".shnas-rclone",".media-artifacts",".app-center/gateway","shared"]{std::fs::create_dir_all(root.join(name)).unwrap();}
         assert_eq!(super::unexpected_fresh_root_entry(root).unwrap(),None);
         std::fs::write(root.join(".media-artifacts/used"),"x").unwrap();
         assert_eq!(super::unexpected_fresh_root_entry(root).unwrap().as_deref(),Some(".media-artifacts"));

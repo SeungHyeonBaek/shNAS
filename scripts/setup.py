@@ -92,6 +92,7 @@ def main():
     p.add_argument('--url', help='address people will use, e.g. https://nas.example.com; turns on automatic HTTPS')
     p.add_argument('--own-proxy', action='store_true', help='with --url: you already run a reverse proxy or tunnel')
     p.add_argument('--self-signed', action='store_true', help='with --url: home-network name, no public certificate')
+    p.add_argument('--app-domain', help='with --url: App Center apps open at <app>.APP_DOMAIN (default: apps.<your address>)')
     p.add_argument('--office-url', help='address browsers use to reach the Office editor (default: under --url)')
     a = p.parse_args()
     env = REPO / '.env'
@@ -101,9 +102,15 @@ def main():
         raise SystemExit('--user: 3-32 characters, a-z 0-9 _ -, starting with a letter, and not "admin"')
     if (a.own_proxy or a.self_signed) and not a.url or a.own_proxy and a.self_signed:
         raise SystemExit('--own-proxy or --self-signed goes with --url, one at a time')
+    if a.app_domain and not a.url:
+        raise SystemExit('--app-domain goes with --url')
     host = public_host(a.url) if a.url else ''
     origin, https, net = f'https://{host}' if host else '', bool(host) and not a.own_proxy, free_network()
-    files = ['compose.yaml', 'compose.build.yaml'] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml'] * https
+    # Our front end answers for the apps too; someone's own proxy only if they say so.
+    apps = public_host('https://' + a.app_domain) if a.app_domain else f'apps.{host}' if https else ''
+    if apps and (apps == host or host.endswith('.' + apps)):
+        raise SystemExit('--app-domain: choose a name that does not contain the NAS address, such as apps.' + host)
+    files = ['compose.yaml', 'compose.build.yaml'] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml', 'compose.apps.yaml'] * https
     root, password, kek = a.data_root.resolve(), secrets.token_urlsafe(18), key()
     if root.exists() and any(entry.name != '.shnas-rclone' for entry in root.iterdir()):
         raise SystemExit(f'{root} is not empty; choose another --data-root')
@@ -114,6 +121,7 @@ def main():
         **({'NAS_SITE_HOST': host, 'NAS_SITE_TLS': 'tls internal' if a.self_signed else '',
             # A browser that remembers HSTS cannot open a site whose certificate it does not know.
             'NAS_SITE_HSTS': 0 if a.self_signed else 31536000} if https else {}),
+        'NAS_APP_DOMAIN': apps, 'NAS_APP_ISSUER': 'internal' if a.self_signed else '',
         'NAS_WEB_PORT': a.port, 'NAS_DATA_ROOT': root, 'NAS_USER': a.user, 'NAS_PASSWORD': password,
         'NAS_SECRET': key(), 'NAS_BOOTSTRAP_TOKEN': key(), 'NAS_DOCRENDER_SECRET': key(),
         'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host else 'http://127.0.0.1:56533'), 'NAS_SMB_PASSWORD': secrets.token_urlsafe(18),
@@ -132,6 +140,7 @@ def main():
     print('\nOptional, after the first start: disk health, RAID pools, alerts and the App Center\n  sudo python3 scripts/install_host_services.py')
     if https and not a.self_signed:
         print(f'\n{host} must point to this machine, with ports 80 and 443 open, before the last step.')
+        print(f'Apps from the App Center open at names like photos.{apps}: add one more DNS record, *.{apps}, to the same machine.')
     if a.own_proxy:
         print(f'\nPoint your proxy at http://127.0.0.1:{a.port}, /dav/ at 127.0.0.1:56535 and /office-server/ at 127.0.0.1:56533.')
 

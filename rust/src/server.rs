@@ -453,6 +453,7 @@ async fn logout(State(state):State<AppState>,headers:HeaderMap)->Response{
     let user=match auth::authenticate(&state.config,&headers,true,false,"/api/v2/logout"){Ok(value)=>value,Err(response)=>return response};
     if let Ok(conn)=db::open(&state.config.db){let _=conn.execute("UPDATE sessions SET revoked=1 WHERE id=? AND user_id=?",rusqlite::params![user.sid,user.id]);}
     let mut response=auth::v2_ok(json!({"logged_out":true}));
+    response.headers_mut().append("set-cookie",HeaderValue::from_static("__Host-nas_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/; Secure"));
     response.headers_mut().append("set-cookie",HeaderValue::from_static("nas_session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/"));
     response.headers_mut().append("set-cookie",HeaderValue::from_static("nas_csrf=; Max-Age=0; SameSite=Strict; Path=/"));
     response

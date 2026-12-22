@@ -1,0 +1,14 @@
+http://127.0.0.1:8090 {
+	bind 127.0.0.1
+	reverse_proxy unix//run/shnas-apps/apps.sock
+}
+
+*.{$NAS_APP_DOMAIN} {
+	tls {$NAS_APP_ISSUER} {
+		on_demand
+	}
+	header -Server
+	reverse_proxy unix//run/shnas-apps/apps.sock {
+		import client
+	}
+}
