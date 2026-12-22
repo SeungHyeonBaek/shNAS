@@ -34,10 +34,11 @@ def main() -> None:
     # path uses db::open_readonly.
     # 434 -> 435 for the admin group quota endpoint.
     # 435 -> 436 for the extend-only snapshot lock write.
+    # 436 -> 437 for the activity entry of a requested system update.
     # 431 -> 434 for admin session control: the forced sign-out of one user,
     # the admin two-factor policy toggle, and the first-run policy default are
     # write paths; the policy read uses db::open_readonly.
-    parser.add_argument("--max-direct-db-open", type=int, default=436)
+    parser.add_argument("--max-direct-db-open", type=int, default=437)
     parser.add_argument("--output")
     args = parser.parse_args()
     root = Path(args.root).resolve()

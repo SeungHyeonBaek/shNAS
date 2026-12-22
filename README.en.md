@@ -32,7 +32,7 @@ Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in
 
 The web UI is at `http://127.0.0.1:8080`.
 
-Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools, service alerts and the App Center. Run it after the first start.
+Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools, service alerts, the App Center and an update button in the web page. Run it after the first start.
 
 ### Using your own address
 
@@ -78,7 +78,7 @@ Run this in the install folder. Add `--check` to only see what is new.
 sudo python3 scripts/update.py
 ```
 
-The NAS stays on while the new version is built and stops only for the switch. The database is copied right before it, and if the new version does not start properly, the previous version and its database come back automatically. Stored files are never touched.
+The NAS stays on while the new version is built and stops only for the switch. The database is copied right before it, and if the new version does not start properly, the previous version and its database come back automatically. Stored files are never touched. With the host services installed, you can also update with a button under **Admin > shNAS updates**.
 
 For a NAS installed from prebuilt images, official updates are published at `https://shnas.cloud/updates/stable.json`. Releases are signed with Ed25519, and the NAS verifies them against the public key in [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem).
 

@@ -33,7 +33,7 @@ docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작�
 
 웹 UI는 `http://127.0.0.1:8080`에서 열립니다.
 
-선택: `sudo python3 scripts/install_host_services.py`를 실행하면 디스크 상태(SMART), RAID 풀, 운영 경고, 앱 센터가 추가됩니다. shNAS를 한 번 켠 뒤 실행하세요.
+선택: `sudo python3 scripts/install_host_services.py`를 실행하면 디스크 상태(SMART), RAID 풀, 운영 경고, 앱 센터, 웹에서 누르는 업데이트 버튼이 추가됩니다. shNAS를 한 번 켠 뒤 실행하세요.
 
 ### 내 주소로 접속하기
 
@@ -79,7 +79,7 @@ python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /
 sudo python3 scripts/update.py
 ```
 
-새 버전을 만드는 동안 NAS는 계속 켜져 있고, 교체할 때만 잠깐 멈춥니다. 교체 직전에 데이터베이스를 복사하고, 새 버전이 제대로 켜지지 않으면 이전 버전과 이전 데이터베이스로 자동으로 되돌립니다. 저장한 파일은 건드리지 않습니다. 자세한 내용은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
+새 버전을 만드는 동안 NAS는 계속 켜져 있고, 교체할 때만 잠깐 멈춥니다. 교체 직전에 데이터베이스를 복사하고, 새 버전이 제대로 켜지지 않으면 이전 버전과 이전 데이터베이스로 자동으로 되돌립니다. 저장한 파일은 건드리지 않습니다. 호스트 서비스를 설치하면 관리 화면의 **shNAS 업데이트**에서 버튼으로도 할 수 있습니다. 자세한 내용은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
 
 미리 만든 이미지로 설치한 NAS의 공식 업데이트는 `https://shnas.cloud/updates/stable.json`에서 배포합니다. 릴리스는 Ed25519로 서명되고 NAS는 [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem)의 공개키로 검증합니다.
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=Look for a new shNAS version twice a day
+
+[Timer]
+# Soon after a start, because an update interrupted by a power cut is undone then.
+OnBootSec=1min
+OnActiveSec=1min
+OnUnitActiveSec=12h
+AccuracySec=10s
+Unit=shnas-updater.service
+
+[Install]
+WantedBy=timers.target

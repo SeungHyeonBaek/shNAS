@@ -180,6 +180,16 @@ async fn admin_recovery_evidence(State(state):State<AppState>,headers:HeaderMap)
     }
 }
 
+fn source_build()->bool{std::env::var("NAS_SOURCE_BUILD").is_ok_and(|value|value=="1")}
+async fn system_update_view(State(state):State<AppState>,headers:HeaderMap)->Response{
+    if let Err(response)=require_admin(&state.config,&headers,false,"/api/v2/admin/system-update"){return response}
+    auth::v2_ok(crate::system_update::view(&state.config.root,source_build()))
+}
+async fn system_update_request(State(state):State<AppState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    let user=match require_admin(&state.config,&headers,true,"/api/v2/admin/system-update"){Ok(value)=>value,Err(response)=>return response};
+    match crate::system_update::request(&state.config.root,&state.config.db,&user.id,&body,source_build()){Ok(value)=>auth::v2_json(StatusCode::ACCEPTED,value),Err(error)=>crate::system_update::failure(&error)}
+}
+
 async fn admin_readiness(State(state):State<AppState>,headers:HeaderMap)->Response{
     if let Err(response)=require_admin(&state.config,&headers,false,"/api/v2/admin/readiness"){return response}
     let config=state.config.clone();
@@ -1584,6 +1594,7 @@ pub async fn run()->Result<()> {
         .route("/api/v2/app-center/{*path}",any(|State(state):State<AppState>,request:Request<Body>|crate::app_center_proxy::handle(state.config.root.clone(),request)))
         .route("/api/v2/admin/readiness",get(admin_readiness))
         .route("/api/v2/admin/recovery-evidence",get(admin_recovery_evidence))
+        .route("/api/v2/admin/system-update",get(system_update_view).post(system_update_request))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
         .route("/api/v2/oidc/config",get(oidc_config_handler)).route("/api/v2/oidc/start",get(oidc_start_handler)).route("/api/v2/oidc/callback",get(oidc_callback_handler))
         .route("/api/v2/oidc/link/start",post(oidc_link_start_handler)).route("/api/v2/oidc/status",get(oidc_status_handler))

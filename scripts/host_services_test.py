@@ -58,6 +58,21 @@ class HostServiceTests(unittest.TestCase):
         self.assertEqual(self.files(), ['etc/shnas/app-center/catalog.json', 'etc/shnas/app-center/config.json', 'etc/shnas/host.env'])
         self.assertTrue((self.data / '.shnas.db').is_file())
 
+    def test_the_update_button_needs_an_install_from_source(self):
+        (self.data / '.shnas.db').touch()
+        self.assertIn('skipped', self.run_install('--only', 'updater').stdout)
+        self.assertFalse((self.data / '.updater').exists())
+        with (self.repo / '.env').open('a') as env:
+            env.write('COMPOSE_FILE=compose.yaml:compose.build.yaml\n')
+        done = self.run_install('--only', 'updater')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        units = self.dest / 'etc/systemd/system'
+        self.assertIn(f'"{self.repo}/scripts/update.py" --agent "{self.data.resolve()}"', (units / 'shnas-updater.service.d/local.conf').read_text())
+        self.assertIn(f'PathExists={self.data.resolve()}/.updater/inbox/request.json', (units / 'shnas-updater.path.d/local.conf').read_text())
+        self.assertEqual(((self.data / '.updater').stat().st_mode & 0o777, (self.data / '.updater/inbox').stat().st_mode & 0o777), (0o755, 0o700))
+        self.assertEqual(self.run_install('--only', 'updater', '--remove').returncode, 0)
+        self.assertFalse([name for name in self.files() if 'updater' in name])
+
     def test_only_one_service(self):
         (self.data / '.shnas.db').touch()
         self.assertEqual(self.run_install('--only', 'storage-health').returncode, 0)

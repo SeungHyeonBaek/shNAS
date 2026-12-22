@@ -5,6 +5,8 @@ services:
   web:
     image: shnas-rust:local
     build: .
+    environment:
+      NAS_SOURCE_BUILD: "1"
   webdav:
     image: shnas-rust:local
   worker:
