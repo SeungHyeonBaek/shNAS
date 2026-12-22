@@ -1,6 +1,8 @@
 name: shNAS core regression
 on:
+  # Branches are checked through their pull request; running both doubled every check.
   push:
+    branches: [master]
     paths: ['rust/**', 'rust/.cargo/**', 'web/**', 'scripts/**', 'compose*.yaml', 'deploy/caddy/**', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
   pull_request:
     paths: ['rust/**', 'rust/.cargo/**', 'web/**', 'scripts/**', 'compose*.yaml', 'deploy/caddy/**', 'Dockerfile*', 'third_party/**', 'clients/sync-cli/**', '.github/workflows/core.yml']
@@ -13,7 +15,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:

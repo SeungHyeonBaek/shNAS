@@ -1,6 +1,7 @@
 name: Web UI design system
 on:
   push:
+    branches: [master]
     paths: ['web/**', 'scripts/style_system_check.py', 'scripts/test_style_system.py', 'scripts/r214_ui_contract_test.js', 'scripts/r205_shell_asset_test.js', '.github/workflows/ui-behavior.yml']
   pull_request:
     paths: ['web/**', 'scripts/style_system_check.py', 'scripts/test_style_system.py', 'scripts/r214_ui_contract_test.js', 'scripts/r205_shell_asset_test.js', '.github/workflows/ui-behavior.yml']
