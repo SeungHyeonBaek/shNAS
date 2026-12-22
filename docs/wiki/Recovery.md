@@ -53,4 +53,6 @@ rclone 설정은 `shnas-rclone-config-sync.path`가 변경을 감지해 동기�
 
 ## 복구 증거
 
+DB 사본, 보낼 묶음, 복원 훈련은 `NAS_BACKUP_BATCH_DIR`(기본 구성은 `/data/.backup-batches`)의 비공개 폴더에서 처리하고 끝나면 지웁니다. 훈련은 백업 크기만큼 실제로 복원하므로, 디스크에 그만큼 여유가 없으면 `storage-space-low`로 시작하지 않습니다.
+
 `/api/v2/admin/recovery-evidence`는 마지막 성공 백업, 마지막 복원 훈련 등을 로컬 기록에서 보여 줍니다. 업로드 성공이나 검증만 한 기록은 "복원 시험 완료"로 올려 표시하지 않습니다.

@@ -283,12 +283,37 @@ impl RcloneChunkBatch{
         // The base can be the shared system temp directory, so only a folder created here gets
         // private permissions. The batch itself is always a private directory of its own.
         create_private_dirs(base)?;
-        let meta=fs::symlink_metadata(base)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("invalid-backup-batch-dir")}Ok(Self{dir:tempfile::Builder::new().prefix(".shnas-chunk-batch-").permissions(fs::Permissions::from_mode(0o700)).tempdir_in(base)?,bytes:0,files:0})}
+        let meta=fs::symlink_metadata(base)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("invalid-backup-batch-dir")}Ok(Self{dir:tempfile::Builder::new().prefix(CHUNK_BATCH_PREFIX).permissions(fs::Permissions::from_mode(0o700)).tempdir_in(base)?,bytes:0,files:0})}
     fn should_flush(&self,next:usize)->bool{self.files>0&&(self.files>=RCLONE_BATCH_MAX_FILES||self.bytes.checked_add(next).is_none_or(|value|value>RCLONE_BATCH_MAX_BYTES))}
     fn push(&mut self,name:&str,payload:&[u8])->Result<()> {let relative=Path::new(name);if name.is_empty()||relative.is_absolute()||relative.components().any(|component|!matches!(component,Component::Normal(_))){bail!("invalid-backup-object")}let path=self.dir.path().join(relative);if let Some(parent)=path.parent(){fs::create_dir_all(parent)?}let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;file.write_all(payload)?;self.bytes=self.bytes.checked_add(payload.len()).context("backup-batch-too-large")?;self.files=self.files.checked_add(1).context("backup-batch-too-large")?;Ok(())}
 }
 fn create_private_dirs(path:&Path)->Result<()>{use std::os::unix::fs::DirBuilderExt;Ok(fs::DirBuilder::new().recursive(true).mode(0o700).create(path)?)}
-fn rclone_batch_base(source:&Path,scope:Option<&str>)->Result<PathBuf>{if scope==Some("system"){return Ok(std::env::temp_dir())}let raw=std::env::var_os("NAS_BACKUP_BATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);if !raw.is_absolute()||raw.components().any(|component|matches!(component,Component::CurDir|Component::ParentDir|Component::Prefix(_))){bail!("invalid-backup-batch-dir")}let canonical_source=source.canonicalize()?;create_private_dirs(&raw)?;let canonical=raw.canonicalize()?;if canonical==canonical_source||canonical.starts_with(&canonical_source){bail!("backup-batch-dir-inside-source")}Ok(canonical)}
+/// Private folder for plaintext database copies, encrypted chunks waiting to be sent and test restores.
+/// It is on the data disk because /tmp is a small memory disk in the shipped containers, which
+/// a growing database outgrows. A system backup reads only the state files it names, so the
+/// folder may sit beside them; any other source must not contain it.
+pub(crate) fn staging_base(source:&Path,scope:Option<&str>)->Result<PathBuf>{staging_base_in(source,scope,std::env::var_os("NAS_BACKUP_BATCH_DIR").filter(|v|!v.is_empty()).map(PathBuf::from))}
+fn staging_base_in(source:&Path,scope:Option<&str>,configured:Option<PathBuf>)->Result<PathBuf>{
+    let Some(raw)=configured else{return Ok(std::env::temp_dir())};
+    if !raw.is_absolute()||raw.components().any(|component|matches!(component,Component::CurDir|Component::ParentDir|Component::Prefix(_))){bail!("invalid-backup-batch-dir")}
+    let canonical_source=source.canonicalize()?;create_private_dirs(&raw)?;let canonical=raw.canonicalize()?;
+    if let Ok(inside)=canonical.strip_prefix(&canonical_source){
+        let read_by_backup=match(scope,inside.components().next()){(Some("system"),Some(Component::Normal(name)))=>system_state_name(name),_=>true};
+        if read_by_backup{bail!("backup-batch-dir-inside-source")}
+    }
+    remove_stale_staging(&canonical,std::time::Duration::from_secs(7*86400));Ok(canonical)
+}
+const SQLITE_STAGE_PREFIX:&str="shnas-backup-sqlite-";const CHUNK_BATCH_PREFIX:&str=".shnas-chunk-batch-";
+/// A worker that was killed cannot remove its own folder. No backup runs for a week.
+fn remove_stale_staging(base:&Path,older_than:std::time::Duration){
+    let Ok(entries)=fs::read_dir(base) else{return};
+    for entry in entries.flatten(){
+        let name=entry.file_name();let Some(name)=name.to_str() else{continue};
+        if ![SQLITE_STAGE_PREFIX,CHUNK_BATCH_PREFIX,"shnas-backup-drill-"].iter().any(|prefix|name.starts_with(prefix)){continue}
+        let Ok(meta)=fs::symlink_metadata(entry.path()) else{continue};
+        if meta.is_dir()&&meta.modified().ok().and_then(|at|at.elapsed().ok()).is_some_and(|age|age>=older_than){let _=fs::remove_dir_all(entry.path());}
+    }
+}
 
 fn canonical_backup_source(source:&Path)->Result<PathBuf>{let requested=fs::symlink_metadata(source).map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;if requested.file_type().is_symlink()||!requested.is_dir(){bail!("backup-source-directory-required")}let canonical=source.canonicalize().map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;let pinned=fs::symlink_metadata(&canonical).map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;if pinned.file_type().is_symlink()||!pinned.is_dir(){bail!("backup-source-directory-required")}if requested.dev()!=pinned.dev()||requested.ino()!=pinned.ino(){bail!("backup-source-changed")}Ok(canonical)}
 fn ensure_target_outside_source(source:&Path,target:&BackupTarget)->Result<()> {
@@ -336,7 +361,7 @@ async fn create_backup_at<F,P>(source:&Path,target_location:&str,repository:Opti
     let manifest_key=key(keyring,active)?;fenced()?;let source_path=canonical_backup_source(source)?;
     let target=BackupTarget::new(target_location)?;ensure_target_outside_source(&source_path,&target)?;fenced()?;
     let generation=sha(kek);let previous=previous_manifest_for_reuse(previous_manifest,repository,source_identity,&generation)?;let previous_files=previous_file_index(previous)?;let previous_chunks=previous.map(manifest_chunk_objects).transpose()?.unwrap_or_default();
-    let temp=tempfile::Builder::new().prefix("shnas-backup-sqlite-").permissions(fs::Permissions::from_mode(0o700)).tempdir()?;let tree=snapshot_files(&source_path,temp.path(),source_identity.map(|v|v.0))?;
+    let staging=staging_base(&source_path,source_identity.map(|value|value.0))?;let temp=tempfile::Builder::new().prefix(SQLITE_STAGE_PREFIX).permissions(fs::Permissions::from_mode(0o700)).tempdir_in(&staging)?;let tree=snapshot_files(&source_path,temp.path(),source_identity.map(|v|v.0))?;
     let files_total=tree.files.len() as u64;let logical_bytes_total=tree.files.iter().try_fold(0u64,|sum,file|sum.checked_add(file.logical_size).context("backup-size-overflow"))?;progress(BackupProgress{phase:"preparing",files_done:0,files_total:Some(files_total),bytes_done:0,bytes_total:Some(logical_bytes_total)})?;
     let root_xattrs=xattrs_value(&tree.root_xattrs);let directories=tree.directories.iter().map(|entry|json!({"path":entry.path,"mode":entry.mode,"uid":entry.uid,"gid":entry.gid,"mtime_sec":entry.mtime_sec,"mtime_nsec":entry.mtime_nsec,"xattrs":xattrs_value(&entry.xattrs)})).collect::<Vec<_>>();let mut manifest_budget=4096usize;for entry in &directories{manifest_budget=manifest_budget.checked_add(canonical(entry).len()+1).context("backup-manifest-too-large")?;if manifest_budget>MAX_MANIFEST_PLAINTEXT_BYTES{bail!("backup-manifest-too-large")}}
     let mut inventory=Vec::new();let mut upload_required=Vec::new();let mut current_chunks=BTreeMap::<String,Vec<Value>>::new();let mut reused_files=0usize;let mut hardlink_reused=0usize;let mut hashed_files=0usize;let mut prepared_bytes=0u64;
@@ -353,7 +378,7 @@ async fn create_backup_at<F,P>(source:&Path,target_location:&str,repository:Opti
     let source=source_identity.map(|(scope,owner)|json!({"repository_id":repository.unwrap(),"scope":scope,"owner_id":owner}));let base_snapshot=previous.and_then(|manifest|manifest.get("snapshot").and_then(Value::as_str));let manifest=json!({"version":FORMAT_VERSION,"algorithm":"AES-256-GCM","snapshot":id,"key_version":active,"kek_ref":generation,"kek_generation":generation,"inventory_hash":fingerprint,"source":source,"root_mode":tree.root_mode,"root_uid":tree.root_uid,"root_gid":tree.root_gid,"root_mtime_sec":tree.root_mtime_sec,"root_mtime_nsec":tree.root_mtime_nsec,"root_xattrs":root_xattrs,"directories":directories,"files":inventory,"logical_metadata":logical_metadata,"incremental":{"base_snapshot":base_snapshot,"reused_files":reused_files,"hardlink_reused_files":hardlink_reused,"hashed_files":hashed_files}});validate_restore_topology(&manifest,FORMAT_VERSION)?;
     let manifest_plain=canonical(&manifest);if manifest_plain.len()>MAX_MANIFEST_PLAINTEXT_BYTES{bail!("backup-manifest-too-large")}let aad=manifest_aad(FORMAT_VERSION,&id,repository);let(nonce,cipher,tag)=encrypt(&manifest_key,&manifest_plain,&aad)?;let wrapped=canonical(&json!({"v":1,"format_version":FORMAT_VERSION,"key_version":active,"n":b64(&nonce),"t":b64(&tag),"c":b64(&cipher)}));if wrapped.len()>MAX_MANIFEST_OBJECT_BYTES{bail!("backup-manifest-too-large")}let name=backup_object(repository,&format!("manifests/{id}"))?;fenced()?;
     if !target.put_if_absent(&name,&wrapped).await?{let existing=read_manifest_at(&target,repository,&id,keyring).await?;if !bool::from(canonical(&existing).as_slice().ct_eq(&canonical(&manifest))){bail!("snapshot-id-conflict")}}
-    let mut verified_chunks=BTreeSet::new();let batch_base=if target.is_rclone(){Some(rclone_batch_base(&source_path,source_identity.map(|value|value.0))?)}else{None};let mut rclone_batch=batch_base.as_deref().map(RcloneChunkBatch::new).transpose()?;let mut uploaded_bytes=0u64;let mut pending_batch_plain=0u64;let mut upload_files_done=0u64;
+    let mut verified_chunks=BTreeSet::new();let batch_base=target.is_rclone().then_some(staging);let mut rclone_batch=batch_base.as_deref().map(RcloneChunkBatch::new).transpose()?;let mut uploaded_bytes=0u64;let mut pending_batch_plain=0u64;let mut upload_files_done=0u64;
     for((entry,file),needs_upload)in inventory.iter().zip(tree.files.iter()).zip(upload_required.iter()){
         if !*needs_upload{continue}
         let mut reader=open_snapshot_content(file)?;
@@ -578,6 +603,33 @@ mod tests {
         let temporary=tempfile::tempdir().unwrap();let shared=temporary.path().join("tmp");fs::create_dir(&shared).unwrap();fs::set_permissions(&shared,fs::Permissions::from_mode(0o1777)).unwrap();
         let batch=RcloneChunkBatch::new(&shared).unwrap();assert_eq!(mode(&shared),0o1777);assert_eq!(mode(batch.dir.path()),0o700);
         let created=temporary.path().join("new/batches");let _batch=RcloneChunkBatch::new(&created).unwrap();assert_eq!(mode(&created),0o700);
+    }
+
+    #[test]
+    fn staging_uses_the_data_disk_without_backing_itself_up(){
+        let temporary=tempfile::tempdir().unwrap();let source=temporary.path().join("data");fs::create_dir_all(source.join("homes/u1")).unwrap();
+        let inside=source.join(".backup-batches");
+        assert_eq!(staging_base_in(&source,Some("system"),Some(inside.clone())).unwrap(),inside.canonicalize().unwrap());
+        assert_eq!(fs::metadata(&inside).unwrap().permissions().mode()&0o7777,0o700);
+        assert_eq!(staging_base_in(&source.join("homes/u1"),Some("home"),Some(inside.clone())).unwrap(),inside.canonicalize().unwrap());
+        for scope in [None,Some("home")]{assert_eq!(staging_base_in(&source,scope,Some(inside.clone())).unwrap_err().to_string(),"backup-batch-dir-inside-source");}
+        assert_eq!(staging_base_in(&source,Some("system"),Some(source.join(".recovery"))).unwrap_err().to_string(),"backup-batch-dir-inside-source");
+        assert_eq!(staging_base_in(&source,Some("system"),None).unwrap(),std::env::temp_dir());
+        let connection=Connection::open(source.join(".shnas.db")).unwrap();connection.execute_batch("CREATE TABLE t(v);INSERT INTO t VALUES(1)").unwrap();drop(connection);
+        fs::write(inside.join("leftover"),b"x").unwrap();let stage=tempfile::tempdir_in(&inside).unwrap();
+        let tree=snapshot_files(&source,stage.path(),Some("system")).unwrap();
+        assert!(tree.files.iter().any(|file|file.path==".shnas.db"));assert!(tree.files.iter().all(|file|!file.path.starts_with(".backup-batches")));
+    }
+
+    #[test]
+    fn stale_staging_is_removed_but_nothing_else(){
+        let base=tempfile::tempdir().unwrap();let outside=tempfile::tempdir().unwrap();fs::write(outside.path().join("keep"),b"x").unwrap();
+        for name in ["shnas-backup-sqlite-a",".shnas-chunk-batch-b","other"]{fs::create_dir(base.path().join(name)).unwrap();}
+        std::os::unix::fs::symlink(outside.path(),base.path().join("shnas-backup-sqlite-link")).unwrap();
+        remove_stale_staging(base.path(),std::time::Duration::from_secs(3600));assert_eq!(fs::read_dir(base.path()).unwrap().count(),4);
+        remove_stale_staging(base.path(),std::time::Duration::ZERO);
+        let mut left=fs::read_dir(base.path()).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();left.sort();
+        assert_eq!(left,["other","shnas-backup-sqlite-link"]);assert!(outside.path().join("keep").exists());
     }
 
     #[test]

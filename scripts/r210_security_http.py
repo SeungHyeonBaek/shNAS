@@ -200,7 +200,8 @@ def main() -> None:
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
-    env = {'NAS_TOTP_KEYRING': json.dumps({'1': base64.b64encode(bytes([19]) * 32).decode()}), 'NAS_TOTP_ACTIVE_KEY_VERSION': '1'}
+    env = {'NAS_TOTP_KEYRING': json.dumps({'1': base64.b64encode(bytes([19]) * 32).decode()}), 'NAS_TOTP_ACTIVE_KEY_VERSION': '1',
+           'NAS_PUBLIC_ORIGIN': 'https://nas.example.com'}
     with tempfile.TemporaryDirectory(prefix='shnas-r210-security-') as temporary:
         binary = Path(temporary) / 'candidate-server'
         shutil.copyfile(args.binary.resolve(), binary)
