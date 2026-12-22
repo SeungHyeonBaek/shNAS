@@ -238,7 +238,7 @@ public final class ShellActivity extends FragmentActivity {
                 catch (ActivityNotFoundException e) {
                     fileCallback = null;
                     Log.e(TAG, "WebView file chooser activity not found", e);
-                    Toast.makeText(ShellActivity.this, "파일 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.shell_picker_failed), Toast.LENGTH_SHORT).show();
                     return false;
                 }
                 return true;
@@ -290,11 +290,11 @@ public final class ShellActivity extends FragmentActivity {
     private void showUnreachable() {
         if (isFinishing() || !appUnlocked) return;
         new android.app.AlertDialog.Builder(this)
-                .setTitle("서버에 연결하지 못했습니다")
-                .setMessage(ServerAddress.authority() + "에 접속할 수 없습니다. 네트워크와 서버 상태를 확인하세요.")
-                .setPositiveButton("다시 시도", (dialog, which) -> loadShell())
-                .setNeutralButton("서버 바꾸기", (dialog, which) -> ServerActivity.confirmChange(this))
-                .setNegativeButton("닫기", null)
+                .setTitle(ShnasApp.text(R.string.shell_unreachable_title))
+                .setMessage(ShnasApp.text(R.string.shell_unreachable_detail, ServerAddress.authority()))
+                .setPositiveButton(ShnasApp.text(R.string.queue_retry), (dialog, which) -> loadShell())
+                .setNeutralButton(ShnasApp.text(R.string.server_change), (dialog, which) -> ServerActivity.confirmChange(this))
+                .setNegativeButton(ShnasApp.text(R.string.close), null)
                 .show();
     }
 
@@ -354,9 +354,9 @@ public final class ShellActivity extends FragmentActivity {
             };
             appLockPrompt = new BiometricPrompt(this, command -> runOnUiThread(command), callback);
             BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("shNAS 잠금 해제")
-                    .setSubtitle("저장된 세션을 열려면 기기 인증이 필요합니다")
-                    .setDescription("지문 또는 기기 PIN·패턴·비밀번호를 사용하세요.");
+                    .setTitle(ShnasApp.text(R.string.lock_title))
+                    .setSubtitle(ShnasApp.text(R.string.lock_subtitle))
+                    .setDescription(ShnasApp.text(R.string.lock_detail));
             if (Build.VERSION.SDK_INT >= 30) {
                 builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
             } else {
@@ -373,7 +373,7 @@ public final class ShellActivity extends FragmentActivity {
         if (appLockFallbackInFlight || isFinishing()) return;
         try {
             android.app.KeyguardManager keyguard = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-            Intent intent = keyguard == null ? null : keyguard.createConfirmDeviceCredentialIntent("shNAS 잠금 해제", "기기 인증으로 shNAS를 엽니다.");
+            Intent intent = keyguard == null ? null : keyguard.createConfirmDeviceCredentialIntent(ShnasApp.text(R.string.lock_title), ShnasApp.text(R.string.lock_subtitle));
             if (intent == null) { finishToLogin(); return; }
             appLockFallbackInFlight = true;
             startActivityForResult(intent, 0x534c);
@@ -604,7 +604,7 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private void scanTreeChildren(Uri treeUri, String parentId, String prefix, ArrayList<TreeFile> out, int depth) throws Exception {
-        if (depth > 128) throw new IllegalStateException("폴더 깊이가 너무 큽니다.");
+        if (depth > 128) throw new IllegalStateException(ShnasApp.text(R.string.pick_too_deep));
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
         String[] projection = {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -622,7 +622,7 @@ public final class ShellActivity extends FragmentActivity {
                 }
                 Uri uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                 out.add(new TreeFile(uri, prefix + name));
-                if (out.size() > 100_000) throw new IllegalStateException("폴더의 파일이 너무 많습니다.");
+                if (out.size() > 100_000) throw new IllegalStateException(ShnasApp.text(R.string.pick_too_many));
             }
         }
     }
@@ -631,9 +631,9 @@ public final class ShellActivity extends FragmentActivity {
         int added = 0, skipped = 0; String error = "";
         try {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
-            if (!syncBrowserSession(context)) throw new IllegalStateException("웹 로그인 세션을 확인할 수 없습니다. 앱을 다시 열어주세요.");
+            if (!syncBrowserSession(context)) throw new IllegalStateException(ShnasApp.text(R.string.pick_session));
             List<TreeFile> files = scanTree(tree);
-            if (files.isEmpty()) throw new IllegalStateException("선택한 폴더가 비어 있습니다.");
+            if (files.isEmpty()) throw new IllegalStateException(ShnasApp.text(R.string.pick_empty_folder));
             String scope = context.optString("scope", "home"), basePath = context.optString("path", "");
             long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
             ArrayList<PendingNormalUpload> pending = new ArrayList<>();
@@ -641,7 +641,7 @@ public final class ShellActivity extends FragmentActivity {
                 FileSource.Meta meta = FileSource.meta(this, entry.uri);
                 if (meta.size < 0) { skipped++; continue; }
                 if (vault) {
-                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException("보안 폴더 키가 없습니다.");
+                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException(ShnasApp.text(R.string.vault_key_missing));
                     pending.add(new PendingNormalUpload(entry.uri, nativeVaultLogicalName(entry.relative), meta.mime, meta.size, meta.modified, "vault", "", retain));
                 } else {
                     String remotePath = FolderUploadPath.parent(basePath, entry.relative);
@@ -650,11 +650,11 @@ public final class ShellActivity extends FragmentActivity {
                 }
             }
             if (!pending.isEmpty()) {
-                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "보안 폴더 업로드", vaultId, sealedVaultKey);
-                else resolveNativeConflictsAndEnqueue(pending, skipped, "폴더 업로드");
+                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "Vault folder upload", vaultId, sealedVaultKey);
+                else resolveNativeConflictsAndEnqueue(pending, skipped, "Folder upload");
                 return;
             }
-        } catch (Exception e) { error = e.getMessage() == null ? "폴더를 읽을 수 없습니다." : e.getMessage(); }
+        } catch (Exception e) { error = e.getMessage() == null ? ShnasApp.text(R.string.pick_folder_unreadable) : e.getMessage(); }
         finishNativeQueue("Folder scan", added, skipped, error);
     }
 
@@ -675,9 +675,9 @@ public final class ShellActivity extends FragmentActivity {
         int added = 0, skipped = 0; String error = "";
         try {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
-            if (!syncBrowserSession(context)) throw new IllegalStateException("웹 로그인 세션을 확인할 수 없습니다. 앱을 다시 열어주세요.");
+            if (!syncBrowserSession(context)) throw new IllegalStateException(ShnasApp.text(R.string.pick_session));
             List<Uri> uris = urisFrom(data);
-            if (uris.isEmpty()) throw new IllegalStateException("선택된 파일이 없습니다.");
+            if (uris.isEmpty()) throw new IllegalStateException(ShnasApp.text(R.string.pick_no_files));
             String scope = context.optString("scope", "home"), basePath = context.optString("path", "");
             long retain = Math.max(0, Math.min(86_400, context.optLong("retain", 0)));
             ArrayList<PendingNormalUpload> pending = new ArrayList<>();
@@ -686,23 +686,23 @@ public final class ShellActivity extends FragmentActivity {
                 FileSource.Meta meta = FileSource.meta(this, uri);
                 if (meta.size < 0) { skipped++; continue; }
                 if (vault) {
-                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException("보안 폴더 키가 없습니다.");
+                    if (vaultId.isEmpty() || sealedVaultKey.isEmpty()) throw new IllegalStateException(ShnasApp.text(R.string.vault_key_missing));
                     pending.add(new PendingNormalUpload(uri, nativeVaultLogicalName(meta.name), meta.mime, meta.size, meta.modified, "vault", "", retain));
                 } else {
                     pending.add(new PendingNormalUpload(uri, meta.name, meta.mime, meta.size, meta.modified, scope, basePath, retain));
                 }
             }
             if (!pending.isEmpty()) {
-                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "보안 파일 업로드", vaultId, sealedVaultKey);
-                else resolveNativeConflictsAndEnqueue(pending, skipped, "파일 업로드");
+                if (vault) resolveNativeVaultConflictsAndEnqueue(pending, skipped, "Vault file upload", vaultId, sealedVaultKey);
+                else resolveNativeConflictsAndEnqueue(pending, skipped, "File upload");
                 return;
             }
-        } catch (Exception e) { error = e.getMessage() == null ? "파일을 읽을 수 없습니다." : e.getMessage(); }
+        } catch (Exception e) { error = e.getMessage() == null ? ShnasApp.text(R.string.pick_file_unreadable) : e.getMessage(); }
         finishNativeQueue("File queue", added, skipped, error);
     }
 
     private JSONObject nativeConflictBody(List<PendingNormalUpload> pending, Set<String> only) throws Exception {
-        if (pending.isEmpty()) throw new IllegalArgumentException("업로드할 파일이 없습니다.");
+        if (pending.isEmpty()) throw new IllegalArgumentException(ShnasApp.text(R.string.pick_nothing));
         JSONArray entries = new JSONArray();
         for (PendingNormalUpload item : pending) {
             if (only != null && !only.contains(item.key())) continue;
@@ -712,13 +712,13 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private Set<String> nativeConflictKeys(JSONObject response) throws Exception {
-        if (response.optInt("v", 0) != 1) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+        if (response.optInt("v", 0) != 1) throw new IllegalStateException(ShnasApp.text(R.string.error_reply));
         JSONArray conflicts = response.optJSONArray("conflicts");
-        if (conflicts == null) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+        if (conflicts == null) throw new IllegalStateException(ShnasApp.text(R.string.error_reply));
         HashSet<String> keys = new HashSet<>();
         for (int i = 0; i < conflicts.length(); i++) {
             JSONObject item = conflicts.optJSONObject(i);
-            if (item == null || !item.has("path") || !item.has("name")) throw new IllegalStateException("중복 확인 응답이 올바르지 않습니다.");
+            if (item == null || !item.has("path") || !item.has("name")) throw new IllegalStateException(ShnasApp.text(R.string.error_reply));
             keys.add(item.optString("path", "") + String.valueOf((char) 0) + item.optString("name", ""));
         }
         return keys;
@@ -734,42 +734,42 @@ public final class ShellActivity extends FragmentActivity {
             }
             runOnUiThread(() -> showNativeConflictDialog(pending, conflicts, skipped, source));
         } catch (Exception e) {
-            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "중복 파일을 확인하지 못했습니다." : e.getMessage());
+            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? ShnasApp.text(R.string.same_check_failed) : e.getMessage());
         }
     }
 
     private void showNativeConflictDialog(List<PendingNormalUpload> pending, Set<String> conflicts, int skipped, String source) {
-        StringBuilder message = new StringBuilder("같은 이름의 항목 ").append(conflicts.size()).append("개가 이미 있습니다.\n\n");
+        StringBuilder message = new StringBuilder(getResources().getQuantityString(R.plurals.same_items, conflicts.size(), conflicts.size())).append("\n\n");
         int shown = 0;
         for (PendingNormalUpload item : pending) {
             if (!conflicts.contains(item.key())) continue;
             if (shown++ < 12) message.append("• ").append(item.displayName()).append('\n');
         }
-        if (conflicts.size() > 12) message.append("• 외 ").append(conflicts.size() - 12).append("개\n");
-        message.append("\n전체 파일에 같은 작업을 적용합니다.");
+        if (conflicts.size() > 12) message.append(ShnasApp.text(R.string.same_more, conflicts.size() - 12)).append('\n');
+        message.append('\n').append(ShnasApp.text(R.string.same_all));
         new AlertDialog.Builder(this)
-                .setTitle("중복 파일 확인")
+                .setTitle(ShnasApp.text(R.string.same_title))
                 .setMessage(message.toString())
-                .setNegativeButton("취소", (dialog, which) -> Toast.makeText(this, "업로드를 취소했습니다.", Toast.LENGTH_SHORT).show())
-                .setNeutralButton("전체 건너뛰기", (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, false))
-                .setPositiveButton("전체 덮어쓰기", (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, true))
+                .setNegativeButton(ShnasApp.text(R.string.cancel), (dialog, which) -> Toast.makeText(this, ShnasApp.text(R.string.upload_cancelled), Toast.LENGTH_SHORT).show())
+                .setNeutralButton(ShnasApp.text(R.string.same_skip), (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, false))
+                .setPositiveButton(ShnasApp.text(R.string.same_replace), (dialog, which) -> finishNativeConflictChoice(pending, conflicts, skipped, source, true))
                 .show();
     }
 
     private void finishNativeConflictChoice(List<PendingNormalUpload> pending, Set<String> conflicts, int skipped, String source, boolean overwrite) {
-        Toast.makeText(this, overwrite ? "기존 파일을 처리하는 중입니다…" : "중복 파일을 건너뛰는 중입니다…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, overwrite ? ShnasApp.text(R.string.same_replacing) : ShnasApp.text(R.string.same_skipping), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 if (overwrite) {
                     JSONObject body = nativeConflictBody(pending, conflicts).put("policy", "overwrite");
                     JSONObject response = ShnasApp.from(this).api().uploadPostJson("/api/v2/uploads/conflicts/resolve", body);
-                    if (response.optInt("v", 0) != 1 || !response.has("resolved") || !response.has("missing")) throw new IllegalStateException("기존 파일을 처리하지 못했습니다.");
+                    if (response.optInt("v", 0) != 1 || !response.has("resolved") || !response.has("missing")) throw new IllegalStateException(ShnasApp.text(R.string.same_replace_failed));
                 }
                 ArrayList<PendingNormalUpload> selected = new ArrayList<>();
                 for (PendingNormalUpload item : pending) if (overwrite || !conflicts.contains(item.key())) selected.add(item);
                 enqueueNativePending(selected, skipped + (pending.size() - selected.size()), source);
             } catch (Exception e) {
-                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "기존 파일을 처리하지 못했습니다." : e.getMessage());
+                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? ShnasApp.text(R.string.same_replace_failed) : e.getMessage());
             }
         }, "shnas-conflict-choice").start();
     }
@@ -783,7 +783,7 @@ public final class ShellActivity extends FragmentActivity {
                 added++;
             }
         } catch (Exception e) {
-            finishNativeQueue(source, added, skipped, e.getMessage() == null ? "업로드 큐에 추가하지 못했습니다." : e.getMessage());
+            finishNativeQueue(source, added, skipped, e.getMessage() == null ? ShnasApp.text(R.string.upload_queue_failed) : e.getMessage());
             return;
         }
         finishNativeQueue(source, added, skipped, "");
@@ -793,7 +793,7 @@ public final class ShellActivity extends FragmentActivity {
         byte[] folderKey = null;
         try {
             folderKey = ShnasApp.from(this).secure().unseal(sealedVaultKey);
-            if (folderKey.length != 32) throw new IllegalStateException("보안 폴더 키를 복원하지 못했습니다.");
+            if (folderKey.length != 32) throw new IllegalStateException(ShnasApp.text(R.string.vault_key_failed));
             Map<String, String> existing = new HashMap<>();
             // Names are encrypted, so the client must inspect every item for a
             // complete duplicate check. Keep that guarantee, but page the
@@ -809,7 +809,7 @@ public final class ShellActivity extends FragmentActivity {
                 JSONObject folder = vaults == null || vaults.length() == 0
                         ? null : vaults.optJSONObject(0);
                 if (folder == null || !vaultId.equals(folder.optString("id", ""))) {
-                    throw new IllegalStateException("보안 폴더를 찾을 수 없습니다.");
+                    throw new IllegalStateException(ShnasApp.text(R.string.vault_not_found));
                 }
                 JSONArray items = folder.optJSONArray("items");
                 if (items != null) {
@@ -823,7 +823,7 @@ public final class ShellActivity extends FragmentActivity {
                     }
                 }
                 String next = page.optString("next_cursor", "");
-                if (next.equals(cursor)) throw new IllegalStateException("보안 폴더 목록 커서가 반복됩니다.");
+                if (next.equals(cursor)) throw new IllegalStateException(ShnasApp.text(R.string.error_reply));
                 cursor = next;
             } while (!cursor.isEmpty());
 
@@ -840,32 +840,32 @@ public final class ShellActivity extends FragmentActivity {
             Map<String, String> conflictCopy = new HashMap<>(conflicts);
             runOnUiThread(() -> showNativeVaultConflictDialog(pending, conflictCopy, skipped, source, vaultId, sealedVaultKey));
         } catch (Exception e) {
-            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "보안 폴더의 중복 파일을 확인하지 못했습니다." : e.getMessage());
+            finishNativeQueue(source, 0, skipped, e.getMessage() == null ? ShnasApp.text(R.string.same_check_failed) : e.getMessage());
         } finally {
             if (folderKey != null) Arrays.fill(folderKey, (byte) 0);
         }
     }
 
     private void showNativeVaultConflictDialog(List<PendingNormalUpload> pending, Map<String, String> conflicts, int skipped, String source, String vaultId, String sealedVaultKey) {
-        StringBuilder message = new StringBuilder("같은 경로의 보안 파일 ").append(conflicts.size()).append("개가 이미 있습니다.\n\n");
+        StringBuilder message = new StringBuilder(getResources().getQuantityString(R.plurals.same_vault_items, conflicts.size(), conflicts.size())).append("\n\n");
         int shown = 0;
         for (PendingNormalUpload item : pending) {
             if (!conflicts.containsKey(nativeVaultLogicalName(item.name))) continue;
             if (shown++ < 12) message.append("• ").append(item.displayName()).append('\n');
         }
-        if (conflicts.size() > 12) message.append("• 외 ").append(conflicts.size() - 12).append("개\n");
-        message.append("\n전체 파일에 같은 작업을 적용합니다.");
+        if (conflicts.size() > 12) message.append(ShnasApp.text(R.string.same_more, conflicts.size() - 12)).append('\n');
+        message.append('\n').append(ShnasApp.text(R.string.same_all));
         new AlertDialog.Builder(this)
-                .setTitle("중복 파일 확인")
+                .setTitle(ShnasApp.text(R.string.same_title))
                 .setMessage(message.toString())
-                .setNegativeButton("취소", (dialog, which) -> Toast.makeText(this, "업로드를 취소했습니다.", Toast.LENGTH_SHORT).show())
-                .setNeutralButton("전체 건너뛰기", (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, false))
-                .setPositiveButton("전체 덮어쓰기", (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, true))
+                .setNegativeButton(ShnasApp.text(R.string.cancel), (dialog, which) -> Toast.makeText(this, ShnasApp.text(R.string.upload_cancelled), Toast.LENGTH_SHORT).show())
+                .setNeutralButton(ShnasApp.text(R.string.same_skip), (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, false))
+                .setPositiveButton(ShnasApp.text(R.string.same_replace), (dialog, which) -> finishNativeVaultConflictChoice(pending, conflicts, skipped, source, vaultId, sealedVaultKey, true))
                 .show();
     }
 
     private void finishNativeVaultConflictChoice(List<PendingNormalUpload> pending, Map<String, String> conflicts, int skipped, String source, String vaultId, String sealedVaultKey, boolean overwrite) {
-        Toast.makeText(this, overwrite ? "기존 보안 파일을 처리하는 중입니다…" : "중복 보안 파일을 건너뛰는 중입니다…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, overwrite ? ShnasApp.text(R.string.same_replacing) : ShnasApp.text(R.string.same_skipping), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 if (overwrite) {
@@ -879,7 +879,7 @@ public final class ShellActivity extends FragmentActivity {
                 }
                 enqueueNativeVaultPending(selected, skipped + (pending.size() - selected.size()), source, vaultId, sealedVaultKey);
             } catch (Exception e) {
-                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? "기존 보안 파일을 처리하지 못했습니다." : e.getMessage());
+                finishNativeQueue(source, 0, skipped, e.getMessage() == null ? ShnasApp.text(R.string.same_replace_failed) : e.getMessage());
             }
         }, "shnas-vault-conflict-choice").start();
     }
@@ -893,7 +893,7 @@ public final class ShellActivity extends FragmentActivity {
                 added++;
             }
         } catch (Exception e) {
-            finishNativeQueue(source, added, skipped, e.getMessage() == null ? "보안 파일을 업로드 큐에 추가하지 못했습니다." : e.getMessage());
+            finishNativeQueue(source, added, skipped, e.getMessage() == null ? ShnasApp.text(R.string.upload_queue_failed) : e.getMessage());
             return;
         }
         finishNativeQueue(source, added, skipped, "");
@@ -906,12 +906,12 @@ public final class ShellActivity extends FragmentActivity {
             if (count > 0) {
                 boolean scheduled = UploadScheduler.scheduleFromForeground(this);
                 if (web != null) web.evaluateJavascript("window.__shnasSyncNativeUploads?.()", null);
-                String suffix = skipped > 0 ? " · " + skipped + "개 제외" : "";
-                Toast.makeText(this, count + "개 파일을 백그라운드 업로드에 추가했습니다." + suffix + (scheduled ? "" : " 큐에서 재시도하세요."), Toast.LENGTH_SHORT).show();
+                String suffix = skipped > 0 ? " · " + ShnasApp.text(R.string.upload_skipped, skipped) : "";
+                Toast.makeText(this, getResources().getQuantityString(R.plurals.upload_added, count, count) + suffix + (scheduled ? "" : " " + ShnasApp.text(R.string.upload_queue_retry)), Toast.LENGTH_SHORT).show();
             } else if (!message.isEmpty()) {
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             } else if (skipped > 0) {
-                Toast.makeText(this, "업로드할 파일이 없습니다. 중복 또는 파일 크기 확인 실패 항목을 제외했습니다.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, ShnasApp.text(R.string.pick_nothing_left), Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -970,19 +970,19 @@ public final class ShellActivity extends FragmentActivity {
     private String passkeyFriendly(Exception e) {
         if (e instanceof ApiException) {
             String code = ((ApiException) e).code;
-            if ("passkey-unavailable".equals(code)) return "이 계정에 등록된 Passkey가 없습니다. 설정에서 먼저 이 기기를 등록하세요.";
-            if ("passkey-login-throttled".equals(code)) return "Passkey 시도가 너무 많습니다. 잠시 후 다시 시도하세요.";
-            if ("passkey-challenge-invalid".equals(code)) return "Passkey 요청이 만료되었습니다. 다시 시도하세요.";
-            if ("passkey-verification-failed".equals(code)) return "Passkey 확인에 실패했습니다. 다시 시도하거나 비밀번호로 로그인하세요.";
-            if ("step-up-required".equals(code) || "step-up-session-invalid".equals(code)) return "기존 인증수단을 다시 확인한 뒤 시도하세요.";
-            if ("step-up-existing-factor-required".equals(code)) return "등록된 인증 앱의 새 코드 또는 기존 패스키로 확인하세요.";
-            if ("step-up-method-unavailable".equals(code)) return "등록된 인증수단을 사용하거나 관리자에게 계정 복구를 요청하세요.";
-            if ("step-up-throttled".equals(code)) return "보안 확인 요청이 많습니다. 잠시 후 다시 시도하세요.";
-            if ("passkey-recent-login-required".equals(code)) return "보안을 위해 현재 비밀번호를 다시 확인한 뒤 등록해 주세요.";
-            if ("passkey-already-registered".equals(code)) return "이미 등록된 Passkey입니다.";
+            if ("passkey-unavailable".equals(code)) return ShnasApp.text(R.string.pk_none_here);
+            if ("passkey-login-throttled".equals(code)) return ShnasApp.text(R.string.pk_throttled);
+            if ("passkey-challenge-invalid".equals(code)) return ShnasApp.text(R.string.passkey_expired);
+            if ("passkey-verification-failed".equals(code)) return ShnasApp.text(R.string.passkey_rejected);
+            if ("step-up-required".equals(code) || "step-up-session-invalid".equals(code)) return ShnasApp.text(R.string.pk_step_up);
+            if ("step-up-existing-factor-required".equals(code)) return ShnasApp.text(R.string.pk_step_up_factor);
+            if ("step-up-method-unavailable".equals(code)) return ShnasApp.text(R.string.pk_step_up_unavailable);
+            if ("step-up-throttled".equals(code)) return ShnasApp.text(R.string.pk_step_up_throttled);
+            if ("passkey-recent-login-required".equals(code)) return ShnasApp.text(R.string.pk_recent_login);
+            if ("passkey-already-registered".equals(code)) return ShnasApp.text(R.string.pk_already);
         }
         String message = e == null ? "" : e.getMessage();
-        return message == null || message.trim().isEmpty() ? "Passkey 작업을 완료하지 못했습니다." : message;
+        return message == null || message.trim().isEmpty() ? ShnasApp.text(R.string.pk_failed) : message;
     }
 
     private String passkeyCode(Exception e) {
@@ -994,7 +994,7 @@ public final class ShellActivity extends FragmentActivity {
         String username = rawUsername == null ? "" : rawUsername.trim();
         if (username.isEmpty()) return false;
         if (passkeySignal != null) passkeySignal.cancel();
-        dispatchPasskeyState("login", "working", "", "Android 보안 확인을 준비하는 중입니다…");
+        dispatchPasskeyState("login", "working", "", ShnasApp.text(R.string.passkey_preparing));
         passkeyIo.execute(() -> {
             try {
                 JSONObject start = ShnasApp.from(this).api().passkeyAuthStart(username);
@@ -1010,7 +1010,7 @@ public final class ShellActivity extends FragmentActivity {
 
     private void requestNativePasskeyLogin(String username, String challengeId, String options) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            dispatchPasskeyState("login", "error", "passkey-platform-unsupported", "Android 9 이상에서 Passkey를 사용할 수 있습니다.");
+            dispatchPasskeyState("login", "error", "passkey-platform-unsupported", ShnasApp.text(R.string.passkey_android9));
             return;
         }
         try {
@@ -1022,7 +1022,7 @@ public final class ShellActivity extends FragmentActivity {
                         @Override public void onResult(GetCredentialResponse response) {
                             Credential credential = response.getCredential();
                             if (!(credential instanceof PublicKeyCredential)) {
-                                dispatchPasskeyState("login", "error", "passkey-native-response", "지원되지 않는 Passkey 응답입니다.");
+                                dispatchPasskeyState("login", "error", "passkey-native-response", ShnasApp.text(R.string.passkey_unsupported));
                                 return;
                             }
                             String credentialJson = ((PublicKeyCredential) credential).getAuthenticationResponseJson();
@@ -1030,7 +1030,7 @@ public final class ShellActivity extends FragmentActivity {
                         }
                         @Override public void onError(GetCredentialException e) {
                             if (e instanceof NoCredentialException) {
-                                dispatchPasskeyState("login", "error", "passkey-unavailable", "이 계정에 등록된 Passkey가 없습니다. 비밀번호로 로그인해 주세요.");
+                                dispatchPasskeyState("login", "error", "passkey-unavailable", ShnasApp.text(R.string.passkey_none));
                                 return;
                             }
                             dispatchPasskeyState("login", "error", "passkey-cancelled", passkeyFriendly(e));
@@ -1045,14 +1045,14 @@ public final class ShellActivity extends FragmentActivity {
         try {
             JSONObject result = ShnasApp.from(this).api().passkeyAuthFinish(username, challengeId, credentialJson);
             if (result.optBoolean("restricted", false)) {
-                dispatchPasskeyState("login", "error", "password-change-required", "먼저 비밀번호를 변경해야 합니다. 비밀번호로 로그인해 주세요.");
+                dispatchPasskeyState("login", "error", "password-change-required", ShnasApp.text(R.string.pk_password_change));
                 return;
             }
             runOnUiThread(() -> {
                 CookieManager cookies = CookieManager.getInstance();
                 seedNativeSessionCookies(cookies);
                 browserCookies = ShnasApp.from(ShellActivity.this).session().cookieHeader();
-                dispatchPasskeyState("login", "success", "", "지문 / Passkey 로그인이 완료되었습니다.");
+                dispatchPasskeyState("login", "success", "", ShnasApp.text(R.string.pk_login_done));
                 if (web != null) web.postDelayed(() -> web.loadUrl(home() + "?android_build=" + appVersionCode() + "&passkey=1"), 120);
             });
         } catch (Exception e) {
@@ -1135,20 +1135,20 @@ public final class ShellActivity extends FragmentActivity {
             JSONObject context = new JSONObject(rawContext == null ? "{}" : rawContext);
             stepUpToken = context.optString("step_up_token", "");
             if (!stepUpToken.matches("[A-Za-z0-9_-]{32,128}")) {
-                dispatchPasskeyState("register", "error", "step-up-required", "기존 인증수단을 확인하고 등록을 다시 시작하세요.");
+                dispatchPasskeyState("register", "error", "step-up-required", ShnasApp.text(R.string.pk_step_up));
                 return false;
             }
             browserCookies = safeCookies();
             if (!syncBrowserSession(context)) {
-                dispatchPasskeyState("register", "error", "auth-required", "로그인 상태를 확인한 뒤 다시 시도하세요.");
+                dispatchPasskeyState("register", "error", "auth-required", ShnasApp.text(R.string.pk_signed_out));
                 return false;
             }
         } catch (Exception e) {
-            dispatchPasskeyState("register", "error", "invalid-context", "로그인 상태를 확인하지 못했습니다.");
+            dispatchPasskeyState("register", "error", "invalid-context", ShnasApp.text(R.string.pk_signed_out));
             return false;
         }
         if (passkeySignal != null) passkeySignal.cancel();
-        dispatchPasskeyState("register", "working", "", "Android Passkey 등록을 준비하는 중입니다…");
+        dispatchPasskeyState("register", "working", "", ShnasApp.text(R.string.pk_register_preparing));
         passkeyIo.execute(() -> {
             try {
                 JSONObject start = ShnasApp.from(this).api().passkeyRegisterStart(stepUpToken);
@@ -1164,7 +1164,7 @@ public final class ShellActivity extends FragmentActivity {
 
     private void requestNativePasskeyRegistration(String challengeId, String options) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            dispatchPasskeyState("register", "error", "passkey-platform-unsupported", "Android 9 이상에서 Passkey를 사용할 수 있습니다.");
+            dispatchPasskeyState("register", "error", "passkey-platform-unsupported", ShnasApp.text(R.string.passkey_android9));
             return;
         }
         try {
@@ -1174,7 +1174,7 @@ public final class ShellActivity extends FragmentActivity {
                     new CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException>() {
                         @Override public void onResult(CreateCredentialResponse response) {
                             if (!(response instanceof CreatePublicKeyCredentialResponse)) {
-                                dispatchPasskeyState("register", "error", "passkey-native-response", "지원되지 않는 Passkey 등록 응답입니다.");
+                                dispatchPasskeyState("register", "error", "passkey-native-response", ShnasApp.text(R.string.passkey_unsupported));
                                 return;
                             }
                             String credentialJson = ((CreatePublicKeyCredentialResponse) response).getRegistrationResponseJson();
@@ -1193,7 +1193,7 @@ public final class ShellActivity extends FragmentActivity {
         try {
             String label = (Build.MANUFACTURER + " " + Build.MODEL).trim();
             ShnasApp.from(this).api().passkeyRegisterFinish(challengeId, credentialJson, label.isEmpty() ? "Android" : label);
-            dispatchPasskeyState("register", "success", "", "이 기기의 지문 / Passkey 등록이 완료되었습니다.");
+            dispatchPasskeyState("register", "success", "", ShnasApp.text(R.string.pk_register_done));
         } catch (Exception e) {
             dispatchPasskeyState("register", "error", passkeyCode(e), passkeyFriendly(e));
         }
@@ -1403,7 +1403,7 @@ public final class ShellActivity extends FragmentActivity {
                     catch (Exception e) {
                         pendingFolderContext = ""; pendingFolderVault = false; pendingFolderVaultId = ""; pendingFolderVaultKey = "";
                         Log.e(TAG, "Native folder picker failed to launch", e);
-                        Toast.makeText(ShellActivity.this, "폴더 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.shell_folder_picker_failed), Toast.LENGTH_SHORT).show();
                     }
                 });
                 return true;
@@ -1438,7 +1438,7 @@ public final class ShellActivity extends FragmentActivity {
                     catch (Exception e) {
                         pendingFileContext = ""; pendingFileVault = false; pendingFileVaultId = ""; pendingFileVaultKey = ""; pendingNativeFilePicker = false;
                         Log.e(TAG, "Native file picker failed to launch", e);
-                        Toast.makeText(ShellActivity.this, "파일 선택기를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.shell_picker_failed), Toast.LENGTH_SHORT).show();
                     }
                 });
                 return true;
@@ -1508,6 +1508,7 @@ public final class ShellActivity extends FragmentActivity {
         (() => {
           if (window.__shnasAndroidBridgeV2 || !window.ShNASAndroid) return;
           window.__shnasAndroidBridgeV2 = true;
+          const L = (ko,en) => document.documentElement.lang.startsWith('en') ? en : ko;
           const nativeOriginalSaveQueue = typeof saveQueue === 'function' ? saveQueue : null;
           if (nativeOriginalSaveQueue) saveQueue = function(){
             const current=uploads;
@@ -1736,19 +1737,21 @@ public final class ShellActivity extends FragmentActivity {
             `;
             document.head.appendChild(style);
           };
+          // What the app adds follows the language of the page, also after it is changed there.
+          const stale = selector => {const node=document.querySelector(selector);if(node&&node.dataset.lang===L('ko','en'))return false;node?.remove();return true;};
           const installAndroidPasskeyLogin = () => {
             if(!androidPasskeySupported())return;
-            const form=document.querySelector('#loginForm');if(!form||document.querySelector('#androidPasskeyLogin'))return;
+            const form=document.querySelector('#loginForm');if(!form||!stale('#androidPasskeyLogin'))return;
             const submit=form.querySelector('button[type="submit"]');if(!submit)return;
-            const button=document.createElement('button');button.id='androidPasskeyLogin';button.type='button';button.textContent='◉  지문 / Passkey로 로그인';
+            const button=document.createElement('button');button.id='androidPasskeyLogin';button.dataset.lang=L('ko','en');button.type='button';button.textContent=L('◉  지문 / 패스키로 로그인','◉  Sign in with a passkey');
             submit.insertAdjacentElement('afterend',button);
             button.addEventListener('click',()=>{
               const user=document.querySelector('#username')?.value?.trim()||'';
               const error=document.querySelector('#loginError');
-              if(!user){if(error)error.textContent='사용자 이름을 먼저 입력하세요.';document.querySelector('#username')?.focus();return}
-              if(error)error.textContent='';button.disabled=true;button.textContent='Android 보안 확인 준비 중…';
-              try{if(!ShNASAndroid.beginPasskeyLogin(user)){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인';if(error)error.textContent='지문 로그인을 시작할 수 없습니다.'}}
-              catch(_){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인';if(error)error.textContent='지문 로그인을 시작할 수 없습니다.'}
+              if(!user){if(error)error.textContent=L('사용자 이름을 먼저 입력하세요.','Enter your username first.');document.querySelector('#username')?.focus();return}
+              if(error)error.textContent='';button.disabled=true;button.textContent=L('Android 보안 확인 준비 중…','Preparing…');
+              try{if(!ShNASAndroid.beginPasskeyLogin(user)){button.disabled=false;button.textContent=L('◉  지문 / 패스키로 로그인','◉  Sign in with a passkey');if(error)error.textContent=L('지문 로그인을 시작할 수 없습니다.','Passkey sign-in could not be started.')}}
+              catch(_){button.disabled=false;button.textContent=L('◉  지문 / 패스키로 로그인','◉  Sign in with a passkey');if(error)error.textContent=L('지문 로그인을 시작할 수 없습니다.','Passkey sign-in could not be started.')}
             });
           };
           const androidPasskeyStatus = (message, error=false) => {
@@ -1758,41 +1761,41 @@ public final class ShellActivity extends FragmentActivity {
           const loadAndroidPasskeys = async () => {
             const card=document.querySelector('#shnasAndroidPasskeyCard');if(!card||!context().user)return;
             const list=card.querySelector('#shnasAndroidPasskeyList');if(!list)return;
-            androidPasskeyStatus('등록된 Passkey를 확인하는 중입니다…');
+            androidPasskeyStatus(L('등록된 패스키를 확인하는 중입니다…','Looking up your passkeys…'));
             try{
               const value=await androidPasskeyApi('GET','/api/v2/passkeys');
               const rows=Array.isArray(value.passkeys)?value.passkeys:[];
               const device=(()=>{try{return String(ShNASAndroid.passkeyDeviceLabel?.()||'Android')}catch(_){return 'Android'}})();
               list.innerHTML=rows.length?rows.map(row=>{
-                const created=Number(row.created)>0?new Date(Number(row.created)*1000).toLocaleString():'';
-                const used=Number(row.last_used)>0?` · 최근 사용 ${new Date(Number(row.last_used)*1000).toLocaleString()}`:'';
-                const current=String(row.label||'')===device?' · 이 기기':'';
-                return `<div class="android-passkey-row" data-passkey-id="${androidEsc(row.id)}"><div><strong>${androidEsc(row.label||'Passkey')}${androidEsc(current)}</strong><small>${androidEsc(created+used)}</small></div><button type="button" class="danger" data-passkey-revoke>해제</button></div>`;
-              }).join(''):'<p class="muted">등록된 Passkey가 없습니다. 이 기기를 등록하면 다음 로그인부터 지문을 사용할 수 있습니다.</p>';
+                const created=Number(row.created)>0?new Date(Number(row.created)*1000).toLocaleString(L('ko','en')):'';
+                const used=Number(row.last_used)>0?L(' · 최근 사용 ',' · last used ')+new Date(Number(row.last_used)*1000).toLocaleString(L('ko','en')):'';
+                const current=String(row.label||'')===device?L(' · 이 기기',' · this phone'):'';
+                return `<div class="android-passkey-row" data-passkey-id="${androidEsc(row.id)}"><div><strong>${androidEsc(row.label||'Passkey')}${androidEsc(current)}</strong><small>${androidEsc(created+used)}</small></div><button type="button" class="danger" data-passkey-revoke>${L('해제','Remove')}</button></div>`;
+              }).join(''):`<p class="muted">${L('이 기기를 등록하면 다음 로그인부터 지문을 사용할 수 있습니다.','Add this phone to sign in with your fingerprint next time.')}</p>`;
               for(const button of list.querySelectorAll('[data-passkey-revoke]'))button.addEventListener('click',async()=>{
                 const row=button.closest('[data-passkey-id]'),id=row?.dataset.passkeyId||'';if(!id)return;
-                if(!confirm('이 Passkey를 해제할까요? 해제 후에는 이 인증 정보로 로그인할 수 없습니다.'))return;
+                if(!confirm(L('이 패스키를 해제할까요? 해제 후에는 이 인증 정보로 로그인할 수 없습니다.','Remove this passkey? You will no longer be able to sign in with it.')))return;
                 button.disabled=true;
-                try{if(typeof requestStepUp!=='function')throw new Error('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.');const proof=await requestStepUp('passkey-revoke',id,{closeOnSuccess:true});await androidPasskeyApi('DELETE','/api/v2/passkeys/'+encodeURIComponent(id),undefined,{'X-Shnas-Step-Up':proof});androidPasskeyStatus('Passkey를 해제했습니다.');await loadAndroidPasskeys()}
-                catch(e){button.disabled=false;androidPasskeyStatus(e?.message||'Passkey를 해제하지 못했습니다.',true)}
+                try{if(typeof requestStepUp!=='function')throw new Error(L('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.','Reload the page and try again.'));const proof=await requestStepUp('passkey-revoke',id,{closeOnSuccess:true});await androidPasskeyApi('DELETE','/api/v2/passkeys/'+encodeURIComponent(id),undefined,{'X-Shnas-Step-Up':proof});androidPasskeyStatus(L('패스키를 해제했습니다.','Passkey removed.'));await loadAndroidPasskeys()}
+                catch(e){button.disabled=false;androidPasskeyStatus(e?.message||L('패스키를 해제하지 못했습니다.','The passkey could not be removed.'),true)}
               });
-              androidPasskeyStatus(rows.length?`${rows.length}개의 Passkey가 등록되어 있습니다.`:'아직 등록된 Passkey가 없습니다.');
-            }catch(e){list.innerHTML='';androidPasskeyStatus(e?.message||'Passkey 목록을 불러오지 못했습니다.',true)}
+              androidPasskeyStatus(rows.length?L(`패스키 ${rows.length}개가 등록되어 있습니다.`,`Passkeys: ${rows.length}`):L('아직 등록된 패스키가 없습니다.','No passkeys yet.'));
+            }catch(e){list.innerHTML='';androidPasskeyStatus(e?.message||L('패스키 목록을 불러오지 못했습니다.','Your passkeys could not be loaded.'),true)}
           };
           const openAndroidPasskeyRegistration = async () => {
             try {
-              if(typeof requestStepUp!=='function')throw new Error('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.');
+              if(typeof requestStepUp!=='function')throw new Error(L('최신 shNAS 화면으로 새로고침한 뒤 다시 시도하세요.','Reload the page and try again.'));
               const proof=await requestStepUp('passkey-register','',{closeOnSuccess:true});
-              androidPasskeyStatus('Android 보안 확인을 기다리는 중입니다…');
-              if(!ShNASAndroid.beginPasskeyRegistration(JSON.stringify({...context(),step_up_token:proof})))throw new Error('Passkey 등록을 시작할 수 없습니다. 보안 확인부터 다시 시도하세요.');
-            }catch(error){if(error?.name!=='AbortError')androidPasskeyStatus(error?.message||'Passkey 등록을 시작하지 못했습니다.',true)}
+              androidPasskeyStatus(L('Android 보안 확인을 기다리는 중입니다…','Waiting for you to confirm on this phone…'));
+              if(!ShNASAndroid.beginPasskeyRegistration(JSON.stringify({...context(),step_up_token:proof})))throw new Error(L('패스키 등록을 시작할 수 없습니다. 보안 확인부터 다시 시도하세요.','The passkey could not be added. Start again from the security check.'));
+            }catch(error){if(error?.name!=='AbortError')androidPasskeyStatus(error?.message||L('패스키 등록을 시작하지 못했습니다.','The passkey could not be added.'),true)}
           };
           const installAndroidPasskeySettings = () => {
             if(!androidPasskeySupported())return;
             const security=document.querySelector('#securityHeading')?.closest('.admin-section');
-            const grid=security?.querySelector('.settings-grid');if(!grid||document.querySelector('#shnasAndroidPasskeyCard'))return;
+            const grid=security?.querySelector('.settings-grid');if(!grid||!stale('#shnasAndroidPasskeyCard'))return;
             const card=document.createElement('article');card.id='shnasAndroidPasskeyCard';card.className='setting-card';
-            card.innerHTML='<h3>지문 / Passkey</h3><p class="muted">Android 지문·얼굴 또는 기기 잠금으로 비밀번호 없이 로그인합니다. 등록된 인증 정보는 계정별로 관리됩니다.</p><div class="setting-actions"><button id="shnasAndroidPasskeyRegister" class="lime" type="button">이 기기에 등록</button><button id="shnasAndroidPasskeyRefresh" type="button">목록 새로고침</button></div><p id="shnasAndroidPasskeyStatus" class="muted" role="status"></p><div id="shnasAndroidPasskeyList"></div>';
+            card.dataset.lang=L('ko','en');card.innerHTML=`<h3>${L('지문 / 패스키','Fingerprint / passkey')}</h3><p class="muted">${L('지문, 얼굴 또는 기기 잠금으로 비밀번호 없이 로그인합니다.','Sign in without a password, using your fingerprint, face or screen lock.')}</p><div class="setting-actions"><button id="shnasAndroidPasskeyRegister" class="lime" type="button">${L('이 기기에 등록','Add this phone')}</button><button id="shnasAndroidPasskeyRefresh" type="button">${L('목록 새로고침','Refresh')}</button></div><p id="shnasAndroidPasskeyStatus" class="muted" role="status"></p><div id="shnasAndroidPasskeyList"></div>`;
             grid.appendChild(card);
             card.querySelector('#shnasAndroidPasskeyRegister')?.addEventListener('click',openAndroidPasskeyRegistration);
             card.querySelector('#shnasAndroidPasskeyRefresh')?.addEventListener('click',loadAndroidPasskeys);
@@ -1803,13 +1806,13 @@ public final class ShellActivity extends FragmentActivity {
             const detail=event?.detail||{},operation=String(detail.operation||''),state=String(detail.state||''),message=String(detail.message||'');
             if(operation==='login'){
               const button=document.querySelector('#androidPasskeyLogin'),error=document.querySelector('#loginError');
-              if(state==='working'){if(button){button.disabled=true;button.textContent='Android 보안 확인 중…'};if(error)error.textContent=''}
-              if(state==='error'){if(button){button.disabled=false;button.textContent='◉  지문 / Passkey로 로그인'};if(error)error.textContent=message||'지문 로그인에 실패했습니다.'}
+              if(state==='working'){if(button){button.disabled=true;button.textContent=L('Android 보안 확인 중…','Confirm on this phone…')};if(error)error.textContent=''}
+              if(state==='error'){if(button){button.disabled=false;button.textContent=L('◉  지문 / 패스키로 로그인','◉  Sign in with a passkey')};if(error)error.textContent=message||L('지문 로그인에 실패했습니다.','Passkey sign-in failed.')}
             }
             if(operation==='register'){
-              if(state==='working')androidPasskeyStatus(message||'Android 보안 확인 중입니다…');
-              if(state==='error')androidPasskeyStatus(message||'Passkey 등록에 실패했습니다.',true);
-              if(state==='success'){androidPasskeyStatus(message||'Passkey 등록이 완료되었습니다.');loadAndroidPasskeys()}
+              if(state==='working')androidPasskeyStatus(message||L('Android 보안 확인 중입니다…','Confirm on this phone…'));
+              if(state==='error')androidPasskeyStatus(message||L('패스키 등록에 실패했습니다.','The passkey could not be added.'),true);
+              if(state==='success'){androidPasskeyStatus(message||L('패스키 등록이 완료되었습니다.','Passkey added.'));loadAndroidPasskeys()}
             }
           });
           installAndroidPasskeyUi();
@@ -1818,13 +1821,13 @@ public final class ShellActivity extends FragmentActivity {
           const installAutoBackupSettings = () => {
             try {
               const page=document.querySelector('#settingsPage');
-              if(!page||document.querySelector('#shnasAndroidAutoBackup'))return;
+              if(!page||!stale('#shnasAndroidAutoBackup'))return;
               const section=document.createElement('section');
               section.id='shnasAndroidAutoBackup';section.className='admin-section';
-              section.innerHTML='<div class="admin-top"><div><h3>Android 사진 자동 백업</h3><p class="muted">Wi-Fi/충전 조건, 사진·동영상 선택과 촬영 연·월별 저장 경로를 설정합니다.</p></div><button id="shnasAndroidAutoBackupOpen" class="lime">자동 백업 설정</button></div>';
+              section.dataset.lang=L('ko','en');section.innerHTML=`<div class="admin-top"><div><h3>${L('사진 자동 백업','Photo backup')}</h3><p class="muted">${L('이 휴대폰의 새 사진과 동영상을 NAS에 자동으로 올립니다.','Uploads new photos and videos from this phone to your NAS.')}</p></div><button id="shnasAndroidAutoBackupOpen" class="lime">${L('자동 백업 설정','Backup settings')}</button></div>`;
               page.appendChild(section);
               section.querySelector('#shnasAndroidAutoBackupOpen')?.addEventListener('click',()=>{
-                try{if(!ShNASAndroid.openAutoBackupSettings(JSON.stringify(context())))toast?.('로그인 상태를 확인한 뒤 다시 시도하세요.',true)}catch(_){try{toast?.('자동 백업 설정을 열 수 없습니다.',true)}catch(__){}}
+                try{if(!ShNASAndroid.openAutoBackupSettings(JSON.stringify(context())))toast?.(L('로그인 상태를 확인한 뒤 다시 시도하세요.','Check that you are signed in, then try again.'),true)}catch(_){try{toast?.(L('자동 백업 설정을 열 수 없습니다.','The backup settings could not be opened.'),true)}catch(__){}}
               });
             } catch (_) {}
           };
@@ -1896,11 +1899,11 @@ public final class ShellActivity extends FragmentActivity {
               const useVault=!!forceVault || (typeof vaultBrowsePath==='function' && !!vaultBrowsePath());
               if(useVault && !nativeVaultReady()){
                 try{if(await prepareNativeVault()&&nativeFolderUpload(forceVault)){try{closeRowMenu()}catch(_){};return}}catch(_){ }
-                try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
+                try{toast(L('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.','The vault key is not ready. Unlock the vault and try again.'),true)}catch(_){ }
                 return;
               }
               try{if(await nativeFolderUpload(forceVault)){try{closeRowMenu()}catch(_){};return}}catch(_){}
-              if(useVault){try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }return}
+              if(useVault){try{toast(L('보안 폴더 폴더 선택기를 열 수 없습니다.','The folder picker could not be opened for the vault.'),true)}catch(_){ }return}
               allowBrowserFolderPicker();
               return webFolderUploadChooser(forceVault);
             };
@@ -1913,32 +1916,32 @@ public final class ShellActivity extends FragmentActivity {
                 event.preventDefault(); event.stopImmediatePropagation();
                 prepareNativeVault().then(ok=>{
                   const opened=ok&&nativeFolderUpload(true);
-                  if(!opened)try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
-                }).catch(()=>{try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }});
+                  if(!opened)try{toast(L('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.','The vault key is not ready. Unlock the vault and try again.'),true)}catch(_){ }
+                }).catch(()=>{try{toast(L('보안 폴더 폴더 선택기를 열 수 없습니다.','The folder picker could not be opened for the vault.'),true)}catch(_){ }});
                 return;
               }
               if(consumeBrowserFolderPicker())return;
               event.preventDefault(); event.stopImmediatePropagation();
               const forceVault=input.id === 'vaultFolderInput',ok=nativeFolderUpload(forceVault);
               if(ok)return;
-              if(forceVault){try{toast('보안 폴더 폴더 선택기를 열 수 없습니다.',true)}catch(_){ }return}
+              if(forceVault){try{toast(L('보안 폴더 폴더 선택기를 열 수 없습니다.','The folder picker could not be opened for the vault.'),true)}catch(_){ }return}
               allowBrowserFolderPicker();
               try{
                 if(nativeFolderWebFallback)nativeFolderWebFallback(input.id==='vaultFolderInput');
                 else input.click();
-              }catch(_){try{toast('폴더 선택기를 열 수 없습니다.',true)}catch(_){}
+              }catch(_){try{toast(L('폴더 선택기를 열 수 없습니다.','The folder picker could not be opened.'),true)}catch(_){}
               }
               return;
             }
             if(inNativeVault(input)&&!['folderInput','vaultFolderInput'].includes(input.id)){
               event.preventDefault(); event.stopImmediatePropagation();
               if(nativeVaultReady()){
-                if(!nativeFileUpload(true))try{toast('파일 선택기를 열 수 없습니다.',true)}catch(_){ }
+                if(!nativeFileUpload(true))try{toast(L('파일 선택기를 열 수 없습니다.','The file picker could not be opened.'),true)}catch(_){ }
               }else{
                 prepareNativeVault().then(ok=>{
                   const opened=ok&&nativeFileUpload(true);
-                  if(!opened)try{toast('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.',true)}catch(_){ }
-                }).catch(()=>{try{toast('보안 폴더 파일 선택기를 열 수 없습니다.',true)}catch(_){ }});
+                  if(!opened)try{toast(L('보안 폴더 키를 준비하지 못했습니다. 잠금을 해제한 뒤 다시 시도하세요.','The vault key is not ready. Unlock the vault and try again.'),true)}catch(_){ }
+                }).catch(()=>{try{toast(L('보안 폴더 파일 선택기를 열 수 없습니다.','The file picker could not be opened for the vault.'),true)}catch(_){ }});
               }
               return;
             }
@@ -1960,7 +1963,7 @@ public final class ShellActivity extends FragmentActivity {
             event.preventDefault(); event.stopImmediatePropagation();
             if (useVault && !(await prepareNativeVault())) {
               input.value='';
-              try { uploadSelectedFiles(files,true,intent); } catch (_) { try { toast('보안 폴더 업로드를 시작하지 못했습니다.',true); } catch (_) {} }
+              try { uploadSelectedFiles(files,true,intent); } catch (_) { try { toast(L('보안 폴더 업로드를 시작하지 못했습니다.','The vault upload could not be started.'),true); } catch (_) {} }
               return;
             }
             let count = 0;
@@ -1975,11 +1978,11 @@ public final class ShellActivity extends FragmentActivity {
             }
             if (!(count > 0)) {
               input.value='';
-              try { uploadSelectedFiles(files,useVault,intent); } catch (_) { try { toast('업로드를 시작하지 못했습니다.',true); } catch (_) {} }
+              try { uploadSelectedFiles(files,useVault,intent); } catch (_) { try { toast(L('업로드를 시작하지 못했습니다.','The upload could not be started.'),true); } catch (_) {} }
               return;
             }
             input.value = '';
-            try { toast(`${count}개 파일을 Android 백그라운드 업로드에 추가했습니다.`); } catch (_) {}
+            try { toast(L(`${count}개 파일을 백그라운드 업로드에 추가했습니다.`,`Uploading in the background: ${count}`)); } catch (_) {}
           }, true);
         })();
         """;
@@ -1988,7 +1991,7 @@ public final class ShellActivity extends FragmentActivity {
         @Override public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimeType, long contentLength) {
             Uri uri = Uri.parse(url);
             if (!"https".equalsIgnoreCase(uri.getScheme())) {
-                Toast.makeText(ShellActivity.this, "이 형식은 앱 다운로드 관리자가 처리할 수 없습니다.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.download_unsupported), Toast.LENGTH_SHORT).show();
                 return;
             }
             if (!trustedUri(uri)) {
@@ -2012,15 +2015,15 @@ public final class ShellActivity extends FragmentActivity {
                     if (!candidate.isEmpty() && !candidate.equals(".") && !candidate.equals("..")) filename = candidate;
                 }
                 request.setTitle(filename);
-                request.setDescription("shNAS에서 다운로드 중");
+                request.setDescription(ShnasApp.text(R.string.download_from));
                 request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                 request.setAllowedOverMetered(true);
                 request.setAllowedOverRoaming(true);
                 request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
                 ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
-                Toast.makeText(ShellActivity.this, "다운로드를 시작했습니다.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.download_started), Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
-                Toast.makeText(ShellActivity.this, "다운로드를 시작하지 못했습니다.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.download_failed), Toast.LENGTH_SHORT).show();
             }
         }
     }

@@ -27,7 +27,7 @@ python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web w
 | 워크플로 | 내용 |
 | --- | --- |
 | `core.yml` | Rust 테스트와 빌드, HTTP 회귀, 웹 단위 검사, Python 스크립트 컴파일, 의존성 취약점 검사(`dependency-audit` 작업) |
-| `android.yml` | 안드로이드 앱 빌드 |
+| `android.yml` | 안드로이드 앱 빌드, 모든 문구가 영어와 한국어로 있는지 확인 |
 | `sync-client.yml` | 동기화 클라이언트 빌드와 테스트 |
 | `ui-behavior.yml` | 웹 UI 동작 검사 |
 | `install.yml` | 깨끗한 GitHub 환경에 README대로 설치하고, 업데이트 버튼과 자동 되돌리기까지 실제 이미지로 확인. 설치 관련 파일이 바뀐 PR에서만 실행 |

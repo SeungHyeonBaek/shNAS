@@ -31,12 +31,12 @@ public final class VaultCrypto {
         byte[] passwordKey = derivePasswordKey(passphrase, b64(folder.getString("salt")), folder.getInt("iterations"));
         byte[] check = join(b64(folder.getString("check_nonce")), b64(folder.getString("check_ciphertext")));
         byte[] plain = decrypt(passwordKey, check, "check");
-        if (!CHECK.equals(new String(plain, StandardCharsets.UTF_8))) throw new SecurityException("비밀번호가 올바르지 않습니다.");
+        if (!CHECK.equals(new String(plain, StandardCharsets.UTF_8))) throw new SecurityException(ShnasApp.text(R.string.vault_password_wrong));
         if (folder.optInt("crypto_version", 1) < 2) return passwordKey;
         String nonce = folder.optString("key_nonce", ""), ciphertext = folder.optString("key_ciphertext", "");
-        if (nonce.isEmpty() || ciphertext.isEmpty()) throw new SecurityException("보안 폴더 키가 없습니다.");
+        if (nonce.isEmpty() || ciphertext.isEmpty()) throw new SecurityException(ShnasApp.text(R.string.vault_key_missing));
         byte[] raw = decrypt(passwordKey, join(b64(nonce), b64(ciphertext)), "keywrap");
-        if (raw.length != 32) throw new SecurityException("보안 폴더 키 형식이 잘못되었습니다.");
+        if (raw.length != 32) throw new SecurityException(ShnasApp.text(R.string.vault_key_failed));
         return raw;
     }
 
@@ -69,7 +69,7 @@ public final class VaultCrypto {
     public static byte[] decryptFileKey(JSONObject metadata, byte[] folderKey, String itemId) throws Exception {
         byte[] wrapped = b64(metadata.getString("file_key"));
         byte[] raw = decrypt(folderKey, wrapped, "filekey:" + itemId);
-        if (raw.length != 32) throw new SecurityException("파일 키가 잘못되었습니다.");
+        if (raw.length != 32) throw new SecurityException(ShnasApp.text(R.string.vault_key_failed));
         return raw;
     }
 

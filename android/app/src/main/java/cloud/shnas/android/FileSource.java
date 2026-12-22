@@ -49,7 +49,7 @@ public final class FileSource {
         try { digest = MessageDigest.getInstance("SHA-256"); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
         try (InputStream in = context.getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("파일을 열 수 없습니다.");
+            if (in == null) throw new IOException(ShnasApp.text(R.string.upload_file_unopened));
             byte[] buffer = new byte[1024 * 1024];
             for (;;) {
                 int n = in.read(buffer);
@@ -79,12 +79,12 @@ public final class FileSource {
         } catch(Exception seekError) {
             if(pfd!=null) try{pfd.close();}catch(Exception ignored){}
         }
-        InputStream raw=r.openInputStream(uri); if(raw==null)throw new IOException("파일을 열 수 없습니다.");
+        InputStream raw=r.openInputStream(uri); if(raw==null)throw new IOException(ShnasApp.text(R.string.upload_file_unopened));
         skipFully(raw,start); return new LimitedInputStream(raw,length);
     }
 
     private static void skipFully(InputStream in,long bytes)throws IOException{
-        long left=bytes;byte[] discard=new byte[256*1024];while(left>0){long skipped=in.skip(left);if(skipped>0){left-=skipped;continue;}int n=in.read(discard,0,(int)Math.min(discard.length,left));if(n<0)throw new IOException("파일 seek 실패");left-=n;}
+        long left=bytes;byte[] discard=new byte[256*1024];while(left>0){long skipped=in.skip(left);if(skipped>0){left-=skipped;continue;}int n=in.read(discard,0,(int)Math.min(discard.length,left));if(n<0)throw new IOException(ShnasApp.text(R.string.upload_file_ended));left-=n;}
     }
 
     private static class LimitedInputStream extends FilterInputStream {
