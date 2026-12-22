@@ -125,8 +125,7 @@ jobs:
       - name: Connect backup locations to real SFTP, WebDAV and S3 servers
         run: |
           node scripts/backup_locations_ui_test.js
-          # The real backup worker runs as root so that it can keep file ownership.
-          sudo env PYTHONDONTWRITEBYTECODE=1 python3 scripts/backup_locations_http.py --binary rust/target/debug/shnas --web web
+          python3 scripts/backup_locations_http.py --binary rust/target/debug/shnas --web web
       - name: Test read-only catalog filesystem preflight
         run: |
           python3 scripts/test_catalog_access_preflight.py

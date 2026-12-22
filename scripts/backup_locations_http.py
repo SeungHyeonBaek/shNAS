@@ -116,6 +116,7 @@ def main():
             (root / 'shared/photo.txt').write_text('keep this photo ' * 1000)
             for row in admin.request('GET', '/api/v2/admin/backups')[1]['schedules']:
                 check(f"backup of {row['scope']} is queued", admin.request('POST', '/api/v2/admin/backups/run', {'v': 1, 'id': row['id']})[0] in (200, 202))
+            shared_temp = Path(tempfile.gettempdir()).stat().st_mode
             with worker(wrapper, root, web):
                 rows = wait(lambda: [r for r in admin.request('GET', '/api/v2/admin/backups')[1]['schedules'] if r.get('last_state') in ('succeeded', 'failed')], 2)
                 check('the worker really backs up to both servers', all(r['last_state'] == 'succeeded' for r in rows), rows)
@@ -133,6 +134,7 @@ def main():
             status, start = admin.request('POST', API + '/google/start', {'v': 1, 'client_id': '1-a.apps.googleusercontent.com', 'client_secret': 'GOCSPX-x'})
             check('google sign-in is limited to files shNAS creates', status == 200 and 'drive.file' in start['url'] and 'GOCSPX' not in start['url'], start)
             check('google sign-in needs the matching state', code_of(admin.request('POST', API + '/google/finish', {'v': 1, 'address': 'http://127.0.0.1:53682/?state=other&code=x'})[1]) == 'backup-connection-sign-in-expired')
+            check('the shared temp folder keeps its permissions', Path(tempfile.gettempdir()).stat().st_mode == shared_temp)
         with sqlite3.connect(root / '.shnas.db') as db:
             audit = json.dumps(db.execute("SELECT action,path,detail FROM audit_log WHERE action LIKE 'backup.connection.%'").fetchall(), ensure_ascii=False)
         check('changes are audited without secrets', 'backup.connection.created' in audit and 'backup.connection.deleted' in audit and PASSWORD not in audit and S3_SECRET not in audit, audit)

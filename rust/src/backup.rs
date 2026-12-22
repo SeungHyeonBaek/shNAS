@@ -279,11 +279,16 @@ pub async fn read_repository_manifest(target:&BackupTarget,repository:&str,id:&s
 
 struct RcloneChunkBatch{dir:tempfile::TempDir,bytes:usize,files:usize}
 impl RcloneChunkBatch{
-    fn new(base:&Path)->Result<Self>{fs::create_dir_all(base)?;let meta=fs::symlink_metadata(base)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("invalid-backup-batch-dir")}fs::set_permissions(base,fs::Permissions::from_mode(0o700))?;Ok(Self{dir:tempfile::Builder::new().prefix(".shnas-chunk-batch-").tempdir_in(base)?,bytes:0,files:0})}
+    fn new(base:&Path)->Result<Self>{
+        // The base can be the shared system temp directory, so only a folder created here gets
+        // private permissions. The batch itself is always a private directory of its own.
+        create_private_dirs(base)?;
+        let meta=fs::symlink_metadata(base)?;if meta.file_type().is_symlink()||!meta.is_dir(){bail!("invalid-backup-batch-dir")}Ok(Self{dir:tempfile::Builder::new().prefix(".shnas-chunk-batch-").tempdir_in(base)?,bytes:0,files:0})}
     fn should_flush(&self,next:usize)->bool{self.files>0&&(self.files>=RCLONE_BATCH_MAX_FILES||self.bytes.checked_add(next).is_none_or(|value|value>RCLONE_BATCH_MAX_BYTES))}
     fn push(&mut self,name:&str,payload:&[u8])->Result<()> {let relative=Path::new(name);if name.is_empty()||relative.is_absolute()||relative.components().any(|component|!matches!(component,Component::Normal(_))){bail!("invalid-backup-object")}let path=self.dir.path().join(relative);if let Some(parent)=path.parent(){fs::create_dir_all(parent)?}let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;file.write_all(payload)?;self.bytes=self.bytes.checked_add(payload.len()).context("backup-batch-too-large")?;self.files=self.files.checked_add(1).context("backup-batch-too-large")?;Ok(())}
 }
-fn rclone_batch_base(source:&Path,scope:Option<&str>)->Result<PathBuf>{if scope==Some("system"){return Ok(std::env::temp_dir())}let raw=std::env::var_os("NAS_BACKUP_BATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);if !raw.is_absolute()||raw.components().any(|component|matches!(component,Component::CurDir|Component::ParentDir|Component::Prefix(_))){bail!("invalid-backup-batch-dir")}let canonical_source=source.canonicalize()?;fs::create_dir_all(&raw)?;let canonical=raw.canonicalize()?;if canonical==canonical_source||canonical.starts_with(&canonical_source){bail!("backup-batch-dir-inside-source")}Ok(canonical)}
+fn create_private_dirs(path:&Path)->Result<()>{use std::os::unix::fs::DirBuilderExt;Ok(fs::DirBuilder::new().recursive(true).mode(0o700).create(path)?)}
+fn rclone_batch_base(source:&Path,scope:Option<&str>)->Result<PathBuf>{if scope==Some("system"){return Ok(std::env::temp_dir())}let raw=std::env::var_os("NAS_BACKUP_BATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);if !raw.is_absolute()||raw.components().any(|component|matches!(component,Component::CurDir|Component::ParentDir|Component::Prefix(_))){bail!("invalid-backup-batch-dir")}let canonical_source=source.canonicalize()?;create_private_dirs(&raw)?;let canonical=raw.canonicalize()?;if canonical==canonical_source||canonical.starts_with(&canonical_source){bail!("backup-batch-dir-inside-source")}Ok(canonical)}
 
 fn canonical_backup_source(source:&Path)->Result<PathBuf>{let requested=fs::symlink_metadata(source).map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;if requested.file_type().is_symlink()||!requested.is_dir(){bail!("backup-source-directory-required")}let canonical=source.canonicalize().map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;let pinned=fs::symlink_metadata(&canonical).map_err(|_|anyhow::anyhow!("backup-source-directory-required"))?;if pinned.file_type().is_symlink()||!pinned.is_dir(){bail!("backup-source-directory-required")}if requested.dev()!=pinned.dev()||requested.ino()!=pinned.ino(){bail!("backup-source-changed")}Ok(canonical)}
 fn ensure_target_outside_source(source:&Path,target:&BackupTarget)->Result<()> {
@@ -565,6 +570,14 @@ mod tests {
     #[tokio::test]
     async fn maximum_chunk_size_round_trip_remains_restorable(){
         let temporary=tempfile::tempdir().unwrap();let source=temporary.path().join("source");let target=temporary.path().join("target");let restored=temporary.path().join("restored");fs::create_dir(&source).unwrap();fs::create_dir(&restored).unwrap();let payload=vec![0x6d;MAX_CHUNK_BYTES];fs::write(source.join("max-chunk.bin"),&payload).unwrap();let(keys,kek)=test_keys();let id=create_backup(&source,target.to_str().unwrap(),&keys,1,&kek,Some("max-chunk-boundary"),MAX_CHUNK_BYTES,||Ok(())).await.expect("max-size chunk backup");let generation=sha(&kek);let digest=sha(&payload);let object=target.join(format!("chunks/{generation}/{digest}"));let object_len=fs::metadata(&object).unwrap().len() as usize;assert!(object_len>MAX_CHUNK_BYTES,"encrypted/base64 envelope is larger than plaintext and must still be readable");assert!(object_len<=MAX_CHUNK_OBJECT_BYTES);assert_eq!(restore_backup(target.to_str().unwrap(),&id,&restored,&keys,&kek,false,||Ok(())).await.expect("max-size chunk restore"),"committed");assert_eq!(fs::metadata(restored.join("max-chunk.bin")).unwrap().len(),MAX_CHUNK_BYTES as u64);assert_eq!(sha(&fs::read(restored.join("max-chunk.bin")).unwrap()),digest);assert_eq!(finalize_restore(&restored,||Ok(())).unwrap(),"finalized");
+    }
+
+    #[test]
+    fn rclone_batch_keeps_shared_temp_permissions_and_stays_private(){
+        let mode=|path:&Path|fs::metadata(path).unwrap().permissions().mode()&0o7777;
+        let temporary=tempfile::tempdir().unwrap();let shared=temporary.path().join("tmp");fs::create_dir(&shared).unwrap();fs::set_permissions(&shared,fs::Permissions::from_mode(0o1777)).unwrap();
+        let batch=RcloneChunkBatch::new(&shared).unwrap();assert_eq!(mode(&shared),0o1777);assert_eq!(mode(batch.dir.path()),0o700);
+        let created=temporary.path().join("new/batches");let _batch=RcloneChunkBatch::new(&created).unwrap();assert_eq!(mode(&created),0o700);
     }
 
     #[test]
