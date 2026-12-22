@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""update.py against real Docker and git, with a tiny stand-in for shNAS that can be broken on purpose."""
+import json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, unittest, urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+CADDY = re.search(r'caddy@sha256:[0-9a-f]+', (REPO / 'compose.https.yaml').read_text())[0]
+NAME = 'shnas-update-test'
+COMPOSE = f'''name: {NAME}
+services:
+  web:
+    image: {NAME}-app:local
+    build: .
+    command: sh /web.sh
+    init: true
+    user: "${{NAS_UID}}"
+    environment: {{XDG_DATA_HOME: /tmp, XDG_CONFIG_HOME: /tmp}}
+    ports: ["127.0.0.1:${{NAS_WEB_PORT}}:8080"]
+    volumes: ["${{NAS_DATA_ROOT}}:/data"]
+  worker:
+    image: {NAME}-app:local
+    command: sh /worker.sh
+    init: true
+  renderer:
+    image: {NAME}-renderer:local
+    build: {{context: ., dockerfile: Dockerfile.renderer}}
+    command: sleep 600
+    init: true
+'''
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='shnas-update-'))
+        self.upstream, self.repo, self.data, self.state = (self.tmp / name for name in ('upstream', 'repo', 'data', 'state'))
+        (self.upstream / 'scripts').mkdir(parents=True)
+        self.data.mkdir()
+        shutil.copy(REPO / 'scripts/update.py', self.upstream / 'scripts')
+        (self.upstream / '.gitignore').write_text('.env\n__pycache__\n')
+        (self.upstream / 'compose.yaml').write_text(COMPOSE)
+        (self.upstream / 'Dockerfile').write_text(f'FROM {CADDY}\nCOPY web.sh worker.sh *.db /\n')
+        (self.upstream / 'Dockerfile.renderer').write_text(f'FROM {NAME}-app:local\n')
+        self.git(self.upstream, 'init', '-q', '-b', 'master')
+        self.release('one', schema=1)
+        self.git(self.tmp, 'clone', '-q', str(self.upstream), str(self.repo))
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            self.port = probe.getsockname()[1]
+        (self.repo / '.env').write_text(f'NAS_WEB_PORT={self.port}\nNAS_DATA_ROOT={self.data}\nNAS_UID={os.getuid()}\n')
+        (self.data / 'photo.jpg').write_bytes(b'a photo')
+        shutil.copy(self.upstream / 'new.db', self.data / '.shnas.db')
+        self.compose('build', 'web')
+        self.compose('build', 'renderer')
+        self.compose('up', '-d')
+
+    def tearDown(self):
+        self.compose('down', '-v', '--timeout', '1', check=False)
+        for image in ('app', 'renderer'):
+            subprocess.run(['docker', 'image', 'rm', f'{NAME}-{image}:local', f'{NAME}-{image}:before-update'], capture_output=True)
+        shutil.rmtree(self.tmp)
+
+    def git(self, where, *args):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], cwd=where, check=True, capture_output=True, text=True).stdout.strip()
+
+    def compose(self, *args, check=True):
+        return subprocess.run(['docker', 'compose', *args], cwd=self.repo, check=check, capture_output=True, text=True).stdout
+
+    def release(self, name, schema, status='ok', worker='sleep 600', row='', **files):
+        """Publish a version whose first start converts the database, as the real server does."""
+        database = self.upstream / 'new.db'
+        database.unlink(missing_ok=True)
+        db = sqlite3.connect(database)
+        db.executescript(f'''CREATE TABLE schema_migrations(version INTEGER);INSERT INTO schema_migrations VALUES({schema});
+            CREATE TABLE upload_sessions(state TEXT, updated INTEGER);CREATE TABLE notes(text TEXT);INSERT INTO notes VALUES('{row}');''')
+        db.close()
+        (self.upstream / 'web.sh').write_text(f'''[ -e /data/{name} ] || cp /new.db /data/.shnas.db; touch /data/{name}\nexec caddy respond --listen :8080 '{json.dumps({"status": status, "name": name})}'\n''')
+        (self.upstream / 'worker.sh').write_text(worker + '\n')
+        for path, text in files.items():
+            (self.upstream / {'dockerfile': 'Dockerfile', 'compose': 'compose.yaml'}[path]).write_text(text)
+        self.git(self.upstream, 'add', '-A')
+        self.git(self.upstream, 'commit', '-q', '-m', f'version {name}')
+
+    def update(self, *args):
+        code = f"import sys;sys.path.insert(0,'scripts');import update;update.FREE=0;sys.argv=['update.py',*{['--state', str(self.state), '--wait', '6', *args]}];update.main()"
+        done = subprocess.run([sys.executable, '-B', '-c', code], cwd=self.repo, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def now(self):
+        with urllib.request.urlopen(f'http://127.0.0.1:{self.port}/api/health', timeout=5) as reply:
+            name = json.load(reply)['name']
+        db = sqlite3.connect(self.data / '.shnas.db')
+        found = name, db.execute('SELECT version FROM schema_migrations').fetchone()[0], self.git(self.repo, 'log', '-1', '--format=%s')
+        db.close()
+        self.assertEqual((self.data / 'photo.jpg').read_bytes(), b'a photo')
+        return found
+
+    def note(self):
+        db = sqlite3.connect(self.data / '.shnas.db')
+        text = db.execute('SELECT text FROM notes').fetchone()[0]
+        db.close()
+        return text
+
+    def started(self):
+        return subprocess.run(['docker', 'inspect', '-f', '{{.State.StartedAt}}', f'{NAME}-web-1'], capture_output=True, text=True).stdout
+
+    def test_update_and_every_way_back(self):
+        code, shown = self.update()
+        self.assertEqual((code, 'up to date' in shown), (0, True), shown)
+
+        self.release('two', schema=2, row='from two')
+        code, shown = self.update('--check')
+        self.assertEqual((code, 'version two' in shown), (0, True), shown)
+        self.assertEqual(self.now(), ('one', 1, 'version one'))
+        code, shown = self.update()
+        self.assertEqual(code, 0, shown)
+        self.assertEqual(self.now(), ('two', 2, 'version two'))
+        copies = list(self.state.glob('*/shnas.db'))
+        self.assertEqual([len(copies), self.state.stat().st_mode & 0o777], [1, 0o700])
+
+        with self.subTest('a version that cannot be built never stops the NAS'):
+            before = self.started()
+            good = (self.upstream / 'Dockerfile').read_text()
+            self.release('three', schema=3, dockerfile=good + 'RUN false\n')
+            code, shown = self.update()
+            self.assertEqual((code, 'still running' in shown), (1, True), shown)
+            self.assertEqual((self.now(), self.started()), (('two', 2, 'version two'), before))
+
+        with self.subTest('a version that needs a missing setting never stops the NAS'):
+            self.release('four', schema=3, dockerfile=good, compose=COMPOSE + '    environment: {NEW: "${NAS_NEW:?missing}"}\n')
+            code, shown = self.update()
+            self.assertEqual((code, 'NAS_NEW' in shown), (1, True), shown)
+            self.assertEqual((self.now(), self.started()), (('two', 2, 'version two'), before))
+
+        with self.subTest('a version that converts the database and then fails is undone'):
+            self.release('five', schema=3, status='broken', compose=COMPOSE)
+            code, shown = self.update()
+            self.assertEqual((code, 'running again' in shown), (1, True), shown)
+            self.assertTrue((self.data / 'five').exists())
+            self.assertEqual((self.now(), self.note()), (('two', 2, 'version two'), 'from two'))
+
+        with self.subTest('an image tag never points at the failed version'):
+            self.compose('up', '-d', '--force-recreate')
+            self.assertEqual(self.wait_for_name(), 'two')
+
+        with self.subTest('a worker that keeps failing counts, and data saved meanwhile stays'):
+            self.release('six', schema=2, worker='exit 1', row='saved meanwhile')
+            code, shown = self.update()
+            self.assertEqual((code, 'worker is' in shown), (1, True), shown)
+            self.assertEqual(self.now(), ('two', 2, 'version two'))
+            self.assertEqual(self.note(), 'saved meanwhile')
+
+        with self.subTest('own changes and own commits are never overwritten'):
+            (self.repo / 'worker.sh').write_text('mine\n')
+            code, shown = self.update()
+            self.assertEqual((code, 'worker.sh' in shown), (1, True), shown)
+            self.git(self.repo, 'commit', '-qam', 'mine')
+            code, shown = self.update()
+            self.assertEqual((code, 'would lose them' in shown), (1, True), shown)
+
+    def wait_for_name(self):
+        for _ in range(30):
+            try:
+                return self.now()[0]
+            except OSError:
+                time.sleep(.3)
+
+
+if __name__ == '__main__':
+    unittest.main()

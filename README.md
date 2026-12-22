@@ -12,6 +12,7 @@ shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 
 | `web/` | 웹 UI. 빌드 단계 없이 정적 파일로 제공됩니다. |
 | `scripts/app_center.py` | 앱 센터 서비스(Python, aiohttp). Docker 앱 설치·업데이트·백업과 로컬 애드온 |
 | `scripts/app_center_manifest.py` | 애드온 매니페스트 검증과 앱 센터 공통 함수 |
+| `scripts/update.py` | 소스로 설치한 NAS를 안전하게 업데이트하고, 실패하면 되돌림 |
 | `scripts/official_update.py` | shnas.cloud에서 서명된 공식 업데이트를 확인·다운로드·적용 |
 | `android/` | Android 클라이언트 |
 | `clients/` | 동기화 CLI와 데스크톱 동기화 앱 |
@@ -72,7 +73,15 @@ python3 r217_app_security_test.py --binary ../rust/target/debug/shnas --output /
 
 ## 업데이트
 
-공식 업데이트는 `https://shnas.cloud/updates/stable.json`에서 배포합니다. 릴리스는 Ed25519로 서명되고 NAS는 [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem)의 공개키로 검증합니다.
+설치한 폴더에서 실행합니다. `--check`를 붙이면 새로 바뀐 내용만 보여 줍니다.
+
+```sh
+sudo python3 scripts/update.py
+```
+
+새 버전을 만드는 동안 NAS는 계속 켜져 있고, 교체할 때만 잠깐 멈춥니다. 교체 직전에 데이터베이스를 복사하고, 새 버전이 제대로 켜지지 않으면 이전 버전과 이전 데이터베이스로 자동으로 되돌립니다. 저장한 파일은 건드리지 않습니다. 자세한 내용은 [업데이트 가이드](docs/wiki/Updates.md)를 보세요.
+
+미리 만든 이미지로 설치한 NAS의 공식 업데이트는 `https://shnas.cloud/updates/stable.json`에서 배포합니다. 릴리스는 Ed25519로 서명되고 NAS는 [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem)의 공개키로 검증합니다.
 
 ```sh
 python3 scripts/official_update.py check

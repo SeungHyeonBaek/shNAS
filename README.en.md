@@ -72,7 +72,15 @@ For the web UI, edit the files in `web/` and reload the page. The full set of ch
 
 ## Updates
 
-Official updates are published at `https://shnas.cloud/updates/stable.json`. Releases are signed with Ed25519, and the NAS verifies them against the public key in [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem).
+Run this in the install folder. Add `--check` to only see what is new.
+
+```sh
+sudo python3 scripts/update.py
+```
+
+The NAS stays on while the new version is built and stops only for the switch. The database is copied right before it, and if the new version does not start properly, the previous version and its database come back automatically. Stored files are never touched.
+
+For a NAS installed from prebuilt images, official updates are published at `https://shnas.cloud/updates/stable.json`. Releases are signed with Ed25519, and the NAS verifies them against the public key in [deploy/releases/official-ed25519.pem](deploy/releases/official-ed25519.pem).
 
 ```sh
 python3 scripts/official_update.py check
