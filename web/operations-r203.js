@@ -43,10 +43,48 @@ function warningText(value){
  const messages=warningItems(value).map(item=>item.text);
  return messages.length?'운영 점검 필요: '+messages.join(' '):'';
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={warningText,warningItems};return;}
+// A backup that has produced nothing for days is a data-loss risk, so it is shown on the
+// first screen instead of only inside the admin page.
+const BACKUP_GRACE=3*86400;
+const reasons={
+ 'backup-target-authentication-required':['백업 저장소 로그인이 만료됐습니다. 저장소 계정을 다시 연결하세요.','The backup storage sign-in has expired. Reconnect the storage account.'],
+ 'backup-target-quota-exceeded':['백업 저장소의 공간이 부족합니다.','The backup storage is out of space.'],
+ 'backup-target-forbidden':['백업 저장소에 쓸 권한이 없습니다.','shNAS may not write to the backup storage.'],
+ 'backup-target-timeout':['백업 저장소가 응답하지 않습니다.','The backup storage is not responding.'],
+ 'backup-target-unavailable':['백업 저장소에 연결할 수 없습니다.','The backup storage cannot be reached.'],
+ 'backup-rclone-config-missing':['백업 저장소 연결 설정이 없습니다.','The backup storage connection is not configured.']
+};
+function backupAlert(value,now,korean){
+ const b=value&&value.v===1?value.backups:null;
+ if(!b||!(b.active>0)||!(b.failed>0))return null;
+ const last=Number.isFinite(b.last_success)&&b.last_success>0?b.last_success:null;
+ if(last&&now-last<BACKUP_GRACE)return null;
+ const days=last?Math.floor((now-last)/86400):null,pick=korean?0:1,reason=Object.hasOwn(reasons,b.last_error)?reasons[b.last_error][pick]:'';
+ const title=korean?(days?days+'일째 백업이 되지 않고 있습니다':'백업이 아직 한 번도 성공하지 못했습니다'):(days?'No successful backup for '+days+' days':'No backup has succeeded yet');
+ return {title,text:reason||(korean?'백업 화면에서 실패 내용을 확인하세요.':'Check the failure on the backup screen.'),action:korean?'백업 확인':'Open backups',later:korean?'내일 다시 알림':'Remind me tomorrow'};
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={warningText,warningItems,backupAlert};return;}
+let alertElement=null;
+const SNOOZE='shnas.backup-alert.snooze';
+function snoozed(){try{return Number(localStorage.getItem(SNOOZE))>Date.now();}catch(_){return false;}}
+function hideAlert(){alertElement?.remove();alertElement=null;}
+function showAlert(value){
+ const host=document.getElementById('filesPage');
+ const info=host&&!snoozed()?backupAlert(value,Date.now()/1000,document.documentElement.lang.startsWith('ko')):null;
+ if(!info){hideAlert();return;}
+ if(!alertElement){alertElement=document.createElement('aside');alertElement.id='shnas-backup-alert';alertElement.setAttribute('role','alert');}
+ if(alertElement.dataset.shown===info.title+info.text&&alertElement.isConnected)return;
+ alertElement.dataset.shown=info.title+info.text;
+ const words=document.createElement('div'),title=document.createElement('b'),text=document.createElement('span');title.textContent=info.title;text.textContent=info.text;words.append(title,text);
+ const open=document.createElement('button');open.type='button';open.className='ops-warning-fix';open.dataset.opsTarget='#backupHeading';open.textContent=info.action;
+ const later=document.createElement('button');later.type='button';later.className='backup-alert-later';later.textContent=info.later;
+ later.addEventListener('click',()=>{try{localStorage.setItem(SNOOZE,String(Date.now()+86400000));}catch(_){}hideAlert();});
+ alertElement.replaceChildren(words,open,later);
+ if(!alertElement.isConnected)host.prepend(alertElement);
+}
 let element=null,lastCheck=0,activeRequest=null,epoch=0,wasEligible=false;
 function eligible(){const app=document.getElementById('app'),admin=document.getElementById('adminNav');return !!app&&!app.classList.contains('hidden')&&!!admin&&!admin.classList.contains('hidden');}
-function hide(){if(element){element.remove();element=null;}document.getElementById('adminNav')?.removeAttribute('data-ops-warning');}
+function hide(){hideAlert();if(element){element.remove();element=null;}document.getElementById('adminNav')?.removeAttribute('data-ops-warning');}
 function invalidate(){epoch++;activeRequest?.abort();activeRequest=null;lastCheck=0;hide();}
 async function refresh(force){
  if(!eligible()){invalidate();return;}
@@ -73,6 +111,7 @@ async function refresh(force){
    element.replaceChildren(title,list);
   }
   document.getElementById('adminNav')?.setAttribute('data-ops-warning','1');
+  showAlert(value);
  }catch(_){/* A network error must not erase an authenticated known warning. */}
  finally{clearTimeout(timer);if(activeRequest===controller)activeRequest=null;}
 }

@@ -97,7 +97,7 @@ fn authenticate(state:&DavState,peer:SocketAddr,headers:&HeaderMap,snapshot_fast
     if let Some(entry)=AUTH_CACHE.get(&key){if entry.expires>timestamp&&entry.uid==dav.user.id&&entry.credential_stamp==credential_stamp&&entry.user.session_epoch==dav.user.session_epoch{let expires=entry.expires;drop(entry);if snapshot_fast{drop(conn);let fingerprint=stable_auth_fingerprint(before_fingerprint,auth_db_fingerprint(&state.config.db).ok());AUTH_CACHE.insert(key,AuthCacheEntry{expires,uid:dav.user.id.clone(),user:dav.user.clone(),credential_stamp,db_fingerprint:fingerprint});}return Ok(dav.user)}}
     drop(conn);
     let Some(budget)=auth::password_protocol_admission(&state.config,peer,headers,username).map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))? else{return Err(empty(StatusCode::TOO_MANY_REQUESTS))};
-    let accepted=primary.as_deref().is_some_and(|v|security::verify_password(password,v))||credentials.iter().any(|v|security::verify_password(password,v));
+    let accepted=primary.as_deref().is_some_and(|v|security::verify_account_password(password,v))||credentials.iter().any(|v|security::verify_password(password,v));
     if !accepted{return Err(challenge())}
     budget.success().map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))?;
     let fingerprint=if snapshot_fast{stable_auth_fingerprint(before_fingerprint,auth_db_fingerprint(&state.config.db).ok())}else{None};

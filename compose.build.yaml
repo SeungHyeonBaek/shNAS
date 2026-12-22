@@ -1,0 +1,31 @@
+# Builds every shNAS image from this checkout instead of using the release tags in
+# compose.yaml, which are not published to a registry. scripts/setup.py enables this file
+# through COMPOSE_FILE in .env. Build `web` first: docrender copies the server from it.
+services:
+  web:
+    image: shnas-rust:local
+    build: .
+  webdav:
+    image: shnas-rust:local
+  worker:
+    image: shnas-rust:local
+  archive-dedup-worker:
+    image: shnas-rust:local
+  maintenance-controller:
+    image: shnas-rust:local
+  catalog-worker:
+    image: shnas-rust:local
+  media-worker:
+    image: shnas-rust:local
+  docrender:
+    image: shnas-docrender-rust:local
+    build:
+      context: .
+      dockerfile: Dockerfile.docrender
+      args:
+        SHNAS_RUST_IMAGE: shnas-rust:local
+  samba:
+    image: shnas-samba:local
+    build:
+      context: .
+      dockerfile: Dockerfile.samba-shared-admin

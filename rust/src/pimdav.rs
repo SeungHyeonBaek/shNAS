@@ -87,7 +87,7 @@ fn basic_auth(config:&Config,peer:SocketAddr,headers:&HeaderMap)->std::result::R
     let Some((id,username,role,state,must_change,guest,enabled,primary))=row else{let _=security::password_hash(password);return Err(fail())};
     if enabled==0||guest!=0||must_change!=0||state!="active"{return Err(fail())}
     let credentials=conn.prepare("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0").and_then(|mut statement|statement.query_map(params![id],|row|row.get::<_,String>(0)).and_then(|rows|rows.collect::<rusqlite::Result<Vec<_>>>())).unwrap_or_default();
-    let accepted=security::verify_password(password,&primary)||credentials.iter().any(|verifier|security::verify_password(password,verifier));
+    let accepted=security::verify_account_password(password,&primary)||credentials.iter().any(|verifier|security::verify_password(password,verifier));
     if !accepted{return Err(fail())}
     budget.success().map_err(|_|empty(StatusCode::SERVICE_UNAVAILABLE))?;
     clear_failures(ip);

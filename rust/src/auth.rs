@@ -427,7 +427,7 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
     let capability=headers.get("x-nas-bootstrap-token").and_then(|v|v.to_str().ok()).filter(|v|!v.is_empty()).unwrap_or(&req.bootstrap_token);
     if setup && capability.is_empty(){return Ok(v2_error("bootstrap-token-required",StatusCode::UNAUTHORIZED))}
     let bootstrap_ok=!setup || (!config.bootstrap_token.is_empty() && capability.as_bytes().ct_eq(config.bootstrap_token.as_bytes()).into());
-    if !bootstrap_ok || !security::verify_password(&req.password,&user.password_verifier) || matches!(user.state.as_str(),"disabled"|"retired") { failed(&key,timestamp);return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED)); }
+    if !bootstrap_ok || !security::verify_account_password(&req.password,&user.password_verifier) || matches!(user.state.as_str(),"disabled"|"retired") { failed(&key,timestamp);return Ok(v2_error("invalid-credentials",StatusCode::UNAUTHORIZED)); }
     let cookies=parse_cookies(headers);let supplied=supplied_device(&cookies,&user.id);let trusted=registered_device(config,&user.id,&supplied)?.is_some();
     let credential=conn.query_row("SELECT totp_secret,totp_key_version,totp_last_counter FROM security_credentials WHERE user_id=?",params![user.id],|r|Ok((r.get::<_,Option<Vec<u8>>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,i64>(2)?))).optional()?;
     if let Some((Some(blob),version,last))=credential { if !trusted {
@@ -444,6 +444,10 @@ fn login_inner(config:&Config,peer:SocketAddr,headers:&HeaderMap,req:LoginReques
             else {let supplied_factor=!req.totp_code.trim().is_empty()||!recovery.is_empty();if supplied_factor{audit(&conn,Some(&user.id),"security.totp.failed",&remote_ip(peer,headers,config).to_string())?;failed(&key,timestamp);}return Ok(v2_error_details("two-factor-required",StatusCode::UNAUTHORIZED,json!({"challenge":"totp-or-recovery"})));}
         }
     }}
+    if security::password_needs_rehash(&user.password_verifier){
+        // Compare-and-swap: a password changed while this request ran must win.
+        conn.execute("UPDATE users SET password_verifier=? WHERE id=? AND password_verifier=?",params![security::password_hash(&req.password),user.id,user.password_verifier])?;
+    }
     clear_failed(&key);let expired=password_expired(config,&user);if expired{conn.execute("UPDATE users SET must_change_password=1,state='password_change_required' WHERE id=? AND state='active'",params![user.id])?;audit(&conn,Some(&user.id),"security.password.expired","")?;}
     conn.execute("UPDATE users SET last_seen=? WHERE id=?",params![timestamp,user.id])?;
     let restricted=expired||user.state=="password_change_required"||user.must_change_password;let user_agent=headers.get("user-agent").and_then(|v|v.to_str().ok()).unwrap_or("");let device=ensure_device(config,&user.id,&supplied,user_agent,&client_instance(headers))?;let (sid,csrf)=make_session(config,&user,restricted,&device)?;conn.execute("UPDATE sessions SET reauthenticated=? WHERE id=? AND user_id=? AND revoked=0",params![timestamp,sid,user.id])?;audit(&conn,Some(&user.id),"login",&remote_ip(peer,headers,config).to_string())?;
@@ -674,6 +678,18 @@ mod device_identity_tests {
 
     fn cfg(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"device-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None}}
     fn setup()->(tempfile::TempDir,Config,LoginUser){let temporary=tempfile::tempdir().unwrap();let root=temporary.path().join("data");fs::create_dir(&root).unwrap();let config=cfg(&root);db::initialize(&config).unwrap();let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,password_changed) VALUES('user-1','tester','user','x',0,'active',0,0,1,1)",[]).unwrap();drop(conn);let user=LoginUser{id:"user-1".into(),username:"tester".into(),role:"user".into(),state:"active".into(),password_verifier:"x".into(),quota_bytes:0,must_change_password:false,session_epoch:0,guest:false,created:1,password_changed:1};(temporary,config,user)}
+
+    #[test]
+    fn successful_sign_in_upgrades_an_older_password_cost_and_a_failed_one_does_not(){
+        let(_tmp,config,user)=setup();let old=security::legacy_password_hash("Correct-Horse!42");
+        db::open(&config.db).unwrap().execute("UPDATE users SET password_verifier=? WHERE id=?",params![old,user.id]).unwrap();
+        let stored=||db::open(&config.db).unwrap().query_row("SELECT password_verifier,session_epoch FROM users WHERE id=?",params![user.id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).unwrap();
+        let login=|password:&str|login_inner(&config,"127.0.0.1:4000".parse().unwrap(),&HeaderMap::new(),serde_json::from_value(json!({"username":"tester","password":password})).unwrap()).unwrap().status();
+        assert_eq!(login("wrong"),StatusCode::UNAUTHORIZED);assert_eq!(stored().0,old,"a failed sign-in must not rewrite the verifier");
+        assert_eq!(login("Correct-Horse!42"),StatusCode::OK);
+        let(new,epoch)=stored();assert_ne!(new,old);assert!(!security::password_needs_rehash(&new));assert!(security::verify_password("Correct-Horse!42",&new));assert_eq!(epoch,user.session_epoch,"other sessions stay signed in");
+        assert_eq!(login("Correct-Horse!42"),StatusCode::OK);assert_eq!(stored().0,new,"an up-to-date verifier is left alone");
+    }
 
     #[test]
     fn guest_session_can_issue_a_token_that_remains_upload_scoped(){
