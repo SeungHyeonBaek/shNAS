@@ -43,7 +43,8 @@ public class ScreensTest {
     private void openAll(String name, String login, String backup, String queue) throws Exception {
         UploadDb db = ShnasApp.from(RuntimeEnvironment.getApplication()).uploads();
         db.insertNormal("content://test/1", "IMG_20261223_101500_a-rather-long-photo-name-from-a-camera.jpg", "image/jpeg", 8_400_000, 1, "home", "");
-        db.failed(db.insertNormal("content://test/2", "movie.mp4", "video/mp4", 734_003_200, 1, "home", ""), "HTTP 507");
+        db.failed(db.insertNormal("content://test/2", "movie.mp4", "video/mp4", 734_003_200, 1, "home", ""), UploadErrors.text(new ApiException(507, "quota-exceeded", "")));
+        db.state(db.insertNormal("content://test/4", "IMG_20261223_101600.jpg", "image/jpeg", 5_100_000, 1, "home", ""), "offline", UploadErrors.text(new ApiException(401, "auth-required", "")));
         db.done(db.insertNormal("content://test/3", "notes.txt", "text/plain", 2_048, 1, "home", ""));
         check(LoginActivity.class, login, "login-" + name);
         check(AutoBackupActivity.class, backup, "backup-" + name);

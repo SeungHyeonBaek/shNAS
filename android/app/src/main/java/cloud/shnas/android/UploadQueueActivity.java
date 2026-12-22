@@ -171,7 +171,7 @@ public final class UploadQueueActivity extends Activity {
             String text = getString(stateLabel(job.state)) + " · " + (done ? Ui.bytes(job.size) : Ui.bytes(job.effectiveDoneBytes()) + " / " + Ui.bytes(job.size));
             if ("vault".equals(job.kind)) text = getString(R.string.queue_vault) + " · " + text;
             if ("uploading".equals(job.state) && job.speedBps > 0) text += " · " + Ui.bytes(job.speedBps) + "/s";
-            if (failed && job.error != null && !job.error.isEmpty()) text += "\n" + job.error;
+            if ((failed || "offline".equals(job.state)) && job.error != null && !job.error.isEmpty()) text += "\n" + job.error;
             row.detail.setText(text);
             row.detail.setTextColor(getColor(failed ? R.color.danger : R.color.muted));
             return convert;

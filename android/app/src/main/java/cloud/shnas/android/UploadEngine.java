@@ -171,8 +171,8 @@ public final class UploadEngine {
                         } catch (Exception e) {
                             if (CANCELLED.get()) { if (!db.isState(job.id, "revoked") && !db.isState(job.id,"queued")) db.state(job.id, "paused", ""); }
                             else if (!db.isState(job.id, "revoked")) {
-                                if (job.autoUpload && autoDeferred(e)) db.state(job.id, "offline", friendly(e));
-                                else db.failed(job.id, friendly(e));
+                                if (job.autoUpload && autoDeferred(e)) db.state(job.id, "offline", UploadErrors.text(e));
+                                else db.failed(job.id, UploadErrors.text(e));
                             }
                         } finally {
                             JOB_THREADS.remove(job.id, Thread.currentThread());
@@ -312,7 +312,6 @@ public final class UploadEngine {
         TransferSnapshot snapshot=telemetry.update(index,live,confirmed,finish);
         if(snapshot!=null) { db.liveProgress(job.id,confirmed,snapshot.liveBytes,snapshot.speedBps,partSize); notifyChanged(job); }
     }
-    private static String friendly(Exception e){if(e instanceof ApiException)return ((ApiException)e).code+" (HTTP "+((ApiException)e).status+")";String m=e.getMessage();return m==null||m.isEmpty()?e.getClass().getSimpleName():m;}
     private static Set<Integer> intSet(JSONArray array){HashSet<Integer>s=new HashSet<>();if(array!=null)for(int i=0;i<array.length();i++)s.add(array.optInt(i,-1));s.remove(-1);return s;}
     private static long confirmedBytes(long total,long part,Set<Integer>parts){long sum=0;for(int i:parts){long start=(long)i*part;if(start<total)sum+=Math.min(part,total-start);}return Math.min(total,sum);}
     private static byte[] readExact(InputStream in,int length)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream(length);byte[] b=new byte[Math.min(256*1024,Math.max(1,length))];int left=length;while(left>0){int n=in.read(b,0,Math.min(b.length,left));if(n<0)throw new IOException(ShnasApp.text(R.string.upload_file_ended));out.write(b,0,n);left-=n;}return out.toByteArray();}
