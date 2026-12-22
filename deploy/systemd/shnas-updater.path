@@ -1,0 +1,8 @@
+[Unit]
+Description=Carry out an update requested in the shNAS web page
+
+[Path]
+Unit=shnas-updater.service
+
+[Install]
+WantedBy=paths.target

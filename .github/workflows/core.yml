@@ -134,7 +134,10 @@ jobs:
       - name: Install for one address and reach it through the real HTTPS front end
         run: python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas
       - name: Update a running install, and undo every kind of failed update
-        run: python3 scripts/update_test.py
+        run: |
+          python3 scripts/update_test.py
+          node scripts/system_update_ui_test.js
+          python3 scripts/system_update_http.py --binary rust/target/debug/shnas
       - name: Test read-only catalog filesystem preflight
         run: |
           python3 scripts/test_catalog_access_preflight.py

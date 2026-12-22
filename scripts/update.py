@@ -4,8 +4,11 @@
 Everything slow happens while the NAS keeps running. Then it stops for a moment, the database is
 copied, and the new version starts. If that version does not become healthy, the previous one
 comes back with the database it had. Stored files are never touched.
+
+The button in the web page leads here too: the `updater` service of install_host_services.py runs
+`--agent`, which checks for a new version and carries out what an administrator asked for.
 """
-import argparse, fcntl, json, os, shutil, sqlite3, subprocess, sys, time, urllib.request
+import argparse, contextlib, fcntl, json, os, re, shutil, sqlite3, stat, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -15,7 +18,9 @@ FREE = 8 * 1024**3
 
 
 class Failed(Exception):
-    pass
+    def __init__(self, message, code='failed'):
+        super().__init__(message)
+        self.code = code
 
 
 def run(*argv, **kw):
@@ -40,17 +45,20 @@ def newer():
     """(current commit, new commit, titles of what changed); refuses a checkout with changes of its own."""
     changed = git('status', '--porcelain', '--untracked-files=no')
     if changed:
-        raise Failed('files of shNAS itself were changed here, so an update could overwrite them:\n' + changed)
+        raise Failed('files of shNAS itself were changed here, so an update could overwrite them:\n' + changed, 'local-changes')
     try:
         branch = git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}')
     except Failed:
-        raise Failed('this checkout follows no branch; run: git switch master')
-    git('fetch', '--quiet', branch.split('/', 1)[0])
+        raise Failed('this checkout follows no branch; run: git switch master', 'no-branch')
+    try:
+        git('fetch', '--quiet', branch.split('/', 1)[0])
+    except Failed as error:
+        raise Failed(str(error), 'offline')
     old, new = git('rev-parse', 'HEAD'), git('rev-parse', branch)
     if old == new:
         return old, new, []
     if git('merge-base', old, new) != old:
-        raise Failed(f'this checkout has commits that {branch} does not; an update would lose them')
+        raise Failed(f'this checkout has commits that {branch} does not; an update would lose them', 'local-changes')
     return old, new, git('log', '--no-merges', '--format=%s', f'{old}..{new}').splitlines()
 
 
@@ -58,7 +66,7 @@ def layout():
     config = json.loads(run('docker', 'compose', 'config', '--format', 'json'))
     services = config['services']
     if 'build' not in services['web']:
-        raise Failed('this NAS runs prebuilt images; use scripts/official_update.py')
+        raise Failed('this NAS runs prebuilt images; use scripts/official_update.py', 'prebuilt')
     data = next(Path(mount['source']) for mount in services['web']['volumes'] if mount['target'] == '/data')
     ours = [name for name, service in services.items() if service.get('image') == services['web']['image']]
     # `web` first: docrender copies the server out of it.
@@ -145,8 +153,51 @@ def host_services():
         run(sys.executable, 'scripts/install_host_services.py', *[part for name in names for part in ('--only', name)])
 
 
-def update(state, force=False, wait=180):
+def journal(state, value):
+    path = state / 'running.json'
+    if value is None:
+        path.unlink(missing_ok=True)
+        return
+    fresh = state / 'running.new'
+    with open(fresh, 'w') as file:
+        json.dump(value, file)
+        file.flush()
+        os.fsync(file.fileno())
+    fresh.replace(path)
+
+
+def go_back(state, step, wait):
+    """Undo an update from its journal. Safe to repeat, also after a power cut halfway through."""
+    if step['stopped']:
+        plan = layout()
+        run('docker', 'compose', 'stop', *plan['ours'])
+        database = plan['data'] / '.shnas.db'
+        # The old server refuses a database the new one has already converted. Otherwise the
+        # current one stays, with everything that was saved in the meantime.
+        if step['copy'] and schema(step['copy']) != schema(database):
+            restore_database(Path(step['copy']), database)
+    for image, identity in step['images'].items():
+        run('docker', 'tag', identity, image)
+    git('reset', '--quiet', '--keep', step['old'])
+    if step['stopped']:
+        start(layout(), wait)
+    journal(state, None)
+
+
+def recover(state, wait=180):
+    try:
+        step = json.loads((state / 'running.json').read_text())
+    except FileNotFoundError:
+        return False
+    print('An earlier update was cut off; going back to the previous version.', flush=True)
+    go_back(state, step, wait)
+    return True
+
+
+def update(state, force=False, wait=180, expected=None, tell=lambda stage: None):
     old, new, changes = newer()
+    if expected and expected != new:
+        raise Failed('a newer version appeared in the meantime; look at the changes again', 'plan-changed')
     if not changes:
         print('shNAS is up to date.')
         return False
@@ -155,12 +206,12 @@ def update(state, force=False, wait=180):
     if not os.access(database, os.R_OK | os.W_OK):
         raise Failed('run this with sudo')
     if uploading(database) and not force:
-        raise Failed('someone is uploading right now; try again later, or add --force (uploads continue after the restart)')
+        raise Failed('someone is uploading right now; try again later, or add --force (uploads continue after the restart)', 'uploads-active')
     for place in (state, Path(run('docker', 'info', '--format', '{{.DockerRootDir}}'))):
         if place.exists() and shutil.disk_usage(place).free < FREE:
-            raise Failed(f'{FREE // 1024**3} GiB of free space is needed at {place}')
+            raise Failed(f'{FREE // 1024**3} GiB of free space is needed at {place}', 'no-space')
     if shutil.disk_usage(state).free < 2 * database.stat().st_size:
-        raise Failed(f'not enough free space for a copy of the database at {state}')
+        raise Failed(f'not enough free space for a copy of the database at {state}', 'no-space')
 
     print(f'Building the new version ({len(changes)} changes). shNAS keeps running; this can take 10 to 30 minutes.', flush=True)
     previous = {}
@@ -174,45 +225,44 @@ def update(state, force=False, wait=180):
     for image, tag in saved.items():
         run('docker', 'tag', previous[image], tag)
 
-    def back():
-        for image, identity in previous.items():
-            run('docker', 'tag', identity, image)
-        git('reset', '--quiet', '--keep', old)
-
-    git('merge', '--quiet', '--ff-only', new)
+    step = {'old': old, 'images': previous, 'stopped': False, 'copy': None}
+    journal(state, step)
+    tell('building')
     try:
+        git('merge', '--quiet', '--ff-only', new)
         after = layout()  # also refuses a new version that needs a setting .env does not have
         if after['data'] != plan['data']:
             raise Failed('the new version would use another data folder')
         for name in after['built']:
             run('docker', 'compose', 'build', '--build-arg', f'SHNAS_SOURCE_REVISION={new}', name)
-    except BaseException:
-        back()
+    except BaseException as error:
+        go_back(state, step, wait)
         print('Nothing was changed; the previous version is still running.', file=sys.stderr)
+        if isinstance(error, Failed):
+            raise Failed(str(error), 'build-failed')
         raise
 
     folder = state / time.strftime('%Y%m%d-%H%M%S')
     folder.mkdir(mode=0o700)
     print('Switching over.', flush=True)
-    stopped, copy = time.monotonic(), None
+    tell('switching')
+    stopped = time.monotonic()
+    step['stopped'] = True
+    journal(state, step)
     try:
         run('docker', 'compose', 'stop', *plan['ours'])
         copy_database(database, folder / 'shnas.db')
-        copy = folder / 'shnas.db'
+        step['copy'] = str(folder / 'shnas.db')
+        journal(state, step)
         shutil.copy2(REPO / '.env', folder / 'env')
         (folder / 'env').chmod(0o600)
         (folder / 'version').write_text(old + '\n')
         start(after, wait)
     except BaseException as error:
         print(f'The new version did not start: {error}\nGoing back to the previous version.', file=sys.stderr, flush=True)
-        run('docker', 'compose', 'stop', *after['ours'])
-        # The old server refuses a database the new one has already converted. Otherwise the
-        # current one stays, with everything that was saved in the meantime.
-        if copy and schema(copy) != schema(database):
-            restore_database(copy, database)
-        back()
-        start(plan, wait)
-        raise Failed('the previous version is running again; your files and settings are as before')
+        go_back(state, step, wait)
+        raise Failed(f'the previous version is running again; your files and settings are as before ({error})', 'rolled-back')
+    journal(state, None)
     print(f'Updated to {new[:7]}; shNAS was away for {time.monotonic() - stopped:.0f} seconds.')
     for identity in outdated:
         if identity and identity not in previous.values():
@@ -226,10 +276,109 @@ def update(state, force=False, wait=180):
     return True
 
 
+@contextlib.contextmanager
+def only_one(state, queue=False):
+    try:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = open(state / 'update.lock', 'w')
+    except PermissionError:
+        raise Failed('run this with sudo')
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if queue else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise Failed('an update is already running', 'busy')
+        yield
+
+
+class Desk:
+    """Where the web page leaves a request and reads the result: `.updater` in the data folder.
+
+    The server owns the data folder but not this one, and it may write only into `inbox`. Every
+    file is opened relative to the checked folder, so a swapped folder or link leads nowhere.
+    """
+    FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+    def __init__(self, data):
+        self.folder = os.open(data / '.updater', self.FLAGS)
+        seen = os.fstat(self.folder)
+        if seen.st_uid != os.geteuid() or seen.st_mode & 0o022:
+            raise Failed('.updater in the data folder is not private')
+        self.inbox = os.open('inbox', self.FLAGS, dir_fd=self.folder)
+
+    def take(self):
+        """The request, or None. It is removed first, so a bad one cannot come back."""
+        try:
+            file = os.open('request.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=self.inbox)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            file = None
+        try:
+            regular = file is not None and stat.S_ISREG(os.fstat(file).st_mode)
+            raw = os.read(file, 4096) if regular else b''
+        finally:
+            if file is not None:
+                os.close(file)
+        try:
+            os.unlink('request.json', dir_fd=self.inbox)
+        except IsADirectoryError:
+            shutil.rmtree('request.json', dir_fd=self.inbox)
+        try:
+            value = json.loads(raw)
+            if value['action'] == 'check' or value['action'] == 'apply' and re.fullmatch('[0-9a-f]{40}', value['revision']):
+                return value
+        except (ValueError, TypeError, KeyError):
+            pass
+        return None
+
+    def read(self):
+        try:
+            with open(os.open('status.json', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.folder)) as file:
+                return json.load(file)
+        except (OSError, ValueError):
+            return {}
+
+    def write(self, **values):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink('status.new', dir_fd=self.folder)
+        with open(os.open('status.new', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=self.folder), 'w') as file:
+            os.fchmod(file.fileno(), 0o644)
+            json.dump({'v': 1, 'changed': int(time.time()), **values}, file, ensure_ascii=False)
+        os.replace('status.new', 'status.json', src_dir_fd=self.folder, dst_dir_fd=self.folder)
+
+
+def agent(data, state, wait):
+    desk = Desk(data)
+    with only_one(state, queue=True):
+        request, last, error = desk.take() or {'action': 'check'}, desk.read(), None
+        kept = {'updated': last.get('updated')}
+        seen = {}
+        try:
+            if recover(state, wait):
+                error = Failed('an update was cut off and undone', 'rolled-back')
+            old, new, changes = newer()
+            seen = {'current': old, 'current_date': git('log', '-1', '--format=%cs', old), 'latest': new,
+                    'latest_date': git('log', '-1', '--format=%cs', new), 'count': len(changes), 'changes': [title[:200] for title in changes[:50]]}
+            if request['action'] == 'apply' and not error:
+                tell = lambda stage: desk.write(state=stage, **seen, **kept)
+                if update(state, wait=wait, expected=request['revision'], tell=tell):
+                    kept['updated'] = {'from': old, 'to': new, 'at': int(time.time())}
+                    seen.update(current=new, current_date=seen['latest_date'], count=0, changes=[])
+        except Failed as failure:
+            error = error or failure
+        # A failed update stays on the page until the next request; a later daily check would hide it.
+        failed = {'code': error.code, 'detail': str(error)[-600:], 'update': request['action'] == 'apply' or error.code == 'rolled-back'} if error else None
+        if not error and request['action'] == 'check' and (last.get('error') or {}).get('update') and last.get('latest') == seen.get('latest'):
+            failed = last['error']
+        desk.write(state='idle', checked=int(time.time()), error=failed, **seen, **kept)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--check', action='store_true', help='only show what is new')
     p.add_argument('--force', action='store_true', help='update even while someone is uploading')
+    p.add_argument('--agent', type=Path, metavar='DATA', help=argparse.SUPPRESS)
     p.add_argument('--state', type=Path, default=STATE, help=argparse.SUPPRESS)
     p.add_argument('--wait', type=int, default=180, help=argparse.SUPPRESS)
     a = p.parse_args()
@@ -240,16 +389,11 @@ def main():
             changes = newer()[2]
             print('\n'.join([f'{len(changes)} changes:', *('  ' + title for title in changes)]) if changes else 'shNAS is up to date.')
             return
-        try:
-            a.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-            lock = open(a.state / 'update.lock', 'w')
-        except PermissionError:
-            raise Failed('run this with sudo')
-        with lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Failed('an update is already running')
+        if a.agent:
+            agent(a.agent, a.state, a.wait)
+            return
+        with only_one(a.state):
+            recover(a.state, a.wait)
             update(a.state, a.force, a.wait)
     except Failed as error:
         raise SystemExit(str(error))

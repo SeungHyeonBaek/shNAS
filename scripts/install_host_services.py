@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the optional host services: disk health, RAID pools, alerts and the App Center.
+"""Install the optional host services: disk health, RAID pools, alerts, the App Center and updates.
 
 Containers cannot see the server's disks or start other containers, so these do. Paths come
 from the .env that scripts/setup.py wrote. Run it again after an update or a changed .env.
@@ -14,6 +14,7 @@ SERVICES = {
     'storage-pool': ('storage_pool_agent.py', 'RAID pools: runs mdadm for an administrator'),
     'observability': ('observability_collector.py', 'service, backup and certificate alerts'),
     'app-center': ('app_center.py', 'App Center: installs Docker apps for an administrator'),
+    'updater': ('update.py', 'updates from the web page, with a way back'),
 }
 CODE = 'usr/local/libexec/shnas'
 UNITS = 'etc/systemd/system'
@@ -91,6 +92,26 @@ ExecStart={python} -I -B /{CODE}/app-center/app_center.py --config /etc/shnas/ap
 """.encode(), dest / UNITS / 'shnas-app-center.service.d/local.conf', 0o644)
 
 
+def install_updater(root, dest):
+    """Runs from this checkout, which it updates; the others are copies."""
+    if re.search(r'''["'\\$`%\x00-\x1f]''', str(REPO)):
+        raise SystemExit('the install folder: the path has a character systemd cannot take')
+    desk = root / '.updater'
+    desk.mkdir(mode=0o755, exist_ok=True)
+    (desk / 'inbox').mkdir(mode=0o700, exist_ok=True)
+    if os.geteuid() == 0:
+        os.chown(desk / 'inbox', 1000, 1000, follow_symlinks=False)
+    for kind in ('service', 'timer', 'path'):
+        put((REPO / f'deploy/systemd/shnas-updater.{kind}').read_bytes(), dest / UNITS / f'shnas-updater.{kind}', 0o644)
+    put(f"""[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 -B "{REPO}/scripts/update.py" --agent "{root}"
+""".encode(), dest / UNITS / 'shnas-updater.service.d/local.conf', 0o644)
+    put(f"""[Path]
+PathExists={desk}/inbox/request.json
+""".encode(), dest / UNITS / 'shnas-updater.path.d/local.conf', 0o644)
+
+
 def app_center_python(dest):
     """Its own Python environment, so the system's packages stay as they are."""
     folder = dest / CODE / 'app-center-python'
@@ -121,9 +142,13 @@ def main():
             units = dest / UNITS
             active = units / (f'shnas-{name}.service' if name == 'app-center' else f'shnas-{name}.timer')
             if active.exists():
-                systemctl('disable', '--now', active.name)
+                systemctl('disable', '--now', active.name, *(['shnas-updater.path'] if name == 'updater' else []))
             for path in (active, active.with_suffix('.service'), dest / CODE / SERVICES[name][0]):
                 path.unlink(missing_ok=True)
+            if name == 'updater':
+                (units / 'shnas-updater.path').unlink(missing_ok=True)
+                for kind in ('service', 'path'):
+                    shutil.rmtree(units / f'shnas-updater.{kind}.d', ignore_errors=True)
             if name == 'app-center':  # /var/lib/shnas-app-center holds the apps' data and stays
                 for folder in (units / 'shnas-app-center.service.d', dest / CODE / 'app-center', dest / CODE / 'app-center-python'):
                     shutil.rmtree(folder, ignore_errors=True)
@@ -138,7 +163,10 @@ def main():
     # The first start refuses a data folder that already holds files, and these services write there.
     if not (root / '.shnas.db').is_file():
         raise SystemExit(f'{root} has no shNAS database yet; start shNAS once (docker compose up -d), then run this again')
-    timers = [name for name in names if name != 'app-center']
+    if 'updater' in names and 'compose.build.yaml' not in values.get('COMPOSE_FILE', '').split(':'):
+        names.remove('updater')
+        print('  updater: skipped; this NAS runs prebuilt images')
+    timers = [name for name in names if name not in ('app-center', 'updater')]
     install(timers, text, dest)
     systemctl('daemon-reload')
     for name in timers:
@@ -152,6 +180,11 @@ def main():
         systemctl('enable', 'shnas-app-center.service')
         systemctl('restart', 'shnas-app-center.service')
         print(f"  {'app-center':15} {SERVICES['app-center'][1]}")
+    if 'updater' in names:
+        install_updater(root, dest)
+        systemctl('daemon-reload')
+        systemctl('enable', '--now', 'shnas-updater.path', 'shnas-updater.timer')
+        print(f"  {'updater':15} {SERVICES['updater'][1]}")
     print(f'Installed for {root}.')
     for tool, need in (('smartctl', 'smartmontools: disk health'), ('mdadm', 'mdadm: RAID pools')):
         if not a.dest and not shutil.which(tool):

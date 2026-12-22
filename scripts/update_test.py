@@ -85,6 +85,16 @@ class UpdateTests(unittest.TestCase):
         done = subprocess.run([sys.executable, '-B', '-c', code], cwd=self.repo, capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
 
+    def ask(self, **request):
+        (self.data / '.updater/inbox/request.json').write_text(json.dumps(request))
+
+    def serve(self, before='pass'):
+        """One run of the host service; `before` can break it on purpose."""
+        code = f"import os,sys;sys.path.insert(0,'scripts');import update;update.FREE=0;{before};sys.argv=['update.py',*{['--state', str(self.state), '--wait', '6', '--agent', str(self.data)]}];update.main()"
+        done = subprocess.run([sys.executable, '-B', '-c', code], cwd=self.repo, capture_output=True, text=True)
+        status = self.data / '.updater/status.json'
+        return done.returncode, json.loads(status.read_text()) if status.exists() else None, done.stdout + done.stderr
+
     def now(self):
         with urllib.request.urlopen(f'http://127.0.0.1:{self.port}/api/health', timeout=5) as reply:
             name = json.load(reply)['name']
@@ -156,6 +166,53 @@ class UpdateTests(unittest.TestCase):
             self.git(self.repo, 'commit', '-qam', 'mine')
             code, shown = self.update()
             self.assertEqual((code, 'would lose them' in shown), (1, True), shown)
+
+    def test_update_from_the_web_page(self):
+        desk = self.data / '.updater'
+        (desk / 'inbox').mkdir(parents=True)
+        desk.chmod(0o755)
+        self.release('two', schema=2, row='from two')
+        code, seen, shown = self.serve()
+        self.assertEqual(code, 0, shown)
+        self.assertEqual((code, seen['state'], seen['count'], seen['changes'], seen['error']), (0, 'idle', 1, ['version two'], None), shown)
+
+        with self.subTest('only the version the administrator saw is installed'):
+            self.ask(action='apply', revision='0' * 40)
+            _, seen, shown = self.serve()
+            self.assertEqual((seen['error']['code'], self.now()[0]), ('plan-changed', 'one'), shown)
+
+        with self.subTest('anything else in the inbox is thrown away'):
+            for bad in ('not json', '[]', '{"action":"apply","revision":"--upload-pack=x"}', '{"action":"run"}'):
+                (desk / 'inbox/request.json').write_text(bad)
+                self.assertEqual(self.serve()[0], 0, bad)
+                self.assertEqual((list((desk / 'inbox').iterdir()), self.now()[0]), ([], 'one'), bad)
+            secret = self.tmp / 'secret'
+            secret.write_text('{"action":"apply"}')
+            (desk / 'inbox/request.json').symlink_to(secret)
+            self.assertEqual((self.serve()[0], secret.exists(), list((desk / 'inbox').iterdir())), (0, True, []))
+            (desk / 'inbox/request.json').mkdir()
+            self.assertEqual((self.serve()[0], list((desk / 'inbox').iterdir())), (0, []))
+
+        with self.subTest('a power cut while switching is undone at the next start'):
+            self.ask(action='apply', revision=seen['latest'])
+            code, seen, shown = self.serve('update.start=lambda plan,wait:(update.run("docker","compose","up","-d","--no-build"),update.time.sleep(2),os._exit(9))')
+            self.assertEqual((code, seen['state'], self.now()[:2]), (9, 'switching', ('two', 2)), shown)
+            code, seen, shown = self.serve()
+            self.assertEqual((code, seen['state'], seen['error']['code'], self.now()), (0, 'idle', 'rolled-back', ('one', 1, 'version one')), shown)
+            self.assertEqual(self.serve()[1]['error']['code'], 'rolled-back')  # still shown after a later check
+        (self.data / 'two').unlink()
+
+        self.ask(action='apply', revision=seen['latest'])
+        code, seen, shown = self.serve()
+        self.assertEqual((code, seen['state'], seen['count'], seen['error'], seen['updated']['to']), (0, 'idle', 0, None, seen['latest']), shown)
+        self.assertEqual(self.now(), ('two', 2, 'version two'))
+
+        with self.subTest('a swapped folder is refused'):
+            desk.rename(self.data / 'moved')
+            (self.tmp / 'elsewhere/inbox').mkdir(parents=True)
+            desk.symlink_to(self.tmp / 'elsewhere')
+            self.assertNotEqual(self.serve()[0], 0)
+            self.assertEqual([path.name for path in (self.tmp / 'elsewhere').iterdir()], ['inbox'])
 
     def wait_for_name(self):
         for _ in range(30):

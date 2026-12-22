@@ -44,7 +44,7 @@
 
 ## 관리자
 
-`/api/v2/admin/backups[/{id}\|/run\|/toggle\|/restore\|/drill]`, `/api/v2/admin/backup-targets[/probe]`, `/api/v2/admin/federation/peers[/{domain}]`, `/api/v2/admin/{ldap,oidc}[/links/{user_id}]`, `/api/v2/admin/readiness`, `/api/v2/admin/recovery-evidence`
+`/api/v2/admin/backups[/{id}\|/run\|/toggle\|/restore\|/drill]`, `/api/v2/admin/backup-targets[/probe]`, `/api/v2/admin/system-update`, `/api/v2/admin/federation/peers[/{domain}]`, `/api/v2/admin/{ldap,oidc}[/links/{user_id}]`, `/api/v2/admin/readiness`, `/api/v2/admin/recovery-evidence`
 
 ## 앱 센터(별도 서비스)
 

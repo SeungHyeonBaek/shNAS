@@ -137,7 +137,7 @@ def main():
     if not owned:
         print(f'  sudo chown -R {APP_ID}:{APP_ID} {root}')
     print(f'  docker compose build web\n  docker compose up -d\n  open {origin or f"http://127.0.0.1:{a.port}"}')
-    print('\nOptional, after the first start: disk health, RAID pools, alerts and the App Center\n  sudo python3 scripts/install_host_services.py')
+    print('\nOptional, after the first start: disk health, RAID pools, alerts, updates and the App Center\n  sudo python3 scripts/install_host_services.py')
     if https and not a.self_signed:
         print(f'\n{host} must point to this machine, with ports 80 and 443 open, before the last step.')
         print(f'Apps from the App Center open at names like photos.{apps}: add one more DNS record, *.{apps}, to the same machine.')

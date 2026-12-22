@@ -598,7 +598,8 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 #modalBody>h2,#modalBody>header h2{padding-right:40px;font-size:19px;font-weight:700}
 #modalBody>h2+p.muted{margin-top:-6px}
 #modalBody .lifecycle-list{max-height:min(52dvh,460px);overflow:auto}
-.ui-confirm-dialog{display:grid;gap:16px}
+.ui-confirm-dialog{display:grid;gap:16px;width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--panel);box-shadow:var(--shadow-lg)}
+.ui-confirm-dialog h2{font-size:19px;font-weight:700}
 .ui-confirm-dialog .modal-actions{margin-top:0}
 
 /* command palette & setup checklist */
@@ -676,8 +677,18 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 .workspace>.admin-top .kicker{display:none}
 /* The page title already sits in the sticky header; keep section headings for screen readers only. */
 .workspace>.admin-top>div:first-child>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.admin-section{display:grid;gap:14px;padding:22px 24px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg)}
+.admin-section{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:22px 24px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg)}
 .admin-section>section{display:grid;gap:10px}
+.native-storage-table{overflow-x:auto}
+.update-body{display:grid;gap:10px;font-size:13.5px}
+.update-body p{margin:0}
+.update-body .update-error{padding:12px 14px;border-left:3px solid var(--warn);border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--warn-bg)}
+.update-body summary{width:fit-content;padding:6px 0;color:var(--muted);cursor:pointer}
+.update-body ul{max-height:260px;margin:4px 0 0;padding-left:20px;overflow:auto;display:grid;gap:4px}
+.update-body pre,.update-command{display:block;margin:0;padding:12px;border-radius:var(--r-sm);background:var(--sunken);font:11.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.update-progress{height:4px;border-radius:99px;background:var(--sunken);overflow:hidden}
+.update-progress::before{content:"";display:block;width:35%;height:100%;border-radius:inherit;background:var(--lime-strong);animation:update-slide 1.6s ease-in-out infinite alternate}
+@keyframes update-slide{from{transform:translateX(-20%)}to{transform:translateX(206%)}}
 .admin-section>section>h3{font-size:15px}
 .admin-section p.muted:empty,.workspace p.muted:empty{display:none}
 .settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start}
