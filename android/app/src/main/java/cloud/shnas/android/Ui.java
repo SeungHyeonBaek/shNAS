@@ -123,7 +123,7 @@ public final class Ui {
         LinearLayout view = new LinearLayout(c);
         view.setOrientation(LinearLayout.VERTICAL);
         view.setBackground(box(c, R.color.panel, R.color.line, 14));
-        view.setPadding(dp(c, 16), dp(c, 6), dp(c, 16), dp(c, 6));
+        view.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
         LinearLayout.LayoutParams params = wide();
         params.bottomMargin = dp(c, 16);
         view.setLayoutParams(params);
@@ -251,10 +251,11 @@ public final class Ui {
     /** Buttons side by side, sharing the width equally. */
     public static LinearLayout buttons(Context c, Button... buttons) {
         LinearLayout row = row(c);
+        row.setBaselineAligned(false);
+        row.setPadding(0, dp(c, 8), 0, 0);
         for (int i = 0; i < buttons.length; i++) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) params.setMarginStart(dp(c, 8));
-            params.topMargin = dp(c, 8);
             row.addView(buttons[i], params);
         }
         return row;

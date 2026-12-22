@@ -63,5 +63,13 @@ jobs:
           echo "ANDROID_HOME=$android_sdk_ci" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$android_sdk_ci" >> "$GITHUB_ENV"
           "$android_sdk_ci/build-tools/36.0.0/aapt2" version
-      - name: Compile Java and run existing unit tests
+      - name: Compile Java, run unit tests and open every native screen
         run: ./gradlew --no-daemon --max-workers=2 :app:compileDebugJavaWithJavac :app:testDebugUnitTest
+      - name: Keep pictures of the native screens
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-screens
+          path: android/app/build/screens
+          if-no-files-found: error
+          retention-days: 14

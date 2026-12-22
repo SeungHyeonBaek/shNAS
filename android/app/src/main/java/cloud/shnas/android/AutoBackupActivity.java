@@ -29,7 +29,7 @@ public final class AutoBackupActivity extends Activity {
 
         permission = Ui.card(this); root.addView(permission);
         permission.addView(Ui.text(this, getString(R.string.backup_permission_needed)));
-        Button allow = Ui.button(this, getString(R.string.backup_permission)); allow.setOnClickListener(v -> requestMediaPermissions()); permission.addView(allow);
+        Button allow = Ui.button(this, getString(R.string.backup_permission)); allow.setOnClickListener(v -> requestMediaPermissions()); ((LinearLayout.LayoutParams) allow.getLayoutParams()).bottomMargin = Ui.dp(this, 8); permission.addView(allow);
 
         LinearLayout what = Ui.card(this); root.addView(what);
         what.addView(Ui.label(this, getString(R.string.backup_what)));

@@ -250,6 +250,7 @@ legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 
 /* segmented controls & choice groups */
 .segmented,.choice{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;background:var(--sunken);border:1px solid var(--line);border-radius:10px}
+.choice:has(>.segmented){padding:0;border:0;background:none}
 .segmented button,.choice button{min-height:32px;padding:0 12px;border:0;background:transparent;border-radius:7px;color:var(--muted);font-weight:600}
 .segmented button:hover,.choice button:hover{background:transparent;color:var(--ink)}
 .segmented button[aria-checked=true],.choice button[aria-checked=true],.choice button[aria-pressed=true],.choice button.active{background:var(--panel);color:var(--ink);box-shadow:var(--shadow-sm)}
@@ -606,8 +607,8 @@ dialog::backdrop{background:var(--scrim);backdrop-filter:blur(2px)}
 .design-command-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 8px}
 .design-command-head h2{font-size:15px;font-weight:700}
 .design-command-close{min-height:28px;padding:0 8px;font:600 11px/1 var(--mono);color:var(--muted)}
-/* A phone has no Esc key. */
-@media (hover:none),(max-width:640px){.design-command-close{width:44px;min-height:44px;font-size:0}.design-command-close::before{content:"×";font:400 24px/1 var(--font)}}
+/* A phone has no Esc or Ctrl key. */
+@media (hover:none),(max-width:640px){.search kbd{display:none}.design-command-close{width:44px;min-height:44px;font-size:0}.design-command-close::before{content:"×";font:400 24px/1 var(--font)}}
 .design-command>input{margin:0 18px 8px;width:calc(100% - 36px)!important;min-height:46px!important;font-size:15px!important}
 .design-command-list{display:grid;gap:1px;padding:4px 10px 10px;overflow:auto}
 .design-command-list button{justify-content:flex-start;gap:12px;min-height:44px;padding:0 10px;border:0;border-radius:10px;background:transparent;text-align:left;font-weight:550}
@@ -806,7 +807,7 @@ tr:last-child td{border-bottom:0}
 .calendar-source-readonly{font-size:11.5px;padding:2px 8px;border-radius:99px;background:var(--sunken)}
 .pim-integration-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 18px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg)}
 .pim-integration-copy{display:flex;align-items:center;gap:14px;min-width:0}
-.pim-integration-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--sunken)}
+.pim-integration-mark{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--sunken)}
 .pim-integration-mark svg{width:22px;height:22px}
 .pim-integration-text{display:grid;gap:2px}
 .pim-integration-text h3{font-size:14.5px}
@@ -1111,8 +1112,8 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
   .mobile-only{display:inline-flex}
   .inspector .mobile-only{display:inline-flex}
   .app{display:block}
-  .rail{position:fixed;left:0;top:0;bottom:0;width:min(300px,84vw);height:100dvh;align-items:stretch;padding:max(16px,env(safe-area-inset-top)) 12px 16px;transform:translateX(-102%);transition:transform .24s var(--ease);box-shadow:var(--shadow-lg);z-index:50}
-  .rail.open{transform:none}
+  .rail{position:fixed;left:0;top:0;bottom:0;width:min(300px,84vw);height:100dvh;align-items:stretch;padding:max(16px,env(safe-area-inset-top)) 12px 16px;transform:translateX(-102%);transition:transform .24s var(--ease);z-index:50}
+  .rail.open{transform:none;box-shadow:var(--shadow-lg)}
   .rail .brand{justify-content:flex-start;width:auto;padding:0 10px}
   .brand-name,.rail nav button span,.design-quickstart span{display:inline}
   .rail nav button{justify-content:flex-start;width:100%;padding:0 12px;min-height:46px}
@@ -1160,6 +1161,9 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
   #toast{bottom:calc(var(--bottom-h) + 84px + env(safe-area-inset-bottom))}
   .inspector{left:8px;right:8px;top:auto;bottom:calc(var(--bottom-h) + 8px);width:auto;max-height:70dvh}
   .admin-section{padding:16px;border-radius:var(--r)}
+  .dashboard{gap:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+  .dashboard>*{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 16px;border:0;border-radius:0;background:none}
+  .dashboard>*+*{border-top:1px solid var(--line)}
   .setting-card{padding:16px}
   .settings-grid{grid-template-columns:minmax(0,1fr)}
   .admin-top h2{font-size:18px}
