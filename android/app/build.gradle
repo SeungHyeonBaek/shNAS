@@ -32,6 +32,9 @@ android {
                 // Robolectric brings its drawing and database libraries for x86-64 only.
                 if (System.getProperty('os.arch') != 'amd64') exclude '**/ScreensTest*'
                 systemProperty 'robolectric.graphicsMode', 'NATIVE'
+                dependsOn 'androidForTests'
+                systemProperty 'robolectric.offline', 'true'
+                systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('android-for-tests').get().asFile.path
                 systemProperty 'shnas.screens', layout.buildDirectory.dir('screens').get().asFile.path
             }
         }
@@ -43,7 +46,16 @@ android {
     }
 }
 
+// Robolectric would download Android itself, once and without trying again. Gradle retries and caches it.
+configurations { androidForTests { transitive = false } }
+tasks.register('androidForTests', Sync) {
+    from configurations.androidForTests
+    into layout.buildDirectory.dir('android-for-tests')
+}
+
 dependencies {
+    // The version Robolectric 4.16 asks for with sdk = 35.
+    androidForTests 'org.robolectric:android-all-instrumented:15-robolectric-13954326-i7'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.work:work-runtime:2.11.2'
     implementation 'androidx.credentials:credentials:1.6.0'
