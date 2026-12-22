@@ -18,7 +18,8 @@ class HostServiceTests(unittest.TestCase):
         self.data.mkdir()
         (self.repo / 'scripts').mkdir(parents=True)
         shutil.copytree(REPO / 'deploy/systemd', self.repo / 'deploy/systemd')
-        for script in ['install_host_services.py', *(row[0] for row in host.SERVICES.values())]:
+        shutil.copytree(REPO / 'deploy/app-center', self.repo / 'deploy/app-center')
+        for script in ['install_host_services.py', 'app_center_manifest.py', *(row[0] for row in host.SERVICES.values())]:
             shutil.copy(REPO / 'scripts' / script, self.repo / 'scripts')
         (self.repo / '.env').write_text(f"NAS_DATA_ROOT='{self.data}'\nNAS_PUBLIC_ORIGIN=https://nas.example.com\n")
 
@@ -41,7 +42,7 @@ class HostServiceTests(unittest.TestCase):
         (self.data / '.shnas.db').touch()
         done = self.run_install()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(len(self.files()), 1 + 3 * len(host.SERVICES))
+        self.assertEqual(len(self.files()), 1 + 3 * 3 + 6)  # shared settings, three timers, App Center
         self.assertEqual((self.dest / 'etc/shnas/host.env').read_text(),
                          f'SHNAS_DATA_ROOT="{self.data.resolve()}"\nSHNAS_TLS_HOST="nas.example.com"\n')
         code = self.dest / 'usr/local/libexec/shnas'
@@ -54,13 +55,22 @@ class HostServiceTests(unittest.TestCase):
         self.assertNotIn('tls.invalid', [row['key'] for row in seen['alerts']])
         self.assertTrue((self.data / '.storage-health/host-observation.json').is_file())
         self.assertEqual(self.run_install('--remove').returncode, 0)
-        self.assertEqual(self.files(), ['etc/shnas/host.env'])
+        self.assertEqual(self.files(), ['etc/shnas/app-center/catalog.json', 'etc/shnas/app-center/config.json', 'etc/shnas/host.env'])
         self.assertTrue((self.data / '.shnas.db').is_file())
 
     def test_only_one_service(self):
         (self.data / '.shnas.db').touch()
         self.assertEqual(self.run_install('--only', 'storage-health').returncode, 0)
-        self.assertFalse([name for name in self.files() if 'pool' in name or 'observability' in name])
+        self.assertFalse([name for name in self.files() if any(other in name for other in ('pool', 'observability', 'app-center'))])
+
+    def test_app_center_uses_this_address_and_folder(self):
+        (self.data / '.shnas.db').touch()
+        self.assertEqual(self.run_install('--only', 'app-center').returncode, 0)
+        cfg = json.loads((self.dest / 'etc/shnas/app-center/config.json').read_text())
+        self.assertEqual((cfg['origin'], cfg['backend'], cfg['listen_port']), ('https://nas.example.com', 'http://127.0.0.1:56534', 0))
+        extra = (self.dest / 'etc/systemd/system/shnas-app-center.service.d/local.conf').read_text()
+        self.assertIn(f'ReadWritePaths="{self.data.resolve()}/.app-center"', extra)
+        self.assertTrue((self.data / '.app-center').is_dir())
 
     def test_addresses_without_a_public_certificate_are_not_watched(self):
         for values in ({}, {'NAS_PUBLIC_ORIGIN': ''}, {'NAS_PUBLIC_ORIGIN': 'https://nas.home.arpa', 'NAS_SITE_TLS': 'tls internal'}):
@@ -71,7 +81,8 @@ class HostServiceTests(unittest.TestCase):
 
     def test_units_and_scripts_name_no_particular_server(self):
         for name, (script, _) in host.SERVICES.items():
-            for path in (REPO / 'scripts' / script, REPO / f'deploy/systemd/shnas-{name}.service'):
+            folder = 'app-center' if name == 'app-center' else 'systemd'
+            for path in (REPO / 'scripts' / script, REPO / f'deploy/{folder}/shnas-{name}.service'):
                 self.assertNotRegex(path.read_text(), r'/home/|shnas\.cloud', path.name)
 
 

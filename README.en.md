@@ -32,7 +32,7 @@ Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in
 
 The web UI is at `http://127.0.0.1:8080`.
 
-Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools and service alerts. Run it after the first start.
+Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools, service alerts and the App Center. Run it after the first start.
 
 ### Using your own address
 

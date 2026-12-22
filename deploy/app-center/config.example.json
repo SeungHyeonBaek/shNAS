@@ -2,7 +2,7 @@
   "state_root": "/var/lib/shnas-app-center",
   "library_root": "/var/lib/shnas-app-library",
   "catalog": "/etc/shnas/app-center/catalog.json",
-  "origin": "https://shnas.cloud",
+  "origin": "https://nas.example.com",
   "backend": "http://127.0.0.1:56534",
   "listen_port": 56770,
   "port_base": 56800,

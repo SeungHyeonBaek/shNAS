@@ -1580,6 +1580,7 @@ pub async fn run()->Result<()> {
         .route("/.well-known/caldav",any(pim_well_known_caldav)).route("/.well-known/carddav",any(pim_well_known_carddav))
         .route("/caldav/",any(pim_dav)).route("/caldav/{*path}",any(pim_dav)).route("/carddav/",any(pim_dav)).route("/carddav/{*path}",any(pim_dav)).route("/pim/principals/",any(pim_dav)).route("/pim/principals/{*path}",any(pim_dav))
         .route("/api/health",get(health))
+        .route("/api/v2/app-center/{*path}",any(|State(state):State<AppState>,request:Request<Body>|crate::app_center_proxy::handle(state.config.root.clone(),request)))
         .route("/api/v2/admin/readiness",get(admin_readiness))
         .route("/api/v2/admin/recovery-evidence",get(admin_recovery_evidence))
         .route("/api/v2/login",post(login)).route("/api/login",post(login)).route("/api/v2/guest",post(guest_login_handler))
