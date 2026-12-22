@@ -17,6 +17,7 @@ public final class ShnasApp extends Application implements Configuration.Provide
 
     @Override public void onCreate() {
         super.onCreate();
+        ServerAddress.load(this);
         secureStore = new SecureStore(this);
         sessionStore = new SessionStore(this, secureStore);
         apiClient = new ApiClient(this, sessionStore, secureStore);

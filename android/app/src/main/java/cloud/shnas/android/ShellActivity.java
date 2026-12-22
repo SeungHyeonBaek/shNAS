@@ -73,14 +73,13 @@ import java.util.concurrent.Executors;
 /**
  * Production shNAS web shell + Android OS integrations.
  *
- * The visual tree comes from https://shnas.cloud so Android never drifts from
+ * The visual tree comes from the chosen server so Android never drifts from
  * the web UI. File selection can still hand normal/Vault uploads to the native
  * persistent queue, preserving UIDT/foreground-service background transfers.
  */
 public final class ShellActivity extends FragmentActivity {
     public static final String EXTRA_SECURITY_SETTINGS = "cloud.shnas.android.OPEN_SECURITY_SETTINGS";
     private static final String TAG = "ShnasShell";
-    private static final String HOME = "https://shnas.cloud/";
     private static final int PICK_FILES = 0x5341;
     private static final int PICK_FOLDER = 0x5342;
     private final Object pickedLock = new Object();
@@ -119,6 +118,11 @@ public final class ShellActivity extends FragmentActivity {
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!ServerAddress.configured()) {
+            startActivity(new Intent(this, ServerActivity.class));
+            finish();
+            return;
+        }
         openSecuritySettings = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SECURITY_SETTINGS, false);
         credentialManager = CredentialManager.create(this);
         getWindow().setStatusBarColor(Color.rgb(37, 38, 33));
@@ -186,6 +190,9 @@ public final class ShellActivity extends FragmentActivity {
                     browserCookies = safeCookies();
                     installBridgeScript();
                 }
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (request.isForMainFrame() && trustedUri(request.getUrl())) showUnreachable();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return handleNavigation(request.getUrl());
@@ -278,11 +285,24 @@ public final class ShellActivity extends FragmentActivity {
         }
     }
 
+    private static String home() { return ServerAddress.origin() + "/"; }
+
+    private void showUnreachable() {
+        if (isFinishing() || !appUnlocked) return;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("서버에 연결하지 못했습니다")
+                .setMessage(ServerAddress.authority() + "에 접속할 수 없습니다. 네트워크와 서버 상태를 확인하세요.")
+                .setPositiveButton("다시 시도", (dialog, which) -> loadShell())
+                .setNeutralButton("서버 바꾸기", (dialog, which) -> ServerActivity.confirmChange(this))
+                .setNegativeButton("닫기", null)
+                .show();
+    }
+
     private void loadShell() {
         if (web == null || isFinishing()) return;
         appUnlocked = true;
         web.setVisibility(View.VISIBLE);
-        String destination = HOME + "?android_build=" + appVersionCode()
+        String destination = home() + "?android_build=" + appVersionCode()
                 + (openSecuritySettings ? "&page=settings" : "");
         openSecuritySettings = false;
         if (getIntent() != null) getIntent().removeExtra(EXTRA_SECURITY_SETTINGS);
@@ -406,7 +426,7 @@ public final class ShellActivity extends FragmentActivity {
         Log.i(TAG, "Web asset version is now " + value);
         if (firstObservation) return;
         web.clearCache(true);
-        web.loadUrl(HOME + "?android_build=" + appVersionCode() + "&asset=" + Uri.encode(value));
+        web.loadUrl(home() + "?android_build=" + appVersionCode() + "&asset=" + Uri.encode(value));
     }
 
     private void applyWebNavigationInset() {
@@ -431,7 +451,7 @@ public final class ShellActivity extends FragmentActivity {
                 if (value.isEmpty() || !value.contains("=")) continue;
                 String name = value.substring(0, value.indexOf('='));
                 String flags = name.equals("nas_session") || name.startsWith("nas_device_") ? "; HttpOnly" : "";
-                cookies.setCookie(HOME, value + "; Path=/; Secure; SameSite=Strict" + flags);
+                cookies.setCookie(home(), value + "; Path=/; Secure; SameSite=Strict" + flags);
             }
             if (Build.VERSION.SDK_INT >= 21) cookies.flush();
         } catch (Exception e) {
@@ -440,7 +460,7 @@ public final class ShellActivity extends FragmentActivity {
     }
 
     private boolean trustedUri(Uri uri) {
-        return uri != null && TrustedOrigin.page(uri.toString(), "shnas.cloud");
+        return uri != null && TrustedOrigin.page(uri.toString(), ServerAddress.authority());
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -898,7 +918,7 @@ public final class ShellActivity extends FragmentActivity {
 
     private String safeCookies() {
         try {
-            String value = CookieManager.getInstance().getCookie(HOME);
+            String value = CookieManager.getInstance().getCookie(home());
             return value == null ? "" : value;
         } catch (Exception ignored) { return ""; }
     }
@@ -1033,7 +1053,7 @@ public final class ShellActivity extends FragmentActivity {
                 seedNativeSessionCookies(cookies);
                 browserCookies = ShnasApp.from(ShellActivity.this).session().cookieHeader();
                 dispatchPasskeyState("login", "success", "", "지문 / Passkey 로그인이 완료되었습니다.");
-                if (web != null) web.postDelayed(() -> web.loadUrl(HOME + "?android_build=" + appVersionCode() + "&passkey=1"), 120);
+                if (web != null) web.postDelayed(() -> web.loadUrl(home() + "?android_build=" + appVersionCode() + "&passkey=1"), 120);
             });
         } catch (Exception e) {
             dispatchPasskeyState("login", "error", passkeyCode(e), passkeyFriendly(e));
@@ -1224,7 +1244,7 @@ public final class ShellActivity extends FragmentActivity {
             if (!trustedPage) return false;
             try {
                 Uri uri = Uri.parse(base);
-                if (!TrustedOrigin.base(base, "upload.shnas.cloud")) return false;
+                if (!TrustedOrigin.base(base, ServerAddress.uploadAuthority())) return false;
                 ShnasApp.from(ShellActivity.this).api().setDirectUpload(base, bearer, expires);
                 return true;
             } catch (Exception ignored) { return false; }
@@ -1971,7 +1991,7 @@ public final class ShellActivity extends FragmentActivity {
                 Toast.makeText(ShellActivity.this, "이 형식은 앱 다운로드 관리자가 처리할 수 없습니다.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (!"shnas.cloud".equalsIgnoreCase(uri.getHost())) {
+            if (!trustedUri(uri)) {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
                 catch (ActivityNotFoundException ignored) { }
                 return;
@@ -1981,7 +2001,7 @@ public final class ShellActivity extends FragmentActivity {
                 String cookies = safeCookies();
                 if (!cookies.isEmpty()) request.addRequestHeader("Cookie", cookies);
                 request.addRequestHeader("User-Agent", userAgent == null ? web.getSettings().getUserAgentString() : userAgent);
-                request.addRequestHeader("Referer", web.getUrl() == null ? HOME : web.getUrl());
+                request.addRequestHeader("Referer", web.getUrl() == null ? home() : web.getUrl());
                 if (mimeType != null && !mimeType.isEmpty()) request.setMimeType(mimeType);
                 String filename = URLUtil.guessFileName(url, contentDisposition, mimeType);
                 String requestedPath = uri.getQueryParameter("path");

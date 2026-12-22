@@ -17,7 +17,7 @@ public final class TransferChecks {
   return bytes;
  }
  public static boolean receipt(String expected,int part,long bytes,String actual,int actualPart,long actualBytes){return expected!=null&&expected.equals(actual)&&part==actualPart&&bytes==actualBytes;}
- public static boolean trusted(URL url,boolean direct){return "https".equalsIgnoreCase(url.getProtocol())&&url.getUserInfo()==null&&url.getRef()==null&&(url.getPort()==-1||url.getPort()==443)&&(direct?"upload.shnas.cloud":"shnas.cloud").equalsIgnoreCase(url.getHost());}
+ public static boolean trusted(URL url,boolean direct){return url.getRef()==null&&TrustedOrigin.page(url.toString(),direct?ServerAddress.uploadAuthority():ServerAddress.authority());}
  public static long retryAfter(String value,long now){
   if(value==null)return 0;
   try{String s=value.trim();long millis=s.matches("[0-9]{1,9}")?Long.parseLong(s)*1000:ZonedDateTime.parse(s,DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()-now;return Math.max(0,Math.min(86_400_000L,millis));}catch(Exception ignored){return 0;}
