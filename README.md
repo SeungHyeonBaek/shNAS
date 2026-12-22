@@ -32,6 +32,8 @@ docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작�
 
 웹 UI는 `http://127.0.0.1:8080`에서 열립니다.
 
+선택: `sudo python3 scripts/install_host_services.py`를 실행하면 디스크 상태(SMART), RAID 풀, 운영 경고가 추가됩니다. shNAS를 한 번 켠 뒤 실행하세요.
+
 ### 내 주소로 접속하기
 
 집 밖에서 쓰려면 첫 단계에서 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.

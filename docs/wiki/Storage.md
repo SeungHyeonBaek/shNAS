@@ -17,11 +17,23 @@ btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`Priv
 
 ## RAID 풀
 
-`storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다.
+`storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다. 설치는 아래 "호스트 서비스 설치"를 따릅니다.
 
 ## 디스크 상태
 
-`shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 `scripts/install-storage-health.sh`로 합니다.
+`shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 아래 "호스트 서비스 설치"를 따릅니다.
+
+## 호스트 서비스 설치
+
+컨테이너는 서버의 디스크를 볼 수 없으므로 디스크 상태, RAID 풀, 운영 경고는 서버에서 도는 작은 systemd 타이머가 맡습니다. 선택 사항이며, shNAS를 한 번 켠 뒤 설치합니다.
+
+```sh
+sudo python3 scripts/install_host_services.py                        # 세 가지 모두
+sudo python3 scripts/install_host_services.py --only storage-health  # 디스크 상태만
+sudo python3 scripts/install_host_services.py --remove               # 제거. 데이터와 풀은 그대로 둠
+```
+
+데이터 폴더와 주소는 `.env`에서 읽어 `/etc/shnas/host.env`에 적습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. SMART 정보는 `smartmontools`, RAID 풀은 `mdadm` 패키지가 필요합니다.
 
 ## 네이티브 스냅샷과 이름공간 이동
 

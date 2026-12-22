@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 VERSION = 1
-DEFAULT_REPO = Path("/home/ubuntu/my/shNAS")
-DEFAULT_TLS_HOST = "shnas.cloud"
+DEFAULT_DATA_ROOT = Path(os.environ.get("SHNAS_DATA_ROOT", "/srv/shnas-data"))
+DEFAULT_TLS_HOST = os.environ.get("SHNAS_TLS_HOST", "")  # empty: no certificate to watch
 MAX_HISTORY = 2016  # 7 days at a 5 minute cadence.
 ALERT_REPEAT_SECONDS = 6 * 3600
 EXPECTED_CONTAINERS = (
@@ -34,6 +34,7 @@ EXPECTED_CONTAINERS = (
     "shnas-worker",
     "shnas-media-worker",
     "shnas-archive-dedup-worker",
+    "shnas-catalog-worker",
     "shnas-maintenance-controller",
     "shnas-docrender",
     "shnas-pdf-engine",
@@ -474,16 +475,15 @@ def compact_history(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def collect(repo: Path, tls_host: str, no_docker: bool = False, no_tls: bool = False) -> dict[str, Any]:
+def collect(data: Path, tls_host: str, no_docker: bool = False, no_tls: bool = False) -> dict[str, Any]:
     now = epoch()
-    data = repo / "data"
     previous = read_json(data / ".observability" / "current.json")
     snapshot: dict[str, Any] = {
         "v": VERSION, "observed": now,
         "database": collect_database(data / ".shnas.db", now),
         "storage": collect_storage(data / ".storage-health" / "host-observation.json", now),
         "services": [] if no_docker else [collect_container(name) for name in EXPECTED_CONTAINERS],
-        "tls": {"host": tls_host, "valid": True, "skipped": True, "days_remaining": None} if no_tls else collect_tls(tls_host, now),
+        "tls": {"host": tls_host, "valid": True, "skipped": True, "days_remaining": None} if no_tls or not tls_host else collect_tls(tls_host, now),
     }
     snapshot["alerts"] = evaluate_alerts(snapshot, previous if isinstance(previous, dict) else None)
     snapshot["status"] = alert_status(snapshot["alerts"])
@@ -550,7 +550,7 @@ def selftest() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--repo", type=Path, default=DEFAULT_REPO)
+    parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
     parser.add_argument("--tls-host", default=DEFAULT_TLS_HOST)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--history", type=Path)
@@ -562,11 +562,11 @@ def main() -> int:
     if args.selftest:
         selftest()
         return 0
-    out_dir = args.repo / "data" / ".observability"
+    out_dir = args.data_root / ".observability"
     output = args.output or out_dir / "current.json"
     history = args.history or out_dir / "history.jsonl"
     state_path = args.state or out_dir / "alert-state.json"
-    snapshot = collect(args.repo, args.tls_host, args.no_docker, args.no_tls)
+    snapshot = collect(args.data_root, args.tls_host, args.no_docker, args.no_tls)
     process_alert_state(state_path, snapshot["alerts"], snapshot["observed"])
     atomic_json(output, snapshot)
     append_jsonl(history, compact_history(snapshot))

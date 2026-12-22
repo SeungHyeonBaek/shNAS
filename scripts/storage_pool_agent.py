@@ -32,10 +32,10 @@ from pathlib import Path
 from typing import Any
 
 VERSION = 1
-DEFAULT_DB = Path("/home/ubuntu/my/shNAS/data/.shnas.db")
-DEFAULT_INVENTORY = Path("/home/ubuntu/my/shNAS/data/.storage-health/device-inventory.json")
+DEFAULT_DATA_ROOT = Path(os.environ.get("SHNAS_DATA_ROOT", "/srv/shnas-data"))
+DEFAULT_DB = DEFAULT_DATA_ROOT / ".shnas.db"
+DEFAULT_INVENTORY = DEFAULT_DATA_ROOT / ".storage-health/device-inventory.json"
 DEFAULT_MOUNT_BASE = Path("/srv/shnas-pools")
-DEFAULT_DATA_ROOT = Path("/home/ubuntu/my/shNAS/data")
 
 LEVEL_MIN_DEVICES = {
     "linear": 2,

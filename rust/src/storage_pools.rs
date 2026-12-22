@@ -583,7 +583,7 @@ mod tests {
         // mounts the rust crate, so a compile-time include makes the whole suite
         // unbuildable there. When the file is absent the check reports that it
         // could not verify instead of passing silently.
-        let candidates=["../scripts/storage_pool_agent.py","scripts/storage_pool_agent.py","/home/ubuntu/my/shNAS/scripts/storage_pool_agent.py"];
+        let candidates=["../scripts/storage_pool_agent.py","scripts/storage_pool_agent.py"];
         let Some(source)=candidates.iter().find_map(|p|std::fs::read_to_string(p).ok())else{
             eprintln!("agent source not reachable from this working directory; coupling not verified here");
             return;
@@ -610,7 +610,7 @@ mod tests {
         // The agent must therefore never claim the filesystem is grown from inside
         // op_grow. This asserts the source does not do that, because the behaviour
         // lives in a host script the Rust suite cannot execute.
-        let candidates = ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py", "/home/ubuntu/my/shNAS/scripts/storage_pool_agent.py"];
+        let candidates = ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py"];
         let Some(source) = candidates.iter().find_map(|p| std::fs::read_to_string(p).ok()) else {
             eprintln!("agent source not reachable; deferred-resize contract not verified here");
             return;
@@ -1066,7 +1066,7 @@ mod tests {
     /// Read the host agent source, or report that the coupling could not be
     /// checked from this working directory rather than passing silently.
     fn agent_source() -> Option<String> {
-        ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py", "/home/ubuntu/my/shNAS/scripts/storage_pool_agent.py"]
+        ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py"]
             .iter().find_map(|p| std::fs::read_to_string(p).ok())
     }
 
@@ -1126,7 +1126,7 @@ mod tests {
         // earlier version inlined the check in control.rs, so the unit tests could
         // not see it: deleting the suppression left every test passing while newly
         // created pools fired false alarms in production.
-        let candidates=["src/control.rs","../rust/src/control.rs","/home/ubuntu/my/shNAS/rust/src/control.rs"];
+        let candidates=["src/control.rs","../rust/src/control.rs"];
         let Some(source)=candidates.iter().find_map(|p|std::fs::read_to_string(p).ok())else{
             eprintln!("control.rs not reachable; snapshot coupling not verified here");
             return;

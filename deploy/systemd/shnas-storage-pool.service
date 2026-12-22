@@ -10,6 +10,7 @@ After=systemd-udev-settle.service
 Type=oneshot
 User=root
 Group=root
+EnvironmentFile=/etc/shnas/host.env
 ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/storage_pool_agent.py
 # mdadm --create on a large array can run long; the agent claims one intent at a
 # time so a slow build must not be killed halfway.

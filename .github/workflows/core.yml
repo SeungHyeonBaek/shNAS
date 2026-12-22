@@ -44,7 +44,9 @@ jobs:
                       subprocess.run(['sudo', artifact['executable'], '--exact', case, '--test-threads=1'], check=True)
           PYTHON
       - name: Check that a fresh clone can be set up
-        run: python3 scripts/setup_test.py
+        run: |
+          python3 scripts/setup_test.py
+          python3 scripts/host_services_test.py
       - name: Check App Center addon manifests and security boundaries
         run: |
           python3 -m pip install --user aiohttp==3.14.3

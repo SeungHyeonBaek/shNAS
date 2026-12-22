@@ -2,8 +2,9 @@
 # Synchronize an operator-updated source, preserving a newer refreshed runtime.
 set -euo pipefail
 umask 077
-SRC="${SHNAS_RCLONE_SOURCE:-/home/ubuntu/my/shNAS/secrets/rclone.conf}"
-DST_DIR="${SHNAS_RCLONE_RUNTIME_DIR:-/home/ubuntu/my/shNAS/data/.shnas-rclone}"
+REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+SRC="${SHNAS_RCLONE_SOURCE:-$REPO/secrets/rclone.conf}"
+DST_DIR="${SHNAS_RCLONE_RUNTIME_DIR:-$REPO/data/.shnas-rclone}"
 RCLONE_BIN="${SHNAS_RCLONE_BIN:-/usr/bin/rclone}"
 DST="$DST_DIR/rclone.conf"
 install -d -o 1000 -g 1000 -m 0700 "$DST_DIR"

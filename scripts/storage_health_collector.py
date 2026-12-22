@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import Any
 
 VERSION = 1
-DEFAULT_OUTPUT = Path("/home/ubuntu/my/shNAS/data/.storage-health/host-observation.json")
-DEFAULT_HISTORY = Path("/home/ubuntu/my/shNAS/data/.storage-health/history.jsonl")
+DATA_ROOT = Path(os.environ.get("SHNAS_DATA_ROOT", "/srv/shnas-data"))
+DEFAULT_OUTPUT = DATA_ROOT / ".storage-health/host-observation.json"
+DEFAULT_HISTORY = DATA_ROOT / ".storage-health/history.jsonl"
 MAX_HISTORY = 1008  # 7 days at a 10-minute cadence.
 SUPPORTED_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs"}
 SKIP_BLOCK_PREFIXES = ("loop", "ram", "zram")
