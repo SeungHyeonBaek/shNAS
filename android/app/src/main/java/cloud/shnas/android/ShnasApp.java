@@ -10,6 +10,7 @@ import androidx.work.Configuration;
 
 public final class ShnasApp extends Application implements Configuration.Provider {
     public static final String UPLOAD_CHANNEL_ID = "shnas_uploads";
+    private static ShnasApp instance;
     private SecureStore secureStore;
     private SessionStore sessionStore;
     private ApiClient apiClient;
@@ -17,6 +18,7 @@ public final class ShnasApp extends Application implements Configuration.Provide
 
     @Override public void onCreate() {
         super.onCreate();
+        instance = this;
         ServerAddress.load(this);
         secureStore = new SecureStore(this);
         sessionStore = new SessionStore(this, secureStore);
@@ -42,6 +44,11 @@ public final class ShnasApp extends Application implements Configuration.Provide
     @Override public Configuration getWorkManagerConfiguration() {
         // Keep WorkManager away from the dedicated user-initiated upload job ID.
         return new Configuration.Builder().setJobSchedulerJobIdRange(10_000,19_999).build();
+    }
+
+    /** A message in the phone's language, also where no screen is at hand (uploads, network errors). */
+    static String text(int id, Object... values) {
+        return instance == null ? "shNAS" : instance.getString(id, values);
     }
 
     public static ShnasApp from(android.content.Context context) {

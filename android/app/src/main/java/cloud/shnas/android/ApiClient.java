@@ -46,7 +46,7 @@ public final class ApiClient {
         JSONObject result = requestJson("POST", "/api/v2/login", body, false, false);
         String csrf = result.optString("csrf", "");
         String user = result.optString("user", username);
-        if (csrf.isEmpty()) throw new IOException("로그인 응답에 CSRF 토큰이 없습니다.");
+        if (csrf.isEmpty()) throw new IOException(ShnasApp.text(R.string.error_reply));
         session.setIdentity(csrf, user);
         UploadScheduler.reconcileRemoteCleanup(context);
         return result;
@@ -67,14 +67,14 @@ public final class ApiClient {
         JSONObject result = requestJson("POST", "/api/v2/passkeys/auth/finish", body, false, false);
         String csrf = result.optString("csrf", "");
         String user = result.optString("user", username);
-        if (csrf.isEmpty()) throw new IOException("Passkey 로그인 응답에 CSRF 토큰이 없습니다.");
+        if (csrf.isEmpty()) throw new IOException(ShnasApp.text(R.string.error_reply));
         session.setIdentity(csrf, user);
         UploadScheduler.reconcileRemoteCleanup(context);
         return result;
     }
 
     public JSONObject passkeyRegisterStart(String stepUpToken) throws Exception {
-        if (stepUpToken == null || !stepUpToken.matches("[A-Za-z0-9_-]{32,128}")) throw new IOException("보안 확인 후 패스키 등록을 다시 시작하세요.");
+        if (stepUpToken == null || !stepUpToken.matches("[A-Za-z0-9_-]{32,128}")) throw new IOException(ShnasApp.text(R.string.pk_step_up));
         return requestJson("POST", "/api/v2/passkeys/register/start", new JSONObject().put("v", 1), true, false,
                 java.util.Collections.singletonMap("X-Shnas-Step-Up", stepUpToken));
     }
@@ -112,7 +112,7 @@ public final class ApiClient {
         directCheckedAtMs = System.currentTimeMillis();
         if (!result.optBoolean("enabled", false)) { clearDirectUpload(); return false; }
         String base = result.optString("upload_base", ""), token = result.optString("token", ""); long expires = result.optLong("expires", 0);
-        if (!isAllowedDirectBase(base) || token.isEmpty() || expires <= System.currentTimeMillis()/1000L + 30L) throw new IOException("직접 업로드 토큰 응답이 올바르지 않습니다.");
+        if (!isAllowedDirectBase(base) || token.isEmpty() || expires <= System.currentTimeMillis()/1000L + 30L) throw new IOException(ShnasApp.text(R.string.error_reply));
         setDirectUpload(base, token, expires); return true;
     }
 
@@ -201,13 +201,13 @@ public final class ApiClient {
                 while (written < length) {
                     int need = (int) Math.min(buffer.length, length - written);
                     int n = in.read(buffer, 0, need);
-                    if (n < 0) throw new IOException("파일 데이터가 예상보다 일찍 끝났습니다.");
+                    if (n < 0) throw new IOException(ShnasApp.text(R.string.upload_file_ended));
                     out.write(buffer, 0, n);
                     written += n;
                     if (sink != null) sink.onBytes(n);
                 }
             }
-            if (written != length) throw new IOException("업로드 길이가 일치하지 않습니다.");
+            if (written != length) throw new IOException(ShnasApp.text(R.string.upload_file_ended));
             String text = finish(connection);
             return text.isEmpty() ? new JSONObject() : new JSONObject(text);
         } catch (Exception e) {
@@ -233,8 +233,8 @@ public final class ApiClient {
         boolean direct = uploadPlane && hasDirectUpload();
         String base = direct ? secure.getString(DIRECT_BASE) : ServerAddress.origin();
         URL url = new URL(path.startsWith("http://") || path.startsWith("https://") ? path : base + (path.startsWith("/") ? path : "/" + path));
-        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("HTTPS가 아닌 서버는 허용하지 않습니다.");
-        if (!TransferChecks.trusted(url,direct)) throw new IOException("허용되지 않은 NAS 서버 주소입니다.");
+        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException(ShnasApp.text(R.string.error_https));
+        if (!TransferChecks.trusted(url,direct)) throw new IOException(ShnasApp.text(R.string.error_origin));
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(20_000);

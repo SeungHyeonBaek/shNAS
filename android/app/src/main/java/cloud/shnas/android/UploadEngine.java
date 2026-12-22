@@ -208,12 +208,12 @@ public final class UploadEngine {
                 if (job.mime != null && !job.mime.isEmpty()) body.put("media_mime", job.mime);
             }
             if ("shared".equals(job.scope) && job.retainSeconds >= 60) body.put("retain_seconds", job.retainSeconds);
-            JSONObject created = retryJson(() -> api.uploadPostJson("/api/v2/uploads/resumable", body), job, "업로드 세션 생성");
+            JSONObject created = retryJson(() -> api.uploadPostJson("/api/v2/uploads/resumable", body), job);
             remoteId = created.getString("id"); remoteUrl = created.getString("upload_url");
             db.setRemote(job.id, remoteId, remoteUrl, NORMAL_PART); job.remoteId=remoteId; job.remoteUrl=remoteUrl;
         }
         if (remoteUrl == null || remoteUrl.isEmpty()) remoteUrl = "/api/v2/uploads/resumable/" + remoteId;
-        JSONObject status = retryJson(() -> api.uploadGetJson("/api/v2/uploads/resumable/" + job.remoteId + "?parts=1"), job, "업로드 상태 확인");
+        JSONObject status = retryJson(() -> api.uploadGetJson("/api/v2/uploads/resumable/" + job.remoteId + "?parts=1"), job);
         if(status.optInt("v",0)!=1||!job.remoteId.equals(status.optString("id"))||status.optLong("total_bytes",-1)!=job.size)throw new IOException("invalid-upload-status");
         if ("complete".equals(status.optString("state"))) { checkCancelled(job); db.done(job.id); return; }
         long partSize = status.optLong("part_size", NORMAL_PART); if (partSize <= 0) throw new IOException("parallel upload session required");
@@ -231,8 +231,8 @@ public final class UploadEngine {
         }));
         try { waitFutures(futures); } finally { parts.shutdownNow(); }
         checkCancelled(job); db.state(job.id,"verifying",""); notifyChanged(job);
-        JSONObject complete = retryJson(() -> api.uploadPostJson("/api/v2/uploads/resumable/complete", new JSONObject().put("v",1).put("id",job.remoteId)), job, "파일 게시");
-        if(complete.optInt("v",0)!=1||!job.remoteId.equals(complete.optString("id"))||!"complete".equals(complete.optString("state")))throw new IOException("완료 응답이 올바르지 않습니다.");
+        JSONObject complete = retryJson(() -> api.uploadPostJson("/api/v2/uploads/resumable/complete", new JSONObject().put("v",1).put("id",job.remoteId)), job);
+        if(complete.optInt("v",0)!=1||!job.remoteId.equals(complete.optString("id"))||!"complete".equals(complete.optString("state")))throw new IOException(ShnasApp.text(R.string.error_reply));
         db.done(job.id);
     }
 
@@ -246,7 +246,7 @@ public final class UploadEngine {
                     if(CANCELLED.get()||Thread.currentThread().isInterrupted())throw new IOException("upload-cancelled");
                     long live=streamed.addAndGet(bytes);publishTelemetry(job,telemetry,index,live,confirmed.get(),partSize,false);
                 });
-                if(receipt.optInt("v",0)!=1||!TransferChecks.receipt(job.remoteId,index,length,receipt.optString("id"),receipt.optInt("part",-1),receipt.optLong("size",-1)))throw new ApiException(502,"invalid-upload-receipt","서버의 조각 저장 응답이 올바르지 않습니다.");
+                if(receipt.optInt("v",0)!=1||!TransferChecks.receipt(job.remoteId,index,length,receipt.optString("id"),receipt.optInt("part",-1),receipt.optLong("size",-1)))throw new ApiException(502,"invalid-upload-receipt",ShnasApp.text(R.string.error_reply));
                 long value=confirmed.addAndGet(length);publishTelemetry(job,telemetry,index,0L,Math.min(job.size,value),partSize,true);return;
             }catch(Exception e){
                 publishTelemetry(job,telemetry,index,0L,confirmed.get(),partSize,true);
@@ -264,7 +264,7 @@ public final class UploadEngine {
     private boolean partPresentNormal(String id,int index){try{return intSet(api.uploadGetJson("/api/v2/uploads/resumable/"+id+"?parts=1").optJSONArray("received_parts")).contains(index);}catch(Exception ignored){return false;}}
 
     private void uploadVault(UploadDb.Job job) throws Exception {
-        checkCancelled(job); byte[] folderKey=secure.unseal(job.vaultKey); if(folderKey.length!=32)throw new SecurityException("보안 폴더 키를 복원할 수 없습니다.");
+        checkCancelled(job); byte[] folderKey=secure.unseal(job.vaultKey); if(folderKey.length!=32)throw new SecurityException(ShnasApp.text(R.string.vault_key_failed));
         String itemId=job.remoteId; if(itemId==null||itemId.isEmpty()){itemId=UUID.randomUUID().toString();db.setRemoteId(job.id,itemId);job.remoteId=itemId;}
         VaultSession session=ensureVaultSession(job,folderKey,itemId);
         if("complete".equals(session.state)){checkCancelled(job);db.done(job.id);return;}
@@ -273,8 +273,8 @@ public final class UploadEngine {
         AtomicInteger cursor=new AtomicInteger(); TransferTelemetry telemetry=new TransferTelemetry();ExecutorService parts=Executors.newFixedThreadPool(Math.min(2,Math.max(1,missing.size())));ArrayList<Future<?>> futures=new ArrayList<>();
         for(int w=0;w<Math.min(2,Math.max(1,missing.size()));w++)futures.add(parts.submit(() -> {for(;;){int pos=cursor.getAndIncrement();if(pos>=missing.size())return null;int index=missing.get(pos);sendVaultPart(job,session.fileKey,index,chunk,confirmed,telemetry);}}));
         try { waitFutures(futures); } finally { parts.shutdownNow(); } checkCancelled(job);db.state(job.id,"verifying","");notifyChanged(job);
-        JSONObject completed=retryJson(() -> api.uploadPostJson("/api/v2/vault/items/"+job.remoteId+"/complete",new JSONObject().put("v",1)),job,"보안 파일 게시");
-        if(!"complete".equals(completed.optString("state")))throw new IOException("보안 파일 완료 응답이 올바르지 않습니다.");db.done(job.id);
+        JSONObject completed=retryJson(() -> api.uploadPostJson("/api/v2/vault/items/"+job.remoteId+"/complete",new JSONObject().put("v",1)), job);
+        if(!"complete".equals(completed.optString("state")))throw new IOException(ShnasApp.text(R.string.error_reply));db.done(job.id);
     }
 
     private static final class VaultSession {String state;long chunk;Set<Integer> received;byte[] fileKey;VaultSession(String s,long c,Set<Integer> r,byte[] k){state=s;chunk=c;received=r;fileKey=k;}}
@@ -303,8 +303,8 @@ public final class UploadEngine {
     private boolean partPresentVault(String id,int index){try{return intSet(api.uploadGetJson("/api/v2/vault/items/"+id+"/upload-status").optJSONArray("received_parts")).contains(index);}catch(Exception ignored){return false;}}
 
     private interface JsonCall{JSONObject call()throws Exception;}
-    private JSONObject retryJson(JsonCall call,UploadDb.Job job,String stage)throws Exception{int attempt=0;for(;;){checkCancelled(job);try{return call.call();}catch(Exception e){if(++attempt>8||!retryable(e))throw e;db.retrying(job.id,stage+" 재시도 "+attempt);notifyChanged(job);sleepBackoff(job,attempt,e);checkCancelled(job);db.state(job.id,"uploading","");}}}
-    private void retryPause(UploadDb.Job job,int attempt,Exception e)throws Exception{db.retrying(job.id,"네트워크 재시도 "+attempt);notifyChanged(job);sleepBackoff(job,attempt,e);checkCancelled(job);db.state(job.id,"uploading","");}
+    private JSONObject retryJson(JsonCall call,UploadDb.Job job)throws Exception{int attempt=0;for(;;){checkCancelled(job);try{return call.call();}catch(Exception e){if(++attempt>8||!retryable(e))throw e;db.retrying(job.id,ShnasApp.text(R.string.upload_attempt, attempt));notifyChanged(job);sleepBackoff(job,attempt,e);checkCancelled(job);db.state(job.id,"uploading","");}}}
+    private void retryPause(UploadDb.Job job,int attempt,Exception e)throws Exception{db.retrying(job.id,ShnasApp.text(R.string.upload_attempt_network, attempt));notifyChanged(job);sleepBackoff(job,attempt,e);checkCancelled(job);db.state(job.id,"uploading","");}
     private void sleepBackoff(UploadDb.Job job,int attempt,Exception error)throws Exception{long requested=error instanceof ApiException?((ApiException)error).retryAfterMillis:0L;if(requested>60_000L)throw error;long millis=Math.max(requested,Math.min(15_000L,750L*(1L<<Math.min(5,attempt-1))));long until=android.os.SystemClock.elapsedRealtime()+millis;for(;;){checkCancelled(job);long left=until-android.os.SystemClock.elapsedRealtime();if(left<=0)return;Thread.sleep(Math.min(200L,left));}}
     private static boolean retryable(Exception e){if(e instanceof ApiException){int s=((ApiException)e).status;return s==408||s==425||s==429||s==499||s==500||s==502||s==503||s==504||(s>=520&&s<=524)||"upload-part-busy".equals(((ApiException)e).code)||"vault-part-busy".equals(((ApiException)e).code)||"upload-session-not-ready".equals(((ApiException)e).code);}return e instanceof IOException;}
     private static boolean autoDeferred(Exception e){if(retryable(e))return true;if(e instanceof ApiException){int status=((ApiException)e).status;return status==401||status==403;}return false;}
@@ -315,7 +315,7 @@ public final class UploadEngine {
     private static String friendly(Exception e){if(e instanceof ApiException)return ((ApiException)e).code+" (HTTP "+((ApiException)e).status+")";String m=e.getMessage();return m==null||m.isEmpty()?e.getClass().getSimpleName():m;}
     private static Set<Integer> intSet(JSONArray array){HashSet<Integer>s=new HashSet<>();if(array!=null)for(int i=0;i<array.length();i++)s.add(array.optInt(i,-1));s.remove(-1);return s;}
     private static long confirmedBytes(long total,long part,Set<Integer>parts){long sum=0;for(int i:parts){long start=(long)i*part;if(start<total)sum+=Math.min(part,total-start);}return Math.min(total,sum);}
-    private static byte[] readExact(InputStream in,int length)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream(length);byte[] b=new byte[Math.min(256*1024,Math.max(1,length))];int left=length;while(left>0){int n=in.read(b,0,Math.min(b.length,left));if(n<0)throw new IOException("파일 읽기가 중간에 끝났습니다.");out.write(b,0,n);left-=n;}return out.toByteArray();}
+    private static byte[] readExact(InputStream in,int length)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream(length);byte[] b=new byte[Math.min(256*1024,Math.max(1,length))];int left=length;while(left>0){int n=in.read(b,0,Math.min(b.length,left));if(n<0)throw new IOException(ShnasApp.text(R.string.upload_file_ended));out.write(b,0,n);left-=n;}return out.toByteArray();}
     private static void waitFutures(List<Future<?>> futures)throws Exception{for(Future<?>f:futures)try{f.get();}catch(java.util.concurrent.ExecutionException e){Throwable c=e.getCause();if(c instanceof Exception)throw(Exception)c;throw new RuntimeException(c);}}
     private void checkCancelled(UploadDb.Job job)throws InterruptedException{
         if (job != null) {
