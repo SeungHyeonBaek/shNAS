@@ -135,6 +135,11 @@ fn backup_failure_is_recorded_and_queues_email_without_webhook_destination() {
     assert_eq!(conn.query_row("SELECT count(*) FROM notification_events WHERE kind='backup.failed' AND owner_id='audit-user'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
     assert_eq!(conn.query_row("SELECT count(*) FROM audit_log WHERE action='backup.failed'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
     assert_eq!(conn.query_row("SELECT last_state FROM backup_schedules WHERE id='audit-backup'",[],|r|r.get::<_,String>(0)).unwrap(),"failed");
+    drop(conn);
+    let ready=crate::operations::readiness(&config).unwrap();
+    assert_eq!(ready["backups"]["last_error"],"backup-target-authentication-required");assert!(ready["backups"]["last_success"].is_null());
+    db::open(&config.db).unwrap().execute("UPDATE backup_runs SET detail='Token abc123: secret text'",[]).unwrap();
+    assert!(crate::operations::readiness(&config).unwrap()["backups"]["last_error"].is_null(),"provider text must not reach the readiness view");
 }
 
 #[test]

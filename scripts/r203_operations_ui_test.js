@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {warningText}=require('../web/operations-r203.js');
+const {warningText,backupAlert}=require('../web/operations-r203.js');
 let checks=0;
 function check(condition,message){assert.ok(condition,message);checks++;}
 check(warningText(null)==='','missing response must not invent warnings');
@@ -14,6 +14,14 @@ const one=warningText({v:1,warnings:['backup-failed']});
 check(one.includes('예약 백업'),'a failed backup must be visible');
 check(warningText({v:1,warnings:['backup-failed','backup-failed']})===one,'duplicate warnings must be collapsed');
 check(warningText({v:1,warnings:['backup-recovery-point-stale','operator-notifications-unconfigured']}).includes('복구 지점'),'stale recovery points must be visible');
+const day=86400,now=200*day,backups=extra=>({v:1,warnings:['backup-failed'],backups:{active:8,failed:8,last_success:now-102*day,last_error:'backup-target-authentication-required',...extra}});
+const alert=backupAlert(backups(),now,true);
+check(alert&&alert.title.includes('102일')&&alert.text.includes('다시 연결'),'a long backup outage must state its length and the fix');
+check(backupAlert(backups(),now,false).title.includes('102 days'),'the alert must follow the interface language');
+check(backupAlert(backups({last_success:now-day}),now,true)===null,'one failed night after a recent success stays in the admin page');
+check(backupAlert(backups({last_success:null}),now,true).title.includes('한 번도'),'a schedule that never succeeded must be visible');
+check(backupAlert(backups({failed:0}),now,true)===null&&backupAlert(backups({active:0}),now,true)===null&&backupAlert(null,now,true)===null,'healthy or absent backups must not alarm');
+check(!JSON.stringify(backupAlert(backups({last_error:'<img src=x>'}),now,true)).includes('<img'),'server-provided text must not enter the alert');
 const root=path.resolve(__dirname,'..');
 const index=fs.readFileSync(path.join(root,'web/index.html'),'utf8');
 const sw=fs.readFileSync(path.join(root,'web/sw.js'),'utf8');
