@@ -28,5 +28,5 @@ jobs:
         run: |
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'
           for name in $(docker ps -a --filter name=shnas- --format '{{.Names}}'); do echo "== $name"; docker logs --tail 25 "$name" 2>&1; done
-          sudo journalctl -u 'shnas-*' --no-pager -n 120
+          sudo journalctl -u shnas-updater -u shnas-app-center --no-pager -n 200
           df -h /

@@ -125,7 +125,7 @@ def main():
 
     def settle(wanted, minutes):
         """Wait like the page does, also while the server is away."""
-        until, last = time.monotonic() + minutes * 60, {}
+        until, last, quiet = time.monotonic() + minutes * 60, {}, 0
         while time.monotonic() < until:
             try:
                 status, body = boss.request('GET', UPDATE)
@@ -135,6 +135,9 @@ def main():
             state = last.get('status') or {}
             if status == 200 and not last['waiting'] and state.get('state') == 'idle' and wanted(state):
                 return state
+            quiet = quiet + 1 if status == 200 and not last['waiting'] and state.get('state') == 'idle' else 0
+            if quiet > 40:
+                break  # two minutes without anything going on: nothing will come any more
             time.sleep(3)
         raise AssertionError(('the updater never finished', last))
 

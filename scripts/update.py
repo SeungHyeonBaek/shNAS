@@ -8,7 +8,7 @@ comes back with the database it had. Stored files are never touched.
 The button in the web page leads here too: the `updater` service of install_host_services.py runs
 `--agent`, which checks for a new version and carries out what an administrator asked for.
 """
-import argparse, contextlib, fcntl, json, os, re, shutil, sqlite3, stat, subprocess, sys, time, urllib.request
+import argparse, contextlib, fcntl, json, os, re, shutil, sqlite3, stat, subprocess, sys, time, traceback, urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -72,7 +72,9 @@ def layout():
     # `web` first: docrender copies the server out of it.
     built = sorted((name for name, service in services.items() if 'build' in service), key=lambda name: name != 'web')
     port = next(port for port in services['web']['ports'] if port['target'] == 8080)
-    return {'data': data, 'ours': ours, 'built': {name: services[name]['image'] for name in built},
+    return {'data': data, 'ours': ours, 
+            # Compose names the image itself when the file does not.
+            'built': {name: services[name].get('image') or f"{config['name']}-{name}" for name in built},
             'health': f"http://{port.get('host_ip') or '127.0.0.1'}:{port['published']}/api/health".replace('0.0.0.0', '127.0.0.1')}
 
 
@@ -354,6 +356,8 @@ def agent(data, state, wait):
         request, last, error = desk.take() or {'action': 'check'}, desk.read(), None
         kept = {'updated': last.get('updated')}
         seen = {}
+        if request['action'] == 'apply':  # the page would show nothing while this looks around
+            desk.write(**{**last, 'state': 'building', 'error': None, 'changed': int(time.time())})
         try:
             if recover(state, wait):
                 error = Failed('an update was cut off and undone', 'rolled-back')
@@ -367,6 +371,9 @@ def agent(data, state, wait):
                     seen.update(current=new, current_date=seen['latest_date'], count=0, changes=[])
         except Failed as failure:
             error = error or failure
+        except Exception as failure:  # the page has to say something, whatever went wrong
+            traceback.print_exc()
+            error = error or Failed(f'{type(failure).__name__}: {failure}')
         # A failed update stays on the page until the next request; a later daily check would hide it.
         failed = {'code': error.code, 'detail': str(error)[-600:], 'update': request['action'] == 'apply' or error.code == 'rolled-back'} if error else None
         if not error and request['action'] == 'check' and (last.get('error') or {}).get('update') and last.get('latest') == seen.get('latest'):
