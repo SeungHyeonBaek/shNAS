@@ -110,9 +110,10 @@ async fn public_upload_cancellation_keeps_the_reservation_until_publication_fini
     tokio::time::timeout(std::time::Duration::from_secs(5),entered_rx).await.unwrap().unwrap();
     request.abort();assert!(request.await.unwrap_err().is_cancelled());
     let reservations=||db::open_readonly(&config.db).unwrap().query_row("SELECT count(*) FROM quota_reservations",[],|r|r.get::<_,i64>(0)).unwrap();
+    let staged=||fs::read_dir(config.root.join(".public-ingress")).unwrap().next().is_some();
     assert_eq!(reservations(),1);assert!(!target.exists());continue_tx.send(()).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(5),async{while reservations()!=0{tokio::time::sleep(std::time::Duration::from_millis(10)).await}}).await.unwrap();
-    assert_eq!(fs::read(&target).unwrap(),b"clean");assert!(fs::read_dir(config.root.join(".public-ingress")).unwrap().next().is_none());
+    tokio::time::timeout(std::time::Duration::from_secs(5),async{while reservations()!=0||staged(){tokio::time::sleep(std::time::Duration::from_millis(10)).await}}).await.expect("the reservation and the staged copy are both released");
+    assert_eq!(fs::read(&target).unwrap(),b"clean");
     let exists:bool=db::open_readonly(&config.db).unwrap().query_row("SELECT EXISTS(SELECT 1 FROM core_events WHERE namespace='home:public-owner' AND path='cancelled-client.txt' AND kind='file.public-uploaded')",[],|r|r.get(0)).unwrap();
     assert!(exists,"the detached writer must finish catalog bookkeeping");
 }

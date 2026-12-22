@@ -308,13 +308,14 @@ fn registration_finish_inner(config: &Config, user: &auth::SessionUser, body: &V
 }
 
 pub fn authentication_start(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Response {
-    match authentication_start_inner(config, peer, headers, body) {
+    // Checked for every account alike, so an unconfigured server reveals nothing about accounts.
+    match public_origin::passkey().and_then(|(rp_id, _)| authentication_start_inner(config, &rp_id, peer, headers, body)) {
         Ok(value) => auth::v2_ok(value),
         Err(error) => error_response(error),
     }
 }
 
-fn authentication_start_inner(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Result<Value> {
+fn authentication_start_inner(config: &Config, rp_id: &str, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Result<Value> {
     if body.get("v").and_then(Value::as_i64)!=Some(1) {bail!("invalid-passkey-dto")}
     let username=body.get("username").and_then(Value::as_str).unwrap_or("").trim();
     if username.is_empty() || username.len()>128 {bail!("invalid-passkey-dto")}
@@ -324,12 +325,10 @@ fn authentication_start_inner(config: &Config, peer: SocketAddr, headers: &Heade
     let row:Option<(String,i64,i64)>=conn.query_row("SELECT id,session_epoch,factor_version FROM users WHERE username=? COLLATE NOCASE AND guest=0 AND state NOT IN ('disabled','retired')",params![username],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     let (user_id,session_epoch,factor_version)=row.unwrap_or((String::new(),0,0));
     let keys=load_passkeys(&conn,&user_id)?;
-    // Checked for every account alike, so an unconfigured server reveals nothing about accounts.
-    let (rp_id,_)=public_origin::passkey()?;
     let (options,state)=if keys.is_empty() {
         // The same successful DTO and descriptor count for an unknown account
         // and an account with credentials. The dummy can never authenticate.
-        (dummy_auth_options(config,&rp_id,username),None)
+        (dummy_auth_options(config,rp_id,username),None)
     } else {
         let values=keys.iter().map(|(_,value)|value.clone()).collect::<Vec<_>>();
         let (challenge,state)=webauthn()?.start_passkey_authentication(&values).map_err(|_|anyhow::anyhow!("passkey-unavailable"))?;
@@ -566,13 +565,13 @@ mod tests {
         let headers=HeaderMap::new();let username=format!("absent-{}",uuid::Uuid::new_v4());
         let body=json!({"v":1,"username":username});let mut ids=Vec::new();
         for _ in 0..MAX_USER_PENDING {
-            let value=authentication_start_inner(&config,peer,&headers,&body).unwrap();
+            let value=authentication_start_inner(&config,"nas.example.com",peer,&headers,&body).unwrap();
             assert_eq!(value["options"]["allowCredentials"].as_array().unwrap().len(),MAX_USER_KEYS);
             ids.push(value["challenge_id"].as_str().unwrap().to_owned());
         }
-        assert_eq!(authentication_start_inner(&config,peer,&headers,&body).unwrap_err().to_string(),"passkey-capacity");
+        assert_eq!(authentication_start_inner(&config,"nas.example.com",peer,&headers,&body).unwrap_err().to_string(),"passkey-capacity");
         let another=json!({"v":1,"username":format!("other-{}",uuid::Uuid::new_v4())});
-        let allowed=authentication_start_inner(&config,peer,&headers,&another).unwrap();ids.push(allowed["challenge_id"].as_str().unwrap().to_owned());
+        let allowed=authentication_start_inner(&config,"nas.example.com",peer,&headers,&another).unwrap();ids.push(allowed["challenge_id"].as_str().unwrap().to_owned());
         let rejected=authentication_finish_inner(&config,peer,&headers,&json!({"v":1,"username":username,"challenge_id":ids[0],"credential":{}}));
         assert!(rejected.is_err());
         let mut map=AUTHENTICATIONS.lock().unwrap();for id in ids {map.remove(&id);}
