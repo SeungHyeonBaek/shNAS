@@ -3,6 +3,7 @@ mod transfer_http;
 #[cfg(test)]
 mod hardening_tests;
 mod operations;
+mod backup_connections;
 mod recovery_evidence;
 mod config;
 mod db;

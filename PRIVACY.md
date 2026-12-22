@@ -12,7 +12,7 @@ shNAS는 각자 자신의 서버에 설치해 쓰는 오픈소스 NAS입니다. 
 
 | 기능 | 접근하는 데이터 | 목적 |
 | --- | --- | --- |
-| Google Drive 백업 | 연결한 Drive의 파일. Google이 부여하는 권한은 Drive 전체이지만, shNAS는 백업 폴더를 찾고 그 안의 백업 파일을 만들고, 읽고, 지우는 데만 씁니다. | 백업 저장, 확인, 복원, 오래된 백업 정리 |
+| Google Drive 백업 | shNAS 화면에서 연결하면 shNAS가 직접 만든 파일에만 접근할 수 있습니다. 운영자가 서버의 rclone 설정으로 직접 연결하면 Google이 Drive 전체 권한을 부여할 수 있지만, shNAS는 백업 폴더 안의 파일에만 씁니다. | 백업 저장, 확인, 복원, 오래된 백업 정리 |
 | Google 캘린더 동기화 | 캘린더 목록과 일정 | shNAS 캘린더와 일정을 양방향으로 동기화 |
 
 ### 보관과 보호
@@ -44,7 +44,7 @@ shNAS is an open-source NAS that people install on their own servers. Each shNAS
 
 | Feature | Data accessed | Purpose |
 | --- | --- | --- |
-| Google Drive backup | Files in the connected Drive. The permission Google grants covers the whole Drive, but shNAS uses it only to find the backup folder and to create, read and delete backup files in it. | Store, verify, restore and clean up backups |
+| Google Drive backup | When connected from the shNAS screen, only files that shNAS itself created. If the operator connects Drive through the server's own rclone configuration, Google may grant access to the whole Drive, but shNAS uses it only for files in the backup folder. | Store, verify, restore and clean up backups |
 | Google Calendar sync | Calendar list and events | Two-way sync with shNAS calendars |
 
 ### Storage and protection

@@ -25,10 +25,10 @@ You need Docker and Docker Compose.
 ```sh
 python3 scripts/setup.py      # writes .env, prepares the data folder and shows the first admin password once
 docker compose build web      # builds the server; slow the first time
-docker compose up -d web      # also prepares the document, Office and PDF engines
+docker compose up -d          # starts the web app, document engines, backups and background workers
 ```
 
-Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in. Run `docker compose up -d` for every service (WebDAV, background workers, SMB).
+Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in. After installing, open **Admin → Backup schedules → Backup locations** to connect an external disk, another NAS, S3-compatible storage or Google Drive.
 
 The web UI is at `http://127.0.0.1:8080`. Put it behind a TLS reverse proxy before exposing it to the internet.
 
