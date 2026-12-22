@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""What a new owner does, on a clean machine, with nothing replaced by a stand-in:
+
+install as the README says, sign in, turn on two-step sign-in, store a file, install the host
+services, press the update button, and get the old version back when the new one is broken.
+
+It starts real `shnas-*` containers and installs system services. It therefore runs only on a
+throwaway GitHub-hosted runner without any container, and there is no option to change that.
+"""
+import hashlib, json, os, re, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+UPDATE = '/api/v2/admin/system-update'
+URL = 'http://127.0.0.1:8080'
+CHECKS = []
+
+
+def refuse_real_machines():
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise SystemExit('this changes the whole machine, so it runs only on a GitHub-hosted runner')
+    if subprocess.run(['docker', 'ps', '-aq'], capture_output=True, text=True, check=True).stdout.strip() or Path('/etc/shnas').exists():
+        raise SystemExit('this machine is already in use')
+
+
+def check(name, ok, detail=''):
+    assert ok, f'{name}: {detail}'
+    CHECKS.append(name)
+    print(f'ok   {name}', flush=True)
+
+
+def run(*argv, cwd=None):
+    print('$', ' '.join(map(str, argv)), flush=True)
+    done = subprocess.run(argv, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-4000:]
+    return done.stdout.strip()
+
+
+def main():
+    refuse_real_machines()
+    sys.path.insert(0, str(REPO / 'scripts'))
+    from r205_foundation_http import Client
+    from r210_security_http import code
+
+    # Not /tmp: the host services have a private one and would not find the folder.
+    base = Path(tempfile.mkdtemp(prefix='shnas-install-', dir=Path.home()))
+    upstream, nas = base / 'upstream', base / 'nas'
+
+    def publish(title, path, change):
+        file = upstream / path
+        before = file.read_text()
+        after = change(before)
+        assert after != before, f'{path} no longer has what this test changes'
+        file.write_text(after)
+        run('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', title, cwd=upstream)
+        return run('git', 'rev-parse', 'HEAD', cwd=upstream)
+
+    def services():
+        rows = [json.loads(line) for line in run('docker', 'compose', 'ps', '-a', '--format', 'json', cwd=nas).splitlines()]
+        return {row['Service']: row['State'] for row in rows}
+
+    # The checkout under test plays the published version; later versions are commits on top.
+    run('git', 'init', '-q', '-b', 'master', str(upstream))
+    run('sh', '-c', 'git -C "$0" archive HEAD | tar -x -C "$1"', str(REPO), str(upstream))
+    run('git', 'add', '-A', cwd=upstream)
+    first = publish('first version', 'README.md', lambda text: text + '\n')
+    run('git', 'clone', '-q', str(upstream), str(nas))
+
+    started = time.monotonic()
+    # Not printed through run(): it shows the first password.
+    shown = subprocess.run(['python3', 'scripts/setup.py'], cwd=nas, text=True, capture_output=True, check=True).stdout
+    owner = re.search(r'sudo chown -R \S+ \S+', shown)
+    if owner:  # shown when the person installing is not uid 1000
+        run(*owner[0].split(), cwd=nas)
+    run('docker', 'compose', 'build', 'web', cwd=nas)
+    run('docker', 'compose', 'up', '-d', cwd=nas)
+    print(f'     installed in {time.monotonic() - started:.0f} s', flush=True)
+
+    boss = Client(URL)
+
+    def ready():
+        try:
+            return boss.request('GET', '/api/health')[0] == 200
+        except OSError:
+            return False
+
+    for _ in range(120):
+        if ready():
+            break
+        time.sleep(1)
+    check('the page opens after the documented steps', ready(), services())
+    time.sleep(10)
+    check('every service stays up', set(services().values()) == {'running'}, services())
+
+    user, password = (re.search(rf'{name}:\s+(\S+)', shown)[1] for name in ('user', 'password'))
+
+    def sign_in(secret):
+        status, body = boss.request('POST', '/api/v2/login', {'username': user, 'password': secret})
+        assert status == 200, (status, (body or {}).get('error'))
+        boss.csrf = body['csrf']
+
+    sign_in(password)
+    mine = 'a password for this throwaway machine 2026'
+    status, body = boss.request('POST', '/api/v2/me/password', {'v': 1, 'current_password': password, 'new_password': mine})
+    check('the first password is replaced', status == 200, (status, (body or {}).get('error')))
+    sign_in(mine)
+    status, body = boss.request('GET', UPDATE)
+    check('admin settings wait for two-step sign-in', status == 403 and body['error']['code'] == 'admin-mfa-required', status)
+    status, body = boss.request('POST', '/api/v2/security/reauth', {'v': 1, 'purpose': 'totp-enroll', 'current_password': mine})
+    assert status == 200, (status, body)
+    status, enrollment = boss.request('POST', '/api/v2/security/totp/enroll', {'step_up_token': body['step_up_token']})
+    assert status == 200, status
+    status, body = boss.request('POST', '/api/v2/security/totp/confirm', {'enrollment_id': enrollment['enrollment_id'], 'code': code(enrollment['secret'])})
+    check('two-step sign-in is turned on', status == 200 and body['recovery_codes'], status)
+
+    photo = os.urandom(1024 * 1024)
+    status, body = boss.request('PUT', '/api/v2/files/upload?scope=home&path=&name=photo.bin', data=photo)
+    check('a file is stored', status == 201, (status, body))
+
+    def intact():
+        with boss.opener.open(f'{URL}/api/v2/files/download?scope=home&path=photo.bin', timeout=30) as reply:
+            return hashlib.sha256(reply.read()).digest() == hashlib.sha256(photo).digest()
+
+    check('and comes back unchanged', intact())
+
+    def settle(wanted, minutes):
+        """Wait like the page does, also while the server is away."""
+        until, last, quiet = time.monotonic() + minutes * 60, {}, 0
+        while time.monotonic() < until:
+            try:
+                status, body = boss.request('GET', UPDATE)
+                last = body if status == 200 else last
+            except OSError:
+                status = 0
+            state = last.get('status') or {}
+            if status == 200 and not last['waiting'] and state.get('state') == 'idle' and wanted(state):
+                return state
+            quiet = quiet + 1 if status == 200 and not last['waiting'] and state.get('state') == 'idle' else 0
+            if quiet > 40:
+                break  # two minutes without anything going on: nothing will come any more
+            time.sleep(3)
+        raise AssertionError(('the updater never finished', last))
+
+    run('sudo', 'python3', 'scripts/install_host_services.py', cwd=nas)
+    for _ in range(30):
+        status, body = boss.request('GET', '/api/v2/app-center/catalog')
+        if status == 200:
+            break
+        time.sleep(1)
+    check('the App Center opens', status == 200 and body['can_manage'], (status, body))
+    seen = settle(lambda state: state.get('checked'), 5)
+    check('the updater knows this is the newest version', (seen['current'], seen['count'], seen['error']) == (first, 0, None), seen)
+    check('installing left the checkout clean', run('git', 'status', '--porcelain', cwd=nas) == '')
+
+    def button(target):
+        status, body = boss.request('POST', UPDATE, {'v': 1, 'action': 'check'})
+        assert status == 202, (status, body)
+        offered = settle(lambda state: state.get('latest') == target and state['count'], 5)
+        away, done = [0.0], threading.Event()
+
+        def watch():
+            visitor = Client(URL)
+            while not done.wait(0.25):
+                begun = time.monotonic()
+                try:
+                    ok = visitor.request('GET', '/api/health')[0] == 200
+                except Exception:
+                    ok = False
+                away[0] += 0 if ok else time.monotonic() - begun + 0.25
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        begun = time.monotonic()
+        status, body = boss.request('POST', UPDATE, {'v': 1, 'action': 'apply', 'revision': offered['latest']})
+        assert status == 202, (status, body)
+        result = settle(lambda state: state['error'] or state['current'] == target, 45)
+        done.set()
+        watcher.join()
+        print(f'     took {time.monotonic() - begun:.0f} s, away for about {away[0]:.0f} s', flush=True)
+        return result
+
+    def page():
+        with boss.opener.open(URL, timeout=20) as reply:
+            return reply.read().decode()
+
+    second = publish('a new page', 'web/index.html', lambda text: text.replace('</body>', '<!-- second version --></body>'))
+    seen = button(second)
+    check('the button installs the new version', (seen['current'], seen['error']) == (second, None) and 'second version' in page(), seen)
+    check('the file is still there and nobody was signed out', intact())
+    check('every service runs the new version', set(services().values()) == {'running'}, services())
+
+    broken = publish('a version that cannot start', 'compose.yaml', lambda text: text.replace('command: ["shnas", "server"]', 'command: ["shnas", "broken"]'))
+    seen = button(broken)
+    check('a broken version is undone by itself', (seen['current'], (seen['error'] or {}).get('code')) == (second, 'rolled-back') and 'second version' in page(), seen)
+    check('with the file and the sign-in intact', intact())
+    check('every service runs again', set(services().values()) == {'running'}, services())
+    print(json.dumps({'passed': True, 'count': len(CHECKS)}))
+
+
+if __name__ == '__main__':
+    main()

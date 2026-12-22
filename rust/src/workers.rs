@@ -737,8 +737,12 @@ async fn maintenance_once(config:&Config,owner:&str)->Result<bool>{lifecycle::re
     Ok(worked)
 }
 
+/// This service is root and starts first. On a new install the web server has to make the
+/// database: it owns the files, and it turns on the settings that only a new NAS gets.
+async fn wait_for_database(path:&Path){while !path.exists(){sleep(Duration::from_millis(500)).await}}
+
 pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
-    let config=Config::load()?;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("maintenance");
+    let config=Config::load()?;wait_for_database(&config.db).await;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("maintenance");
     if let Err(error)=snapshots::reconcile(&config){eprintln!("snapshot catalog reconciliation failed: {error:#}")}
     if let Err(error)=snapshots::recover_backup_restore_drills(&config,auth::now()){eprintln!("backup restore drill recovery failed: {error:#}")}
     spawn_snapshot_scheduler(config.clone())?;
@@ -768,6 +772,14 @@ mod phase3_restore_lifecycle_tests{
     use std::{net::IpAddr,sync::Arc};
 
     fn test_config(root:&Path)->Config{Config{root:root.to_path_buf(),db:root.join(".shnas.db"),static_root:root.join("web"),host:"127.0.0.1".parse::<IpAddr>().unwrap(),port:0,secret:Arc::new(b"phase3-worker-test-secret".to_vec()),session_ttl:3600,device_ttl:86400,max_upload:1024*1024,default_quota_admin:0,default_quota_user:0,total_quota_bytes:0,trusted_proxies:Arc::new(Vec::new()),bootstrap_token:Arc::new(String::new()),totp_keyring:Arc::new(String::new()),totp_active_version:1,password_max_age:0,trash_ttl_days:30,version_keep:10,version_ttl_days:90,shared_ttl_max:86400,shared_ttl_default:1800,upload_publish_attempts:8,upload_public_base:Arc::new(String::new()),share_unlock_ttl:1800,share_rate_limit:5,share_failed_max_keys:100,oidc:None,ldap:None}}
+
+    #[tokio::test]
+    async fn maintenance_leaves_a_new_database_to_the_web_server(){
+        let tmp=tempfile::tempdir().unwrap();let db=tmp.path().join(".shnas.db");
+        assert!(tokio::time::timeout(Duration::from_millis(700),wait_for_database(&db)).await.is_err());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(),0);
+        std::fs::write(&db,b"").unwrap();tokio::time::timeout(Duration::from_secs(2),wait_for_database(&db)).await.unwrap();
+    }
 
     #[test]
     fn legacy_backup_jobs_get_stable_unique_snapshot_ids_when_missing(){

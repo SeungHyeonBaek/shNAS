@@ -26,6 +26,10 @@ services:
     build: {{context: ., dockerfile: Dockerfile.renderer}}
     command: sleep 600
     init: true
+  engine:  # like pdf-engine, without a name for its image
+    build: {{context: ., dockerfile: Dockerfile.renderer}}
+    command: sleep 600
+    init: true
 '''
 
 
@@ -50,13 +54,13 @@ class UpdateTests(unittest.TestCase):
         (self.data / 'photo.jpg').write_bytes(b'a photo')
         shutil.copy(self.upstream / 'new.db', self.data / '.shnas.db')
         self.compose('build', 'web')
-        self.compose('build', 'renderer')
+        self.compose('build', 'renderer', 'engine')
         self.compose('up', '-d')
 
     def tearDown(self):
         self.compose('down', '-v', '--timeout', '1', check=False)
-        for image in ('app', 'renderer'):
-            subprocess.run(['docker', 'image', 'rm', f'{NAME}-{image}:local', f'{NAME}-{image}:before-update'], capture_output=True)
+        for image in ('app', 'renderer', 'engine'):
+            subprocess.run(['docker', 'image', 'rm', f'{NAME}-{image}:{"latest" if image == "engine" else "local"}', f'{NAME}-{image}:before-update'], capture_output=True)
         shutil.rmtree(self.tmp)
 
     def git(self, where, *args):
@@ -181,6 +185,11 @@ class UpdateTests(unittest.TestCase):
             _, seen, shown = self.serve()
             self.assertEqual((seen['error']['code'], self.now()[0]), ('plan-changed', 'one'), shown)
 
+        with self.subTest('an unexpected error reaches the page'):
+            self.ask(action='apply', revision=seen['latest'])
+            _, seen, shown = self.serve('update.layout=lambda:{}["image"]')
+            self.assertEqual((seen['state'], seen['error']['code'], seen['error']['update'], self.now()[0]), ('idle', 'failed', True, 'one'), shown)
+
         with self.subTest('anything else in the inbox is thrown away'):
             for bad in ('not json', '[]', '{"action":"apply","revision":"--upload-pack=x"}', '{"action":"run"}'):
                 (desk / 'inbox/request.json').write_text(bad)
@@ -220,6 +229,24 @@ class UpdateTests(unittest.TestCase):
                 return self.now()[0]
             except OSError:
                 time.sleep(.3)
+
+
+class RealFiles(unittest.TestCase):
+    def test_every_built_service_of_the_real_compose_files_has_an_image(self):
+        with tempfile.TemporaryDirectory(prefix='shnas-update-') as tmp:
+            home = Path(tmp)
+            (home / 'scripts').mkdir()
+            for source in (*REPO.glob('compose*.yaml'), REPO / '.env.example', *(REPO / 'scripts' / name for name in ('setup.py', 'update.py'))):
+                shutil.copy(source, home / source.relative_to(REPO))
+            subprocess.run([sys.executable, '-B', 'scripts/setup.py'], cwd=home, check=True, capture_output=True)
+            done = subprocess.run([sys.executable, '-B', '-c', "import json,sys;sys.path.insert(0,'scripts');import update;plan=update.layout();print(json.dumps([list(plan['built'].items()),plan['ours'],str(plan['data'])]))"],
+                                  cwd=home, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            built, ours, data = json.loads(done.stdout)
+            self.assertEqual(built[0], ['web', 'shnas-rust:local'])
+            self.assertIn(['pdf-engine', 'shnas-pdf-engine'], built)
+            self.assertTrue({'web', 'webdav', 'worker', 'maintenance-controller'} <= set(ours))
+            self.assertEqual(data, str(home.resolve() / 'data'))
 
 
 if __name__ == '__main__':
