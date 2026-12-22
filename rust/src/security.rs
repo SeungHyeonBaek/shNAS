@@ -7,7 +7,11 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-const PASSWORD_ROUNDS:u32=310_000;
+/// Cost of every new verifier (OWASP guidance for PBKDF2-HMAC-SHA256).
+const PASSWORD_ROUNDS:u32=600_000;
+/// Oldest accepted cost. Verifiers below PASSWORD_ROUNDS keep working and are replaced after
+/// the owner's next successful sign-in (`password_needs_rehash`).
+const MIN_PASSWORD_ROUNDS:u32=310_000;
 const MAX_PASSWORD_ROUNDS:u32=1_000_000;
 const PASSWORD_SALT_BYTES:usize=16;
 const PASSWORD_HASH_BYTES:usize=32;
@@ -25,12 +29,34 @@ pub fn verify_password(password: &str, verifier: &str) -> bool {
     let(Some(scheme),Some(rounds_text),Some(salt_text),Some(expected_text))=(parts.next(),parts.next(),parts.next(),parts.next())else{return false};
     if parts.next().is_some()||scheme!="pbkdf2_sha256"{return false}
     let Ok(rounds)=rounds_text.parse::<u32>()else{return false};
-    if !(PASSWORD_ROUNDS..=MAX_PASSWORD_ROUNDS).contains(&rounds){return false}
+    if !(MIN_PASSWORD_ROUNDS..=MAX_PASSWORD_ROUNDS).contains(&rounds){return false}
     if salt_text.len()>32||expected_text.len()>64{return false}
     let Ok(salt)=B64.decode(salt_text)else{return false};if salt.len()!=PASSWORD_SALT_BYTES{return false}
     let Ok(expected)=B64.decode(expected_text)else{return false};if expected.len()!=PASSWORD_HASH_BYTES{return false}
     let mut got=[0u8;PASSWORD_HASH_BYTES];pbkdf2_hmac::<Sha256>(password.as_bytes(),&salt,rounds,&mut got);
     got.ct_eq(expected.as_slice()).into()
+}
+
+fn verifier_rounds(verifier:&str)->Option<u32>{verifier.strip_prefix("pbkdf2_sha256$")?.split('$').next()?.parse().ok()}
+
+pub fn password_needs_rehash(verifier:&str)->bool{verifier_rounds(verifier).is_some_and(|rounds|rounds<PASSWORD_ROUNDS)}
+
+/// Verify an account password at the same KDF cost an unknown username pays through
+/// `password_hash`. Without the top-up, accounts still on an older cost would answer faster
+/// and reveal that they exist.
+pub fn verify_account_password(password:&str,verifier:&str)->bool{
+    let accepted=verify_password(password,verifier);
+    if let Some(rounds)=verifier_rounds(verifier).filter(|rounds|(MIN_PASSWORD_ROUNDS..PASSWORD_ROUNDS).contains(rounds)){
+        let mut out=[0u8;PASSWORD_HASH_BYTES];pbkdf2_hmac::<Sha256>(password.as_bytes(),&[0u8;PASSWORD_SALT_BYTES],PASSWORD_ROUNDS-rounds,&mut out);std::hint::black_box(&out);
+    }
+    accepted
+}
+
+/// A verifier at the previous cost, for tests of accounts created before the increase.
+#[cfg(test)]
+pub fn legacy_password_hash(password:&str)->String{
+    let salt=[7u8;PASSWORD_SALT_BYTES];let mut out=[0u8;PASSWORD_HASH_BYTES];pbkdf2_hmac::<Sha256>(password.as_bytes(),&salt,MIN_PASSWORD_ROUNDS,&mut out);
+    format!("pbkdf2_sha256${MIN_PASSWORD_ROUNDS}${}${}",B64.encode(salt),B64.encode(out))
 }
 
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8;32] {
@@ -80,6 +106,14 @@ mod tests{
     #[test]
     fn password_hash_uses_random_salt_and_verifies(){
         let first=password_hash("correct horse battery staple");let second=password_hash("correct horse battery staple");assert_ne!(first,second,"identical passwords must receive independent random salts");assert!(verify_password("correct horse battery staple",&first));assert!(verify_password("correct horse battery staple",&second));assert!(!verify_password("wrong",&first));
+    }
+
+    #[test]
+    fn older_password_cost_still_verifies_and_is_marked_for_rehash(){
+        let old=legacy_password_hash("correct horse");assert!(old.starts_with("pbkdf2_sha256$310000$"));
+        assert!(verify_password("correct horse",&old)&&verify_account_password("correct horse",&old));assert!(!verify_account_password("wrong",&old));assert!(password_needs_rehash(&old));
+        let new=password_hash("correct horse");assert!(new.starts_with("pbkdf2_sha256$600000$"));assert!(verify_account_password("correct horse",&new));assert!(!password_needs_rehash(&new));
+        assert!(!password_needs_rehash("x"));assert!(!verify_account_password("pw","pbkdf2_sha256$1$x$x"));
     }
 
     #[test]
