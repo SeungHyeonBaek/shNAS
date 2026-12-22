@@ -24,6 +24,10 @@ Set `ANDROID_SDK_ROOT` (or add `local.properties` with `sdk.dir=...`) and run:
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+### Screen tests
+
+`ScreensTest` opens the sign-in, photo backup and upload list screens in Korean and English, light and dark, and saves pictures to `app/build/screens`. It needs an x86-64 host and is skipped on ARM. The Android workflow keeps the pictures as the `android-screens` artifact.
+
 ### Compile the Java sources without packaging
 
 Use an isolated checkout or a copy of this `android` directory and the existing
