@@ -72,7 +72,7 @@ def layout():
     # `web` first: docrender copies the server out of it.
     built = sorted((name for name, service in services.items() if 'build' in service), key=lambda name: name != 'web')
     port = next(port for port in services['web']['ports'] if port['target'] == 8080)
-    return {'data': data, 'ours': ours, 
+    return {'data': data, 'ours': ours,
             # Compose names the image itself when the file does not.
             'built': {name: services[name].get('image') or f"{config['name']}-{name}" for name in built},
             'health': f"http://{port.get('host_ip') or '127.0.0.1'}:{port['published']}/api/health".replace('0.0.0.0', '127.0.0.1')}
