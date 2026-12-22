@@ -9,8 +9,6 @@ RUN mkdir src \
  && printf 'fn main() {}\n' > src/main.rs \
  && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \
  && rm -rf src
-ARG SHNAS_SOURCE_REVISION=uncommitted-candidate
-ENV SHNAS_SOURCE_REVISION=$SHNAS_SOURCE_REVISION
 COPY rust/src ./src
 RUN touch src/main.rs \
  && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \
@@ -47,6 +45,10 @@ ENV NAS_ROOT=/data NAS_STATIC=/app/web NAS_HOST=0.0.0.0 NAS_PORT=8080
 # mimalloc keeps freed pages for reuse by default. Returning them right away keeps a
 # loaded server near 85 MiB instead of ~240 MiB with the same throughput.
 ENV MIMALLOC_PURGE_DELAY=0 MIMALLOC_ARENA_EAGER_COMMIT=0
+# Last, and not in the build stage: a new version that changes only the web page then
+# reuses the compiled server instead of building it again.
+ARG SHNAS_SOURCE_REVISION=uncommitted-candidate
+ENV SHNAS_SOURCE_REVISION=$SHNAS_SOURCE_REVISION
 EXPOSE 8080
 VOLUME ["/data"]
 CMD ["shnas","server"]
