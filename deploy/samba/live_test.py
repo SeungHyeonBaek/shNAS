@@ -93,7 +93,7 @@ def main():
         where = lambda: sh('docker', 'exec', client, 'python3', '-c', WHO_IS, 'shnas.local').strip()
         address = sh('docker', 'inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', TAG).strip()
         wait('shnas.local is found with the drive off', lambda: where() == address)
-        expect('and Explorer is told nothing', 'wsdd' not in sh('docker', 'exec', TAG, 'ps'))
+        expect('and Explorer is told nothing', 'wsdd' not in sh('docker', 'exec', TAG, 'ps', '-ef'))
 
         people = {'alice': 'alice-pass', 'bob.k': 'bob-pass'}
         folders = [('shared', 'shared', ['alice'], ['bob.k']), ('Family photos', 'teams/t1', ['alice'], ['bob.k']),
@@ -143,7 +143,7 @@ def main():
 
         status = json.loads(sh('docker', 'exec', '-u', '1000:1000', TAG, 'cat', '/run/shnas-smb/status.json'))
         expect('the NAS learns the address', abs(status['time'] - time.time()) < 60 and any(value.startswith('10.231.250.') for value in status['addresses']), status)
-        running = sh('docker', 'exec', TAG, 'ps')
+        running = sh('docker', 'exec', TAG, 'ps', '-ef')
         expect('Explorer and Finder are told', 'wsdd' in running and 'avahi-daemon' in running, running)
         settings = sh('docker', 'exec', TAG, 'testparm', '-s', '/run/network-drive/smb.conf')
         expect('the name is still found', where() == address, where())

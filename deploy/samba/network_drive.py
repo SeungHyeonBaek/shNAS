@@ -317,7 +317,7 @@ class NetworkDrive:
     def announce(self, addresses, drive):
         """Show the drive in Explorer (WS-Discovery) and the Finder (Bonjour); answer for the name of the NAS."""
         names = list(dict.fromkeys(name for name, _ in addresses))
-        self.windows.want(['wsdd', '--shortlog', '--hostname', NAME, '--workgroup', 'WORKGROUP', '--user', 'nobody:nobody',
+        self.windows.want(['wsdd', '--shortlog', '--hostname', NAME, '--workgroup', 'WORKGROUP', '--user', 'nobody:nogroup',
                            *(part for name in names for part in ('--interface', name))] if names and drive else None)
         shown = [name for name, wanted in (('smb.service', drive), ('web.service', AT_HOME)) if wanted and names]
         changed, self.told_names = (names, shown) != self.told_names, (names, shown)
