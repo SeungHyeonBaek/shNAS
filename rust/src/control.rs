@@ -56,7 +56,8 @@ static EMAIL: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^[^@\s]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$").unwrap());
 static TIMEZONE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9+_-]*(?:/[A-Za-z0-9+_.-]+){0,2}$").unwrap());
-static DEST_ENV: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Z_][A-Z0-9_]{0,127}$").unwrap());
+// Only settings made for this purpose; the environment also holds the keys of the server.
+static DEST_ENV: Lazy<Regex> = Lazy::new(|| Regex::new(r"^NAS_NOTIFICATION_[A-Z0-9_]{1,100}$").unwrap());
 // Reset requests and redemptions are both unauthenticated, so they get their own
 // budget rather than sharing the signup one: exhausting signups must not close the
 // recovery path, and hammering recovery must not close signups.
@@ -4415,6 +4416,10 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 let enabled = body.get("enabled").and_then(Value::as_bool).context("invalid-notification-dto")?;
                 let provider = body.get("provider").and_then(Value::as_object).context("invalid-notification-dto")?;
                 let kind = provider.get("kind").and_then(Value::as_str).unwrap_or("");
+                // Mail and webhooks use passwords and addresses of the server, and the mail server is free to choose.
+                if enabled && kind != "web_push" && user.role != "admin" {
+                    return Ok(err("notification-admin-only", StatusCode::FORBIDDEN));
+                }
                 let mut dest = String::new();
                 let mut email_to = String::new();
                 let mut smtp_host = String::new();

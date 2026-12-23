@@ -431,8 +431,8 @@ pub fn mark_read(config: &Config, user: &SessionUser, comment_id: Option<&str>) 
 
 pub fn rename_tx(conn: &Connection, namespace: &str, old_path: &str, new_path: &str) -> Result<usize> {
     let descendants = conn.execute(
-        "UPDATE file_comments SET path=?||substr(path,?) WHERE namespace=? AND path LIKE ?",
-        params![new_path, (old_path.len() + 1) as i64, namespace, format!("{old_path}/%")],
+        "UPDATE file_comments SET path=?||substr(path,?) WHERE namespace=? AND instr(path,?)=1",
+        params![new_path, (old_path.chars().count() + 1) as i64, namespace, format!("{old_path}/")],
     )?;
     let exact = conn.execute(
         "UPDATE file_comments SET path=? WHERE namespace=? AND path=?",
