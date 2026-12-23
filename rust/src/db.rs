@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 88;
+pub const SCHEMA_VERSION: i64 = 89;
 pub const FEATURE_NAMES: [&str; 10] = [
     "backup",
     "restore",
@@ -1472,6 +1472,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The photo library knows which files it has read the date of, and finds photos by path and by date.
+fn migrate_88_to_89(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch("ALTER TABLE media_assets ADD COLUMN dated INTEGER NOT NULL DEFAULT 0 CHECK(dated IN (0,1));CREATE INDEX media_assets_path_idx ON media_assets(scope,path);CREATE INDEX media_assets_taken_idx ON media_assets(scope,COALESCE(captured_at,created) DESC,id DESC);")?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(89,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Passwords for the network drive (SMB): the hash it needs, encrypted. Off until an administrator turns it on.
 fn migrate_87_to_88(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1594,6 +1603,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             85 => migrate_85_to_86(conn)?,
             86 => migrate_86_to_87(conn)?,
             87 => migrate_87_to_88(conn)?,
+            88 => migrate_88_to_89(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

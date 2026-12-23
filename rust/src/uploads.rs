@@ -3061,7 +3061,7 @@ mod crash_recovery_tests {
         assert_eq!(done["state"], "complete");
         assert_eq!(done["path"], format!("{path}/IMG_FLOW.jpg"));
         assert_eq!(media::process_index_outbox(&config, 64).unwrap(), 1);
-        let (rows, next) = media::gallery(&config, &user, "home", "", 20, "").unwrap();
+        let (rows, next) = media::gallery(&config, &user, "home", "", 20, "", None).unwrap();
         assert!(next.is_none());
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["path"], format!("{path}/IMG_FLOW.jpg"));

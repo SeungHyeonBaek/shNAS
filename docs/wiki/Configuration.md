@@ -26,6 +26,7 @@
 | `NAS_SITE_TLS` | 없음 | `tls internal`이면 공개 인증서 대신 자체 서명 인증서 사용 |
 | `NAS_APP_DOMAIN` | 없음 | 앱 센터의 앱이 `https://<앱>.NAS_APP_DOMAIN`으로 열림. `--url`로 설치하면 `apps.<NAS 주소>` |
 | `NAS_APP_ISSUER` | 없음 | `internal`이면 앱 주소에도 자체 서명 인증서 사용 |
+| `NAS_TIMEZONE` | 설치할 때 이 기기의 시간대 | 사진에 시간대 없이 적힌 촬영 시각을 읽는 시간대. 예: `Asia/Seoul` |
 | `NAS_SITE_HSTS` | 0 | 브라우저가 https만 쓰도록 기억할 초 |
 | `NAS_NETWORK_PREFIX` | 설치할 때 정함 | 컨테이너 내부 네트워크의 앞 세 자리. 신뢰할 프록시 주소가 여기서 정해짐 |
 

@@ -1,6 +1,7 @@
 /* r215: cursor-based gallery. DOM is appended, never rebuilt on media close.
  * All requests and publication are tied to one principal/scope/folder epoch. */
 (()=>{'use strict';if(window.ShNASGallery)return;
+const library=window.ShNASPhotoLibrary;
 let state=null,serial=0;
 const text=(ko,en)=>document.documentElement.lang.startsWith('ko')?ko:en;
 const viewerClosed=()=>document.getElementById('viewer')?.classList.contains('hidden');
@@ -57,12 +58,13 @@ function appendListing(s,items){
  document.getElementById('fileList').append(folders);
  addCards(s,media,item=>item);
 }
-function append(s,rows){addCards(s,rows,row=>({name:row.path.split('/').pop(),path:row.path,directory:false,size:row.size,modified:row.modified,revision:String(row.modified||0),mediaGalleryUrl:row.url,type:row.kind==='video'?'video/mp4':row.kind==='audio'?'audio/mpeg':'image/'+(row.path.toLowerCase().endsWith('.png')?'png':'jpeg')}));}
+function append(s,rows){addCards(s,rows,row=>({taken:row.captured_at??row.created,name:row.path.split('/').pop(),path:row.path,directory:false,size:row.size,modified:row.modified,revision:String(row.modified||0),mediaGalleryUrl:row.url,type:row.kind==='video'?'video/mp4':row.kind==='audio'?'audio/mpeg':'image/'+(row.path.toLowerCase().endsWith('.png')?'png':'jpeg')}));}
 function addCards(s,rows,toEntry){
  const host=document.getElementById('fileList'),fragment=document.createDocumentFragment();
  for(const row of rows){
   if(s.paths.has(row.path))continue;
   s.paths.add(row.path);const entry=toEntry(row);s.rows.push(entry);
+  if(s.deep&&s.day!==library.day(entry.taken)){s.day=library.day(entry.taken);const head=document.createElement('h3');head.className='gallery-day';head.textContent=library.dayTitle(entry.taken);fragment.append(head);}
   const card=document.createElement('button');card.type='button';card.className='media-card';card.dataset.mediaPath=entry.path;card.dataset.mediaKind=row.kind||mediaKind(entry);card.setAttribute('aria-label',t('item.open',entry.name));
   const loading=document.createElement('span');loading.className='media-loading';loading.setAttribute('role','status');loading.setAttribute('aria-label',t('gallery.preparing'));card.append(loading);
   card.addEventListener('click',()=>{if(live(s))openViewer(entry,'preview',context(s));});fragment.append(card);
@@ -95,7 +97,7 @@ async function loadMore(){
  const task=(async()=>{
   try{
    if(!s.deep)return await loadListing(s,cursor);
-   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100'});if(cursor)params.set('cursor',cursor);
+   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100'});if(cursor)params.set('cursor',cursor);else if(s.month)params.set('before',String(library.endOf(s.month)));
    const d=await json('/api/v2/media/gallery?'+params,{signal:s.abort.signal,sessionGeneration:s.generation});if(!live(s))return false;
    if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||d.items.length>100||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor.length<=8192))throw Error('invalid-gallery-page');
    if(!d.items.every(x=>x&&['id','path','kind','size','modified','created','url'].every(k=>Object.hasOwn(x,k))&&typeof x.id==='string'&&typeof x.path==='string'&&typeof x.kind==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error('invalid-gallery-entry');
@@ -106,16 +108,12 @@ async function loadMore(){
   finally{if(live(s)){s.loading=false;s.pending=null;renderPager(s);}}
  })();s.pending=task;return task;
 }
-async function open(){
+async function open(month=''){
  reset();const host=document.getElementById('fileList');host.className='file-list media-gallery';host.replaceChildren();document.getElementById('listHeader').hidden=true;document.getElementById('listError').classList.add('hidden');document.getElementById('empty').classList.add('hidden');
  // Only the photo library looks into other folders, and only until another place is opened.
- const library=!path&&!!me&&galleryLibrary===me.id+'\u0000'+scope;if(!library)galleryLibrary='';
- const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep:library,folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
- if(library){
-  const bar=document.createElement('div'),label=document.createElement('strong'),leave=document.createElement('button');bar.className='gallery-bar';label.textContent=text('모든 폴더의 사진','Photos from all folders');
-  leave.type='button';leave.className='quiet';leave.id='galleryLeaveLibrary';leave.textContent=text('폴더별로 보기','View by folder');leave.addEventListener('click',()=>{if(!live(s))return;galleryLibrary='';void open();});
-  bar.append(label,leave);host.before(bar);s.bar=bar;
- }
+ const deep=!path&&library.active();if(!deep)galleryLibrary='';
+ const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep,month:deep?month:'',day:'',folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
+ if(deep){const bar=library.bar(s.month,next=>{if(live(s))void open(next);});s.bar=bar.node;host.before(s.bar);void bar.fill({signal:s.abort.signal,sessionGeneration:s.generation}).catch(()=>{});}
  const pager=document.createElement('div');pager.className='gallery-pager';pager.dataset.galleryPager='true';const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');const more=document.createElement('button');more.type='button';more.dataset.galleryMore='true';more.addEventListener('click',()=>{if(live(s))void loadMore();});pager.append(status,more);host.after(pager);Object.assign(s,{pager,status,more});
  if(typeof IntersectionObserver==='function'){
   s.observer=new IntersectionObserver(events=>{for(const item of events)if(item.isIntersecting){s.observer.unobserve(item.target);queueThumb(s,item.target,s.entries.get(item.target));}},{rootMargin:'180px 0px'});
@@ -130,7 +128,9 @@ function remove(filePath){
  const card=cardOf(s,filePath),index=s.rows.findIndex(row=>row.path===filePath),[gone]=s.rows.splice(index,1);
  // The library continues after the last photo it was given, so that must be one that still exists.
  if(s.deep&&s.cursor&&gone.mediaGalleryUrl?.endsWith('/'+s.cursor))s.cursor=s.rows.at(-1)?.mediaGalleryUrl?.split('/').pop()||'';
- s.queue=s.queue.filter(job=>job.card!==card);s.entries.delete(card);s.paths.delete(filePath);card?.remove();
+ s.queue=s.queue.filter(job=>job.card!==card);s.entries.delete(card);s.paths.delete(filePath);
+ const head=card?.previousElementSibling;if(head?.classList.contains('gallery-day')&&!card.nextElementSibling?.classList.contains('media-card'))head.remove();
+ card?.remove();
  document.getElementById('empty').classList.toggle('hidden',s.rows.length+s.folders+s.others>0);renderPager(s);return true;
 }
 function rename(from,to,name){
@@ -149,5 +149,5 @@ async function ensureNeighbour(direction,kind){
  return false;
 }
 new MutationObserver(()=>{if(live(state)&&viewerClosed())pump(state);}).observe(document.getElementById('viewer'),{attributes:true,attributeFilter:['class']});
-window.ShNASGallery={open,has,remove,rename,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
+window.ShNASGallery={open:()=>open(),has,remove,rename,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
 })();

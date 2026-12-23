@@ -24,6 +24,8 @@ icu_normalizer = { version = "=2.2.0", default-features = false, features = ["co
 ipnet = "2"
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["rust_crypto"] }
 ldap3 = { version = "=0.12.1", default-features = false, features = ["tls-rustls-ring"] }
+# Reads what a camera wrote into a photo. No unsafe code.
+kamadak-exif = "=0.6.1"
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["full"] }
 libc = "0.2"

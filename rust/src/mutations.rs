@@ -777,7 +777,7 @@ fn finalize_mutation_tx(config: &Config, conn: &Connection, journal: &MutationJo
     }
     metadata_rename_tx(conn, &journal.actor_id, &journal.scope, &journal.source_path, &journal.target_path)?;
     conn.execute(
-        "UPDATE media_assets SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND path LIKE ?",
+        "UPDATE OR REPLACE media_assets SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND path LIKE ?",
         params![
             journal.target_path,
             (journal.source_path.len() + 1) as i64,
@@ -787,7 +787,7 @@ fn finalize_mutation_tx(config: &Config, conn: &Connection, journal: &MutationJo
         ],
     )?;
     conn.execute(
-        "UPDATE media_assets SET path=? WHERE owner_id=? AND scope=? AND path=?",
+        "UPDATE OR REPLACE media_assets SET path=? WHERE owner_id=? AND scope=? AND path=?",
         params![journal.target_path, journal.actor_id, journal.scope, journal.source_path],
     )?;
     if journal.scope == "shared" {
@@ -1064,7 +1064,8 @@ pub fn restore_from_trash(config: &Config, user: &SessionUser, scope: &str, root
         params![user.id, scope, row.path, format!("{}/%", row.path)],
     )?;
     tx.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) SELECT ?,?,path,tags,favorite,accessed FROM trash_file_metadata WHERE trash_id=?",params![user.id,scope,row.id])?;
-    tx.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created) SELECT id,?,?,path,kind,size,modified,created FROM trash_media_assets WHERE trash_id=?",params![user.id,scope,row.id])?;
+    // Without its row a photo is found again by the library; the file must come back either way.
+    tx.execute("INSERT OR IGNORE INTO media_assets(id,owner_id,scope,path,kind,size,modified,created) SELECT id,?,?,path,kind,size,modified,created FROM trash_media_assets WHERE trash_id=?",params![user.id,scope,row.id])?;
     audit_tx(&tx, &user.id, "trash.restore", &row.path, json!({"trash_id":row.id}))?;
     tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?", params![row.id, user.id, scope])?;
     commit_trash_journal_tx(&tx, &journal)?;

@@ -32,7 +32,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # which silently broke every rclone:// backup schedule. The package installs to
 # /usr/bin/rclone, matching the NAS_RCLONE_BIN default, so no configuration is implied.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common \
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common tzdata \
  && apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client zlib \
  && apk list --installed libcrypto3 libssl3 busybox zlib
 WORKDIR /app

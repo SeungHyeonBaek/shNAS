@@ -442,6 +442,8 @@ services:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_WORKER_ID: ${NAS_MEDIA_WORKER_ID:-media-worker}
       NAS_MEDIA_TOOL: "ffmpeg"
+      # Cameras write the time without a zone; this is the zone it is read in.
+      TZ: ${NAS_TIMEZONE:-UTC}
       NAS_MEDIA_ARTIFACT_ROOT: /data/.media-artifacts
     user: "1000:1000"
     read_only: true

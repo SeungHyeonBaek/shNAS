@@ -492,6 +492,11 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 .media-card>.media-loading{background:linear-gradient(100deg,var(--sunken) 30%,var(--panel-2) 50%,var(--sunken) 70%) 0 0/300% 100%;animation:shnas-shimmer 1.4s linear infinite}
 @keyframes shnas-shimmer{to{background-position:-300% 0}}
 .gallery-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 0}
+.gallery-bar select{width:auto;max-width:60%}
+/* Photos: what belongs to folders steps aside, and more pictures fit. */
+.photo-library .archive>:first-child,.photo-library .toolbar-views,.photo-library #newFolder,.photo-library #crumbs{display:none}
+.photo-library .media-gallery{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px}
+.gallery-day{grid-column:1/-1;margin:14px 4px 4px;font-size:14px;font-weight:700}
 .media-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;color:var(--ink)}
 .media-card.media-folder>svg{width:34%;height:auto;max-width:72px;color:var(--accent-text)}
 .media-folder>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1252,6 +1257,8 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
   .file-list.grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;padding:10px}
   .file-list.grid .file-select,.file-list.grid .more{opacity:1}
   .media-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:4px}
+  .photo-library .media-gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+  .photo-library .toolbar{display:none}
   .media-gallery-virtual{padding:4px 0 0}
   .media-card{border-radius:4px;contain-intrinsic-size:180px 180px}
   .bottom{position:fixed;left:0;right:0;bottom:0;z-index:35;display:flex;justify-content:space-around;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--frame);box-shadow:0 -4px 20px rgba(0,0,0,.12)}
