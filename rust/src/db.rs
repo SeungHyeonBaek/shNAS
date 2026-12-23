@@ -126,6 +126,9 @@ fn configure(conn:&mut Connection,read_only:bool)->Result<()>{
     // The part after the last dot, in lower case. Search asks for the type of every file, and
     // sixty pattern comparisons per file took most of the time of a search.
     conn.create_scalar_function("file_suffix",1,rusqlite::functions::FunctionFlags::SQLITE_UTF8|rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|context|Ok(context.get_raw(0).as_str().ok().and_then(|path|path.rsplit_once('.')).map(|(_,suffix)|suffix.to_ascii_lowercase()).unwrap_or_default()))?;
+    // A transaction that reads first and writes later fails at once when somebody else wrote in
+    // between; the busy timeout does not apply. Taking the write lock at the start makes it wait.
+    if !read_only{conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate)}
     if read_only{conn.pragma_update(None,"query_only","ON")?;}else{let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None,"journal_mode","WAL")?;}conn.pragma_update(None,"secure_delete","ON")?;}
     Ok(())
 }
@@ -1596,6 +1599,21 @@ mod temp_lifetime_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_waits_for_another_one_instead_of_failing() {
+        let folder = tempfile::tempdir().unwrap(); let path = folder.path().join("busy.db");
+        open(&path).unwrap().execute_batch("CREATE TABLE counters(id INTEGER PRIMARY KEY, n INTEGER); INSERT INTO counters VALUES(1,0)").unwrap();
+        // Reading first and writing afterwards is what most changes do.
+        std::thread::scope(|scope| for _ in 0..4 { scope.spawn(|| for _ in 0..50 {
+            let mut conn = open(&path).unwrap(); let tx = conn.transaction().unwrap();
+            let n: i64 = tx.query_row("SELECT n FROM counters WHERE id=1", [], |row| row.get(0)).unwrap();
+            tx.execute("UPDATE counters SET n=? WHERE id=1", [n + 1]).unwrap(); tx.commit().unwrap();
+        }); });
+        let mut conn = open_readonly(&path).unwrap(); let tx = conn.transaction().unwrap();
+        assert_eq!(tx.query_row("SELECT n FROM counters WHERE id=1", [], |row| row.get::<_, i64>(0)).unwrap(), 200);
+    }
+
 
     fn schema46_connection() -> Connection {
         let conn=Connection::open_in_memory().expect("sqlite");conn.pragma_update(None,"foreign_keys","ON").expect("foreign keys");conn.execute_batch(include_str!("schema46.sql")).expect("schema46");
