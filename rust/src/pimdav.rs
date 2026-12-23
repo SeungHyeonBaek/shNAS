@@ -441,16 +441,16 @@ fn parse_ical_time(value: &str) -> Option<i64> {
 /// The time in a whole line, with the time zone it names. Without one, or with a name only the sender knows,
 /// the time stays unknown.
 fn property_time(line: &str) -> Option<i64> {
-    use chrono::{NaiveDateTime, TimeZone};
     let (head, value) = line.split_once(':')?;
     let zone = head.split(';').skip(1).find_map(|part| {
         let (name, value) = part.split_once('=')?;
-        if name.eq_ignore_ascii_case("TZID") { value.trim_matches('"').parse::<chrono_tz::Tz>().ok() } else { None }
+        if name.eq_ignore_ascii_case("TZID") { jiff::tz::TimeZone::get(value.trim_matches('"')).ok() } else { None }
     });
     match zone {
         Some(zone) if !value.ends_with('Z') && value.len() > 8 => {
-            let local = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%S").ok()?;
-            Some(zone.from_local_datetime(&local).earliest()?.timestamp())
+            let local = jiff::civil::DateTime::strptime("%Y%m%dT%H%M%S", value).ok()?;
+            // An hour that a change of the clocks skips or repeats is read as RFC 5545 says.
+            Some(zone.to_ambiguous_timestamp(local).compatible().ok()?.as_second())
         }
         _ => parse_ical_time(value),
     }
@@ -2039,6 +2039,11 @@ mod tests {
         assert_eq!(seen.start_ts, parse_ical_time("20260828T010000Z"));
         assert_eq!(seen.end_ts, parse_ical_time("20260828T020000Z"));
         assert!(repeats(&seen.payload));
+        // In New York 02:30 does not exist on 8 March 2026 and 01:30 comes twice on 1 November.
+        let at = |time: &str| property_time(&format!("DTSTART;TZID=America/New_York:{time}"));
+        assert_eq!(at("20260308T023000"), parse_ical_time("20260308T073000Z"));
+        assert_eq!(at("20261101T013000"), parse_ical_time("20261101T053000Z"));
+        assert_eq!(property_time("DTSTART;TZID=Made/Up:20260828T100000"), None);
         assert!(validate_calendar(&whole(&format!("{weekly}{}", event("b", "", 12)))).is_err(), "two events");
         assert!(validate_calendar(&whole("")).is_err(), "no event");
     }
