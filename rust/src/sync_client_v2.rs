@@ -413,7 +413,6 @@ fn parse_page(
             bail!("invalid sync v2 rename")
         }
         items.push(SyncChange {
-            seq,
             file_id: info.file_id.unwrap(),
             kind: kind.into(),
             path,

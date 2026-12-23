@@ -261,7 +261,7 @@ pub fn encrypt_with(
         32,
     )?;
     let content_key = hkdf(salt, &ikm, &content_info(b"Content-Encoding: aes128gcm"), 16)?;
-    let nonce_bytes = hkdf(salt, &ikm, &content_info(b"Content-Encoding: nonce"), 12)?;
+    let nonce: [u8; 12] = hkdf(salt, &ikm, &content_info(b"Content-Encoding: nonce"), 12)?[..].try_into()?;
 
     // A single record, so the padding delimiter is 0x02 (last record).
     let mut padded = Vec::with_capacity(plaintext.len() + 1);
@@ -270,7 +270,7 @@ pub fn encrypt_with(
 
     let cipher = Aes128Gcm::new_from_slice(&content_key).context("push-cipher")?;
     let sealed = cipher
-        .encrypt(Nonce::from_slice(&nonce_bytes), Payload { msg: &padded, aad: b"" })
+        .encrypt(&Nonce::from(nonce), Payload { msg: &padded, aad: b"" })
         .map_err(|_| anyhow::anyhow!("push-encrypt-failed"))?;
 
     // rs is the record size; one record means it only has to exceed the record.

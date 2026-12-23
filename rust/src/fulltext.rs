@@ -331,6 +331,7 @@ fn store_record_in(
     }
     Ok(())
 }
+#[cfg(test)]
 fn store_in(
     conn: &rusqlite::Connection,
     row: &CatalogRow,
@@ -343,6 +344,7 @@ fn store_in(
     let version = version_for(&policy_in(conn, &row.namespace)?, &row.path);
     store_record_in(conn, row, status, body, truncated, error, version, None, now)
 }
+#[cfg(test)]
 fn store(
     config: &Config,
     row: &CatalogRow,
@@ -703,6 +705,7 @@ pub(crate) fn search_in(
         })
         .collect()
 }
+#[cfg(test)]
 pub fn search(config: &Config, namespace: &str, query: &str, limit: usize) -> Result<Vec<Hit>> {
     let conn = db::open_readonly(&config.db)?;
     search_in(&conn, namespace, query, None, limit, 0)
@@ -730,6 +733,7 @@ pub(crate) fn status_filtered(
     }
     Ok(Value::Object(counts))
 }
+#[cfg(test)]
 pub fn status(config: &Config, namespace: &str) -> Result<Value> {
     status_filtered(config, namespace, None)
 }

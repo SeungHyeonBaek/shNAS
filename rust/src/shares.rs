@@ -15,9 +15,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs::{self, OpenOptions},
+    fs::{self},
     io,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant},
@@ -39,7 +38,6 @@ pub struct ShareGrant {
     pub upload_only: bool,
     pub password_verifier: Option<String>,
     pub max_downloads: i64,
-    pub download_count: i64,
     pub transfer_id: Option<i64>,
     pub transfer_token: Option<String>,
     pub transfer_fence: Option<i64>,
@@ -54,7 +52,6 @@ fn grant_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShareGrant> {
         upload_only: row.get::<_, i64>("upload_only")? != 0,
         password_verifier: row.get("password_verifier")?,
         max_downloads: row.get("max_downloads")?,
-        download_count: row.get("download_count")?,
         transfer_id: None,
         transfer_token: None,
         transfer_fence: None,

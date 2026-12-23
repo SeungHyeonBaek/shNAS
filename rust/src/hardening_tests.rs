@@ -253,7 +253,6 @@ fn backup_failure_is_recorded_and_queues_email_without_webhook_destination() {
         scope: "home".into(),
         target: "file:///tmp/audit-target".into(),
         interval: 3600,
-        keep: 2,
         repository_id: "audit-repository".into(),
         source_owner_id: "audit-user".into(),
     };

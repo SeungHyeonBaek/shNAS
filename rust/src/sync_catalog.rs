@@ -5,8 +5,7 @@ use crate::{
     db, mutations, paths, sync_feed, sync_tokens,
 };
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     fs,
     os::unix::fs::MetadataExt,
@@ -93,6 +92,7 @@ fn sync_user_path(raw: &str) -> Result<String> {
 
 /// Explicit repair/worker entry point. It is deliberately absent from changes,
 /// object lookup and download/upload admission paths.
+#[cfg(test)]
 pub fn reconcile(config: &Config, user: &SessionUser, scope: &str) -> Result<i64> {
     let (namespace, root) = require_scope(config, user, scope, false)?;
     catalog::reconcile_namespace(config, &namespace, &root)?;
@@ -107,6 +107,7 @@ pub fn observe_paths(config: &Config, user: &SessionUser, scope: &str, relative:
     sync_feed::project_paths(config, &namespace, relative)?;
     Ok(())
 }
+#[cfg(test)]
 pub fn changes(
     config: &Config,
     user: &SessionUser,
@@ -164,18 +165,17 @@ pub fn object_in(config: &Config, user: &SessionUser, scope: &str, file_id: &str
     let (_, _, object) = object_record(config, user, scope, file_id, false)?;
     Ok(sync_feed::object_json(&object))
 }
+#[cfg(test)]
 pub fn object(config: &Config, user: &SessionUser, file_id: &str) -> Result<Value> {
     object_in(config, user, "home", file_id)
 }
+#[cfg(test)]
 pub fn object_by_path_in(config: &Config, user: &SessionUser, scope: &str, relative: &str) -> Result<Value> {
     let (namespace, _) = require_scope(config, user, scope, false)?;
     let relative = sync_user_path(relative)?;
     let object =
         sync_feed::object_by_path_in(&*open(config)?, &namespace, &relative)?.context("sync-file-not-found")?;
     Ok(sync_feed::object_json(&object))
-}
-pub fn object_by_path(config: &Config, user: &SessionUser, relative: &str) -> Result<Value> {
-    object_by_path_in(config, user, "home", relative)
 }
 pub fn decode_file_id(
     config: &Config,
@@ -292,15 +292,6 @@ pub fn upload_target_spec_in(
         }
     }
 }
-pub fn upload_target_spec(
-    config: &Config,
-    user: &SessionUser,
-    relative: &str,
-    expected_file_id: Option<&str>,
-    expected_revision: i64,
-) -> Result<UploadTargetSpec> {
-    upload_target_spec_in(config, user, "home", relative, expected_file_id, expected_revision)
-}
 pub fn download_spec_in(
     config: &Config,
     user: &SessionUser,
@@ -328,14 +319,6 @@ pub fn download_spec_in(
         inode: object.inode as u64,
         etag: sync_feed::etag(object.size, object.mtime_ns, object.ctime_ns),
     })
-}
-pub fn download_spec(
-    config: &Config,
-    user: &SessionUser,
-    file_id: &str,
-    expected_revision: i64,
-) -> Result<DownloadSpec> {
-    download_spec_in(config, user, "home", file_id, expected_revision)
 }
 pub fn rename_in(
     config: &Config,
@@ -385,6 +368,7 @@ pub fn rename_in(
     observe_paths(config, user, scope, &[&object.path, &new_path])?;
     object_in(config, user, scope, file_id)
 }
+#[cfg(test)]
 pub fn rename(config: &Config, user: &SessionUser, file_id: &str, expected: i64, new_path: &str) -> Result<Value> {
     rename_in(config, user, "home", file_id, expected, new_path)
 }
@@ -404,12 +388,15 @@ pub fn delete_in(config: &Config, user: &SessionUser, scope: &str, file_id: &str
     observe_paths(config, user, scope, &[&object.path])?;
     object_in(config, user, scope, file_id)
 }
+#[cfg(test)]
 pub fn delete(config: &Config, user: &SessionUser, file_id: &str, expected: i64) -> Result<Value> {
     delete_in(config, user, "home", file_id, expected)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
+    use rusqlite::params;
     use std::{
         collections::BTreeMap,
         net::{IpAddr, Ipv4Addr},

@@ -677,7 +677,6 @@ fn clone_tree_impl(
         let key = relative.to_str().context("snapshot-path-not-utf8")?.to_owned();
         let metadata_signature = file_signature(&meta, None);
         let mut signature = None;
-        let mut linked = false;
         if let (Some(base), Some(previous)) = (link_base.filter(|path| snapshot_dir(path)), previous.as_ref()) {
             if let Some(prior_signature) = previous.files.get(&key) {
                 let metadata_unchanged = prior_signature.size == metadata_signature.size
@@ -688,8 +687,7 @@ fn clone_tree_impl(
                     let prior = base.join(relative);
                     if fs::symlink_metadata(&prior).map(|m| m.is_file() && !m.file_type().is_symlink()).unwrap_or(false)
                     {
-                        linked = fs::hard_link(&prior, &dst).is_ok();
-                        if linked {
+                        if fs::hard_link(&prior, &dst).is_ok() {
                             reused += 1;
                             signature = Some(prior_signature.clone())
                         } else {
@@ -1069,7 +1067,6 @@ pub fn health(config: &Config, user: &SessionUser) -> Result<Value> {
 }
 #[derive(Clone)]
 struct Snap {
-    id: String,
     scope: String,
     label: String,
     storage: String,
@@ -1078,9 +1075,9 @@ fn owned(config: &Config, user: &SessionUser, id: &str) -> Result<Snap> {
     let conn = db::open_readonly(&config.db)?;
     let row = conn
         .query_row(
-            "SELECT id,scope,label,storage FROM snapshots WHERE id=? AND owner_id=? AND state='ready'",
+            "SELECT scope,label,storage FROM snapshots WHERE id=? AND owner_id=? AND state='ready'",
             params![id, user.id],
-            |r| Ok(Snap { id: r.get(0)?, scope: r.get(1)?, label: r.get(2)?, storage: r.get(3)? }),
+            |r| Ok(Snap { scope: r.get(0)?, label: r.get(1)?, storage: r.get(2)? }),
         )
         .optional()?
         .context("snapshot-not-found")?;
@@ -3252,7 +3249,6 @@ pub fn restore_list(config: &Config) -> Result<Vec<Value>> {
 #[derive(Clone, Debug)]
 pub struct BackupRestoreDrill {
     pub id: String,
-    pub schedule_id: Option<String>,
     pub repository_id: String,
     pub target: String,
     pub snapshot_id: String,
@@ -3315,7 +3311,7 @@ pub fn recover_backup_restore_drills(config: &Config, now: i64) -> Result<usize>
 pub fn claim_backup_restore_drill(config: &Config, owner: &str, now: i64) -> Result<Option<BackupRestoreDrill>> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let row=tx.query_row("SELECT id,schedule_id,repository_id,target,snapshot_id,scope,source_owner_id,backup_finished FROM backup_restore_drills WHERE state='queued' ORDER BY created,id LIMIT 1",[],|row|Ok(BackupRestoreDrill{id:row.get(0)?,schedule_id:row.get(1)?,repository_id:row.get(2)?,target:row.get(3)?,snapshot_id:row.get(4)?,scope:row.get(5)?,source_owner_id:row.get(6)?,backup_finished:row.get(7)?})).optional()?;
+    let row=tx.query_row("SELECT id,repository_id,target,snapshot_id,scope,source_owner_id,backup_finished FROM backup_restore_drills WHERE state='queued' ORDER BY created,id LIMIT 1",[],|row|Ok(BackupRestoreDrill{id:row.get(0)?,repository_id:row.get(1)?,target:row.get(2)?,snapshot_id:row.get(3)?,scope:row.get(4)?,source_owner_id:row.get(5)?,backup_finished:row.get(6)?})).optional()?;
     let Some(drill) = row else {
         tx.commit()?;
         return Ok(None);
@@ -3405,7 +3401,6 @@ pub struct DueBackup {
     pub scope: String,
     pub target: String,
     pub interval: i64,
-    pub keep: i64,
     pub repository_id: String,
     pub source_owner_id: String,
 }
@@ -3415,11 +3410,12 @@ pub struct ClaimedBackupRun {
     pub snapshot_id: String,
     pub due: DueBackup,
     pub owner: String,
+    #[cfg(test)]
     pub lease_expires: i64,
 }
 pub fn due_backups(config: &Config, now: i64) -> Result<Vec<DueBackup>> {
     let conn = db::open(&config.db)?;
-    let mut statement=conn.prepare("SELECT id,scope,target,interval_seconds,keep_count,repository_id,source_owner_id FROM backup_schedules WHERE deleted=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL AND ((enabled=1 AND next_run<=?) OR EXISTS(SELECT 1 FROM backup_runs r WHERE r.schedule_id=backup_schedules.id AND r.state='running' AND r.owner IS NULL AND r.lease_expires IS NULL)) ORDER BY next_run,id")?;
+    let mut statement=conn.prepare("SELECT id,scope,target,interval_seconds,repository_id,source_owner_id FROM backup_schedules WHERE deleted=0 AND repository_id IS NOT NULL AND source_owner_id IS NOT NULL AND ((enabled=1 AND next_run<=?) OR EXISTS(SELECT 1 FROM backup_runs r WHERE r.schedule_id=backup_schedules.id AND r.state='running' AND r.owner IS NULL AND r.lease_expires IS NULL)) ORDER BY next_run,id")?;
     Ok(statement
         .query_map(params![now], |row| {
             Ok(DueBackup {
@@ -3427,9 +3423,8 @@ pub fn due_backups(config: &Config, now: i64) -> Result<Vec<DueBackup>> {
                 scope: row.get(1)?,
                 target: row.get(2)?,
                 interval: row.get(3)?,
-                keep: row.get(4)?,
-                repository_id: row.get(5)?,
-                source_owner_id: row.get(6)?,
+                repository_id: row.get(4)?,
+                source_owner_id: row.get(5)?,
             })
         })?
         .filter_map(Result::ok)
@@ -3444,11 +3439,11 @@ pub fn claim_backup_run(
 ) -> Result<Option<ClaimedBackupRun>> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let fresh=tx.query_row("SELECT scope,target,interval_seconds,keep_count,repository_id,source_owner_id,next_run,enabled FROM backup_schedules WHERE id=? AND deleted=0",params![due.id],|row|Ok((DueBackup{id:due.id.clone(),scope:row.get(0)?,target:row.get(1)?,interval:row.get(2)?,keep:row.get(3)?,repository_id:row.get(4)?,source_owner_id:row.get(5)?},row.get::<_,i64>(6)?,row.get::<_,i64>(7)?!=0))).optional()?;
+    let fresh=tx.query_row("SELECT scope,target,interval_seconds,repository_id,source_owner_id,next_run,enabled FROM backup_schedules WHERE id=? AND deleted=0",params![due.id],|row|Ok((DueBackup{id:due.id.clone(),scope:row.get(0)?,target:row.get(1)?,interval:row.get(2)?,repository_id:row.get(3)?,source_owner_id:row.get(4)?},row.get::<_,i64>(5)?,row.get::<_,i64>(6)?!=0))).optional()?;
     let Some((fresh, next_run, enabled)) = fresh else { return Ok(None) };
     let lease_expires = now + lease_seconds.max(60);
     if let Some((run_id,snapshot_id,repository_id,source_owner))=tx.query_row("SELECT id,snapshot_id,repository_id,source_owner_id FROM backup_runs WHERE schedule_id=? AND state='running' AND owner IS NULL AND lease_expires IS NULL ORDER BY started,id LIMIT 1",params![fresh.id],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?))).optional()?{
-        if repository_id!=fresh.repository_id||source_owner!=fresh.source_owner_id{bail!("backup-run-catalog-mismatch")};let changed=tx.execute("UPDATE backup_runs SET owner=?,lease_expires=?,detail='backup-run-resumed' WHERE id=? AND state='running' AND owner IS NULL AND lease_expires IS NULL",params![owner,lease_expires,run_id])?;if changed!=1{tx.commit()?;return Ok(None)}tx.execute("UPDATE backup_schedules SET last_state='running' WHERE id=?",params![fresh.id])?;tx.commit()?;return Ok(Some(ClaimedBackupRun{run_id,snapshot_id,due:fresh,owner:owner.to_owned(),lease_expires}))
+        if repository_id!=fresh.repository_id||source_owner!=fresh.source_owner_id{bail!("backup-run-catalog-mismatch")};let changed=tx.execute("UPDATE backup_runs SET owner=?,lease_expires=?,detail='backup-run-resumed' WHERE id=? AND state='running' AND owner IS NULL AND lease_expires IS NULL",params![owner,lease_expires,run_id])?;if changed!=1{tx.commit()?;return Ok(None)}tx.execute("UPDATE backup_schedules SET last_state='running' WHERE id=?",params![fresh.id])?;tx.commit()?;return Ok(Some(ClaimedBackupRun{run_id,snapshot_id,due:fresh,owner:owner.to_owned(),#[cfg(test)]lease_expires}))
     }
     if !enabled || next_run > now {
         tx.commit()?;
@@ -3462,7 +3457,14 @@ pub fn claim_backup_run(
         params![now, now + fresh.interval, fresh.id],
     )?;
     tx.commit()?;
-    Ok(Some(ClaimedBackupRun { run_id, snapshot_id, due: fresh, owner: owner.to_owned(), lease_expires }))
+    Ok(Some(ClaimedBackupRun {
+        run_id,
+        snapshot_id,
+        due: fresh,
+        owner: owner.to_owned(),
+        #[cfg(test)]
+        lease_expires,
+    }))
 }
 pub fn heartbeat_backup_run(config: &Config, run_id: &str, owner: &str, lease_seconds: i64) -> Result<bool> {
     let now = auth::now();
@@ -3611,16 +3613,6 @@ pub fn backup_retention_sets(config: &Config, schedule_id: &str) -> Result<(Vec<
     let retained = ids.iter().filter(|id| retained_set.contains(*id)).cloned().collect::<Vec<_>>();
     Ok((stale, retained))
 }
-pub fn mark_backup_pruned(config: &Config, schedule_id: &str, snapshot_ids: &[String], detail: &str) -> Result<usize> {
-    let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction()?;
-    let mut changed = 0usize;
-    for snapshot_id in snapshot_ids {
-        changed+=tx.execute("UPDATE backup_runs SET pruned=1,prune_detail=? WHERE schedule_id=? AND snapshot_id=? AND state='succeeded' AND pruned=0",params![detail.chars().take(512).collect::<String>(),schedule_id,snapshot_id])?;
-    }
-    tx.commit()?;
-    Ok(changed)
-}
 #[derive(Clone, Debug)]
 pub struct BackupPruneJob {
     pub id: String,
@@ -3628,7 +3620,6 @@ pub struct BackupPruneJob {
     pub repository_id: String,
     pub target: String,
     pub stale_snapshot_ids: Vec<String>,
-    pub retained_snapshot_ids: Vec<String>,
     pub plan: Option<Value>,
 }
 fn parse_snapshot_id_list(raw: &str) -> Result<Vec<String>> {
@@ -3683,6 +3674,7 @@ pub fn persist_backup_prune_plan(config: &Config, job_id: &str, plan: &Value, no
     tx.commit()?;
     Ok(())
 }
+#[cfg(test)]
 pub fn enqueue_backup_prune(
     config: &Config,
     schedule_id: &str,
@@ -3699,7 +3691,7 @@ pub fn enqueue_backup_prune(
 }
 pub fn pending_backup_prunes(config: &Config, now: i64) -> Result<Vec<BackupPruneJob>> {
     let conn = db::open(&config.db)?;
-    let mut statement=conn.prepare("SELECT id,schedule_id,repository_id,target,stale_snapshot_ids,retained_snapshot_ids,plan_json FROM backup_prune_jobs WHERE state IN ('queued','planned') AND retry_at<=? ORDER BY created,id")?;
+    let mut statement=conn.prepare("SELECT id,schedule_id,repository_id,target,stale_snapshot_ids,plan_json FROM backup_prune_jobs WHERE state IN ('queued','planned') AND retry_at<=? ORDER BY created,id")?;
     let rows = statement
         .query_map(params![now], |row| {
             Ok((
@@ -3708,13 +3700,12 @@ pub fn pending_backup_prunes(config: &Config, now: i64) -> Result<Vec<BackupPrun
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut out = Vec::new();
-    for (id, schedule_id, repository_id, target, stale_raw, retained_raw, plan_raw) in rows {
+    for (id, schedule_id, repository_id, target, stale_raw, plan_raw) in rows {
         let plan = plan_raw.map(|raw| serde_json::from_str(&raw)).transpose()?;
         out.push(BackupPruneJob {
             id,
@@ -3722,7 +3713,6 @@ pub fn pending_backup_prunes(config: &Config, now: i64) -> Result<Vec<BackupPrun
             repository_id,
             target,
             stale_snapshot_ids: parse_snapshot_id_list(&stale_raw)?,
-            retained_snapshot_ids: parse_snapshot_id_list(&retained_raw)?,
             plan,
         });
     }
@@ -4569,7 +4559,12 @@ mod backup_catalog_tests {
         assert!(!covered.contains(&"home/old-user".to_owned()));
         let due = due_backups(&config, now + 1).unwrap();
         let team = due.iter().find(|item| item.scope == "team:team-new").expect("starts right away");
-        assert_eq!((team.target.as_str(), team.interval, team.keep), (target.as_str(), 86400, 5));
+        assert_eq!((team.target.as_str(), team.interval), (target.as_str(), 86400));
+        let keep: i64 = db::open(&config.db)
+            .unwrap()
+            .query_row("SELECT keep_count FROM backup_schedules WHERE id=?", params![team.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(keep, 5);
         // What an administrator removed or paused stays that way.
         backup_delete(&config, &admin, &team.id).unwrap();
         assert_eq!(cover_new_backup_sources(&config, &mut db::open(&config.db).unwrap(), now + 7200).unwrap(), 0);

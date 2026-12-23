@@ -68,6 +68,7 @@ pub struct PeerPolicy {
 
 impl PeerPolicy {
     /// Production default: https only, public addresses only.
+    #[cfg(test)]
     pub const STRICT: Self = Self { private: false, plaintext: false };
 
     fn from_env() -> Self {
@@ -78,6 +79,7 @@ impl PeerPolicy {
     }
 }
 
+#[cfg(test)]
 fn allow_private_peers() -> bool {
     PeerPolicy::from_env().private
 }
@@ -91,15 +93,6 @@ fn allow_plaintext_peers() -> bool {
 /// https-only default impossible to assert.
 fn plaintext_ok() -> bool {
     allow_plaintext_peers()
-}
-
-/// Reject URLs that could turn a peer-supplied address into an SSRF probe of
-/// the host's own network. Bare IP literals are never legitimate OCM provider
-/// domains, so only dotted domain names over https are accepted in production.
-/// Plaintext http requires the NAS_FEDERATION_ALLOW_PLAINTEXT_PEERS opt-in, and
-/// even then only loopback IP literals are permitted.
-fn allow_url(url: &Url) -> bool {
-    allow_url_with(url, PeerPolicy::from_env())
 }
 
 fn allow_url_with(url: &Url, policy: PeerPolicy) -> bool {
@@ -279,7 +272,7 @@ pub fn local_address(config: &Config, username: &str) -> Result<String> {
     Ok(format!("{}@{}", username.to_ascii_lowercase(), local_domain(config)?))
 }
 
-fn scheme_for(domain: &str) -> &'static str {
+fn scheme_for(_domain: &str) -> &'static str {
     if plaintext_ok() { "http" } else { "https" }
 }
 
@@ -630,7 +623,6 @@ pub struct OutgoingGrant {
     pub name: String,
     pub root: PathBuf,
     pub resource_type: String,
-    pub write: bool,
 }
 
 /// Authorize a peer pulling an outgoing share with its sharedSecret. Revoked
@@ -642,11 +634,11 @@ pub struct OutgoingGrant {
 pub fn authorize_outgoing(config: &Config, provider_id: &str, secret: &str) -> Result<OutgoingGrant> {
     require_feature(config)?;
     let conn = db::open_readonly(&config.db)?;
-    let (owner_id,scope,path,name,resource_type,permissions,verifier)=conn.query_row(
-        "SELECT owner_id,scope,path,name,resource_type,permissions,secret_verifier FROM federation_outgoing_shares WHERE id=? AND state<>'revoked'",
+    let (owner_id,scope,path,name,resource_type,verifier)=conn.query_row(
+        "SELECT owner_id,scope,path,name,resource_type,secret_verifier FROM federation_outgoing_shares WHERE id=? AND state<>'revoked'",
         params![provider_id],
         |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,
-               r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,String>(6)?)),
+               r.get::<_,String>(4)?,r.get::<_,String>(5)?)),
     ).optional()?.context("federation-share-unknown")?;
     // Constant-time-ish password verification; empty verifier means revoked.
     if verifier.is_empty() || !security::verify_password(secret, &verifier) {
@@ -662,7 +654,7 @@ pub fn authorize_outgoing(config: &Config, provider_id: &str, secret: &str) -> R
     if (resource_type == "folder") != metadata.is_dir() {
         bail!("federation-share-missing")
     }
-    Ok(OutgoingGrant { id: provider_id.to_owned(), name, root: target, resource_type, write: permissions == "write" })
+    Ok(OutgoingGrant { id: provider_id.to_owned(), name, root: target, resource_type })
 }
 
 /// Load the share owner so the peer's request is resolved against exactly the
@@ -1218,7 +1210,6 @@ mod tests {
             name: "fedshare".into(),
             root: PathBuf::from("/data/homes/u1/fedshare"),
             resource_type: "folder".into(),
-            write: false,
         };
         for escape in ["..", "../outside.txt", "nested/../../outside.txt", "a/../../b"] {
             assert!(resolve_in_grant(&folder, escape).is_err(), "must refuse {escape}");
@@ -1229,7 +1220,6 @@ mod tests {
             name: "hello.txt".into(),
             root: PathBuf::from("/data/homes/u1/hello.txt"),
             resource_type: "file".into(),
-            write: false,
         };
         assert_eq!(resolve_in_grant(&file, "").unwrap(), PathBuf::from("/data/homes/u1/hello.txt"));
         assert!(resolve_in_grant(&file, "anything").is_err(), "file share must not accept a sub-path");

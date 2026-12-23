@@ -16,6 +16,9 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # Code nobody uses, and calls a library is about to remove, do not pile up again.
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@v7
         with:

@@ -301,19 +301,6 @@ pub(crate) fn valid_name(value: &str) -> bool {
     !value.is_empty() && value.chars().count() <= 64 && !value.chars().any(char::is_control)
 }
 
-pub(crate) fn issue_in_transaction(
-    config: &Config,
-    tx: &rusqlite::Transaction<'_>,
-    owner_id: &str,
-    expected_epoch: i64,
-    name: &str,
-    ttl_days: i64,
-    now: i64,
-    initially_revoked: bool,
-) -> Result<IssuedSyncToken> {
-    issue_scoped_in_transaction(config, tx, owner_id, expected_epoch, name, ttl_days, now, initially_revoked, 1, "home")
-}
-
 pub(crate) fn issue_scoped_in_transaction(
     config: &Config,
     tx: &rusqlite::Transaction<'_>,

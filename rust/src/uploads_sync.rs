@@ -194,6 +194,7 @@ fn recover_receipt(
     Ok(body)
 }
 
+#[cfg(test)]
 pub fn complete_sync(
     config: &Config,
     user: &SessionUser,

@@ -26,7 +26,6 @@ pub struct TrashRow {
     pub scope: String,
     pub path: String,
     pub storage: String,
-    pub size: u64,
     pub created: i64,
 }
 
@@ -572,9 +571,9 @@ pub fn rename_noreplace(src: &Path, dst: &Path) -> Result<()> {
             return Ok(());
         }
         let error = io::Error::last_os_error();
-        return Err(error.into());
+        Err(error.into())
     }
-    #[allow(unreachable_code)]
+    #[cfg(not(target_os = "linux"))]
     bail!("atomic-no-replace-unsupported")
 }
 
@@ -1025,7 +1024,6 @@ fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
         scope: row.get("scope")?,
         path: row.get("path")?,
         storage: row.get("storage")?,
-        size: row.get::<_, i64>("size")?.max(0) as u64,
         created: row.get("created")?,
     })
 }
@@ -1327,7 +1325,6 @@ mod authorization_tests {
             scope: scope.clone(),
             path: "from-trash.txt".into(),
             storage: ".trash/trash-one".into(),
-            size: 13,
             created: 1,
         };
         let user = SessionUser {

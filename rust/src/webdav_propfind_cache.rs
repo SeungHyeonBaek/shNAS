@@ -389,6 +389,7 @@ fn fresh_builder(path: &Path, depth: u8) -> Option<Builder> {
     Some(Builder { watch: Some(watch), reuse: false, files: Vec::new(), deferred: false })
 }
 
+#[cfg(test)]
 pub fn begin(path: &Path, depth: u8) -> Option<Builder> {
     fresh_builder(path, depth)
 }

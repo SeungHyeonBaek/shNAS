@@ -132,7 +132,8 @@ impl WakeListener {
                 {
                     return Err(io::Error::last_os_error());
                 }
-                tokio::io::unix::AsyncFd::new(owned)
+                // SAFETY: `owned` holds the descriptor open for as long as the AsyncFd lives.
+                unsafe { tokio::io::unix::AsyncFd::register(owned) }.map_err(io::Error::from)
             })()
             .ok();
             Self { fd }
@@ -174,7 +175,6 @@ impl WakeListener {
 #[derive(Clone, Debug)]
 pub struct Job {
     pub id: String,
-    pub kind: String,
     pub payload: Value,
     pub fence: i64,
 }
@@ -310,7 +310,7 @@ pub fn claim(config: &Config, kind: &str, owner: &str, lease_seconds: i64) -> Re
         return Ok(None);
     }
     perf::job_claimed();
-    Ok(Some(Job { id, kind: kind.to_owned(), payload, fence }))
+    Ok(Some(Job { id, payload, fence }))
 }
 
 pub fn heartbeat(config: &Config, job: &Job, owner: &str, lease_seconds: i64) -> Result<bool> {
@@ -329,6 +329,7 @@ pub fn succeed_with_result(config: &Config, job: &Job, owner: &str, result: Opti
     }
     Ok(changed)
 }
+#[cfg(test)]
 pub fn succeed(config: &Config, job: &Job, owner: &str) -> Result<bool> {
     succeed_with_result(config, job, owner, None)
 }

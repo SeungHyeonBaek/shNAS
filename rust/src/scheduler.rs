@@ -59,9 +59,6 @@ async fn acquire(sem: &Arc<Semaphore>, metrics: &Metrics, wait: Duration, code: 
         }
     }
 }
-pub async fn latency_critical(wait: Duration) -> Result<OwnedSemaphorePermit> {
-    acquire(&LATENCY, &M_LATENCY, wait, "scheduler-latency-busy").await
-}
 pub async fn interactive(wait: Duration) -> Result<OwnedSemaphorePermit> {
     acquire(&INTERACTIVE, &M_INTERACTIVE, wait, "scheduler-interactive-busy").await
 }

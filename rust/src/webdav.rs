@@ -9,7 +9,7 @@ use axum::{
     body::{Body, Bytes, to_bytes},
     extract::{ConnectInfo, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::any,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
@@ -23,7 +23,7 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io,
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     os::{
         fd::AsRawFd,
         unix::fs::{MetadataExt, OpenOptionsExt},
@@ -32,15 +32,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    fs as tokio_fs,
-    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
-};
-use tokio_util::io::ReaderStream;
+use tokio::{fs as tokio_fs, io::AsyncWriteExt};
 
 const DAV_PREFIX: &str = "/dav/";
 const MAX_XML: usize = 65_536;
-const MAX_DEPTH: u8 = 1;
 static AUTH_CACHE: Lazy<DashMap<[u8; 32], AuthCacheEntry>> = Lazy::new(DashMap::new);
 type PropfindKey = crate::webdav_propfind_cache::Key;
 static PROPFIND_FLIGHTS: Lazy<DashMap<PropfindKey, Arc<tokio::sync::OnceCell<Bytes>>>> = Lazy::new(DashMap::new);
@@ -190,6 +185,7 @@ fn map_error(e: DavError) -> Response {
         }
     }
 }
+#[cfg(test)]
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
@@ -592,6 +588,7 @@ fn preconditions(
     Ok(())
 }
 
+#[cfg(test)]
 fn quote_component(value: &str) -> String {
     percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC)
         .to_string()
@@ -600,6 +597,7 @@ fn quote_component(value: &str) -> String {
         .replace("%5F", "_")
         .replace("%7E", "~")
 }
+#[cfg(test)]
 fn href(scope: &str, root: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path);
     let parts = rel
@@ -810,130 +808,6 @@ async fn propfind(
     Ok(r)
 }
 
-fn strong_etag_matches(raw: &str, current: &str) -> bool {
-    raw.split(',').map(str::trim).any(|value| value == "*" || (!value.starts_with("W/") && value == current))
-}
-fn weak_etag_matches(raw: &str, current: &str) -> bool {
-    let current = current.strip_prefix("W/").unwrap_or(current);
-    raw.split(',').map(str::trim).any(|value| value == "*" || value.strip_prefix("W/").unwrap_or(value) == current)
-}
-fn insert_last_modified(headers: &mut HeaderMap, meta: &fs::Metadata) {
-    if let Ok(modified) = meta.modified() {
-        let dt: chrono::DateTime<chrono::Utc> = modified.into();
-        if let Ok(value) = HeaderValue::from_str(&dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()) {
-            headers.insert("last-modified", value);
-        }
-    }
-}
-fn conditional_etag_response(status: StatusCode, current: &str, meta: &fs::Metadata) -> Response {
-    let mut r = empty(status);
-    auth::apply_common_headers(r.headers_mut());
-    r.headers_mut().insert("etag", HeaderValue::from_str(current).unwrap());
-    insert_last_modified(r.headers_mut(), meta);
-    r
-}
-fn if_range_matches(value: &str, meta: &fs::Metadata, current: &str) -> bool {
-    let value = value.trim();
-    if value.starts_with("\"") || value.starts_with("W/") {
-        return !value.starts_with("W/") && value == current;
-    }
-    let Ok(date) = chrono::DateTime::parse_from_rfc2822(value) else { return false };
-    let sec = meta.mtime();
-    let nsec = meta.mtime_nsec();
-    sec < date.timestamp() || (sec == date.timestamp() && nsec == 0)
-}
-fn direct_range(
-    headers: &HeaderMap,
-    size: u64,
-    meta: &fs::Metadata,
-    current: &str,
-) -> std::result::Result<Option<(u64, u64)>, ()> {
-    let Some(raw) = headers.get("range").and_then(|v| v.to_str().ok()) else { return Ok(None) };
-    if headers.get("if-range").and_then(|v| v.to_str().ok()).is_some_and(|v| !if_range_matches(v, meta, current)) {
-        return Ok(None);
-    }
-    let Some(spec) = raw.strip_prefix("bytes=") else { return Err(()) };
-    if spec.contains(",") {
-        return Ok(None);
-    }
-    let Some((left, right)) = spec.split_once("-") else { return Err(()) };
-    let (mut start, mut end) = (0u64, size.saturating_sub(1));
-    if !left.is_empty() {
-        start = left.parse::<u64>().map_err(|_| ())?;
-        if !right.is_empty() {
-            end = right.parse::<u64>().map_err(|_| ())?
-        }
-    } else if !right.is_empty() {
-        let n = right.parse::<u64>().map_err(|_| ())?;
-        if n == 0 {
-            return Err(());
-        }
-        start = size.saturating_sub(n)
-    } else {
-        return Err(());
-    }
-    if size == 0 || start > end || start >= size {
-        return Err(());
-    }
-    end = end.min(size - 1);
-    Ok(Some((start, end)))
-}
-fn stable_read_file(target: &Path, expected: &fs::Metadata) -> std::result::Result<tokio_fs::File, DavError> {
-    let retained = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(target)
-        .map_err(DavError::from)?;
-    let actual = retained.metadata().map_err(DavError::from)?;
-    if identity(&actual) != identity(expected) {
-        return Err(DavError::Precondition);
-    }
-    Ok(tokio_fs::File::from_std(retained))
-}
-async fn direct_get_file(
-    target: &Path,
-    meta: &fs::Metadata,
-    mut file: tokio_fs::File,
-    headers: &HeaderMap,
-    head: bool,
-    current: &str,
-) -> std::result::Result<Response, DavError> {
-    let size = meta.len();
-    let range = match direct_range(headers, size, meta, current) {
-        Ok(v) => v,
-        Err(()) => {
-            let mut r = conditional_etag_response(StatusCode::RANGE_NOT_SATISFIABLE, current, meta);
-            r.headers_mut().insert("content-range", HeaderValue::from_str(&format!("bytes */{size}")).unwrap());
-            return Ok(r);
-        }
-    };
-    let (start, end, status) = range.map(|(start, end)| (start, end, StatusCode::PARTIAL_CONTENT)).unwrap_or((
-        0,
-        size.saturating_sub(1),
-        StatusCode::OK,
-    ));
-    let count = if size == 0 { 0 } else { end - start + 1 };
-    let body = if head {
-        Body::empty()
-    } else {
-        if start > 0 {
-            file.seek(io::SeekFrom::Start(start)).await.map_err(DavError::from)?;
-        }
-        Body::from_stream(ReaderStream::with_capacity(file.take(count), crate::files::STREAM_CHUNK_BYTES))
-    };
-    let mut r = response(status, body);
-    auth::apply_common_headers(r.headers_mut());
-    r.headers_mut().insert("content-length", HeaderValue::from_str(&count.to_string()).unwrap());
-    let label = target.file_name().and_then(|v| v.to_str()).unwrap_or("file");
-    r.headers_mut().insert("content-type", HeaderValue::from_str(&files::mime_for(label)).unwrap());
-    r.headers_mut().insert("accept-ranges", HeaderValue::from_static("bytes"));
-    r.headers_mut().insert("etag", HeaderValue::from_str(current).unwrap());
-    insert_last_modified(r.headers_mut(), meta);
-    if status == StatusCode::PARTIAL_CONTENT {
-        r.headers_mut().insert("content-range", HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")).unwrap());
-    }
-    Ok(r)
-}
 fn dav_accel_redirect(r: &mut Response) -> Result<()> {
     let raw = r.headers().get("x-accel-redirect").and_then(|v| v.to_str().ok()).context("missing-x-accel-redirect")?;
     let suffix = raw.strip_prefix("/__shnas_data__/").context("unexpected-x-accel-prefix")?;
@@ -1570,6 +1444,7 @@ pub async fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::IpAddr;
     use std::time::Duration;
     #[test]
     fn large_put_space_admission_has_exact_boundary() {
@@ -2056,55 +1931,6 @@ mod tests {
             push_propfind_response(&mut fast, "home", root, &path, &m);
             assert_eq!(fast, legacy)
         }
-    }
-    #[test]
-    fn etag_condition_lists_follow_strong_and_weak_rules() {
-        let current = "\"abc\"";
-        assert!(strong_etag_matches("\"other\", \"abc\"", current));
-        assert!(strong_etag_matches("*", current));
-        assert!(!strong_etag_matches("W/\"abc\"", current));
-        assert!(weak_etag_matches("W/\"abc\"", current));
-        assert!(weak_etag_matches("\"other\", W/\"abc\"", current));
-        assert!(!weak_etag_matches("\"other\"", current));
-    }
-    #[test]
-    fn direct_range_honors_strong_if_range_and_ignores_multi_range() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("r.bin");
-        fs::write(&path, b"0123456789").unwrap();
-        let m = fs::metadata(&path).unwrap();
-        let mut h = HeaderMap::new();
-        h.insert("range", HeaderValue::from_static("bytes=2-5"));
-        assert_eq!(direct_range(&h, 10, &m, "\"abc\"").unwrap(), Some((2, 5)));
-        h.insert("if-range", HeaderValue::from_static("\"other\""));
-        assert_eq!(direct_range(&h, 10, &m, "\"abc\"").unwrap(), None);
-        h.insert("if-range", HeaderValue::from_static("\"abc\""));
-        assert_eq!(direct_range(&h, 10, &m, "\"abc\"").unwrap(), Some((2, 5)));
-        h.insert("range", HeaderValue::from_static("bytes=0-1,4-5"));
-        assert_eq!(direct_range(&h, 10, &m, "\"abc\"").unwrap(), None);
-    }
-    #[test]
-    fn stable_read_file_rejects_symlink_targets() {
-        let t = tempfile::tempdir().unwrap();
-        let real = t.path().join("real.bin");
-        let link = t.path().join("link.bin");
-        fs::write(&real, b"x").unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let expected = fs::metadata(&real).unwrap();
-        assert!(stable_read_file(&link, &expected).is_err());
-    }
-    #[test]
-    fn if_range_http_date_is_conservative_at_subsecond_precision() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("date.bin");
-        fs::write(&path, b"date").unwrap();
-        let m = fs::metadata(&path).unwrap();
-        let modified = chrono::DateTime::<chrono::Utc>::from(m.modified().unwrap());
-        let future = modified + chrono::Duration::seconds(2);
-        let past = modified - chrono::Duration::seconds(2);
-        assert!(if_range_matches(&future.format("%a, %d %b %Y %H:%M:%S GMT").to_string(), &m, "\"abc\""));
-        assert!(!if_range_matches(&past.format("%a, %d %b %Y %H:%M:%S GMT").to_string(), &m, "\"abc\""));
-        assert!(!if_range_matches("W/\"abc\"", &m, "\"abc\""));
     }
     #[test]
     fn destination_authority_normalizes_default_https_port() {

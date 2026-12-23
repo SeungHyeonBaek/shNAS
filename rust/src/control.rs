@@ -4,14 +4,11 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use axum::{
-    Json,
     body::Body,
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
+    response::Response,
 };
-use data_encoding::BASE32_NOPAD;
 use once_cell::sync::Lazy;
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -19,7 +16,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     fs,
     net::IpAddr,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -233,29 +230,6 @@ fn retention_policy(config: &Config) -> Result<Value> {
     Ok(json!({"trash_days":trash,"version_keep":keep,"version_days":days}))
 }
 
-fn item(path: &Path, root: &Path) -> Result<Value> {
-    let meta = fs::symlink_metadata(path)?;
-    let directory = meta.is_dir() && !meta.file_type().is_symlink();
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|v| v.as_secs() as i64)
-        .unwrap_or(0);
-    let revision = meta
-        .modified()
-        .ok()
-        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|v| v.as_nanos().to_string())
-        .unwrap_or_else(|| "0".into());
-    let mut value = json!({"name":path.file_name().and_then(|v|v.to_str()).unwrap_or(""),"path":files::rel(path,root)?,"directory":directory,"size":meta.len(),"modified":modified,"revision":revision,"type":mime_guess::from_path(path).first_raw().unwrap_or("application/octet-stream")});
-    if directory {
-        value["entries"] = json!(fs::read_dir(path).ok().map(|it| {
-            it.filter_map(Result::ok).filter(|e| !e.file_name().to_string_lossy().starts_with('.')).count()
-        }))
-    };
-    Ok(value)
-}
 fn metadata(
     config: &Config,
     user: &auth::SessionUser,
@@ -657,7 +631,7 @@ fn sweep_retention(config: &Config) -> Result<(usize, usize)> {
     let version_days = policy["version_days"].as_i64().unwrap_or(0);
     let conn = db::open_readonly(&config.db)?;
     let trash_rows = {
-        let mut s = conn.prepare("SELECT id,owner_id,scope,path,storage,size,created FROM trash")?;
+        let mut s = conn.prepare("SELECT id,owner_id,scope,path,storage,created FROM trash")?;
         s.query_map([], |r| {
             Ok(mutations::TrashRow {
                 id: r.get(0)?,
@@ -665,8 +639,7 @@ fn sweep_retention(config: &Config) -> Result<(usize, usize)> {
                 scope: r.get(2)?,
                 path: r.get(3)?,
                 storage: r.get(4)?,
-                size: r.get::<_, i64>(5)?.max(0) as u64,
-                created: r.get(6)?,
+                created: r.get(5)?,
             })
         })?
         .filter_map(Result::ok)

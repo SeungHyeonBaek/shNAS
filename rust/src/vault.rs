@@ -1,17 +1,16 @@
 use crate::{
     auth::{self, SessionUser},
     config::Config,
-    db, files, mutations, paths, security,
+    db, mutations, security,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
-    body::{Body, Bytes},
+    body::Body,
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use futures_util::StreamExt;
-use http_body_util::BodyExt;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};

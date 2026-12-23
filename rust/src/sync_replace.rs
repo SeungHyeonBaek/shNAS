@@ -11,7 +11,7 @@
 //! does not provide an atomic compare-and-swap against uncooperative SMB writers.
 //! A racing writer's displaced inode is preserved and a conflict is reported;
 //! an EXCHANGE is never blindly reversed over a newer destination.
-use crate::{auth, catalog, config::Config, db, security, sync_catalog::UploadTargetSpec};
+use crate::{auth, config::Config, db, security, sync_catalog::UploadTargetSpec};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,7 @@ use std::{
             fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
         },
     },
-    path::{Component, Path, PathBuf},
+    path::{Component, Path},
     time::{Duration, Instant},
 };
 
@@ -758,6 +758,7 @@ fn publication_value(record: &Replacement) -> Value {
         "source":record.published.as_ref().unwrap_or(&record.incoming),"sha256":record.digest,
         "preserved_version":{"id":record.version_id,"mutable":true,"kind":record.displaced.as_ref().map(Identity::kind),"automatic_retention":false}})
 }
+#[cfg(test)]
 pub fn publication(config: &Config, owner: &str, upload_id: &str) -> Result<Option<Value>> {
     let conn = db::open_readonly(&config.db)?;
     Ok(load_in(&conn, upload_id)?
@@ -1044,6 +1045,7 @@ pub fn reconcile(config: &Config) -> Result<RecoveryReport> {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::path::PathBuf;
     const OWNER: &str = "sync-preserve-user";
     const NAMESPACE: &str = "home:sync-preserve-user";
     const RELATIVE: &str = "folder/report.txt";

@@ -39,6 +39,7 @@ impl Security {
         }
     }
 
+    #[cfg(test)]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ImplicitTls => "implicit_tls",
@@ -665,7 +666,8 @@ mod tests {
         let source = include_str!("smtp.rs");
         // Only the implementation half counts: this test module mentions the
         // command in its own assertions.
-        let implementation = source.split("#[cfg(test)]").next().expect("the implementation precedes the test module");
+        let implementation =
+            source.split("\n#[cfg(test)]\nmod ").next().expect("the implementation precedes the test module");
         let command = concat!("AUTH", " PLAIN");
         let occurrences = implementation.matches(command).count();
         assert_eq!(occurrences, 1, "authentication must be written in exactly one place, found {}", occurrences);
@@ -711,7 +713,7 @@ mod tests {
         // relay is also the one that makes it worthless. Assert against the
         // source so a future "just make it work" patch fails here.
         let source = include_str!("smtp.rs");
-        let implementation = source.split("#[cfg(test)]").next().unwrap();
+        let implementation = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
         for forbidden in
             ["dangerous", "with_custom_certificate_verifier", "ServerCertVerifier", "set_certificate_verifier"]
         {

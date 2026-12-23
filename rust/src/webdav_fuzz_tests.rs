@@ -133,8 +133,6 @@ const RANGE_PIECES: &[&str] = &[
 #[test]
 fn range_headers_select_only_bytes_inside_the_file() {
     let mut rng = Rng::new(0x5eed_0002);
-    let file = tempfile::NamedTempFile::new().unwrap();
-    let meta = fs::metadata(file.path()).unwrap();
     for _ in 0..iterations() {
         let raw = rng.join(RANGE_PIECES, 6);
         let Ok(value) = HeaderValue::from_str(&raw) else { continue };
@@ -162,11 +160,6 @@ fn range_headers_select_only_bytes_inside_the_file() {
                 assert_eq!(s.content_range, Some(format!("bytes */{size}")), "{raw:?}")
             }
             other => panic!("{raw:?} gave {other}"),
-        }
-        let mut direct = HeaderMap::new();
-        direct.insert("range", value);
-        if let Ok(Some((start, end))) = direct_range(&direct, size, &meta, "\"v\"") {
-            assert!(start <= end && end < size, "{raw:?} size {size}")
         }
     }
 }
@@ -233,7 +226,7 @@ fn webdav_headers_and_bodies_never_panic() {
             headers.insert("lock-token", value.clone());
             headers.insert("if", value);
             if let Ok(d) = depth(&headers) {
-                assert!(d <= MAX_DEPTH, "{raw:?}")
+                assert!(d <= 1, "{raw:?}")
             }
             assert!(lock_token(&headers).len() <= raw.len());
         }

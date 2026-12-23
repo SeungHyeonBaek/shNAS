@@ -454,13 +454,9 @@ fn authentication_finish_inner(
     let conn = db::open(&config.db)?;
     let user = conn
         .query_row(
-            "SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username=? COLLATE NOCASE",
+            &format!("SELECT {} FROM users WHERE username=? COLLATE NOCASE", auth::LoginUser::COLUMNS),
             params![username],
-            |r| Ok(auth::LoginUser {
-                id:r.get(0)?, username:r.get(1)?, role:r.get(2)?, state:r.get(3)?, password_verifier:r.get(4)?,
-                quota_bytes:r.get(5)?, must_change_password:r.get::<_,i64>(6)?!=0, session_epoch:r.get(7)?, guest:r.get::<_,i64>(8)?!=0,
-                created:r.get(9)?, password_changed:r.get(10)?,
-            }),
+            auth::LoginUser::from_row,
         )
         .optional()?;
     let Some(user) = user else {

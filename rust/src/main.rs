@@ -65,13 +65,14 @@ mod storage_backend;
 mod storage_health;
 mod storage_pools;
 mod sync_catalog;
+// Shared with clients/sync-cli, which uses the parts the server does not.
+#[allow(dead_code)]
 mod sync_client;
 mod sync_enrollment;
 mod sync_feed;
 mod sync_replace;
 mod sync_tokens;
 mod system_update;
-mod transfer_http;
 mod uploads;
 mod vault;
 mod webdav;
@@ -268,7 +269,7 @@ async fn run() -> Result<()> {
             );
             Ok(())
         }
-        "sync" => match sync_client::run(args.collect()).await {
+        "sync" => match sync_client::run_with_token(args.collect(), None).await {
             Ok(()) => Ok(()),
             Err(error) => {
                 eprintln!("shNAS sync: {error}");

@@ -255,6 +255,7 @@ pub fn plan_install(
     let conn = db::open_readonly(&config.db)?;
     Ok(prepare_install(&conn, actor, id, endpoint, granted, settings)?.0)
 }
+#[cfg(test)]
 pub fn install(
     config: &Config,
     actor: &SessionUser,
@@ -471,12 +472,8 @@ pub fn endpoint_for(config: &Config, capability: &str) -> Option<String> {
     active_endpoint(config, capability).ok().flatten()
 }
 
-/// True when some enabled app provides `capability`.
-pub fn provides(config: &Config, capability: &str) -> bool {
-    endpoint_for(config, capability).is_some()
-}
-
 /// Record the result of a health probe for an installed app.
+#[cfg(test)]
 pub fn record_health(config: &Config, id: &str, health: &str, error: &str) -> Result<()> {
     if !matches!(health, "unknown" | "ok" | "degraded" | "down") {
         bail!("invalid-app-health")

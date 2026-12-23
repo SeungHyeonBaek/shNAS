@@ -4,7 +4,7 @@ use chrono::Local;
 use futures_util::StreamExt;
 use reqwest::{
     Client, Method, Response,
-    header::{ACCEPT, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH, SET_COOKIE},
+    header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH, SET_COOKIE},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File, FileTimes},
     io::{self, Read, Write},
@@ -86,7 +86,6 @@ struct FileRecord {
 
 #[derive(Clone, Debug, Deserialize)]
 struct SyncChange {
-    seq: i64,
     file_id: String,
     kind: String,
     path: String,
@@ -97,15 +96,7 @@ struct SyncChange {
     etag: String,
 }
 
-impl FileRecord {
-    fn truthy(&self) -> bool {
-        self.local_size.is_some()
-            || self.local_mtime_ns.is_some()
-            || self.remote_size.is_some()
-            || self.remote_modified.is_some()
-    }
-}
-
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LocalInfo {
     size: i64,
@@ -155,18 +146,6 @@ struct RetryState {
     next_retry: i64,
     retryable: bool,
     last_error: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct UploadResumeState {
-    version: i64,
-    server: String,
-    scope: String,
-    remote_name: String,
-    local_size: i64,
-    local_mtime_ns: i64,
-    idempotency_key: String,
-    upload_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -268,6 +247,7 @@ fn selected_path(path: &str, includes: &[String], ignores: &[String]) -> bool {
 fn client_state_path_collision(path: &str) -> bool {
     path.split('/').next().is_some_and(|v| v == STATE_DIR_NAME)
 }
+#[cfg(any(windows, test))]
 fn windows_component_compatible(component: &str) -> bool {
     if component.is_empty()
         || component.ends_with(' ')
@@ -293,6 +273,7 @@ fn windows_component_compatible(component: &str) -> bool {
     }
     true
 }
+#[cfg(any(windows, test))]
 fn validate_windows_path_set<'a, I>(paths: I) -> Result<()>
 where
     I: IntoIterator<Item = &'a str>,
@@ -611,45 +592,6 @@ fn clear_retry(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn load_upload_state(path: &Path) -> Result<Option<UploadResumeState>> {
-    let Some(bytes) = read_state(path, MAX_UPLOAD_STATE_BYTES)? else {
-        return Ok(None);
-    };
-    let state: UploadResumeState = serde_json::from_slice(&bytes).context("invalid sync upload state")?;
-    if state.version != 1
-        || state.upload_id.is_empty()
-        || state.upload_id.len() > 128
-        || state.idempotency_key.is_empty()
-        || state.idempotency_key.len() > 128
-    {
-        bail!("invalid sync upload state")
-    }
-    Ok(Some(state))
-}
-fn save_upload_state(path: &Path, state: &UploadResumeState) -> Result<()> {
-    let mut bytes = serde_json::to_vec(state)?;
-    bytes.push(b'\n');
-    write_state(path, &bytes, MAX_UPLOAD_STATE_BYTES, ".upload.")
-}
-fn clear_upload_state(path: &Path) -> Result<()> {
-    if state_path_meta(path, MAX_UPLOAD_STATE_BYTES)?.is_none() {
-        return Ok(());
-    }
-    fs::remove_file(path)?;
-    if let Some(parent) = path.parent() {
-        validate_state_dir(parent)?;
-        fsync_state_dir(parent)?
-    }
-    Ok(())
-}
-fn upload_idempotency_key(pair_id: &str, server: &str, remote_name: &str, local: LocalInfo) -> String {
-    let mut h = Sha256::new();
-    for value in [pair_id, server, "home", remote_name, &local.size.to_string(), &local.mtime_ns.to_string()] {
-        h.update((value.len() as u64).to_be_bytes());
-        h.update(value.as_bytes());
-    }
-    format!("sync-{}", B64URL.encode(h.finalize()))
-}
 fn load_paused(path: &Path) -> Result<bool> {
     let Some(bytes) = read_state(path, MAX_PAUSE_BYTES)? else {
         return Ok(false);
@@ -760,6 +702,7 @@ fn load_manifest(path: &Path) -> Result<BTreeMap<String, FileRecord>> {
     Ok(out)
 }
 
+#[cfg(test)]
 fn save_manifest(path: &Path, files: &BTreeMap<String, FileRecord>) -> Result<()> {
     let value = json!({"version":MANIFEST_VERSION,"files":files});
     let mut bytes = serde_json::to_vec_pretty(&value)?;
@@ -767,6 +710,7 @@ fn save_manifest(path: &Path, files: &BTreeMap<String, FileRecord>) -> Result<()
     write_state(path, &bytes, MAX_MANIFEST_BYTES, ".manifest.")
 }
 
+#[cfg(test)]
 fn load_cursor(path: &Path, server: &str, scope: &str, remote_root: &str) -> Result<i64> {
     let Some(bytes) = read_state(path, MAX_CURSOR_BYTES)? else {
         return Ok(0);
@@ -783,6 +727,7 @@ fn load_cursor(path: &Path, server: &str, scope: &str, remote_root: &str) -> Res
     }
     Ok(v.get("cursor").and_then(Value::as_i64).unwrap_or(0).max(0))
 }
+#[cfg(test)]
 fn save_cursor(path: &Path, server: &str, scope: &str, remote_root: &str, cursor: i64) -> Result<()> {
     let mut bytes = serde_json::to_vec(
         &json!({"version":CURSOR_VERSION,"server":server,"scope":scope,"remote_root":remote_root,"cursor":cursor.max(0)}),
@@ -811,6 +756,7 @@ fn local_files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
     Ok(result)
 }
 
+#[cfg(test)]
 fn local_state(path: &Path) -> Result<LocalInfo> {
     let stat = fs::metadata(path)?;
     let modified = stat.modified()?;
@@ -818,30 +764,6 @@ fn local_state(path: &Path) -> Result<LocalInfo> {
     let mtime_ns = i64::try_from(ns).map_err(|_| anyhow!("invalid local mtime"))?;
     let size = i64::try_from(stat.len()).map_err(|_| anyhow!("local file too large"))?;
     Ok(LocalInfo { size, mtime_ns })
-}
-
-fn file_changed(previous: Option<&FileRecord>, current: LocalInfo) -> bool {
-    let Some(previous) = previous else {
-        return true;
-    };
-    previous.local_size != Some(current.size) || previous.local_mtime_ns != Some(current.mtime_ns)
-}
-
-fn append_url_path(base: &str, path: &str) -> Result<Url> {
-    let mut url = Url::parse(base).map_err(|_| anyhow!("--server must be an http(s) URL"))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        bail!("--server must be an http(s) URL");
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    {
-        let mut segments = url.path_segments_mut().map_err(|_| anyhow!("--server must be an http(s) URL"))?;
-        segments.pop_if_empty();
-        for part in path.split('/').filter(|part| !part.is_empty()) {
-            segments.push(part);
-        }
-    }
-    Ok(url)
 }
 
 struct ShnasClient {
@@ -1094,54 +1016,6 @@ fn apply_sync_changes(remote: &mut BTreeMap<String, RemoteInfo>, changes: &[Sync
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct LocalRename {
-    old_path: String,
-    new_path: String,
-    file_id: String,
-    revision: i64,
-}
-fn detect_local_renames(
-    previous: &BTreeMap<String, FileRecord>,
-    local: &BTreeMap<String, PathBuf>,
-    remote: &BTreeMap<String, RemoteInfo>,
-) -> Result<Vec<LocalRename>> {
-    let mut used = HashSet::new();
-    let mut out = Vec::new();
-    for (new_path, local_path) in local.iter().filter(|(p, _)| !previous.contains_key(*p)) {
-        let state = local_state(local_path)?;
-        let candidates = previous
-            .iter()
-            .filter_map(|(old_path, record)| {
-                if local.contains_key(old_path) || used.contains(old_path) {
-                    return None;
-                }
-                let file_id = record.remote_file_id.as_ref()?;
-                let revision = record.remote_revision?;
-                let current = remote.get(old_path)?;
-                if record.local_size != Some(state.size)
-                    || record.local_mtime_ns != Some(state.mtime_ns)
-                    || current.file_id.as_ref() != Some(file_id)
-                    || current.revision != Some(revision)
-                {
-                    return None;
-                }
-                Some(LocalRename {
-                    old_path: old_path.clone(),
-                    new_path: new_path.clone(),
-                    file_id: file_id.clone(),
-                    revision,
-                })
-            })
-            .collect::<Vec<_>>();
-        if candidates.len() == 1 {
-            let rename = candidates.into_iter().next().unwrap();
-            used.insert(rename.old_path.clone());
-            out.push(rename)
-        }
-    }
-    Ok(out)
-}
 async fn run_sync(
     client: &mut ShnasClient,
     root: &Path,
@@ -1310,7 +1184,8 @@ fn prompt(label: &str) -> Result<String> {
     Ok(value.trim().to_owned())
 }
 
-async fn run_inner(args: Vec<String>, injected_token: Option<String>) -> Result<()> {
+/// `injected_token` comes from the credential store of the system, when there is one.
+pub async fn run_with_token(args: Vec<String>, injected_token: Option<String>) -> Result<()> {
     let Some(mut args) = parse_args(args)? else {
         return Ok(());
     };
@@ -1493,14 +1368,6 @@ async fn run_inner(args: Vec<String>, injected_token: Option<String>) -> Result<
     Ok(())
 }
 
-pub async fn run(args: Vec<String>) -> Result<()> {
-    run_inner(args, None).await
-}
-
-pub async fn run_with_token(args: Vec<String>, token: Option<String>) -> Result<()> {
-    run_inner(args, token).await
-}
-
 pub fn credential_target_from_args(args: Vec<String>) -> Result<Option<CredentialTarget>> {
     let Some(parsed) = parse_args(args)? else { return Ok(None) };
     if parsed.pause || parsed.resume || parsed.status || parsed.server.is_empty() {
@@ -1623,37 +1490,6 @@ mod state_file_tests {
         clear_paused(&path).unwrap();
         assert!(!load_paused(&path).unwrap());
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn resumable_upload_state_is_private_and_idempotency_key_is_stable() {
-        let t = tempfile::tempdir().unwrap();
-        let dir = ensure_state_dir(t.path()).unwrap();
-        let path = dir.join(UPLOAD_STATE_NAME);
-        let local = LocalInfo { size: 8 * 1024 * 1024, mtime_ns: 123456789 };
-        let key = upload_idempotency_key("pair-1", "https://nas.example", "docs/a.bin", local);
-        assert_eq!(key, upload_idempotency_key("pair-1", "https://nas.example", "docs/a.bin", local));
-        assert_ne!(key, upload_idempotency_key("pair-1", "https://nas.example", "docs/b.bin", local));
-        let state = UploadResumeState {
-            version: 1,
-            server: "https://nas.example".into(),
-            scope: "home".into(),
-            remote_name: "docs/a.bin".into(),
-            local_size: local.size,
-            local_mtime_ns: local.mtime_ns,
-            idempotency_key: key,
-            upload_id: "upload-session-1".into(),
-        };
-        save_upload_state(&path, &state).unwrap();
-        assert_eq!(load_upload_state(&path).unwrap(), Some(state));
-        #[cfg(unix)]
-        {
-            let m = fs::symlink_metadata(&path).unwrap();
-            assert_eq!(m.mode() & 0o777, 0o600);
-            assert_eq!(m.nlink(), 1);
-        }
-        clear_upload_state(&path).unwrap();
-        assert!(load_upload_state(&path).unwrap().is_none());
     }
 
     #[test]
@@ -1882,64 +1718,5 @@ mod retry_and_rename_tests {
         assert!(!retryable_error(&anyhow!("sync-revision-conflict")));
         clear_retry(&queue).unwrap();
         assert!(load_retry(&queue, "https://nas.example", "home", "docs").unwrap().is_none());
-    }
-
-    #[test]
-    fn local_rename_detection_preserves_stable_remote_identity_and_fails_ambiguous_match_closed() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path();
-        let new_path = root.join("renamed.txt");
-        fs::write(&new_path, b"payload").unwrap();
-        let state = local_state(&new_path).unwrap();
-        let mut local = BTreeMap::new();
-        local.insert("renamed.txt".into(), new_path);
-        let record = FileRecord {
-            local_size: Some(state.size),
-            local_mtime_ns: Some(state.mtime_ns),
-            remote_size: Some(state.size),
-            remote_modified: Some(10),
-            remote_file_id: Some("stable-id".into()),
-            remote_revision: Some(7),
-            remote_etag: Some("etag".into()),
-        };
-        let mut previous = BTreeMap::new();
-        previous.insert("old.txt".into(), record.clone());
-        let mut remote = BTreeMap::new();
-        remote.insert(
-            "old.txt".into(),
-            RemoteInfo {
-                size: state.size,
-                modified: 10,
-                file_id: Some("stable-id".into()),
-                revision: Some(7),
-                etag: Some("etag".into()),
-            },
-        );
-        let renames = detect_local_renames(&previous, &local, &remote).unwrap();
-        assert_eq!(
-            renames,
-            vec![LocalRename {
-                old_path: "old.txt".into(),
-                new_path: "renamed.txt".into(),
-                file_id: "stable-id".into(),
-                revision: 7
-            }]
-        );
-
-        previous.insert(
-            "other.txt".into(),
-            FileRecord { remote_file_id: Some("other-id".into()), remote_revision: Some(9), ..record },
-        );
-        remote.insert(
-            "other.txt".into(),
-            RemoteInfo {
-                size: state.size,
-                modified: 10,
-                file_id: Some("other-id".into()),
-                revision: Some(9),
-                etag: Some("etag2".into()),
-            },
-        );
-        assert!(detect_local_renames(&previous, &local, &remote).unwrap().is_empty());
     }
 }

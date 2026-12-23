@@ -263,7 +263,7 @@ fn attr(start: &BytesStart<'_>, name: &[u8]) -> Result<Option<String>> {
             if found.is_some() {
                 bail!("document-invalid-xml")
             }
-            found = Some(attribute.unescape_value()?.into_owned())
+            found = Some(attribute.normalized_value(quick_xml::XmlVersion::Implicit1_0)?.into_owned())
         }
     }
     Ok(found)

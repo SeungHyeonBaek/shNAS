@@ -1,15 +1,15 @@
 use crate::{
     auth, backup, buffer_pool, catalog, catalog_watcher, config::Config, db, files, fulltext, http_clients, jobs,
-    lifecycle, maintenance, media, paths, resource_limits, scheduler, snapshots,
+    lifecycle, maintenance, media, resource_limits, scheduler, snapshots,
 };
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, Write},
+    io::{Read, Seek},
     os::fd::AsRawFd,
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -563,7 +563,7 @@ fn archive_create(root: &Path, payload: &Value) -> Result<Value> {
                     std::io::copy(&mut f, &mut zip)?;
                 }
             }
-            let mut f = zip.finish()?;
+            let f = zip.finish()?;
             f.sync_all()?
         }
         "tar" => {
@@ -2440,7 +2440,6 @@ mod phase3_restore_lifecycle_tests {
         for bad in ["../outside", "child/name", "..", ".", "bad\\name", "드릴"] {
             let drill = snapshots::BackupRestoreDrill {
                 id: bad.into(),
-                schedule_id: None,
                 repository_id: "repo-drill-id".into(),
                 target: target.clone(),
                 snapshot_id: "snap-drill-id".into(),
@@ -2490,7 +2489,6 @@ mod phase3_restore_lifecycle_tests {
         .unwrap();
         let drill = snapshots::BackupRestoreDrill {
             id: "drill-1".into(),
-            schedule_id: Some("schedule-1".into()),
             repository_id: "repo-drill".into(),
             target: target.clone(),
             snapshot_id: "snap-drill".into(),
@@ -2527,7 +2525,6 @@ mod phase3_restore_lifecycle_tests {
             repository_id: "repo-pin".into(),
             target: target.into(),
             stale_snapshot_ids: vec!["snap-old".into()],
-            retained_snapshot_ids: vec!["snap-new".into()],
             plan: None,
         };
         let protected = current_prune_protected(&config, &job).unwrap();
@@ -2585,7 +2582,6 @@ mod phase3_restore_lifecycle_tests {
             repository_id: "repo-cleanup".into(),
             target: target.clone(),
             stale_snapshot_ids: vec!["snap-no-manifest".into()],
-            retained_snapshot_ids: vec![],
             plan: None,
         };
         let mut keys = BTreeMap::new();
