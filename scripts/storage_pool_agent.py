@@ -36,6 +36,10 @@ DEFAULT_DATA_ROOT = Path(os.environ.get("SHNAS_DATA_ROOT", "/srv/shnas-data"))
 DEFAULT_DB = DEFAULT_DATA_ROOT / ".shnas.db"
 DEFAULT_INVENTORY = DEFAULT_DATA_ROOT / ".storage-health/device-inventory.json"
 DEFAULT_MOUNT_BASE = Path("/srv/shnas-pools")
+# The key of an encrypted pool. The copy in the data folder is for the recovery kit, which the web
+# page makes, and is where scripts/setup.py --recover puts the keys on a new server.
+POOL_KEYS = Path("/etc/shnas/pool-keys")
+SHARED_KEYS = DEFAULT_DATA_ROOT / ".shnas-pool-keys"
 
 LEVEL_MIN_DEVICES = {
     "linear": 2,
@@ -233,6 +237,78 @@ def pool_claims(conn: sqlite3.Connection) -> dict[str, str]:
     return {row["device"]: row["pool_id"] for row in rows}
 
 
+def volume_of(pool: sqlite3.Row | None, array: str) -> str:
+    """Where the filesystem of a pool is: on the array, or in the opened volume of an encrypted one."""
+    if pool is not None and "encrypted" in pool.keys() and pool["encrypted"]:
+        return "/dev/mapper/shnas-" + pool["name"]
+    return array
+
+
+def pool_row(conn: sqlite3.Connection, intent: sqlite3.Row) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM storage_pools WHERE id=?", (intent["pool_id"],)).fetchone()
+
+
+def read_key(folder: Path, pool_id: str) -> str:
+    try:
+        with os.fdopen(os.open(folder / f"{pool_id}.key", os.O_RDONLY | os.O_NOFOLLOW), encoding="ascii") as handle:
+            key = handle.read(65)
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return key if re.fullmatch(r"[0-9a-f]{64}", key) else ""
+
+
+def write_key(folder: Path, pool_id: str, key: str, owner: tuple[int, int]) -> None:
+    """Containers can write to the data folder, so nothing on the way may be a link they put there."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    home = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchown(home, *owner)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(f"{pool_id}.key", flags, 0o600, dir_fd=home), "w") as handle:
+            os.fchown(handle.fileno(), *owner)
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.fsync(home)
+    finally:
+        os.close(home)
+
+
+def key_file(pool_id: str) -> Path:
+    """The key of a pool, with both copies in place."""
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", pool_id):
+        raise Refused("pool-id-rejected")
+    key = read_key(POOL_KEYS, pool_id)
+    if not key:
+        key = read_key(SHARED_KEYS, pool_id)
+        if not key:
+            raise Refused("pool-key-missing")
+        (POOL_KEYS / f"{pool_id}.key").unlink(missing_ok=True)
+        write_key(POOL_KEYS, pool_id, key, (0, 0))
+    if read_key(SHARED_KEYS, pool_id) != key:
+        about = os.stat(DEFAULT_DATA_ROOT)
+        (SHARED_KEYS / f"{pool_id}.key").unlink(missing_ok=True)
+        write_key(SHARED_KEYS, pool_id, key, (about.st_uid, about.st_gid))
+    return POOL_KEYS / f"{pool_id}.key"
+
+
+def open_volume(pool_id: str, name: str, array: str) -> str:
+    volume = "/dev/mapper/shnas-" + name
+    key = key_file(pool_id)
+    if not Path(volume).exists():
+        code, out = run(["cryptsetup", "open", "--type", "luks2", "--key-file", str(key), array, "shnas-" + name], timeout=180)
+        if code != 0:
+            raise Refused("pool-unlock-failed:" + out[-500:])
+    return volume
+
+
+def close_volume(name: str) -> None:
+    if Path("/dev/mapper/shnas-" + name).exists():
+        code, out = run(["cryptsetup", "close", "shnas-" + name], timeout=180)
+        if code != 0:
+            raise Refused("pool-lock-failed:" + out[-500:])
+
+
 def next_md_device() -> str:
     used = set()
     for name in Path("/dev").glob("md*"):
@@ -262,6 +338,7 @@ def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     level = str(payload.get("level") or "")
     devices = payload.get("devices")
     filesystem = str(payload.get("filesystem") or "ext4")
+    encrypted = payload.get("encrypted") is True
     if not POOL_NAME_PATTERN.match(name):
         raise Refused("pool-name-rejected")
     if level not in LEVEL_MIN_DEVICES:
@@ -314,22 +391,46 @@ def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     steps.append({"step": "mdadm-create", "code": code, "output": out[-2000:]})
     if code != 0:
         raise Refused("mdadm-create-failed:" + out[-500:])
+    try:
+        steps += fill_array(str(intent["pool_id"]), name, md, mount_point, filesystem, encrypted)
+    except (Refused, OSError):
+        # Leave the disks free, so that it can be tried again.
+        close_volume(name)
+        if run(["mdadm", "--stop", md], timeout=300)[0] == 0:
+            run(["mdadm", "--zero-superblock", *devices], timeout=300)
+        raise
+    return {"device": md, "mount_point": mount_point, "filesystem": filesystem, "steps": steps}
 
-    mkfs = {"ext4": ["mkfs.ext4", "-F", "-m", "1", md],
-            "xfs": ["mkfs.xfs", "-f", md],
-            "btrfs": ["mkfs.btrfs", "-f", md]}[filesystem]
+
+def fill_array(pool_id: str, name: str, md: str, mount_point: str, filesystem: str, encrypted: bool) -> list[dict[str, Any]]:
+    """Encryption if wanted, a filesystem and the first mount, on a new array."""
+    steps: list[dict[str, Any]] = []
+    volume = md
+    if encrypted:
+        # The key is on the disk of this server before anything depends on it.
+        if not read_key(POOL_KEYS, pool_id):
+            write_key(POOL_KEYS, pool_id, secrets.token_hex(32), (0, 0))
+        # A random key cannot be guessed, so nothing is gained by making each try slow.
+        code, out = run(["cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2", "--pbkdf", "pbkdf2",
+                         "--pbkdf-force-iterations", "1000", "--key-file", str(key_file(pool_id)), md], timeout=600)
+        steps.append({"step": "encrypt", "code": code, "output": out[-2000:]})
+        if code != 0:
+            raise Refused("encrypt-failed:" + out[-500:])
+        volume = open_volume(pool_id, name, md)
+    mkfs = {"ext4": ["mkfs.ext4", "-F", "-m", "1", volume],
+            "xfs": ["mkfs.xfs", "-f", volume],
+            "btrfs": ["mkfs.btrfs", "-f", volume]}[filesystem]
     code, out = run(mkfs, timeout=1800)
     steps.append({"step": "mkfs", "code": code, "output": out[-2000:]})
     if code != 0:
         raise Refused("mkfs-failed:" + out[-500:])
 
     Path(mount_point).mkdir(parents=True, exist_ok=True)
-    code, out = run(["mount", md, mount_point], timeout=120)
+    code, out = run(["mount", volume, mount_point], timeout=120)
     steps.append({"step": "mount", "code": code, "output": out[-2000:]})
     if code != 0:
         raise Refused("mount-failed:" + out[-500:])
-
-    return {"device": md, "mount_point": mount_point, "filesystem": filesystem, "steps": steps}
+    return steps
 
 
 def op_member_change(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], operation: str, dry_run: bool) -> dict[str, Any]:
@@ -408,6 +509,14 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         steps.append({"step": "umount", "code": code, "output": out[-1000:]})
         if code != 0:
             raise Refused("umount-failed:" + out[-500:])
+    pool = pool_row(conn, intent)
+    encrypted = volume_of(pool, array) != array
+    if encrypted:
+        close_volume(pool["name"])
+        if wipe:
+            # Without its key slots the data cannot be read again, not even with the recovery kit.
+            code, out = run(["cryptsetup", "erase", "--batch-mode", array], timeout=300)
+            steps.append({"step": "erase-keys", "code": code, "output": out[-500:]})
     code, out = run(["mdadm", "--stop", array], timeout=300)
     steps.append({"step": "mdadm-stop", "code": code, "output": out[-1000:]})
     if code != 0:
@@ -418,6 +527,9 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
                 continue
             code, out = run(["wipefs", "-a", member], timeout=300)
             steps.append({"step": "wipefs", "device": member, "code": code, "output": out[-500:]})
+        if encrypted:
+            for folder in (POOL_KEYS, SHARED_KEYS):
+                (folder / f"{pool['id']}.key").unlink(missing_ok=True)
     return {"array": array, "members": members, "steps": steps}
 
 
@@ -592,15 +704,16 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         if existing:
             raise Refused("attach-target-not-empty:" + str(target))
 
+    volume = volume_of(pool_row(conn, intent), array)
     if dry_run:
-        return {"dry_run": True, "target": str(target), "argv": ["mount", array, str(target)]}
+        return {"dry_run": True, "target": str(target), "argv": ["mount", volume, str(target)]}
 
     if os.path.ismount(target):
         steps = [{"step": "mount", "code": 0, "output": "already-mounted"}]
     else:
         target.mkdir(parents=True, exist_ok=True)
         guard(target, True)
-        code, out = run(["mount", array, str(target)], timeout=180)
+        code, out = run(["mount", volume, str(target)], timeout=180)
         steps = [{"step": "mount", "code": code, "output": out[-1000:]}]
         if code != 0:
             guard(target, False)
@@ -617,7 +730,7 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     except OSError as exc:
         raise Refused("attach-chown-failed:" + str(exc)) from exc
 
-    persisted = persist_fstab(array, target, filesystem)
+    persisted = persist_fstab(volume, target, filesystem)
     steps.append({"step": "fstab", "code": 0 if persisted else 1, "output": "persisted" if persisted else "not-persisted"})
 
     visible = container_visible(target)
@@ -734,7 +847,10 @@ def revert_failed_operation(conn: sqlite3.Connection, intent: sqlite3.Row) -> No
     pool_id = intent["pool_id"]
     if not pool_id:
         return
-    if intent["operation"] == "attach":
+    if intent["operation"] == "create":
+        # Nothing was made. It would stay "creating" for ever and keep its name.
+        conn.execute("UPDATE storage_pools SET state='removed' WHERE id=? AND state='creating'", (pool_id,))
+    elif intent["operation"] == "attach":
         conn.execute(
             "UPDATE storage_pools SET attach_state='failed', attach_checked=? WHERE id=? AND attach_state='attaching'",
             (int(time.time()), pool_id),
@@ -986,7 +1102,7 @@ def pending_filesystem_growth(conn: sqlite3.Connection) -> int:
     """
     try:
         rows = conn.execute(
-            "SELECT id, device FROM storage_pools WHERE state IN ('active','degraded') AND device!=''"
+            "SELECT * FROM storage_pools WHERE state IN ('active','degraded') AND device!=''"
         ).fetchall()
     except sqlite3.Error:
         return 0
@@ -998,6 +1114,9 @@ def pending_filesystem_growth(conn: sqlite3.Connection) -> int:
         # Never touch a filesystem while the array is still moving data.
         if status.get("action"):
             continue
+        array, device = device, volume_of(row, device)
+        if device != array and block_size(array) - block_size(device) > 64 * 1024 * 1024 and Path(device).exists():
+            run(["cryptsetup", "resize", "--key-file", str(POOL_KEYS / f"{row['id']}.key"), Path(device).name], timeout=180)
         array_bytes = block_size(device)
         if array_bytes <= 0:
             continue
@@ -1066,7 +1185,7 @@ def follow_arrays(conn: sqlite3.Connection, marker: Path = Path("/run/shnas-stor
     """Put the pools back after a restart of the machine: right array, right disks, mounted."""
     try:
         pools = conn.execute(
-            "SELECT id, name, device, mount_point, filesystem, attach_path, attach_state FROM storage_pools "
+            "SELECT * FROM storage_pools "
             "WHERE state IN ('active','degraded','failed') AND device!=''"
         ).fetchall()
     except sqlite3.Error:
@@ -1100,11 +1219,18 @@ def follow_arrays(conn: sqlite3.Connection, marker: Path = Path("/run/shnas-stor
                 "INSERT INTO storage_pool_members(pool_id,device,role,size_bytes,added) VALUES(?,?,?,0,?)",
                 [(pool["id"], member, role, int(time.time())) for member, role in roles.items()],
             )
+        volume = volume_of(pool, device)
+        if volume != device:
+            try:
+                open_volume(pool["id"], pool["name"], device)
+            except (Refused, OSError) as exc:
+                print(f"pool-not-mounted: {pool['name']}: {exc}", file=sys.stderr)
+                continue
         base = Path(pool["mount_point"] or "/")
         if base.parent == DEFAULT_MOUNT_BASE and not os.path.ismount(base):
             base.mkdir(parents=True, exist_ok=True)
-            run(["mount", device, str(base)], timeout=180)
-        changed += follow_attachment(conn, pool, device)
+            run(["mount", volume, str(base)], timeout=180)
+        changed += follow_attachment(conn, pool, volume)
     conn.commit()
     try:
         marker.touch()
@@ -1237,7 +1363,8 @@ def sync_pool_states(conn: sqlite3.Connection) -> int:
         # while it runs, which is why this does not claim the pool is healthy
         # either - it leaves the recorded state alone and lets the rebuild
         # progress in the snapshot carry that information.
-        if degraded[device] and rebuilding.get(device):
+        # A pool that was missing and is back is not failed any more, whatever it is doing.
+        if degraded[device] and rebuilding.get(device) and row["state"] != "failed":
             continue
         wanted = "degraded" if degraded[device] else "active"
         if row["state"] != wanted:
@@ -1349,6 +1476,7 @@ def main(argv: list[str] | None = None) -> int:
                 "lsblk": bool(shutil.which("lsblk")),
                 "wipefs": bool(shutil.which("wipefs")),
                 "mkfs_ext4": bool(shutil.which("mkfs.ext4")),
+                "encryption": bool(shutil.which("cryptsetup")),
             },
         }
         write_json_atomic(args.inventory_output, observation)

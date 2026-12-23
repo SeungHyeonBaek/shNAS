@@ -27,6 +27,19 @@ btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`Priv
 
 `scripts/storage_pool_e2e.py`가 CI에서 실제 mdadm 배열로 이 과정을 확인합니다.
 
+### 암호화
+
+풀을 만들 때 "디스크 암호화"를 켜면 배열 위에 LUKS2(AES-XTS 512비트)를 얹고 그 안에 파일시스템을 만듭니다. 서버에 `cryptsetup`이 있어야 합니다. 이미 만든 풀은 바꿀 수 없습니다.
+
+- 키는 무작위 256비트이며 서버의 `/etc/shnas/pool-keys/<풀 ID>.key`(root만 읽음)에 있습니다. 켤 때 에이전트가 이 키로 풀을 엽니다.
+- 복구 파일에 넣기 위해 데이터 폴더의 `.shnas-pool-keys`에도 같은 키가 있습니다. 백업에는 들어가지 않습니다.
+- 풀을 만들면 보안 점검이 복구 파일을 새로 만들라고 알립니다. 새 서버에서 `setup.py --recover`를 하면 키도 돌아옵니다.
+- 풀을 지우며 "디스크의 RAID 서명까지 지우기"를 고르면 키도 모두 지웁니다. 그 뒤에는 아무도 내용을 읽을 수 없습니다.
+
+**막는 것과 못 막는 것:** 디스크를 빼 가거나 버리거나 수리를 맡긴 경우를 막습니다. 키가 시스템 디스크에 있으므로 서버를 통째로 가져간 경우는 막지 못합니다. 그 경우까지 막으려면 개인 파일은 보안 폴더에 넣거나 시스템 디스크를 운영체제에서 암호화하세요.
+
+직접 열기: `sudo cryptsetup open /dev/md127 풀이름`을 실행하고 키 파일의 글자 64개를 비밀번호로 넣습니다.
+
 ## 디스크 상태
 
 `shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 아래 "호스트 서비스 설치"를 따릅니다.
@@ -41,7 +54,7 @@ sudo python3 scripts/install_host_services.py --only storage-health  # 디스크
 sudo python3 scripts/install_host_services.py --remove               # 제거. 데이터, 풀, 앱은 그대로 둠
 ```
 
-데이터 폴더와 주소는 `.env`에서 읽어 `/etc/shnas/host.env`에 적습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. SMART 정보는 `smartmontools`, RAID 풀은 `mdadm` 패키지가 필요합니다.
+데이터 폴더와 주소는 `.env`에서 읽어 `/etc/shnas/host.env`에 적습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. SMART 정보는 `smartmontools`, RAID 풀은 `mdadm`, 암호화한 풀은 `cryptsetup-bin`(Debian, Ubuntu) 패키지가 필요합니다.
 
 ## 네이티브 스냅샷과 이름공간 이동
 

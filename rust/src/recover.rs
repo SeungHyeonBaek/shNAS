@@ -23,9 +23,9 @@ use std::{
 
 const WORK: &str = ".recovering";
 const DATABASE: &str = ".shnas.db";
-/// What a data folder may hold before a recovery: the connection to the backup location, our own
-/// work and what a new filesystem comes with.
-const ALLOWED: [&str; 3] = [".shnas-rclone", WORK, "lost+found"];
+/// What a data folder may hold before a recovery: the connection to the backup location, the keys of
+/// encrypted pools, our own work and what a new filesystem comes with.
+const ALLOWED: [&str; 4] = [".shnas-rclone", crate::recovery_kit::POOL_KEYS, WORK, "lost+found"];
 type Keys = (BTreeMap<i64, Vec<u8>>, i64, Vec<u8>);
 
 /// One saved state of one part of the NAS, such as the home folder of one person.

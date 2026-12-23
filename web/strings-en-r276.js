@@ -137,6 +137,8 @@ Object.assign(STRINGS.en,{
  'advisor.code.no-successful-backup':'No backup has ever succeeded',
  'advisor.fix.no-successful-backup':'Check the target and force one successful run. Snapshots sit on the same disk and do not survive a disk failure.',
  'advisor.code.backup-stale':'The last successful backup is old',
+ 'advisor.code.recovery-kit-pool':'The recovery kit has no key for an encrypted pool',
+ 'advisor.fix.recovery-kit-pool':'If this server breaks, the disks of the pool cannot be opened without the key. Make a new recovery kit and keep it somewhere else.',
  'advisor.code.recovery-kit-missing':'There is no recovery kit',
  'advisor.fix.recovery-kit-missing':'If this server breaks, the backups cannot be opened without the recovery kit. Make one and keep it somewhere else.',
  'advisor.code.recovery-kit-outdated':'The recovery kit does not match the backups',
