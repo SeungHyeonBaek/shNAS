@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import io
 import json
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -239,6 +240,19 @@ def main() -> None:
 
             token = proof(first, 'dav-password')
             expect(first.request('POST', '/api/v2/me/dav-password', {'step_up_token': token}), 200)
+            drive = '/api/v2/me/network-drive'
+            token = proof(first, 'network-drive-password')
+            expect(first.request('POST', drive, {'step_up_token': token}), 403, 'feature-disabled')
+            expect(first.request('POST', '/api/v2/admin/features', {'name': 'network_drive', 'enabled': True}), 403)
+            with sqlite3.connect(root / '.shnas.db') as conn:
+                conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='network_drive'")
+            expect(first.request('POST', drive, {}), 403, 'step-up-required')
+            made = expect(first.request('POST', drive, {'step_up_token': token}), 200)
+            assert re.fullmatch(r'[a-z2-9]{5}(-[a-z2-9]{5}){3}', made['password']), 'network drive password'
+            expect(first.request('POST', drive, {'step_up_token': token}), 403, 'step-up-required')
+            shown = expect(first.request('GET', drive), 200)
+            assert shown['issued'] and made['password'] not in json.dumps(shown) and {'name': 'step-user', 'write': True} in shown['folders'], shown
+            checks.append('network-drive-password-needs-the-switch-and-a-fresh-check-and-is-shown-once')
             token = proof(first, 'totp-enroll')
             expect(second.request('POST', '/api/v2/security/totp/enroll', {'step_up_token': token}), 403, 'step-up-required')
             expect(first.request('POST', '/api/v2/me/dav-password', {'step_up_token': token}), 403, 'step-up-required')
@@ -263,6 +277,7 @@ def main() -> None:
             expect(second.request('GET', '/api/v2/me'), 401, 'authentication-required')
             with sqlite3.connect(database) as conn:
                 assert conn.execute("SELECT count(*) FROM dav_passwords WHERE owner_id='step-user' AND revoked=0").fetchone()[0] == 0
+                assert conn.execute("SELECT count(*) FROM smb_passwords WHERE owner_id='step-user'").fetchone()[0] == 0
                 assert conn.execute("SELECT count(*) FROM sync_tokens WHERE owner_id='step-user' AND revoked=0").fetchone()[0] == 0
                 assert conn.execute("SELECT count(*) FROM devices d JOIN users u ON u.id=d.user_id WHERE u.id='step-user' AND d.trusted_epoch=u.session_epoch").fetchone()[0] == 0
                 old_blob = conn.execute("SELECT totp_secret FROM security_credentials WHERE user_id='step-user'").fetchone()[0]

@@ -18,9 +18,19 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 87;
-const FEATURE_NAMES: [&str; 9] =
-    ["backup", "restore", "media", "smart_ingest", "webdav", "resumable_upload", "dedupe", "pim", "federation"];
+pub const SCHEMA_VERSION: i64 = 88;
+pub const FEATURE_NAMES: [&str; 10] = [
+    "backup",
+    "restore",
+    "media",
+    "smart_ingest",
+    "webdav",
+    "network_drive",
+    "resumable_upload",
+    "dedupe",
+    "pim",
+    "federation",
+];
 const DEFAULT_ON: [&str; 3] = ["media", "resumable_upload", "pim"];
 
 struct MigrationLock(File);
@@ -1462,6 +1472,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Passwords for the network drive (SMB): the hash it needs, encrypted. Off until an administrator turns it on.
+fn migrate_87_to_88(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch("CREATE TABLE smb_passwords(owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,sealed BLOB NOT NULL,nonce BLOB NOT NULL CHECK(length(nonce)=12),created INTEGER NOT NULL);INSERT OR IGNORE INTO feature_flags(name,enabled) VALUES('network_drive',0);")?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(88,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Group storage quota: one shared ceiling across the members' personal storage.
 fn migrate_86_to_87(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1574,6 +1593,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             84 => migrate_84_to_85(conn)?,
             85 => migrate_85_to_86(conn)?,
             86 => migrate_86_to_87(conn)?,
+            87 => migrate_87_to_88(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

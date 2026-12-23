@@ -4971,8 +4971,10 @@ pub async fn run() -> Result<()> {
             Err(failure) => eprintln!("apps: adoption skipped: {failure}"),
             _ => {}
         }
-        fs::create_dir_all(config.root.join("shared"))?;
-        fs::create_dir_all(config.root.join("homes"))?;
+        // Before the SMB server starts: Docker would create a missing one for it, owned by root.
+        for folder in ["shared", "homes", "teams"] {
+            fs::create_dir_all(config.root.join(folder))?;
+        }
         let snapshot_reconcile = snapshots::reconcile(&config)?;
         let restore_reconcile = snapshots::reconcile_restore_journals(&config)?;
         if snapshot_reconcile["recovered"].as_array().is_some_and(|items| !items.is_empty())

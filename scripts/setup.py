@@ -139,7 +139,7 @@ def main():
         'NAS_APP_DOMAIN': apps, 'NAS_APP_ISSUER': 'internal' if a.self_signed else '',
         'NAS_WEB_PORT': a.port, 'NAS_DATA_ROOT': root, 'NAS_USER': a.user, 'NAS_PASSWORD': password,
         'NAS_SECRET': key(), 'NAS_BOOTSTRAP_TOKEN': key(), 'NAS_DOCRENDER_SECRET': key(),
-        'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host else 'http://127.0.0.1:56533'), 'NAS_SMB_PASSWORD': secrets.token_urlsafe(18),
+        'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host else 'http://127.0.0.1:56533'),
         'NAS_TOTP_KEYRING': "'" + json.dumps({'1': key()}) + "'", 'NAS_BACKUP_KEK': kek,
         'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}, separators=(',', ':')).encode()).decode(),
         **kit['settings'],

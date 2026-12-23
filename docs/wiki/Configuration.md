@@ -96,6 +96,17 @@ NAS_TRUSTED_PROXIES=127.0.0.1,::1,<앞자리>.1,<앞자리>.129,<앞자리>.2
 
 세 `OFFLOAD` 값은 `1`일 때만 켜집니다. `deploy/nginx/shnas-gateway.conf`의 `/__shnas_data__/`, `/__shnas_dav_data__/` 위치가 있는 nginx 뒤에서만 켜세요. nginx 없이 켜면 다운로드가 빈 본문으로 끝납니다.
 
+## 네트워크 드라이브
+
+모두 선택입니다. 켜고 끄는 것은 관리 화면의 "기능"에서 합니다. [프로토콜 문서](Protocols.md#smb)를 보세요.
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `NAS_SMB_INTERFACES` | 없음 | 기능이 꺼져 있어도 들을 주소. 예: `100.64.0.10/32` |
+| `NAS_SMB_NAME` | `SHNAS` | 탐색기와 Finder에 보이는 이름 |
+| `NAS_SMB_RECYCLE_DAYS` | 30 | 네트워크 드라이브에서 지운 파일을 `#recycle`에 두는 날 수 |
+| `NAS_SMB_USER`, `NAS_SMB_PASSWORD` | 없음 | 공유 폴더만 여는 계정 하나 |
+
 ## 저장소
 
 `NAS_ZFS_DATASET`은 ZFS 스냅샷 계획에 쓰고, `NAS_STORAGE_PRIVILEGED_EXEC=1`일 때만 호스트 측에서 btrfs·zfs 명령을 실행합니다. [저장소](Storage.md)를 보세요.

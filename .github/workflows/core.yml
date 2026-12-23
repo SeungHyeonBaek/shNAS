@@ -161,7 +161,8 @@ jobs:
           node scripts/r210_sync_ui_test.js
           node scripts/storage_native_ui_test.js
           node scripts/storage_moves_ui_test.js
-          python3 scripts/r211_smb_policy.py
+          python3 deploy/samba/network_drive_test.py
+          node scripts/network_drive_ui_test.js
           python3 -m py_compile scripts/sec05_renderer_contract.py scripts/native_storage_contract.py scripts/namespace_move_contract.py
       - name: Verify fresh authentication and passkey admission over HTTP
         run: python3 scripts/r210_security_http.py --binary rust/target/debug/shnas --web web --output stepup-http.json
@@ -193,6 +194,17 @@ jobs:
           python3 scripts/r217_app_guard_test.py --output appcenter-guards.json
           python3 scripts/r217_app_security_test.py --binary rust/target/debug/shnas --output appcenter-security.json
           python3 scripts/app_center_socket_test.py --binary rust/target/debug/shnas
+  network-drive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Connect to the built SMB service with a real client
+        run: |
+          docker build -q -f deploy/samba/Dockerfile -t shnas-samba:test .
+          python3 deploy/samba/live_test.py shnas-samba:test
   dependency-audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

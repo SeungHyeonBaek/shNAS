@@ -974,6 +974,15 @@ pub async fn run_notification() -> Result<()> {
     }
     db::ensure_current_schema(&config)?;
     let owner = worker_owner("notification");
+    let watched = config.clone();
+    std::thread::spawn(move || {
+        loop {
+            if let Err(error) = crate::smb::keep_published(&watched) {
+                eprintln!("network drive settings: {error:#}");
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        }
+    });
     loop {
         crate::operations::progress("notification-worker")?;
         if lifecycle::is_read_only(&config) {

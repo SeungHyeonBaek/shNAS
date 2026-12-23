@@ -724,6 +724,18 @@ html[data-theme=dark] .ui-section-nav button[aria-pressed=true]::after,html[data
 .lifecycle-row>button,.lifecycle-row>.button-row,.lifecycle-row>.card-actions,.lifecycle-row>.segmented{flex:none}
 .lifecycle-row>button{min-height:34px;padding:0 12px;font-size:13px}
 #modalBody .lifecycle-row{padding:10px 0}
+.drive-folders{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.drive-folders:empty{display:none}
+.drive-folders li{display:grid;gap:1px;padding:8px 14px;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-lg);min-width:0}
+.drive-folders b{font-weight:600;overflow-wrap:anywhere}
+.drive-folders small{color:var(--muted);font-size:12.5px}
+.drive-steps{display:grid;gap:8px;margin:14px 0;padding-left:22px}
+.drive-values{display:grid;gap:8px;margin-bottom:12px}
+.drive-value{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 8px 8px 14px;background:var(--sunken);border:1px solid var(--line);border-radius:10px}
+.drive-value>span{color:var(--muted);font-size:13px}
+.drive-value code{overflow-wrap:anywhere;font-size:14px;user-select:all}
+.drive-value .drive-secret{font-weight:700}
+.drive-value button{min-height:34px;padding:0 12px;font-size:13px}
 .trash-glyph,.trash-thumb{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:9px;background:var(--sunken);overflow:hidden}
 .trash-thumb img{width:100%;height:100%;object-fit:cover}
 .trash-expiry{font-size:12px;color:var(--warn)}
@@ -1183,6 +1195,8 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
   .admin-top h2{font-size:18px}
   .admin-top>div:first-child{flex-basis:100%}
   .lifecycle-row{flex-wrap:wrap}
+  .drive-value{grid-template-columns:minmax(0,1fr) auto}
+  .drive-value>span{grid-column:1/-1}
   .lifecycle-row>button,.lifecycle-row>.segmented{margin-left:auto}
   .calendar-commandbar{padding:8px}
   .calendar-grid{grid-auto-rows:minmax(64px,auto)}
