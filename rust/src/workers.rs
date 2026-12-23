@@ -410,9 +410,9 @@ pub async fn run_archive_dedup()->Result<()> {
 
 pub async fn run_catalog()->Result<()> {
     let config=Config::load()?;while lifecycle::is_read_only(&config){sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("catalog");let interval=std::env::var("NAS_CATALOG_RECONCILE_INTERVAL").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(900).clamp(60,86_400);
-    let initial=config.clone();
-    if let Err(error)=scheduler::run_blocking(&config,"catalog.reconcile",Duration::from_secs(30),move||catalog::reconcile_all(&initial)).await {eprintln!("catalog-initial-reconcile: {error}");}
-    let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(watcher){eprintln!("catalog-watcher-error: {error:#}")}});
+    // The watcher first starts watching and then asks for the first full scan, so one scan is
+    // enough: a change made while it runs is reported by the watch.
+    let watcher=config.clone();tokio::task::spawn_blocking(move||{if let Err(error)=catalog_watcher::run(&watcher){eprintln!("catalog-watcher-error: {error:#}");catalog_watcher::rescan_all(&watcher,"catalog.watch-unavailable");}});
     let mut next_full=Instant::now()+Duration::from_secs(interval);
     let mut wake=jobs::WakeListener::new(&config);
     loop {
@@ -423,7 +423,7 @@ pub async fn run_catalog()->Result<()> {
             let cfg=config.clone();let owner=owner.clone();
             match tokio::task::spawn_blocking(move|| {
                 let _permit=permit;
-                let jobs=catalog::process_jobs(&cfg,&owner,scheduler::quantum("catalog.reconcile"))?;let projected=crate::sync_feed::project_pending(&cfg,None,256)?;Ok::<usize,anyhow::Error>(jobs+projected)
+                let jobs=catalog::process_jobs(&cfg,&owner,scheduler::quantum("catalog.reconcile"))?;let projected=crate::sync_feed::project_for(&cfg,256,Duration::from_millis(500))?;Ok::<usize,anyhow::Error>(jobs+projected)
             }).await {
                 Ok(Ok(n)) if n>0 => worked=true,
                 Ok(Ok(_)) => {},
@@ -745,11 +745,10 @@ pub async fn run_maintenance(_args:Vec<String>)->Result<()>{
     let config=Config::load()?;wait_for_database(&config.db).await;while lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await}db::ensure_current_schema(&config)?;let owner=worker_owner("maintenance");
     if let Err(error)=snapshots::reconcile(&config){eprintln!("snapshot catalog reconciliation failed: {error:#}")}
     if let Err(error)=snapshots::recover_backup_restore_drills(&config,auth::now()){eprintln!("backup restore drill recovery failed: {error:#}")}
-    spawn_snapshot_scheduler(config.clone())?;
+    spawn_snapshot_scheduler(config.clone())?;resource_limits::spawn_reconciler(config.clone())?;
     let mut maintenance_due=Instant::now();let mut drill_due=Instant::now();let mut audit_due=Instant::now();
     loop{crate::operations::progress("maintenance")?;
         if lifecycle::is_read_only(&config){if lifecycle::needs_external_quiesce(&config){let _=maintenance::set_ungated_read_only(true);}sleep(Duration::from_secs(1)).await;continue}
-        if let Err(error)=resource_limits::reconcile(&config){eprintln!("resource limit reconciliation failed: {error:#}")}
         // Independent of the maintenance queue: a failed disk has to raise an
         // alert even when there is no backup or restore work to do.
         if let Err(error)=queue_pool_alerts(&config){eprintln!("storage pool alerting failed: {error:#}")}

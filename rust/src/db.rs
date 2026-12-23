@@ -123,6 +123,9 @@ fn pooled(path:&Path,read_only:bool)->Option<Connection>{
 }
 fn configure(conn:&mut Connection,read_only:bool)->Result<()>{
     conn.busy_timeout(Duration::from_secs(15))?;conn.set_prepared_statement_cache_capacity(256);conn.trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_PROFILE,Some(|event:rusqlite::trace::TraceEvent<'_>|if let rusqlite::trace::TraceEvent::Profile(statement,duration)=event{perf::db_profile(&statement.sql(),duration)}))?;conn.pragma_update(None,"foreign_keys","ON")?;
+    // The part after the last dot, in lower case. Search asks for the type of every file, and
+    // sixty pattern comparisons per file took most of the time of a search.
+    conn.create_scalar_function("file_suffix",1,rusqlite::functions::FunctionFlags::SQLITE_UTF8|rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|context|Ok(context.get_raw(0).as_str().ok().and_then(|path|path.rsplit_once('.')).map(|(_,suffix)|suffix.to_ascii_lowercase()).unwrap_or_default()))?;
     if read_only{conn.pragma_update(None,"query_only","ON")?;}else{let journal:String=conn.query_row("PRAGMA journal_mode",[],|r|r.get(0))?;if !journal.eq_ignore_ascii_case("wal"){conn.pragma_update(None,"journal_mode","WAL")?;}conn.pragma_update(None,"secure_delete","ON")?;}
     Ok(())
 }
@@ -1432,7 +1435,13 @@ fn ensure_performance_indexes(conn: &Connection) -> Result<()> {
            ON devices(user_id,client_key)
            WHERE revoked=0 AND client_key IS NOT NULL AND client_key<>'';
          CREATE INDEX IF NOT EXISTS devices_user_active_seen_idx
-           ON devices(user_id,revoked,last_seen DESC);",
+           ON devices(user_id,revoked,last_seen DESC);
+         CREATE INDEX IF NOT EXISTS file_catalog_text_idx
+           ON file_catalog(namespace,path) WHERE deleted=0 AND search_text_state='ready';
+         -- The first repeats the primary key of its table. The second is covered by the
+         -- partial file_catalog_seek_* indexes. Both were paid for on every indexed file.
+         DROP INDEX IF EXISTS catalog_terms_lookup_idx;
+         DROP INDEX IF EXISTS file_catalog_parent_idx;",
     )?;
     Ok(())
 }

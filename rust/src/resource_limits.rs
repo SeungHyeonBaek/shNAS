@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::{config::Config, docker_api};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -6,8 +6,7 @@ use std::{
     io::Write,
     os::{fd::AsRawFd, unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt}},
     path::{Path, PathBuf},
-    process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub const PDF: &str = "pdf";
@@ -95,6 +94,7 @@ pub async fn acquire(config: &Config, service: &str, bytes: u64, ttl_seconds: i6
     let key = uuid::Uuid::new_v4().simple().to_string();
     let path = lease_path(config, "lease", service, &key)?;
     atomic_json(&path, &json!({"v":1,"service":service,"bytes":bytes,"expires":now()+ttl_seconds.max(30)}))?;
+    crate::jobs::wake(config);
     let wait_ms = env_u64("NAS_RESOURCE_APPLY_WAIT_MS", 4500).clamp(0, 5000);
     if wait_ms > 0 {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
@@ -164,32 +164,6 @@ fn lease_requests(config: &Config, service: &str, current: i64) -> Result<Vec<u6
     }
     Ok(out)
 }
-fn inspect_limit(name: &str) -> Result<u64> {
-    let output = Command::new("docker").args(["inspect","--format","{{.HostConfig.Memory}}",name]).output()?;
-    if !output.status.success() { bail!("resource-limit-inspect-failed") }
-    String::from_utf8_lossy(&output.stdout).trim().parse().map_err(Into::into)
-}
-fn parse_size(raw: &str) -> Option<u64> {
-    let raw=raw.trim();
-    let split=raw.find(|c:char|!c.is_ascii_digit()&&c!='.')?;
-    let value=raw[..split].parse::<f64>().ok()?;
-    let unit=raw[split..].trim();
-    let factor=match unit {"B"=>1.0,"kB"|"KB"=>1000.0,"KiB"=>1024.0,"MB"=>1_000_000.0,"MiB"=>1048576.0,"GB"=>1_000_000_000.0,"GiB"=>1073741824.0,_=>return None};
-    Some((value*factor) as u64)
-}
-fn current_usage(name: &str) -> Result<u64> {
-    let output=Command::new("docker").args(["stats","--no-stream","--format","{{.MemUsage}}",name]).output()?;
-    if !output.status.success(){bail!("resource-limit-stats-failed")}
-    let text=String::from_utf8_lossy(&output.stdout);
-    let left=text.split('/').next().unwrap_or("").trim();
-    parse_size(left).context("resource-limit-stats-invalid")
-}
-fn update_limit(name: &str, bytes: u64) -> Result<()> {
-    let swap=bytes.saturating_mul(2);
-    let output=Command::new("docker").args(["update","--memory",&bytes.to_string(),"--memory-swap",&swap.to_string(),name]).output()?;
-    if !output.status.success(){bail!("resource-limit-update-failed:{}",String::from_utf8_lossy(&output.stderr).trim())}
-    Ok(())
-}
 fn host_safe_ceiling(service: &str, service_usage: u64) -> u64 {
     let text=fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mut total=0u64;let mut available=0u64;
@@ -227,9 +201,23 @@ fn pressure_target(current_limit:u64,usage:u64,ceiling:u64)->u64 {
     let step=env_u64("NAS_RESOURCE_PRESSURE_STEP_BYTES",512*MIB).clamp(128*MIB,4*GIB);
     current_limit.saturating_add((current_limit/2).max(step)).min(ceiling)
 }
-fn reconcile_service(config: &Config, service: &str) -> Result<()> {
+/// When a service last had nobody waiting for memory. Until something asks for memory again it
+/// is only looked at every `IDLE_CHECK`, also when the engine did not answer.
+#[derive(Default)]
+struct Idle { since: Option<Instant> }
+const IDLE_CHECK: Duration = Duration::from_secs(30);
+impl Idle {
+    fn skip(&mut self, requests: usize) -> bool {
+        if requests>0 { self.since=None; return false }
+        if self.since.is_some_and(|checked|checked.elapsed()<IDLE_CHECK) { return true }
+        self.since=Some(Instant::now());
+        false
+    }
+}
+fn reconcile_service(config: &Config, service: &str, idle_state: &mut Idle) -> Result<()> {
     let current_time=now();
     let requests=lease_requests(config,service,current_time)?;
+    if idle_state.skip(requests.len()) { return Ok(()) }
     let state_path=state_path(config,service)?;
     let previous=read_json(&state_path).unwrap_or_else(||json!({"v":1,"service":service,"limit":0,"active":0,"last_busy":current_time,"updated":0}));
     let previous_active=previous.get("active").and_then(Value::as_u64).unwrap_or(0);
@@ -239,8 +227,9 @@ fn reconcile_service(config: &Config, service: &str) -> Result<()> {
     let idle=env_u64("NAS_RESOURCE_IDLE_SECONDS",300).clamp(5,3600) as i64;
     let requested=aggregate_requests(service,&requests);
     let name=container(service)?;
-    let current_limit=inspect_limit(&name)?;
-    let usage=current_usage(&name).unwrap_or(0);
+    let memory=docker_api::memory(&name)?;
+    let current_limit=memory.limit;
+    let usage=memory.usage.unwrap_or(0);
     let ceiling=host_safe_ceiling(service,usage);
     let mut active_target=requested.min(ceiling);
     if active>0 { active_target=active_target.max(pressure_target(current_limit,usage,ceiling)).min(ceiling); }
@@ -253,15 +242,30 @@ fn reconcile_service(config: &Config, service: &str) -> Result<()> {
     if desired!=current_limit {
         let raising=current_limit==0 || desired>current_limit;
         let safe=if raising { desired>=usage.saturating_add(128*MIB) } else { usage<=desired.saturating_mul(85)/100 };
-        if safe { update_limit(&name,desired)?; resulting=desired; }
+        if safe { docker_api::set_memory(&name,desired)?; resulting=desired; }
     }
     let next=json!({"v":1,"service":service,"limit":resulting,"active":active,"last_busy":last_busy,"updated":current_time});
     let materially_changed=previous.get("limit")!=next.get("limit") || previous_active!=active || previous.get("last_busy")!=next.get("last_busy");
-    if materially_changed || previous.get("updated").and_then(Value::as_i64).unwrap_or(0)+30<=current_time { atomic_json(&state_path,&next)?; }
+    if materially_changed { atomic_json(&state_path,&next)?; }
     Ok(())
 }
-pub fn reconcile(config: &Config) -> Result<()> {
-    for service in [PDF,OFFICE] { reconcile_service(config,service)?; }
+/// Follows the requests in the lease folder on a thread of its own: a backup that keeps the
+/// maintenance loop busy for an hour must not hold back a document that needs memory now.
+pub fn spawn_reconciler(config: Config) -> Result<()> {
+    let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    std::thread::Builder::new().name("shnas-resource-limits".into()).spawn(move||{
+        let mut wake={let _entered=runtime.enter();crate::jobs::WakeListener::new(&config)};
+        let mut services=[(PDF,Idle::default()),(OFFICE,Idle::default())];
+        loop {
+            if !crate::lifecycle::is_read_only(&config) {
+                for (service,idle_state) in &mut services {
+                    if let Err(error)=reconcile_service(&config,service,idle_state) { eprintln!("resource limit reconciliation failed for {service}: {error:#}") }
+                }
+            }
+            // Every queued job sends the same hint, so a burst of them is taken together.
+            runtime.block_on(async{wake.wait(Duration::from_secs(1)).await;tokio::time::sleep(Duration::from_millis(50)).await});
+        }
+    })?;
     Ok(())
 }
 
@@ -444,6 +448,7 @@ pub fn work_snapshot(config: &Config) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn work_fixture() -> (tempfile::TempDir, Config, WorkBudget) {
         let directory=tempfile::tempdir().unwrap();let config=Config::test(directory.path());crate::db::initialize(&config).unwrap();
@@ -567,5 +572,12 @@ mod tests {
     #[test] fn office_scales(){assert_eq!(office_request_bytes(8*MIB,false),base_bytes(OFFICE));assert!(office_request_bytes(8*MIB,true)>=2*GIB);assert!(office_request_bytes(300*MIB,false)>office_request_bytes(80*MIB,false));assert!(office_request_bytes(2*GIB,true)>2*GIB);}
     #[test] fn concurrent_requests_add_headroom(){let request=medium_bytes(OFFICE);assert_eq!(aggregate_requests(OFFICE,&[request]),request);assert!(aggregate_requests(OFFICE,&[request,request])>request);}
     #[test] fn pressure_grows_near_limit(){let limit=2*GIB;let ceiling=4*GIB;assert_eq!(pressure_target(limit,limit/2,ceiling),limit);assert!(pressure_target(limit,limit*9/10,ceiling)>limit);}
-    #[test] fn parses_docker_units(){assert_eq!(parse_size("911.8MiB"),Some((911.8*1048576.0) as u64));assert_eq!(parse_size("1.5GiB"),Some((1.5*1073741824.0) as u64));}
+    #[test]
+    fn an_idle_service_is_checked_rarely_and_a_request_ends_that_at_once(){
+        let mut idle=Idle::default();
+        assert!(!idle.skip(0));assert!(idle.skip(0));
+        assert!(!idle.skip(1));assert!(!idle.skip(1));
+        assert!(!idle.skip(0),"the end of a request has to be recorded");assert!(idle.skip(0));
+        idle.since=Instant::now().checked_sub(IDLE_CHECK);assert!(!idle.skip(0));
+    }
 }

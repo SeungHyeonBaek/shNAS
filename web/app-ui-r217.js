@@ -7614,7 +7614,7 @@ function renderSearchReport(report,params){
  const panel=document.createElement('section');panel.id='searchIndexReport';panel.className='notice search-index-report';panel.setAttribute('aria-label',t('search.indexTitle'));
  const counts=['ready','queued','pending','empty','failed','too_large','encrypted','unsupported','ocr_disabled'].filter(state=>Number.isSafeInteger(report.states?.[state])&&report.states[state]>0).map(state=>`${t('search.state.'+state)} ${report.states[state].toLocaleString()}`).join(' · ');
  const exclusions=Array.isArray(report.exclusions)?report.exclusions.slice(0,50):[];
- panel.innerHTML=`<div><strong>${esc(t('search.indexTitle'))}</strong><p>${esc(counts)}</p>${report.capabilities?.converter_configured===false?`<p>${esc(t('search.extractorUnavailable'))}</p>`:''}</div><div class="modal-actions"><button type="button" data-search-ocr>${esc(t('search.ocrSettings'))}</button><button type="button" data-search-refresh>${esc(t('search.indexUpdated'))}</button></div>${exclusions.length?`<details><summary>${esc(t('search.exclusions'))}</summary><p class="muted">${esc(t('search.exclusionsLimit'))}</p><ul>${exclusions.map(entry=>`<li><b>${esc(entry.path||'')}</b> — ${esc(searchExclusionLabel(entry))}</li>`).join('')}</ul></details>`:''}`;
+ panel.innerHTML=`<div><strong>${esc(t('search.indexTitle'))}</strong><p>${esc(counts||'…')}</p>${report.capabilities?.converter_configured===false?`<p>${esc(t('search.extractorUnavailable'))}</p>`:''}</div><div class="modal-actions"><button type="button" data-search-ocr>${esc(t('search.ocrSettings'))}</button><button type="button" data-search-refresh>${esc(t('search.indexUpdated'))}</button></div>${exclusions.length?`<details><summary>${esc(t('search.exclusions'))}</summary><p class="muted">${esc(t('search.exclusionsLimit'))}</p><ul>${exclusions.map(entry=>`<li><b>${esc(entry.path||'')}</b> — ${esc(searchExclusionLabel(entry))}</li>`).join('')}</ul></details>`:''}`;
  $('#searchStatus').after(panel);panel.querySelector('[data-search-ocr]').onclick=()=>openSearchPolicy(params);panel.querySelector('[data-search-refresh]').onclick=()=>loadSearch(params);
 }
 let searchActive=false,searchSequence=0,searchAbort=null,searchComposing=false;
@@ -7651,10 +7651,13 @@ async function loadSearch(params={}){
  $('#searchIndexReport')?.remove();
  const status=$('#searchStatus');searchActive=true;window.ShNASGallery?.setSearching(true);$('#fileList').classList.add('hidden');$('#empty').classList.add('hidden');$('#searchResults').classList.remove('hidden');$('#searchResults').replaceChildren();$('#searchResults').setAttribute('aria-busy','true');status.textContent=t('search.running');$('#searchEmpty').classList.add('hidden');
  try{
-  const d=await json(`/api/v2/search?${query({...params,scope:requestedScope,limit:100})}`,{signal:controller.signal,sessionGeneration:generation});if(!current())return;
+  const d=await json(`/api/v2/search?${query({...params,scope:requestedScope,limit:100,report:0})}`,{signal:controller.signal,sessionGeneration:generation});if(!current())return;
   const rows=Array.isArray(d.items)?d.items:null;if(!rows)throw Error(t('error.badResponse',t('page.search')));
   rowList('#searchResults',rows,x=>`<article class="lifecycle-row search-result-row"><span class="search-result-icon type ${x.directory?'folder':kindKey(x)}" aria-hidden="true">${fileIconSvg(x.directory?'folder':(kindKey(x)==='other'?'file':kindKey(x)))}</span><div><b>${esc(x.name||x.path||t('label.noName'))}</b><small>${esc(x.path||t('label.noPath'))}</small>${x.match_kind==='fulltext'&&x.snippet?`<small class="search-snippet"><span>${esc(t('search.contentMatch'))}</span>${esc(x.snippet)}</small>`:''}${searchSourceLabel(x)?`<small>${esc(searchSourceLabel(x))}</small>`:''}</div><button data-search-open="${esc(x.path)}">${esc(t('action.open'))}</button></article>`);
-  renderSearchReport(d.fulltext,params);
+  // Counting the state of every file takes longer than the search. Show its box at its final
+  // height and fill it in, so the results neither wait for it nor move.
+  renderSearchReport({},params);
+  json(`/api/v2/search/status?${query({...params,q:undefined,scope:requestedScope})}`,{signal:controller.signal,sessionGeneration:generation}).then(report=>{if(current())renderSearchReport(report,params);}).catch(()=>{});
   $('#searchEmpty').classList.toggle('hidden',!!rows.length);status.textContent=rows.length?t('search.resultCount',rows.length):t('search.emptyTitle');
   for(const button of $$('[data-search-open]'))button.onclick=()=>{
    if(!current())return;const entry=rows.find(x=>x.path===button.dataset.searchOpen);if(!entry)return;
@@ -7678,7 +7681,7 @@ async function loadMetadataView(kind){
  invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();gallery=false;$('#galleryToggle')?.setAttribute('aria-pressed','false');$('#fileList').classList.remove('media-gallery');
  const sequence=searchSequence,generation=sessionGeneration,owner=me?.id,requestedScope=scope,requestedPath=path,controller=searchAbort=new AbortController();
  const alive=()=>sequence===searchSequence&&!controller.signal.aborted&&generation===sessionGeneration&&owner===me?.id&&requestedScope===scope&&requestedPath===path&&currentPage==='files';
- const endpoints={recent:`/api/v2/recent?${query({scope:requestedScope,limit:100})}`,favorites:`/api/v2/search?${query({scope:requestedScope,favorite:true,limit:100})}`,dashboard:`/api/v2/dashboard?${query({scope:requestedScope})}`};
+ const endpoints={recent:`/api/v2/recent?${query({scope:requestedScope,limit:100})}`,favorites:`/api/v2/search?${query({scope:requestedScope,favorite:true,limit:100,report:0})}`,dashboard:`/api/v2/dashboard?${query({scope:requestedScope})}`};
  try{const d=await json(endpoints[kind],{signal:controller.signal,sessionGeneration:generation});if(!alive())return;const rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));items=rows;fileListPaged=false;fileListCursor='';path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`;}}
  catch(error){if(alive()&&error.name!=='AbortError')toast(error.message,true);}
 }

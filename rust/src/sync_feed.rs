@@ -27,26 +27,26 @@ fn object_row(row:&rusqlite::Row<'_>)->rusqlite::Result<Object>{Ok(Object{
     ctime_ns:row.get(5)?,device:row.get(6)?,inode:row.get(7)?,deleted:row.get(8)?,updated:row.get(9)?,
 })}
 pub(crate) fn object_in(conn:&Connection,namespace:&str,id:&str)->Result<Option<Object>>{
-    Ok(conn.query_row("SELECT file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated FROM sync_namespace_objects WHERE namespace=? AND file_id=?",params![namespace,id],object_row).optional()?)
+    Ok(conn.prepare_cached("SELECT file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated FROM sync_namespace_objects WHERE namespace=? AND file_id=?")?.query_row(params![namespace,id],object_row).optional()?)
 }
 pub(crate) fn object_by_path_in(conn:&Connection,namespace:&str,path:&str)->Result<Option<Object>>{
-    Ok(conn.query_row("SELECT file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated FROM sync_namespace_objects WHERE namespace=? AND path=? AND deleted=0",params![namespace,path],object_row).optional()?)
+    Ok(conn.prepare_cached("SELECT file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated FROM sync_namespace_objects WHERE namespace=? AND path=? AND deleted=0")?.query_row(params![namespace,path],object_row).optional()?)
 }
 pub(crate) fn etag(size:i64,mtime:i64,ctime:i64)->String{format!("\"{mtime:x}-{size:x}-{ctime:x}\"")}
 pub(crate) fn object_json(object:&Object)->Value{json!({"v":1,"file_id":object.file_id,"path":object.path,"revision":object.revision,"size":object.size,"mtime_ns":object.mtime_ns,"ctime_ns":object.ctime_ns,"etag":etag(object.size,object.mtime_ns,object.ctime_ns),"deleted":object.deleted})}
 
 fn ensure_namespace(conn:&Connection,namespace:&str,now:i64)->Result<()> {
-    conn.execute("INSERT INTO sync_namespace_state(namespace,epoch,updated) VALUES(?,lower(hex(randomblob(16))),?) ON CONFLICT(namespace) DO NOTHING",params![namespace,now])?;Ok(())
+    conn.prepare_cached("INSERT INTO sync_namespace_state(namespace,epoch,updated) VALUES(?,lower(hex(randomblob(16))),?) ON CONFLICT(namespace) DO NOTHING")?.execute(params![namespace,now])?;Ok(())
 }
 fn emit(tx:&Transaction<'_>,namespace:&str,object:&Object,kind:&str,old_path:Option<&str>,now:i64)->Result<()> {
     ensure_namespace(tx,namespace,now)?;
-    tx.execute("INSERT INTO sync_namespace_changes(namespace,file_id,kind,path,old_path,revision,size,mtime_ns,ctime_ns,created) VALUES(?,?,?,?,?,?,?,?,?,?)",params![namespace,object.file_id,kind,object.path,old_path,object.revision,object.size,object.mtime_ns,object.ctime_ns,now])?;
+    tx.prepare_cached("INSERT INTO sync_namespace_changes(namespace,file_id,kind,path,old_path,revision,size,mtime_ns,ctime_ns,created) VALUES(?,?,?,?,?,?,?,?,?,?)")?.execute(params![namespace,object.file_id,kind,object.path,old_path,object.revision,object.size,object.mtime_ns,object.ctime_ns,now])?;
     let sequence=tx.last_insert_rowid();
-    tx.execute("INSERT INTO sync_namespace_objects(namespace,file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated,last_seq) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,file_id) DO UPDATE SET path=excluded.path,revision=excluded.revision,size=excluded.size,mtime_ns=excluded.mtime_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,deleted=excluded.deleted,updated=excluded.updated,last_seq=excluded.last_seq",params![namespace,object.file_id,object.path,object.revision,object.size,object.mtime_ns,object.ctime_ns,object.device,object.inode,object.deleted,now,sequence])?;
-    tx.execute("UPDATE sync_namespace_state SET max_seq=MAX(max_seq,?),updated=? WHERE namespace=?",params![sequence,now,namespace])?;Ok(())
+    tx.prepare_cached("INSERT INTO sync_namespace_objects(namespace,file_id,path,revision,size,mtime_ns,ctime_ns,device,inode,deleted,updated,last_seq) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,file_id) DO UPDATE SET path=excluded.path,revision=excluded.revision,size=excluded.size,mtime_ns=excluded.mtime_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,deleted=excluded.deleted,updated=excluded.updated,last_seq=excluded.last_seq")?.execute(params![namespace,object.file_id,object.path,object.revision,object.size,object.mtime_ns,object.ctime_ns,object.device,object.inode,object.deleted,now,sequence])?;
+    tx.prepare_cached("UPDATE sync_namespace_state SET max_seq=MAX(max_seq,?),updated=? WHERE namespace=?")?.execute(params![sequence,now,namespace])?;Ok(())
 }
 fn project_one(tx:&Transaction<'_>,namespace:&str,id:&str,now:i64)->Result<bool>{
-    let mut rows={let mut statement=tx.prepare("SELECT file_id,path,content_version,size,modified_ns,ctime_ns,device,inode,deleted,updated FROM file_catalog WHERE namespace=? AND file_id=? AND deleted=0 AND directory=0 LIMIT 2")?;statement.query_map(params![namespace,id],object_row)?.collect::<rusqlite::Result<Vec<_>>>()?};
+    let mut rows={let mut statement=tx.prepare_cached("SELECT file_id,path,content_version,size,modified_ns,ctime_ns,device,inode,deleted,updated FROM file_catalog WHERE namespace=? AND file_id=? AND deleted=0 AND directory=0 LIMIT 2")?;statement.query_map(params![namespace,id],object_row)?.collect::<rusqlite::Result<Vec<_>>>()?};
     if rows.len()>1{bail!("sync-catalog-identity-conflict")}
     let old=object_in(tx,namespace,id)?;
     let current=rows.pop();
@@ -60,7 +60,7 @@ fn project_one(tx:&Transaction<'_>,namespace:&str,id:&str,now:i64)->Result<bool>
         (old,Some(mut current))=>{
             if let Some(displaced)=object_by_path_in(tx,namespace,&current.path)? {
                 if displaced.file_id!=id {
-                    let still_live:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM file_catalog WHERE namespace=? AND file_id=? AND directory=0 AND deleted=0)",params![namespace,displaced.file_id],|row|row.get(0))?;
+                    let still_live:bool=tx.prepare_cached("SELECT EXISTS(SELECT 1 FROM file_catalog WHERE namespace=? AND file_id=? AND directory=0 AND deleted=0)")?.query_row(params![namespace,displaced.file_id],|row|row.get(0))?;
                     if still_live{bail!("sync-catalog-identity-conflict")}
                     let mut retired=displaced;retired.deleted=true;retired.revision=retired.revision.checked_add(1).context("sync-revision-overflow")?;
                     emit(tx,namespace,&retired,"delete",None,now)?;
@@ -93,13 +93,20 @@ pub fn project_pending(config:&Config,namespace:Option<&str>,maximum:usize)->Res
     let mut touched=BTreeSet::new();
     for(dirty_id,namespace,id)in &ids {
         project_one(&tx,namespace,id,now)?;
-        tx.execute("DELETE FROM sync_projection_dirty WHERE id=?",params![dirty_id])?;
+        tx.prepare_cached("DELETE FROM sync_projection_dirty WHERE id=?")?.execute(params![dirty_id])?;
         touched.insert(namespace.clone());
     }
     if let Some(namespace)=namespace{touched.insert(namespace.to_owned());}
     // An empty namespace also completes its first bootstrap without any file IDs.
     tx.execute("UPDATE sync_namespace_state SET initialized=1,updated=? WHERE initialized=0 AND EXISTS(SELECT 1 FROM catalog_state s WHERE s.namespace=sync_namespace_state.namespace AND s.full_required=0 AND s.dirty=0 AND s.last_scan>0) AND NOT EXISTS(SELECT 1 FROM sync_projection_dirty d WHERE d.namespace=sync_namespace_state.namespace)",params![now])?;
     tx.commit()?;Ok(ids.len())
+}
+
+/// Several committed batches in a row for the worker. Each one lets other writers in; the time
+/// limit keeps the worker's other queues moving while a large library is taken in.
+pub fn project_for(config:&Config,maximum:usize,time:std::time::Duration)->Result<usize>{
+    let started=std::time::Instant::now();let mut total=0;
+    loop{let done=project_pending(config,None,maximum)?;total+=done;if done<maximum||started.elapsed()>=time{return Ok(total)}}
 }
 
 pub fn project_paths(config:&Config,namespace:&str,paths:&[&str])->Result<()> {

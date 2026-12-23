@@ -24,7 +24,7 @@ fn plain_suffix(value:&str)->bool{PLAIN_SUFFIXES.contains(&value.to_ascii_lowerc
 fn image_suffix(value:&str)->bool{IMAGE_SUFFIXES.contains(&value.to_ascii_lowercase().as_str())}
 fn policy_sensitive(path:&str)->bool{let ext=suffix(path).to_ascii_lowercase();OFFICE_SUFFIXES.contains(&ext.as_str())||image_suffix(&ext)}
 fn supported(path:&str)->bool{let ext=suffix(path).to_ascii_lowercase();PLAIN_SUFFIXES.iter().chain(OFFICE_SUFFIXES).chain(NATIVE_SUFFIXES).chain(IMAGE_SUFFIXES).any(|value|*value==ext)}
-fn suffix_sql(column:&str,suffixes:impl Iterator<Item=&'static str>)->String{suffixes.map(|ext|format!("LOWER({column}) GLOB '*.{ext}'")).collect::<Vec<_>>().join(" OR ")}
+fn suffix_sql(column:&str,suffixes:impl Iterator<Item=&'static str>)->String{format!("file_suffix({column}) IN ({})",suffixes.map(|ext|format!("'{ext}'")).collect::<Vec<_>>().join(","))}
 fn supported_sql(column:&str)->String{suffix_sql(column,PLAIN_SUFFIXES.iter().chain(OFFICE_SUFFIXES).chain(NATIVE_SUFFIXES).chain(IMAGE_SUFFIXES).copied())}
 fn sensitive_sql(column:&str)->String{suffix_sql(column,OFFICE_SUFFIXES.iter().chain(IMAGE_SUFFIXES).copied())}
 fn expected_policy_sql()->String{format!("CASE WHEN ({}) THEN COALESCE((SELECT policy.version FROM fulltext_scope_policy policy WHERE policy.namespace=f.namespace),1) ELSE 0 END",sensitive_sql("f.path"))}
@@ -409,5 +409,13 @@ mod extraction_policy_tests{
     fn an_encrypted_document_is_not_retried_without_content_or_policy_change(){
         let(_temporary,config,_user)=fixture("protected.pdf");let job=jobs::claim(&config,"fulltext.extract","pdf",job_lease()).unwrap().unwrap();let row=catalog_row(&config,"home:u1","protected.pdf").unwrap().unwrap();store_for_job(&config,&row,"failed","",false,Some("document-encrypted"),&job,"pdf").unwrap();jobs::succeed(&config,&job,"pdf").unwrap();assert_eq!(schedule_namespace(&config,"home:u1").unwrap(),0);
         assert!(matches!(payload(&json!({"v":3,"namespace":"vault:u1","path":"x.pdf","content_version":1,"policy_version":1})),Err(_)));
+    }
+    #[test]
+    fn file_types_are_recognised_like_the_former_patterns(){
+        let(_dir,config,_)=fixture("types");let conn=db::open_readonly(&config.db).unwrap();let types=PLAIN_SUFFIXES.iter().chain(OFFICE_SUFFIXES).chain(NATIVE_SUFFIXES).chain(IMAGE_SUFFIXES);
+        let patterns=types.map(|ext|format!("LOWER(?1) GLOB '*.{ext}'")).collect::<Vec<_>>().join(" OR ");let sql=format!("SELECT ({}),({patterns})",supported_sql("?1"));
+        for path in ["a.txt","A.TXT","폴더/보고서.PDF","archive.tar.gz","x.txt/readme","x/.md","none","trailing.","","a.b.HWPX","사진.JPeG","weird.txt ","new\nline.csv"]{
+            let(now,before):(bool,bool)=conn.query_row(&sql,params![path],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();assert_eq!(now,before,"{path:?}");
+        }
     }
 }

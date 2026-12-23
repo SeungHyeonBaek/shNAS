@@ -166,6 +166,29 @@ fn check_quota_inner(config:&Config,owner_id:Option<&str>,root:&Path,scope:&str,
     result
 }
 
+fn with_reservations(tx:&Connection,scope:&str,used:u64)->Result<u64>{
+    let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
+    Ok(used.saturating_add(reserved.max(0) as u64))
+}
+/// For whoever changes a limit: writes made while there was none are missing from the old count.
+pub fn forget_quota_ledger(conn:&Connection,scope:&str)->Result<()>{conn.execute("DELETE FROM settings WHERE name=?",params![format!("quota:{scope}_ledger")])?;Ok(())}
+/// Same rule as the personal ledger: a count of the whole tree is reused for a short time and
+/// every admitted write is added to it, so it can only be too high. A refusal always counts
+/// again first. Without a limit there is nothing to count.
+fn admit_against_ledger(tx:&Connection,name:&str,limit:u64,increase:u64,timestamp:i64,refusal:&'static str,count:impl FnOnce()->Result<u64>)->Result<()>{
+    if limit==0{return Ok(())}
+    let recorded=tx.prepare_cached("SELECT value FROM settings WHERE name=?")?.query_row(params![name],|r|r.get::<_,String>(0)).optional()?
+        .and_then(|raw|{let(bytes,calculated)=raw.split_once(':')?;Some((bytes.parse::<u64>().ok()?,calculated.parse::<i64>().ok()?))})
+        .filter(|(_,calculated)|*calculated<=timestamp&&timestamp-*calculated<quota_ledger_ttl());
+    let(used,calculated)=match recorded{
+        Some((bytes,calculated)) if bytes.saturating_add(increase)<=limit=>(bytes,calculated),
+        _=>(count()?,timestamp),
+    };
+    if used.saturating_add(increase)>limit{bail!(refusal)}
+    tx.prepare_cached("INSERT OR REPLACE INTO settings(name,value) VALUES(?,?)")?.execute(params![name,format!("{}:{calculated}",used.saturating_add(increase))])?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,root:&Path,scope:&str,increase:u64,team_limit:u64,personal:bool,shared:bool)->Result<Option<String>>{
     let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -178,24 +201,12 @@ fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,
     require_disk_capacity(root,increase,reserved_disk.max(0) as u64)?;
 
     if config.total_quota_bytes>0{
-        // Same ledger rule as personal usage: reuse a fresh over-count, rescan
-        // the whole data root before refusing or once the window expires.
-        let ledger=tx.query_row("SELECT value FROM settings WHERE name='quota:appliance_ledger'",[],|r|r.get::<_,String>(0)).optional()?
-            .and_then(|raw|{let(bytes,calculated)=raw.split_once(':')?;Some((bytes.parse::<u64>().ok()?,calculated.parse::<i64>().ok()?))})
-            .filter(|(_,calculated)|*calculated<=timestamp&&timestamp-*calculated<quota_ledger_ttl());
-        let (used,calculated)=match ledger{
-            Some((bytes,calculated)) if bytes.saturating_add(increase)<=config.total_quota_bytes=>(bytes,calculated),
-            _=>(files::enforcement_total_usage_with_connection(config,&tx)?,timestamp),
-        };
-        if used.saturating_add(increase)>config.total_quota_bytes{bail!("appliance-quota-exceeded")}
-        tx.execute("INSERT OR REPLACE INTO settings(name,value) VALUES('quota:appliance_ledger',?)",params![format!("{}:{calculated}",used.saturating_add(increase))])?;
+        admit_against_ledger(&tx,"quota:appliance_ledger",config.total_quota_bytes,increase,timestamp,"appliance-quota-exceeded",||files::enforcement_total_usage_with_connection(config,&tx))?;
     }
 
     let personal_used=if shared{
         let limit=files::shared_quota_limit_with_connection(&tx)?;
-        let used=files::checked_shared_usage(root)?;
-        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope='shared'",[],|r|r.get(0))?;
-        if limit>0&&used.saturating_add(reserved.max(0) as u64).saturating_add(increase)>limit{bail!("shared-quota-exceeded")}
+        admit_against_ledger(&tx,"quota:shared_ledger",limit,increase,timestamp,"shared-quota-exceeded",||with_reservations(&tx,scope,files::checked_shared_usage(root)?))?;
         None
     }else if personal{
         let state=tx.query_row("SELECT quota_bytes,state FROM users WHERE id=?",params![owner_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("user-not-found")?;
@@ -222,8 +233,7 @@ fn reserve_quota_in(config:&Config,conn:&mut rusqlite::Connection,owner_id:&str,
         require_group_quota(config,&tx,owner_id,value,increase)?;
         Some((value.saturating_add(increase),calculated))
     }else if team_limit>0{
-        let reserved:i64=tx.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations WHERE scope=?",params![scope],|r|r.get(0))?;
-        if files::checked_enforcement_usage(root)?.saturating_add(reserved.max(0) as u64).saturating_add(increase)>team_limit{bail!("folder-quota-exceeded")}
+        admit_against_ledger(&tx,&format!("quota:{scope}_ledger"),team_limit,increase,timestamp,"folder-quota-exceeded",||with_reservations(&tx,scope,files::checked_enforcement_usage(root)?))?;
         None
     }else{None};
 

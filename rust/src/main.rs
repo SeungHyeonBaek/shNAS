@@ -46,6 +46,7 @@ mod snapshots;
 mod backup;
 mod maintenance;
 mod lifecycle;
+mod docker_api;
 mod resource_limits;
 mod storage_health;
 mod storage_pools;
