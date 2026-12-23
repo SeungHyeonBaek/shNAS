@@ -175,6 +175,7 @@
     <string name="download_unsupported">The app cannot download this kind of link.</string>
     <string name="download_from">Downloading from shNAS</string>
     <string name="download_started">Download started.</string>
+    <string name="download_saved">Saved to Downloads: %1$s</string>
     <string name="download_failed">The download could not be started.</string>
     <string name="pk_none_here">This account has no passkey. Add this phone in the settings first.</string>
     <string name="pk_throttled">Too many passkey attempts. Try again in a moment.</string>

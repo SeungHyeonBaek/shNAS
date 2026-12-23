@@ -21,10 +21,7 @@ Object.assign(STRINGS.en,{
  'kit.done':'Recovery kit downloaded','kit.keep':'Keep the file and its password somewhere other than this server: another computer, a cloud drive or a USB stick.',
  'kit.use':'If you lose this server, get shNAS on a new one and run the command below. Accounts, settings and files come back from the backup.','kit.none':'There is no backup of the whole NAS yet. Turn it on, then make a new kit.','kit.again.save':'Download again',
 });
-function save(text,name){
- const url=URL.createObjectURL(new Blob([text],{type:'application/octet-stream'})),link=Object.assign(document.createElement('a'),{href:url,download:name});
- document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
+const save=(text,name)=>shnasSaveFile(new Blob([text],{type:'application/octet-stream'}),name);
 function open(problem=''){
  modal(`<h2 id="modalTitle">${esc(t('kit.title'))}</h2><p class="muted">${esc(t('kit.lead'))}</p><form id="kitForm" class="form">
   <label>${esc(t('kit.password'))}<input name="password" type="password" minlength="12" maxlength="256" required autofocus autocomplete="new-password"></label>
@@ -36,19 +33,21 @@ function open(problem=''){
   event.preventDefault();const password=form.password.value;
   if(password!==form.again.value){$('#kitError').textContent=t('kit.differ');return}
   try{
+   // Before it is made: the server counts a kit as made and stops reminding.
+   shnasSaveFile.ready();
    const proof=await requestStepUp('recovery-kit');
    modal(`<h2 id="modalTitle">${esc(t('kit.title'))}</h2><p role="status">${esc(t('kit.making'))}</p>`);
-   done(await post('/api/v2/admin/recovery-kit',{v:1,password,step_up_token:proof}));
+   await done(await post('/api/v2/admin/recovery-kit',{v:1,password,step_up_token:proof}));
   }catch(error){if(error.name!=='AbortError')open(error.message)}
  };
 }
-function done(made){
+async function done(made){
  const name=`shnas-recovery-${localDate()}.kit`;
- save(made.kit,name);
+ await save(made.kit,name);
  modal(`<h2 id="modalTitle">${esc(t('kit.done'))}</h2><p><b>${esc(name)}</b></p><p>${esc(t('kit.keep'))}</p>${made.locations?'':`<p class="notice">${esc(t('kit.none'))}</p>`}
   <p class="muted">${esc(t('kit.use'))}</p><pre class="kit-command">python3 scripts/setup.py --recover ${esc(name)}</pre>
   <div class="card-actions"><button type="button" id="kitSave">${esc(t('kit.again.save'))}</button></div>`);
- $('#kitSave').onclick=()=>save(made.kit,name);
+ $('#kitSave').onclick=()=>save(made.kit,name).catch(error=>toast(error.message,true));
  loadAdvisor();
 }
 function localDate(){const now=new Date(),two=value=>String(value).padStart(2,'0');return `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`}

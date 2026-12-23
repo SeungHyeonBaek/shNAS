@@ -30,7 +30,7 @@ android {
             includeAndroidResources = true
             all {
                 // Robolectric brings its drawing and database libraries for x86-64 only.
-                if (System.getProperty('os.arch') != 'amd64') exclude '**/ScreensTest*'
+                if (System.getProperty('os.arch') != 'amd64') exclude '**/ScreensTest*', '**/PageFilesTest*'
                 systemProperty 'robolectric.graphicsMode', 'NATIVE'
                 dependsOn 'androidForTests'
                 systemProperty 'robolectric.offline', 'true'

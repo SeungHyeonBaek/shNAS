@@ -172,6 +172,7 @@
     <string name="download_unsupported">이 형식은 앱에서 다운로드할 수 없습니다.</string>
     <string name="download_from">shNAS에서 다운로드 중</string>
     <string name="download_started">다운로드를 시작했습니다.</string>
+    <string name="download_saved">다운로드 폴더에 저장했습니다: %1$s</string>
     <string name="download_failed">다운로드를 시작하지 못했습니다.</string>
     <string name="pk_none_here">이 계정에 등록된 패스키가 없습니다. 설정에서 먼저 이 기기를 등록하세요.</string>
     <string name="pk_throttled">패스키 시도가 너무 많습니다. 잠시 후 다시 시도하세요.</string>
