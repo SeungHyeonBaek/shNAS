@@ -31,7 +31,7 @@ def render(template, values):
     return text
 
 
-def prepare(root, rclone='', connected=None):
+def prepare(root, rclone='', connected=None, pool_keys=None):
     """Create the data root owned by the service account; return False if that needs root."""
     paths = [root, root / '.shnas-rclone']
     for path in paths:
@@ -41,6 +41,10 @@ def prepare(root, rclone='', connected=None):
         paths.append(paths[-1] / 'connections')
         paths[-1].mkdir(mode=0o700, exist_ok=True)
         files.update({paths[-1] / name: text for name, text in connected.items()})
+    if pool_keys:  # scripts/storage_pool_agent.py takes them from here
+        paths.append(root / '.shnas-pool-keys')
+        paths[-1].mkdir(mode=0o700)
+        files.update({paths[-1] / f'{pool}.key': text for pool, text in pool_keys.items()})
     for path, text in files.items():
         paths.append(path)
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
@@ -166,6 +170,8 @@ def main():
         kit = recovery_kit.unlock(a.recover.read_text(), recovery_kit.ask(a.password_file))
         if not all(recovery_kit.CONNECTION.fullmatch(name) for name in kit.get('connections', {})):
             raise SystemExit('this recovery kit names a file shNAS does not know')
+        if not all(recovery_kit.POOL_KEY[0].fullmatch(pool) and recovery_kit.POOL_KEY[1].fullmatch(text) for pool, text in kit.get('pool_keys', {}).items()):
+            raise SystemExit('this recovery kit holds a pool key shNAS does not know')
         for location in kit['locations']:
             name = recovery_kit.managed(location)
             if name and name + '.conf' not in kit.get('connections', {}):
@@ -190,7 +196,7 @@ def main():
         'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}, separators=(',', ':')).encode()).decode(),
         **kit['settings'],
     })
-    owned = prepare(root, kit['rclone'], kit.get('connections'))
+    owned = prepare(root, kit['rclone'], kit.get('connections'), kit.get('pool_keys'))
     with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
         file.write(text)
     print(f'Wrote {env}.')

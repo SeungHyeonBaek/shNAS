@@ -6,6 +6,7 @@
 Object.assign(STRINGS.ko,{
  'error.recovery-kit-password-short':'비밀번호는 12자 이상이어야 합니다.','error.recovery-kit-service-unavailable':'백업 서비스가 응답하지 않습니다. 잠시 뒤 다시 시도하세요. 계속되면 서버에서 maintenance-controller 컨테이너가 켜져 있는지 확인하세요.',
  'error.recovery-kit-keys-missing':'서버 설정에 백업 키가 없습니다. .env의 NAS_BACKUP_KEK와 NAS_BACKUP_KEYRING을 확인하세요.','error.recovery-kit-connection-missing':'백업 위치의 로그인 정보가 없습니다. 백업 위치에서 다시 연결한 뒤 만드세요.',
+ 'error.recovery-kit-pool-key-missing':'암호화한 저장소 풀의 키를 읽을 수 없습니다. 30초 뒤 다시 시도하세요. 계속되면 서버의 shnas-storage-pool 서비스를 확인하세요.',
  'error.recovery-kit-setting-unusable':'서버 설정값에 따옴표나 줄바꿈이 있어 웹에서 만들 수 없습니다. 서버에서 sudo python3 scripts/recovery_kit.py save my-nas.kit 을 실행하세요.',
  'kit.title':'복구 파일 만들기','kit.lead':'이 서버가 고장 나거나 사라지면 백업을 여는 데 꼭 필요한 파일입니다. 백업 키와 백업 위치의 로그인 정보가 들어 있고, 사용자 파일은 들어 있지 않습니다.',
  'kit.password':'이 파일의 비밀번호','kit.again':'한 번 더','kit.hint':'12자 이상. 로그인 비밀번호와 다르게 정하세요. 서버에는 저장하지 않으므로 잊으면 아무도 열 수 없습니다.','kit.differ':'두 비밀번호가 다릅니다.','kit.make':'만들기','kit.making':'만드는 중…',
@@ -15,6 +16,7 @@ Object.assign(STRINGS.ko,{
 Object.assign(STRINGS.en,{
  'error.recovery-kit-password-short':'Use at least 12 characters.','error.recovery-kit-service-unavailable':'The backup service is not answering. Try again in a moment. If it keeps happening, check that the maintenance-controller container is running.',
  'error.recovery-kit-keys-missing':'The server settings have no backup keys. Check NAS_BACKUP_KEK and NAS_BACKUP_KEYRING in .env.','error.recovery-kit-connection-missing':'The sign-in of a backup location is missing. Connect it again under Backup locations first.',
+ 'error.recovery-kit-pool-key-missing':'The key of an encrypted storage pool cannot be read. Try again in 30 seconds. If it keeps happening, check the shnas-storage-pool service on the server.',
  'error.recovery-kit-setting-unusable':'A server setting contains a quote or line break, so the web page cannot write this file. On the server, run sudo python3 scripts/recovery_kit.py save my-nas.kit.',
  'kit.title':'Make a recovery kit','kit.lead':'If this server breaks or disappears, this file is what opens the backups. It holds the backup keys and the sign-ins to the backup locations, and none of your files.',
  'kit.password':'Password for this file','kit.again':'Once more','kit.hint':'At least 12 characters, and not your sign-in password. The server does not keep it: if you forget it, nobody can open the file.','kit.differ':'The passwords differ.','kit.make':'Make it','kit.making':'Making it…',

@@ -31,6 +31,8 @@ use zeroize::Zeroizing;
 const MIN_PASSWORD: usize = 12;
 const NOTE: &str = ".shnas-recovery-kit.json";
 const DESK: &str = ".recovery-kit";
+/// Copies of the pool keys, put here by scripts/storage_pool_agent.py.
+pub const POOL_KEYS: &str = ".shnas-pool-keys";
 const PATIENCE: Duration = Duration::from_secs(20);
 const STALE: Duration = Duration::from_secs(60);
 const BACKUP_KEYS: [&str; 3] = ["NAS_BACKUP_KEK", "NAS_BACKUP_KEYRING", "NAS_BACKUP_KEY_VERSION"];
@@ -173,6 +175,24 @@ fn locations(config: &Config) -> Result<Vec<String>> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?)
 }
+fn encrypted_pools(config: &Config) -> Result<Vec<String>> {
+    Ok(db::open_readonly(&config.db)?
+        .prepare("SELECT id FROM storage_pools WHERE encrypted=1 AND state NOT IN ('creating','removed') ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+fn pool_keys(config: &Config) -> Result<Map<String, Value>> {
+    encrypted_pools(config)?
+        .into_iter()
+        .map(|id| {
+            let key = read(&config.root.join(POOL_KEYS).join(format!("{id}.key"))).unwrap_or_default();
+            if key.len() != 64 || !key.iter().all(u8::is_ascii_hexdigit) {
+                bail!("recovery-kit-pool-key-missing")
+            }
+            Ok((id, json!(String::from_utf8(key)?)))
+        })
+        .collect()
+}
 fn content(config: &Config, settings: Map<String, Value>) -> Result<Value> {
     let locations = locations(config)?;
     let connected = backup_connections::files(config)?;
@@ -188,7 +208,9 @@ fn content(config: &Config, settings: Map<String, Value>) -> Result<Value> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.into()),
     };
-    Ok(json!({"created":auth::now(),"settings":settings,"rclone":rclone,"connections":connected,"locations":locations}))
+    let mut content = json!({"created":auth::now(),"settings":settings,"rclone":rclone,"connections":connected,"locations":locations});
+    content["pool_keys"] = Value::Object(pool_keys(config)?);
+    Ok(content)
 }
 /// The format of `lock` in scripts/recovery_kit.py: `openssl enc -aes-256-cbc -pbkdf2` with a
 /// key from the password, and a seal over it.
@@ -216,6 +238,10 @@ fn lock(content: &Value, password: &str) -> Result<String> {
 fn mark(config: &Config, location: &str) -> String {
     hex::encode(security::hmac_sha256(&config.secret, &backup_connections::recovery_mark(config, location)))
 }
+/// The same for an encrypted pool. It has one key for as long as it exists.
+fn pool_mark(config: &Config, id: &str) -> String {
+    hex::encode(security::hmac_sha256(&config.secret, format!("shnas/recovery-kit/pool/v1\0{id}").as_bytes()))
+}
 /// Tells the admin page when a kit was made and what it covers, without any secret.
 fn remember(config: &Config, content: &Value) -> Result<()> {
     let marks = content["locations"]
@@ -224,21 +250,29 @@ fn remember(config: &Config, content: &Value) -> Result<()> {
         .flatten()
         .filter_map(Value::as_str)
         .map(|location| mark(config, location))
+        .chain(content["pool_keys"].as_object().into_iter().flat_map(Map::keys).map(|id| pool_mark(config, id)))
         .collect::<Vec<_>>();
     let note = json!({"v":1,"created":content["created"],"locations":marks}).to_string();
     put(&config.root, NOTE, note.as_bytes(), 0o644)
 }
-/// Whether the last kit can bring this NAS back from every place that holds a backup of it.
+/// Whether the last kit can bring this NAS back from every place that holds a backup of it, and open
+/// every encrypted pool.
 pub fn finding(config: &Config, locations: &[String]) -> Option<(&'static str, Value)> {
+    let note = read(&config.root.join(NOTE)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+    let covered = note
+        .as_ref()
+        .and_then(|note| note["locations"].as_array())
+        .map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+        .unwrap_or_default();
+    // First, because nothing else can open those disks. For backups there is still this server.
+    let pools = encrypted_pools(config).unwrap_or_default();
+    if pools.iter().any(|id| !covered.contains(&pool_mark(config, id).as_str())) {
+        return Some(("recovery-kit-pool", json!({})));
+    }
     if locations.is_empty() {
         return None;
     }
-    let note = read(&config.root.join(NOTE)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
-    let Some(note) = note else { return Some(("recovery-kit-missing", json!({}))) };
-    let covered = note["locations"]
-        .as_array()
-        .map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let Some(note) = &note else { return Some(("recovery-kit-missing", json!({}))) };
     let missing = locations.iter().filter(|location| !covered.contains(&mark(config, location).as_str())).count();
     (missing > 0).then(|| {
         ("recovery-kit-outdated", json!({"locations": missing, "created": note["created"].as_i64().unwrap_or(0)}))

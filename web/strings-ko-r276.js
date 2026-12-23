@@ -137,6 +137,8 @@ Object.assign(STRINGS.ko,{
  'advisor.code.no-successful-backup':'성공한 백업이 없습니다',
  'advisor.fix.no-successful-backup':'백업 대상 연결을 점검하고 즉시 실행으로 한 번 성공시키세요. 스냅샷은 같은 디스크에 있어 디스크 고장을 대비하지 못합니다.',
  'advisor.code.backup-stale':'최근 백업이 오래되었습니다',
+ 'advisor.code.recovery-kit-pool':'암호화한 저장소 풀의 키가 복구 파일에 없습니다',
+ 'advisor.fix.recovery-kit-pool':'이 서버가 고장 나면 키 없이는 풀의 디스크를 열 수 없습니다. 복구 파일을 새로 만들어 다른 곳에 보관하세요.',
  'advisor.code.recovery-kit-missing':'복구 파일이 없습니다',
  'advisor.fix.recovery-kit-missing':'이 서버가 고장 나면 복구 파일 없이는 백업을 열 수 없습니다. 복구 파일을 만들어 다른 곳에 보관하세요.',
  'advisor.code.recovery-kit-outdated':'복구 파일이 지금 백업과 맞지 않습니다',

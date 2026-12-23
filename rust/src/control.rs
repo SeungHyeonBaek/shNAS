@@ -85,7 +85,9 @@ fn result_error(error: anyhow::Error) -> Response {
         | "storage-pool-not-found" => StatusCode::NOT_FOUND,
         // The agent being down is a server-side condition, not operator error:
         // returning 400 would suggest the request was malformed.
-        "storage-pool-agent-unavailable" | "storage-pool-agent-stale" => StatusCode::SERVICE_UNAVAILABLE,
+        "storage-pool-agent-unavailable" | "storage-pool-agent-stale" | "storage-pool-encryption-unavailable" => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
         "storage-pool-not-ready"
         | "storage-pool-device-claimed"
         | "storage-pool-attach-occupied"
@@ -1257,6 +1259,11 @@ fn pool_agent_inventory(config: &Config) -> Option<Value> {
     serde_json::from_str::<Value>(&raw).ok()
 }
 
+/// An agent from before encryption would make a plain pool without saying so.
+fn pool_encryption_ready(config: &Config) -> bool {
+    pool_agent_inventory(config).is_some_and(|seen| seen["tools"]["encryption"] == true)
+}
+
 /// Devices the host agent reported, joined with pool ownership from the database.
 fn pool_devices(config: &Config) -> Result<(Vec<storage_pools::Device>, Option<i64>)> {
     let observation = pool_agent_inventory(config);
@@ -1298,7 +1305,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
     let conn = db::open(&config.db)?;
     let mut pools = Vec::new();
     {
-        let mut stmt=conn.prepare("SELECT id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,attach_path,attach_state FROM storage_pools WHERE state!='removed' ORDER BY created DESC")?;
+        let mut stmt=conn.prepare("SELECT id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,attach_path,attach_state,encrypted FROM storage_pools WHERE state!='removed' ORDER BY created DESC")?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -1313,6 +1320,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
                 r.get::<_, i64>(9)?,
                 r.get::<_, String>(10)?,
                 r.get::<_, String>(11)?,
+                r.get::<_, bool>(12)?,
             ))
         })?;
         let collected = rows.filter_map(std::result::Result::ok).collect::<Vec<_>>();
@@ -1330,6 +1338,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
                 created,
                 attach_path,
                 attach_state,
+                encrypted,
             ) = row;
             let mut members = Vec::new();
             let mut mstmt = conn.prepare(
@@ -1365,7 +1374,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
                 .unwrap_or(0);
             pools.push(json!({
                 "id":id,"name":name,"level":level,"device":device,"filesystem":filesystem,
-                "mount_point":mount_point,"state":state,"usable_bytes":usable,"raw_bytes":raw,
+                "mount_point":mount_point,"state":state,"encrypted":encrypted,"usable_bytes":usable,"raw_bytes":raw,
                 "created":created,"members":members,"fault_tolerance":tolerance,
                 "active_members":active_members,"spare_members":spare_members,
                 "failed_members":failed_members,
@@ -1435,7 +1444,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
             {"level":"raid0","min_devices":2,"redundant":false},
             {"level":"linear","min_devices":2,"redundant":false}
         ],
-        "agent":{"observed":observed,"age":age,"stale":stale}
+        "agent":{"observed":observed,"age":age,"stale":stale,"encryption":pool_encryption_ready(config)}
     }))
 }
 
@@ -1457,6 +1466,10 @@ fn storage_pool_create(config: &Config, user: &auth::SessionUser, body: &Value) 
     if !matches!(filesystem.as_str(), "ext4" | "xfs" | "btrfs") {
         bail!("storage-pool-unsupported-filesystem")
     }
+    let encrypted = body.get("encrypted").and_then(Value::as_bool).unwrap_or(false);
+    if encrypted && !pool_encryption_ready(config) {
+        bail!("storage-pool-encryption-unavailable")
+    }
     let devices = body
         .get("devices")
         .and_then(Value::as_array)
@@ -1474,12 +1487,14 @@ fn storage_pool_create(config: &Config, user: &auth::SessionUser, body: &Value) 
     let plan = storage_pools::plan_create(&name, &level, &devices, &inventory).map_err(anyhow::Error::msg)?;
     let id = uuid::Uuid::new_v4().to_string();
     let intent_id = uuid::Uuid::new_v4().to_string();
-    let payload = json!({"name":plan.name,"level":plan.level.as_str(),"devices":devices,"filesystem":filesystem});
+    let payload = json!({"name":plan.name,"level":plan.level.as_str(),"devices":devices,"filesystem":filesystem,"encrypted":encrypted});
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
+    // The name of a pool that was deleted, or could not be made, is free again.
+    tx.execute("DELETE FROM storage_pools WHERE name=? AND state='removed'", params![plan.name])?;
     tx.execute(
-        "INSERT INTO storage_pools(id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,created_by) VALUES(?,?,?,'',?,'','creating',?,?,?,?)",
-        params![id,plan.name,plan.level.as_str(),filesystem,plan.capacity.usable as i64,plan.capacity.raw as i64,auth::now(),user.id]
+        "INSERT INTO storage_pools(id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,created_by,encrypted) VALUES(?,?,?,'',?,'','creating',?,?,?,?,?)",
+        params![id,plan.name,plan.level.as_str(),filesystem,plan.capacity.usable as i64,plan.capacity.raw as i64,auth::now(),user.id,encrypted]
     )?;
     tx.execute(
         "INSERT INTO storage_pool_intents(id,pool_id,operation,payload,state,requested,requested_by) VALUES(?,?,'create',?,'pending',?,?)",
@@ -1490,7 +1505,7 @@ fn storage_pool_create(config: &Config, user: &auth::SessionUser, body: &Value) 
         Some(user.id.as_str()),
         "storage-pool-create",
         &plan.name,
-        json!({"level":plan.level.as_str(),"devices":devices,"usable_bytes":plan.capacity.usable}),
+        json!({"level":plan.level.as_str(),"devices":devices,"usable_bytes":plan.capacity.usable,"encrypted":encrypted}),
     )?;
     tx.commit()?;
     Ok(
@@ -2312,6 +2327,34 @@ mod referential_integrity_tests {
             finding_codes(&security_advisor(&other).unwrap()).contains(&"recovery-kit-outdated".to_owned()),
             "the kit holds the old secret"
         );
+    }
+
+    #[test]
+    fn an_encrypted_pool_asks_for_a_recovery_kit_with_its_key() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("data");
+        std::fs::create_dir(&root).unwrap();
+        let config = test_config(&root);
+        db::initialize(&config).unwrap();
+        let asks = || finding_codes(&security_advisor(&config).unwrap()).contains(&"recovery-kit-pool".to_owned());
+        db::open(&config.db)
+            .unwrap()
+            .execute(
+                "INSERT INTO storage_pools(id,name,level,state,created) VALUES('plain','plain','raid1','active',1)",
+                [],
+            )
+            .unwrap();
+        assert!(!asks());
+        db::open(&config.db).unwrap().execute("INSERT INTO storage_pools(id,name,level,state,created,encrypted) VALUES('p1','safe','raid1','active',1,1)", []).unwrap();
+        assert!(asks(), "also when no backup is set up");
+        // The value scripts/recovery_kit.py writes for this pool and this secret.
+        let mark = hex::encode(security::hmac_sha256(&config.secret, b"shnas/recovery-kit/pool/v1\0p1"));
+        std::fs::write(
+            root.join(".shnas-recovery-kit.json"),
+            json!({"v":1,"created":1,"locations":[mark]}).to_string(),
+        )
+        .unwrap();
+        assert!(!asks());
     }
 
     fn finding_codes(value: &Value) -> Vec<String> {

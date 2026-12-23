@@ -21,9 +21,9 @@ Object.assign(STRINGS.ko,{
   'pool.growGain':'늘어나는 용량', 'pool.growQueued':'확장을 요청했습니다. 재배치가 진행되는 동안 계속 사용할 수 있습니다.', 
   'pool.growDegradedWarn':'디스크가 하나 빠진 상태에서는 확장할 수 없습니다. 먼저 교체하세요.',
   'pool.spareTitle':'예비 디스크 추가', 'pool.spareHint':'평소에는 쉬고 있다가 디스크가 고장나면 자동으로 투입됩니다.', 
-  'pool.attachTitle':'풀을 데이타 저장소로 사용', 'pool.attachPath':'폴더 경로',
-  'pool.attachPathHint':'팀 폴더가 들어갈 이름입니다. 비워두면 풀 이름을 사용합니다.', 'pool.attachQueued':'붙이기를 요찭했습니다. 곧 반여됩니다.', 'pool.detachQueued':'붙이기 해제를 요찭했습니다.',
-  'pool.detachTitle':'풀 붙이기 해제', 'pool.detachWarn':'연결을 해제하면 이 풀의 파일을 더 이상 읽지 못합니다. 데이타는 삭제되지 않습니다.', 'pool.attach.detached':'붙여지지 않음',
+  'pool.attachTitle':'풀을 데이터 저장소로 사용', 'pool.attachPath':'폴더 경로',
+  'pool.attachPathHint':'팀 폴더가 들어갈 이름입니다. 비워두면 풀 이름을 사용합니다.', 'pool.attachQueued':'붙이기를 요청했습니다. 곧 반영됩니다.', 'pool.detachQueued':'붙이기 해제를 요청했습니다.',
+  'pool.detachTitle':'풀 붙이기 해제', 'pool.detachWarn':'연결을 해제하면 이 풀의 파일을 더 이상 읽지 못합니다. 데이터는 삭제되지 않습니다.', 'pool.attach.detached':'붙여지지 않음',
   'pool.attach.attaching':'붙이는 중...', 'pool.attach.visible':'사용 중', 'pool.attach.awaiting-restart':'재시작 필요', 'pool.attach.failed':'붙이기 실패',
   'pool.restartNeeded':'풀이 마운트됐지만 새 경로는 실행 중인 서비스에 보이지 않습니다. 아래 명령으로 재생성하세요.', 'pool.restartCmd':'호스트에서 상태 폴더를 다시 연결하려면 아래를 실행하십시오',
   'pool.attachedFolders':'팀 폴더 {0}개', 'pool.detachBlocked':'팀 폴더가 남아 있어 해제할 수 없습니다.', 'pool.scrub':'정합성 검사', 'pool.replace':'디스크 교체', 'pool.delete':'삭제',
@@ -45,6 +45,11 @@ Object.assign(STRINGS.ko,{
   'pool.error.storage-pool-agent-unavailable':'호스트 에이전트가 아직 디스크 정보를 보고하지 않았습니다.',
   'pool.error.storage-pool-agent-stale':'디스크 정보가 오래되었습니다. 호스트 에이전트를 확인하세요.', 'pool.error.storage-pool-confirmation-mismatch':'입력한 이름이 풀 이름과 다릅니다.',
   'pool.error.storage-pool-not-ready':'풀이 아직 준비되지 않았습니다.', 'pool.error.storage-pool-not-found':'풀을 찾을 수 없습니다.',
+  'pool.encrypt':'디스크 암호화', 'pool.encrypted':'암호화됨',
+  'pool.encryptHint':'디스크를 빼 가거나 버리거나 수리를 맡겨도 내용을 읽을 수 없습니다. 이 서버에서는 자동으로 열립니다. 만든 뒤에는 켜거나 끌 수 없습니다. 쓰던 디스크에 있던 옛 내용은 새 파일로 덮일 때까지 남습니다.',
+  'pool.encryptKit':'풀을 만든 뒤 복구 파일을 새로 만드세요. 서버가 고장 나면 복구 파일에 든 키로만 풀을 열 수 있습니다.',
+  'pool.encryptMissing':'암호화하려면 서버에 cryptsetup을 설치하고 sudo python3 scripts/install_host_services.py를 다시 실행하세요.',
+  'pool.error.storage-pool-encryption-unavailable':'이 서버는 아직 풀을 암호화할 수 없습니다. cryptsetup을 설치하고 호스트 서비스를 다시 설치하세요.',
   'pool.error.storage-pool-device-required':'디스크를 선택하세요.', 'pool.error.storage-pool-unsupported-filesystem':'지원하지 않는 파일 시스템입니다.',
 });
 Object.assign(STRINGS.en,{
@@ -102,6 +107,11 @@ Object.assign(STRINGS.en,{
   'pool.error.storage-pool-agent-unavailable':'The host agent has not reported any disks yet.',
   'pool.error.storage-pool-agent-stale':'The disk information is stale. Check the host agent.',
   'pool.error.storage-pool-confirmation-mismatch':'The name you typed does not match.', 'pool.error.storage-pool-not-ready':'The pool is not ready yet.',
+  'pool.encrypt':'Encrypt the disks', 'pool.encrypted':'Encrypted',
+  'pool.encryptHint':'Nobody can read the disks after they are stolen, thrown away or sent for repair. This server opens them by itself. This cannot be changed later. What a used disk held before stays on it until new files cover it.',
+  'pool.encryptKit':'Make a new recovery kit after the pool is made. If this server breaks, only the key in the kit opens the pool.',
+  'pool.encryptMissing':'To encrypt a pool, install cryptsetup on the server and run sudo python3 scripts/install_host_services.py again.',
+  'pool.error.storage-pool-encryption-unavailable':'This server cannot encrypt pools yet. Install cryptsetup and install the host services again.',
   'pool.error.storage-pool-not-found':'Pool not found.', 'pool.error.storage-pool-device-required':'Select a disk.',
   'pool.error.storage-pool-unsupported-filesystem':'Unsupported filesystem.',
 });
@@ -189,6 +199,7 @@ async function loadPools(){
    // one fact a spare exists to communicate: a rebuild can start unattended.
    const dataDisks=members.length-spares;
    const facts=[poolLevelLabel(pool.level),t('pool.memberCount',dataDisks)];
+   if(pool.encrypted)facts.push(t('pool.encrypted'));
    if(pool.usable_bytes)facts.push(t('pool.usable',fmt(pool.usable_bytes)));
    if(pool.device)facts.push(pool.device);
    if(pool.mount_point)facts.push(pool.mount_point);
@@ -293,6 +304,7 @@ function openPoolWizard(){
   +'<fieldset><legend>'+esc(t('pool.pickDisks'))+'</legend>'+deviceRows+'</fieldset>'
   +'<label>'+esc(t('pool.levelLabel'))+'<select name="level">'+levelOptions+'</select></label>'
   +'<label>'+esc(t('pool.filesystem'))+'<select name="filesystem"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="btrfs">btrfs</option></select></label>'
+  +(poolSnapshot.agent?.encryption?'<label><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
   +'<div id="poolPreview" class="pool-preview" aria-live="polite"></div>'
   +'<p id="poolFormError" class="bad" role="alert"></p>'
   +'<div class="card-actions"><button type="submit" class="lime">'+esc(t('pool.confirmCreate'))+'</button></div></form>');
@@ -329,6 +341,7 @@ function openPoolWizard(){
 
  form.addEventListener('change',refreshPreview);
  refreshPreview();
+ form.encrypted?.addEventListener('change',()=>{$('#poolEncryptKit').hidden=!form.encrypted.checked});
 
  form.onsubmit=async event=>{
   event.preventDefault();
@@ -336,7 +349,7 @@ function openPoolWizard(){
   error.textContent='';
   const devices=selected().map(p=>p.value);
   try{
-   await post('/api/v2/admin/storage/pools',{name:form.name.value.trim(),level:form.level.value,filesystem:form.filesystem.value,devices});
+   await post('/api/v2/admin/storage/pools',{name:form.name.value.trim(),level:form.level.value,filesystem:form.filesystem.value,devices,encrypted:Boolean(form.encrypted?.checked)});
    $('#modal').close();
    toast(t('pool.createQueued'));
    loadPools();
