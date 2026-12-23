@@ -1,70 +1,223 @@
-# 프로토콜
+# WebDAV와 일정
 
-## WebDAV
+shNAS의 파일, 일정, 연락처를 다른 앱에서 표준 프로토콜로 여는 방법과 그 구현을 설명합니다. 파일은 WebDAV, 일정은 CalDAV, 연락처는 CardDAV를 씁니다. Google 캘린더와도 맞출 수 있습니다.
 
-`/dav/`에서 WebDAV를 제공합니다(`webdav.rs`). 잠금(LOCK)은 opaquelocktoken을 쓰고 POSIX 파일 잠금과 연동합니다. PROPFIND 결과는 `webdav_propfind_cache.rs`가 캐시하고, 같은 요청이 동시에 오면 한 번만 계산합니다. 파일이 바뀌면 메타데이터 비교로 캐시를 무효화합니다.
+집 안에서 폴더를 여는 SMB는 [네트워크 드라이브](Network-Drive.md)에, 동기화 프로그램이 쓰는 `/api/v2/sync/*`는 [동기화](Sync.md)에 있습니다.
 
-설정의 "인터넷 드라이브"에서 폴더별 주소를 보고 연결용 비밀번호를 만듭니다. HTTPS로만 열립니다.
+## 관련 코드
 
-| 폴더 | 주소 |
-|---|---|
-| 내 파일 | `/dav/home/` |
-| 팀 폴더 | `/dav/team/<폴더 id>/` |
-| 공유 폴더 | `/dav/shared/` |
+| 파일 | 하는 일 |
+| --- | --- |
+| `rust/src/webdav.rs` | WebDAV 서버와 로그인, 잠금 |
+| `rust/src/webdav_propfind_cache.rs` | 폴더 목록 응답 캐시 |
+| `rust/src/pimdav.rs` | CalDAV, CardDAV, 웹 캘린더와 주소록 API |
+| `rust/src/google_calendar.rs` | Google 캘린더 연결과 동기화 |
+| `web/internet-drive-r264.js` | 설정의 "인터넷 드라이브" |
+| `web/pim-r266.js` | 웹의 캘린더와 주소록 화면 |
 
-**비밀번호**
+## 주소와 연결
 
-WebDAV와 CalDAV·CardDAV는 2단계 인증 코드를 물어볼 수 없습니다. 그래서 아래 계정은 로그인 비밀번호로 접속할 수 없고, 연결용 비밀번호만 받습니다(`auth::password_alone_allowed`).
+예시의 `nas.example.com`을 자기 주소로 바꿉니다. 설정의 "인터넷 드라이브"에서 실제 주소를 볼 수 있습니다.
+
+| 쓰임 | 주소 |
+| --- | --- |
+| 내 파일 | `https://nas.example.com/dav/home/` |
+| 공유 폴더 | `https://nas.example.com/dav/shared/` |
+| 팀 폴더 | `https://nas.example.com/dav/team/<폴더 id>/` |
+| 캘린더, 주소록 | `https://nas.example.com` |
+
+캘린더와 주소록 앱에는 서버 주소만 넣으면 됩니다. 앱이 `/.well-known/caldav`와 `/.well-known/carddav`로 나머지를 찾습니다.
+
+HTTPS로만 열립니다. HTTP로 온 요청은 403으로 거절합니다. 비밀번호가 요청마다 함께 가기 때문입니다. 앞단의 역방향 프록시가 `X-Forwarded-Proto: https`를 붙여야 하고, 그 프록시의 주소가 `NAS_DAV_TRUSTED_PROXIES`에 있어야 합니다. 설정값은 [설정](Configuration.md)에 있습니다.
+
+## 로그인
+
+WebDAV, CalDAV, CardDAV는 HTTP Basic 인증을 씁니다. 이 방식은 2단계 인증 코드를 물어볼 수 없습니다. 그래서 아래 계정은 로그인 비밀번호로 접속할 수 없고 연결용 비밀번호만 받습니다(`auth::password_alone_allowed`).
 
 - 인증 앱(TOTP)을 켠 계정
 - "관리자 2단계 인증 필수"가 켜져 있을 때의 관리자
 
-연결용 비밀번호를 만들려면 웹에서 본인 확인을 다시 해야 합니다. 로그인 비밀번호나 2단계 인증을 바꾸면 없어집니다.
+다른 계정은 로그인 비밀번호로도 됩니다. 앱에는 따로 만든 연결용 비밀번호를 넣는 편이 안전합니다. 게스트, 막힌 계정, 비밀번호를 바꿔야 하는 계정은 접속할 수 없습니다.
 
-## CalDAV·CardDAV
+연결용 비밀번호는 다음과 같이 다룹니다.
 
-`/caldav/`, `/carddav/`, `/pim/principals/`에서 캘린더와 주소록을 제공합니다(`pimdav.rs`). `/.well-known/caldav`, `/.well-known/carddav`로 자동 발견이 됩니다. 웹 UI의 캘린더·연락처 페이지는 `/api/v2/pim/*`를 씁니다.
+- 설정의 "인터넷 드라이브"에서 만듭니다. 웹에서 본인 확인을 다시 해야 합니다.
+- 만들 때 한 번만 보입니다. 새로 만들면 이전 것은 쓸 수 없습니다.
+- 파일, 캘린더, 주소록에 같은 비밀번호를 씁니다.
+- 2단계 인증이나 패스키를 추가하거나 없애면 함께 없어집니다.
+- 그만 쓰려면 같은 화면에서 직접 없앱니다.
+
+| API | 하는 일 |
+| --- | --- |
+| `GET /api/v2/me/dav-password` | 상태와 폴더별 주소 |
+| `POST /api/v2/me/dav-password` | 만들기, `revoke`로 없애기 |
+
+비밀번호 확인은 일부러 느리게 만든 계산입니다. WebDAV 앱은 요청을 많이 보내므로, 맞은 결과를 메모리에 120초 동안 기억합니다(`NAS_DAV_AUTH_TTL`, 최대 512개). 비밀번호 자체가 아니라 HMAC을 기억합니다. 쓸 때마다 계정 상태가 그대로인지 확인하므로, 비밀번호를 없애거나 계정을 막으면 바로 적용됩니다.
+
+틀린 시도의 횟수는 웹 로그인과 함께 셉니다. 넘으면 429로 답합니다. 자세한 것은 [로그인과 권한](Auth-Security.md)에 있습니다.
+
+## WebDAV
+
+WebDAV는 웹 서버와 다른 `webdav` 서비스에서 돕니다. 큰 파일을 주고받아도 웹 화면이 느려지지 않습니다. 앞단의 nginx가 `/dav/`를 이 서비스로 바로 보내거나, 웹 서버가 대신 전달합니다(`NAS_DAV_PROXY_URL`).
+
+| 메서드 | 동작 |
+| --- | --- |
+| `OPTIONS` | 지원 기능. `DAV: 1,2` |
+| `PROPFIND` | 파일 하나 또는 폴더 한 단계의 목록 |
+| `GET`, `HEAD` | 내려받기. 일부만 받기(Range) 가능 |
+| `PUT` | 올리기와 덮어쓰기 |
+| `MKCOL` | 폴더 만들기 |
+| `DELETE` | 내 파일과 팀 폴더는 휴지통으로, 공유 폴더는 바로 삭제 |
+| `MOVE`, `COPY` | 같은 공간 안에서만. 대상이 없어야 함 |
+| `LOCK`, `UNLOCK` | 쓰기 잠금 |
+
+권한은 웹과 같습니다. 공유 폴더에서는 자기가 올린 파일만 바꿀 수 있고 관리자는 모두 바꿀 수 있습니다.
+
+### 파일을 올리는 과정
+
+```mermaid
+flowchart TD
+  A[PUT] --> B{권한, 잠금, 용량 확인}
+  B -- 안 됨 --> X[403, 423, 507]
+  B -- 됨 --> C[.uploads에 임시 파일로 받기]
+  C --> D[디스크에 확실히 쓰기 fsync]
+  D --> E{권한과 조건을 다시 확인}
+  E -- 바뀜 --> Y[412 또는 409]
+  E -- 그대로 --> F[원본과 한 번에 바꿔치기]
+  F --> G[201 또는 204와 ETag]
+```
+
+- 다 받기 전에는 원래 파일을 건드리지 않습니다. 중간에 끊겨도 원본이 남습니다.
+- 바꿔치기는 `RENAME_EXCHANGE`로 합니다. 밀려난 파일이 처음 확인한 그 파일인지 보고, 다른 사람이 그사이 바꿨으면 되돌립니다.
+- `If-Match`와 `If-None-Match: *`를 지킵니다. 조건에 맞지 않으면 412입니다.
+- `Content-Length`가 없으면 400입니다. 1GiB가 넘는 파일은 한 번에 하나씩 받습니다.
+
+> **주의:** WebDAV로 덮어쓰면 이전 버전이 남지 않습니다. [스냅샷](Snapshots.md)을 함께 쓰세요.
+
+### 폴더 목록 캐시
+
+앱은 같은 폴더의 목록을 자주 묻습니다. 그래서 `PROPFIND` 응답을 메모리에 둡니다.
+
+- 하위 폴더가 없고 보통 파일만 있는 폴더의 한 단계 목록만 둡니다.
+- 캐시를 만들 때 폴더와 파일에 `inotify` 감시를 겁니다. 이름, 내용, 속성이 바뀌면 바로 버립니다. 웹이나 SMB로 바꿔도 마찬가지입니다.
+- 파일이 512개 이상이면 감시를 뒤에서 걸고, 다 걸릴 때까지는 파일 정보를 비교해 확인합니다.
+- 같은 요청이 동시에 오면 한 번만 계산해 나눠 줍니다.
+
+| 설정 | 기본 | 범위 |
+| --- | --- | --- |
+| `NAS_DAV_PROPFIND_CACHE` | 켬 | |
+| `NAS_DAV_PROPFIND_CACHE_BYTES` | 64MiB | 1~512MiB |
+| `NAS_DAV_PROPFIND_CACHE_ENTRIES` | 폴더 32개 | 1~64 |
+| `NAS_DAV_PROPFIND_CACHE_WATCHES` | 감시 32,768개 | 1,024~131,072 |
+
+### 잠금
+
+문서 편집기는 파일을 여는 동안 잠급니다. 잠금은 `dav_locks` 표에 두고, 토큰은 `opaquelocktoken` 형식입니다. 같은 파일에 운영체제의 파일 잠금도 겁니다. 다른 사람이 잠근 파일을 쓰면 423으로 답합니다.
+
+잠금은 600초 동안 유효합니다(`NAS_DAV_LOCK_TTL`, 60~3600초). 앱이 갱신하지 않으면 풀립니다. 없는 파일을 잠그면 빈 파일을 만들고 201로 답합니다.
+
+끝난 잠금은 있을 때만 지웁니다. 예전에는 쓰기마다 삭제문을 실행했고, SQLite의 쓰기 잠금 때문에 모든 요청이 한 줄로 섰습니다.
+
+### 한도와 오류
+
+| 항목 | 값 | 넘으면 |
+| --- | --- | --- |
+| 파일 크기 | 10GiB (`NAS_DAV_MAX_BODY`, `compose.yaml`) | 400 |
+| 큰 파일을 받을 때 남길 공간 | 10GiB (`NAS_DAV_FREE_RESERVE_BYTES`) | 507 |
+| 요청 XML | 64KiB (`MAX_XML`) | 거절 |
+| `Depth: infinity` | 받지 않음 | 400 |
+
+값을 정하지 않으면 코드의 파일 크기 기본값은 1GiB입니다. 업데이트나 백업 때문에 읽기 전용일 때는 쓰기 요청에 503으로 답합니다.
+
+## CalDAV와 CardDAV
+
+일정과 연락처는 웹 서버가 직접 처리합니다. 처음 쓰면 캘린더 `personal`과 주소록 `contacts`를 만듭니다. 이 둘은 지울 수 없습니다. 각자 자기 것만 봅니다.
+
+| 주소 | 내용 |
+| --- | --- |
+| `/pim/principals/<사용자 id>/` | 앱이 캘린더와 주소록의 위치를 찾는 곳 |
+| `/caldav/<사용자 id>/<캘린더>/<이름>.ics` | 일정 |
+| `/carddav/<사용자 id>/<주소록>/<이름>.vcf` | 연락처 |
+
+파일 하나에 일정 하나 또는 연락처 하나가 들어갑니다. 일정은 `VEVENT`, `VTODO`, `VJOURNAL`, 연락처는 vCard 3.0과 4.0을 받습니다. 연락처에는 `UID`와 `FN`이 있어야 합니다. 같은 `UID`가 이미 있으면 409입니다.
+
+### 바뀐 것만 받기
+
+```mermaid
+sequenceDiagram
+  participant A as 앱
+  participant S as shNAS
+  A->>S: 처음 sync-collection
+  S-->>A: 전체 목록과 sync-token (번호 12)
+  Note over S: 일정 하나 추가, 하나 삭제
+  A->>S: sync-collection (번호 12)
+  S-->>A: 바뀐 것 둘과 새 토큰 (번호 14)
+  A->>S: 바뀐 일정 받기
+```
+
+- 캘린더마다 번호(`sync_revision`)가 있고, 바뀔 때마다 하나씩 커집니다. 무엇이 바뀌었는지는 `pim_changes`에 적습니다.
+- 토큰은 `urn:shnas:pim:<캘린더>:<번호>` 모양입니다. 알 수 없는 토큰이면 403이고, 앱은 처음부터 다시 받습니다.
+- `getctag`도 같은 번호입니다. 앱이 이 값만 보고 바뀌었는지 알 수 있습니다.
+- `ETag`는 내용의 SHA-256입니다. `If-Match`가 맞지 않으면 412로 답해, 다른 기기에서 고친 것을 덮어쓰지 않습니다.
+
+앱에서 `PROPPATCH`로 캘린더의 이름, 설명, 색을 바꿀 수 있고 `MKCOL`로 새 캘린더와 주소록을 만들 수 있습니다.
+
+지원하는 조회는 `calendar-query`, `calendar-multiget`, `addressbook-query`, `addressbook-multiget`, `sync-collection`입니다. 기간으로 찾을 때 시간대를 알 수 없는 일정은 빠뜨리지 않고 항상 포함합니다.
+
+| 한도 | 값 | 이름 |
+| --- | --- | --- |
+| 요청 XML | 1MiB | `MAX_DAV_XML` |
+| 일정이나 연락처 하나 | 5MiB | `MAX_OBJECT_BYTES` |
+| 한 번에 주는 결과 | 2,000개 | `MAX_REPORT_RESULTS` |
+| 로그인 실패 | IP마다 분당 12번 | `AUTH_LIMIT` |
+
+값은 `rust/src/pimdav.rs`에 있습니다. XML의 `DOCTYPE`과 `ENTITY`는 받지 않습니다.
+
+웹의 캘린더와 주소록 화면은 같은 데이터를 `/api/v2/pim/*`로 읽고 씁니다. 웹에서 고친 것도 번호가 커지므로 앱에 전달됩니다.
+
+| 표 | 내용 |
+| --- | --- |
+| `pim_collections` | 캘린더와 주소록, 현재 번호 |
+| `pim_objects` | 일정과 연락처의 원문 |
+| `pim_changes` | 번호마다 바뀐 항목 |
 
 ## Google 캘린더
 
-`/api/v2/integrations/google-calendar/*`로 Google 계정을 연결해 일정을 동기화합니다(`google_calendar.rs`).
+앱 센터에서 "Google 캘린더"를 설치하고 캘린더 화면에서 계정을 연결합니다. 연결한 캘린더는 shNAS의 캘린더로 나타나고, 다른 앱에서도 CalDAV로 볼 수 있습니다. 양쪽에서 고칠 수 있고, Google에서 읽기만 되는 캘린더는 읽기 전용입니다.
 
-## SMB
+관리자가 먼저 Google Cloud에서 OAuth 클라이언트를 만들어 `NAS_GOOGLE_CALENDAR_CLIENT_ID`와 `NAS_GOOGLE_CALENDAR_CLIENT_SECRET`에 넣어야 합니다. 되돌아올 주소는 `https://nas.example.com/api/v2/integrations/google-calendar/callback`입니다.
 
-네트워크 드라이브입니다. 관리자가 "기능"에서 켜고, 각자 설정의 "네트워크 드라이브"에서 전용 비밀번호를 만들면 Windows 탐색기나 Mac Finder에서 자기 폴더를 엽니다.
+| API | 하는 일 |
+| --- | --- |
+| `GET …/google-calendar/status` | 연결 상태 |
+| `POST …/google-calendar/connect` | 연결 시작 |
+| `GET …/google-calendar/callback` | Google에서 돌아오는 곳 |
+| `POST …/google-calendar/sync` | 지금 맞추기 |
+| `POST …/google-calendar/disconnect` | 연결 끊기 |
 
-| 폴더 | 쓰기 | 읽기 |
-|---|---|---|
-| 자기 이름 (내 파일) | 본인 | – |
-| 팀 폴더 | 쓰기·관리 권한 | 읽기 권한 |
-| `shared` (공유 폴더) | 관리자 | 모두 |
+앞부분은 모두 `/api/v2/integrations`입니다.
 
-공유 폴더에서 일반 사용자는 자기가 올린 파일만 고칠 수 있습니다. SMB는 누가 올렸는지 모르므로 관리자만 쓸 수 있게 했습니다. 자기에게 권한이 없는 폴더는 목록에도 나오지 않습니다.
+### 맞추는 순서
 
-**어떻게 동작하나**
+1. shNAS에서 고친 것을 먼저 보냅니다. 보낼 것은 `google_calendar_outbox`에 쌓여 있습니다. 실패하면 60초부터 시작해 최대 1시간까지 간격을 늘려 다시 보냅니다.
+2. Google에서 바뀐 것만 받습니다. Google이 준 `syncToken`을 씁니다. 토큰이 만료되면(410) 전체를 다시 받습니다.
+3. 아직 보내지 못한 변경이 있는 일정은 Google의 내용으로 덮어쓰지 않습니다.
 
-- `rust/src/smb.rs`가 계정과 폴더 권한을 `access.json` 한 파일로 만듭니다(`worker` 서비스, 바뀌면 1초 안에). 규칙은 웹과 같은 `auth::team_access`를 씁니다.
-- `deploy/samba/network_drive.py`가 `samba` 컨테이너에서 그 파일을 검사하고 Samba 설정으로 바꿉니다. 정해진 모양이 아니면 아무 폴더도 열지 않습니다. 이 컨테이너에는 데이터베이스도 키도 없습니다.
-- 비밀번호를 바꾸거나, 계정을 막거나, 권한을 줄이면 이미 열린 연결도 몇 초 안에 끊깁니다.
-- 비밀번호는 서버가 만든 무작위 값입니다. SMB 로그인에 쓰는 해시는 그 자체가 비밀번호와 같아서 `NAS_SECRET`으로 암호화해 저장합니다.
+기본은 300초마다입니다(`NAS_GOOGLE_CALENDAR_SYNC_SECONDS`, 60~3600초). 새 캘린더는 한 시간마다 찾습니다. 캘린더는 100개까지입니다.
 
-**네트워크**
+### 권한과 토큰
 
-- 사설 주소(집 안 네트워크, Tailscale 같은 VPN)에서만 듣고 응답합니다. 인터넷 주소에서 온 연결은 거부합니다. 꺼져 있으면 포트를 열지 않습니다.
-- SMB 2.1 이상, 서명 필수, 손님 접속 없음.
-- WS-Discovery(Windows)와 Bonjour(Mac)로 탐색기의 "네트워크"에 `SHNAS`로 나타납니다. 이름은 `NAS_SMB_NAME`으로 바꿉니다.
-- `NAS_SMB_INTERFACES`에 적은 주소는 기능이 꺼져 있어도 듣습니다. `NAS_SMB_USER`·`NAS_SMB_PASSWORD`는 개인 계정이 없던 때의 계정으로, 공유 폴더만 엽니다.
+- 권한은 일정 읽기와 쓰기, 캘린더 목록 읽기만 요청합니다.
+- 연결은 PKCE(S256)로 하고 10분 안에 끝내야 합니다.
+- 토큰은 `NAS_SECRET`에서 만든 키로 암호화해 `google_calendar_accounts`에 둡니다.
+- 연결을 끊으면 Google에 토큰 취소를 요청하고, 가져온 캘린더를 shNAS에서 지웁니다. Google의 일정은 그대로입니다.
 
-**알아 둘 점**
+## 알려진 한계
 
-- 지운 파일은 웹 휴지통이 아니라 그 폴더의 `#recycle`로 가고, 30일 뒤 없어집니다(`NAS_SMB_RECYCLE_DAYS`). 덮어쓴 파일의 이전 버전은 남지 않으니 스냅샷을 함께 쓰세요.
-- 용량 한도를 넘으면 그 폴더는 읽기 전용이 됩니다. SMB는 파일 하나만 거절할 수 없어서, 넘긴 직후 잠깐은 더 써질 수 있습니다.
-- 다른 저장소로 옮기는 중이거나 `homes`·`teams` 밖으로 옮긴 폴더는 네트워크 드라이브에 나오지 않습니다.
-
-macOS 리소스 포크는 xattr 스트림에 저장하고(`fruit:resource = stream`, `._` 파일을 만들지 않음) netatalk 잠금 흉내는 끕니다(`fruit:locking = none`).
-
-시험: `python3 deploy/samba/network_drive_test.py`(단위), `python3 deploy/samba/live_test.py 이미지`(실제 클라이언트로 연결).
-
-## 동기화 API
-
-`/api/v2/sync/*`는 동기화 클라이언트 전용입니다. [클라이언트](Clients.md)를 보세요.
+- WebDAV의 `MOVE`와 `COPY`는 있는 파일을 덮어쓰지 않습니다. `Overwrite: T`를 보내도 409입니다.
+- 서로 다른 공간 사이에서는 `MOVE`와 `COPY`를 할 수 없습니다.
+- 길이를 미리 알리지 않는 업로드(`Transfer-Encoding: chunked`)는 받지 않습니다.
+- 캘린더와 주소록은 다른 사람과 나눌 수 없습니다.
+- 일정 하나에 구성 요소 하나만 받습니다. `VTIMEZONE`이 함께 들어 있거나, 반복 일정 중 하루만 고쳐 `VEVENT`가 둘 이상인 일정은 409로 거절합니다.
+- 항목이 2,000개가 넘는 캘린더나 주소록은 전체 목록을 줄 수 없습니다.
+- Google의 반복 일정은 날짜마다 따로 된 일정으로 가져옵니다.

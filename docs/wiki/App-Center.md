@@ -1,12 +1,57 @@
 # 앱 센터와 애드온
 
-관련 코드: `scripts/app_center.py`, `scripts/app_center_manifest.py`, `deploy/app-center/catalog.json`, `rust/src/apps.rs`, `rust/src/antivirus.rs`, `web/app-center-r217.*`.
+shNAS에 기능을 더하는 방법은 두 가지입니다. 이름이 비슷하지만 서로 다른 코드가 맡습니다.
 
-## 구조
+| 종류 | 예 | 관리하는 코드 |
+| --- | --- | --- |
+| 기능 앱 | 백신, 문서 편집기, 한글 뷰어, Google 캘린더 | `rust/src/apps.rs` |
+| 앱 센터의 앱 | 직접 추가한 Docker 앱 | `scripts/app_center.py` |
 
-앱 센터는 `shnas-app-center.service`로 실행되는 Python(aiohttp) 서비스입니다. shNAS 서버가 `/api/v2/app-center/` 요청을 데이터 폴더의 비공개 소켓(`.app-center/control.sock`)으로 이 서비스에 넘기므로(`rust/src/app_center_proxy.rs`) 따로 여는 포트가 없습니다. 서비스는 `/api/v2/me`로 shNAS 세션과 관리자 권한을 확인합니다. 설정은 `/etc/shnas/app-center/config.json`, 상태는 `state_root`(기본 `/var/lib/shnas-app-center`)에 둡니다.
+기능 앱은 shNAS의 기능을 채웁니다. 앱 센터의 앱은 shNAS 옆에서 따로 도는 프로그램이고, shNAS의 파일이나 데이터베이스를 보지 못합니다.
 
-앱은 각각 Docker 컨테이너로 실행되며 shNAS 프로세스 안으로 코드를 불러오지 않습니다. 설치·업데이트·제거·백업을 지원하고, 이미지는 아키텍처별 sha256 다이제스트로 고정합니다.
+## 관련 코드
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `rust/src/apps.rs` | 기능 앱의 등록, 권한, 연결 주소 |
+| `rust/src/antivirus.rs` | 백신 검사 대기열과 판정 |
+| `rust/src/app_center_proxy.rs` | `/api/v2/app-center/` 요청을 앱 센터 서비스로 전달 |
+| `scripts/app_center.py` | 앱 센터 서비스. 설치, 게이트웨이, 방화벽 |
+| `scripts/app_center_manifest.py` | 애드온 매니페스트 검사 |
+| `deploy/app-center/` | 카탈로그, 설정 예제, systemd 서비스 |
+| `web/app-center-r217.js` | 화면 |
+
+## 앱 센터의 구조
+
+```mermaid
+flowchart LR
+  B[브라우저] --> C[HTTPS 앞단]
+  C -->|관리 화면| W[web]
+  W -->|control.sock| S[앱 센터 서비스]
+  C -->|앱 주소<br/>apps.sock| S
+  S -->|설치와 제거| D[Docker]
+  S -->|세션 확인| W
+  S -->|게이트웨이| A[앱 컨테이너]
+```
+
+앱 센터는 `shnas-app-center.service`로 실행되는 Python(aiohttp) 서비스입니다. Docker를 다루므로 컨테이너가 아니라 서버에서 root로 실행합니다. 밖으로 여는 포트는 없고, 데이터 폴더의 소켓으로만 요청을 받습니다.
+
+| 소켓 | 보이는 곳 | 할 수 있는 일 |
+| --- | --- | --- |
+| `.app-center/control.sock` | web 컨테이너 | 설치, 제거, 목록 |
+| `.app-center/gateway/apps.sock` | HTTPS 컨테이너 | 설치한 앱을 여는 일만 |
+
+서비스는 요청을 그대로 믿지 않습니다. 받은 쿠키로 `/api/v2/me`를 다시 불러 세션을 확인합니다. 내용을 바꾸는 요청은 CSRF 토큰과 출처도 확인하고, shNAS가 읽기 전용 상태이면 거부합니다(`recovery-read-only`). 목록을 뺀 모든 기능은 관리자만 씁니다.
+
+`rust/src/app_center_proxy.rs`가 넘기는 요청은 32KiB, 응답은 4MiB, 시간은 25초까지입니다. 헤더도 정해진 7개만 넘깁니다.
+
+| 위치 | 내용 |
+| --- | --- |
+| `/etc/shnas/app-center/config.json` | 설정 |
+| `/etc/shnas/app-center/catalog.json` | 공식 카탈로그 |
+| `/var/lib/shnas-app-center/state.sqlite` | 설치 상태, 작업, 등록한 애드온, 기록 |
+| `/var/lib/shnas-app-center/volumes/<앱>/` | 앱의 데이터 |
+| `/var/lib/shnas-app-center/backups/<앱>/` | 앱 데이터의 백업 |
 
 ## 설치
 
@@ -16,11 +61,105 @@ shNAS를 한 번 켠 뒤 서버에서 실행합니다.
 sudo python3 scripts/install_host_services.py --only app-center
 ```
 
-전용 파이썬 환경을 만들므로 `python3-venv` 패키지와 인터넷 연결이 필요합니다. 주소와 데이터 폴더는 `.env`에서 읽습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. `config.json`에서 직접 바꾼 `public_base` 같은 설정은 유지됩니다. 직접 운영하는 프록시에서 앱 센터로 바로 연결하려면 `listen_port`에 포트를 적습니다(예: `deploy/app-center/nginx-control.conf`).
+전용 파이썬 환경을 만들므로 `python3-venv` 패키지와 인터넷 연결이 필요합니다. 주소와 데이터 폴더는 `.env`에서 읽습니다. `.env`를 바꾸거나 shNAS를 업데이트한 뒤에는 다시 실행하세요. `config.json`에서 직접 바꾼 설정은 유지됩니다.
+
+직접 운영하는 프록시에서 앱 센터로 바로 연결하려면 `listen_port`에 포트를 적습니다. 서버 자신의 주소(127.0.0.1)에서만 듣습니다. 예시는 `deploy/app-center/nginx-control.conf`에 있습니다.
+
+## 공식 카탈로그
+
+공식 카탈로그(`deploy/app-center/catalog.json`)에는 실제로 쓰이는 앱만 둡니다. 지금은 비어 있습니다. 설치하는 사람이 없던 앱 12개를 r236에서 뺐습니다. 필요한 앱은 로컬 애드온으로 추가합니다. 모든 사용자에게 필요한 앱이면 카탈로그에 PR로 추가합니다.
+
+카탈로그는 인터넷에서 따로 받지 않습니다. shNAS와 함께 배포되고, 설치 스크립트가 root만 읽을 수 있는 곳에 복사합니다. 파일 자체에 별도의 서명은 없으며, 배포물의 서명은 [업데이트](Updates.md)가 확인합니다. 앱의 이미지는 태그가 아니라 아키텍처별 sha256 다이제스트로 고정하므로, 같은 이름의 다른 이미지로 바뀌지 않습니다.
+
+시험은 `scripts/fixtures/app_center_test_catalog.json`의 고정된 목록을 씁니다.
+
+## 로컬 애드온
+
+매니페스트 파일(`<id>.shnas.json`)로 자기 NAS에만 앱을 추가할 수 있습니다. 애드온의 정보는 shnas.cloud로 보내지 않습니다. 필드와 규칙은 [애드온 만들기](../addons.md)에 있습니다.
+
+| 규칙 | 값 |
+| --- | --- |
+| 이미지 저장소 | `docker.io`, `ghcr.io`, `docker.gitea.com` |
+| 이미지 | 다이제스트 필수. 태그 금지 |
+| 실행 사용자 | root 금지 |
+| 메모리, CPU | 64–4,096MiB, 0.1–2개 |
+| 데이터 경로 | 최대 4개. 정해진 위치 아래만 |
+| 한 NAS의 애드온 수 | 20개 |
+
+모르는 필드가 있으면 거부합니다. 그래서 `privileged`, 호스트 폴더 연결, 포트 공개를 적을 방법이 없습니다. 서비스를 켜지 않고도 검사할 수 있습니다.
+
+```sh
+python3 scripts/app_center.py --check-manifest my-app.shnas.json
+```
+
+새 버전을 등록하려면 `version`이 더 커야 합니다(`version-not-newer`). 데이터가 달라지지 않도록 `volumes`와 `user`는 바꿀 수 없습니다(`addon-storage-changed`).
+
+## 설치와 제거의 흐름
+
+```mermaid
+sequenceDiagram
+  participant A as 관리자
+  participant S as 앱 센터 서비스
+  participant D as Docker
+  A->>S: plan
+  S-->>A: 권한 목록과 plan_id
+  A->>S: execute와 확인한 plan_id
+  S->>S: 계획을 다시 계산해 비교
+  S->>D: 다이제스트로 이미지 받기
+  S->>S: 관리자 세션 다시 확인
+  S->>D: 네트워크와 컨테이너 만들기
+  S->>S: 응답할 때까지 최대 90초 확인
+  S-->>A: 작업 상태
+```
+
+`plan_id`는 계획 전체의 해시입니다. 관리자가 확인한 뒤 앱이나 권한이 바뀌었으면 `plan-changed`로 거부합니다. 같은 `request_id`로 다시 보낸 요청은 새 작업을 만들지 않습니다. 작업은 한 번에 하나씩 하고, 8개까지 기다립니다.
+
+| 작업 | 하는 일 |
+| --- | --- |
+| `install` | 이미지를 받고 컨테이너를 만들어 응답을 확인 |
+| `update` | 데이터를 백업한 뒤 새 이미지로 다시 만듦 |
+| `backup` | 앱을 잠깐 멈추고 데이터를 tar로 저장. 4GiB, 파일 10만 개까지 |
+| `start`, `stop`, `restart` | 켜고 끄기 |
+| `remove` | 컨테이너와 네트워크를 지움. **데이터는 남김** |
+
+설치, 업데이트, 백업에는 디스크 여유가 3GiB 이상 필요합니다. 설치와 시작에는 앱의 메모리에 768MiB를 더한 여유가 필요합니다. 부족하면 `insufficient-disk`나 `insufficient-memory`입니다.
+
+서비스가 다시 시작되면 하던 작업을 실패로 표시합니다(`service-restarted`). 업데이트가 실패해도 이전 버전으로 저절로 돌아가지 않습니다. 백업 파일은 남아 있습니다.
+
+### API
+
+모두 `/api/v2/app-center/` 아래에 있습니다.
+
+| 경로 | 하는 일 |
+| --- | --- |
+| `GET catalog` | 앱 목록과 상태. 일반 사용자에게는 설정과 오류를 뺌 |
+| `POST plan`, `POST execute` | 계획과 실행 |
+| `GET jobs/{id}` | 작업 상태 |
+| `POST addons/preview`, `POST addons/register` | 애드온 미리보기와 등록 |
+| `GET addons/template`, `GET addons/{id}` | 예제와 등록한 매니페스트 |
+| `POST launch` | 앱을 여는 주소 만들기 |
+| `POST credentials` | 앱의 첫 비밀번호 보기 |
+
+## 앱의 격리
+
+| 항목 | 값 |
+| --- | --- |
+| 파일 시스템 | 읽기 전용 루트. `/tmp`는 메모리 128MiB |
+| 데이터 | 그 앱의 폴더만. 사용자 파일은 연결하지 않음 |
+| 권한 | 리눅스 권한 전부 제거, 새 권한 금지, root 금지 |
+| 자원 | 메모리와 CPU 한도, 프로세스 256개 |
+| 네트워크 | 앱마다 따로 만든 네트워크. IPv6 끔 |
+| 로그 | 5MiB 파일 2개 |
+
+인터넷은 기본으로 막습니다. 관리자가 설치할 때 허용할 수 있습니다. 허용해도 집 안 네트워크, 다른 컨테이너, 서버 자신에게는 새 연결을 만들 수 없습니다. 서비스가 시작할 때 `iptables`에 사설 주소를 막는 규칙을 넣습니다.
+
+컨테이너와 네트워크에는 라벨을 붙입니다. 이름이 같아도 앱 센터가 만든 라벨이 없으면 건드리지 않습니다(`not-managed-container`).
 
 ## 앱을 어디서나 열기
 
-앱마다 `https://<앱 id>.<앱 도메인>` 주소를 씁니다. `scripts/setup.py --url https://nas.example.com`으로 설치하면 앱 도메인은 `apps.nas.example.com`이고, 다른 이름은 `--app-domain`으로 정합니다. DNS에 `*.apps.nas.example.com` 레코드를 NAS와 같은 주소로 하나 추가하면 됩니다. 인증서는 설치한 앱에만, 처음 열 때 자동으로 발급됩니다.
+앱마다 `https://<앱 id>.<앱 도메인>` 주소를 씁니다. `scripts/setup.py --url https://nas.example.com`으로 설치하면 앱 도메인은 `apps.nas.example.com`입니다. 다른 이름은 `--app-domain`으로 정합니다. DNS에 `*.apps.nas.example.com`을 NAS와 같은 주소로 하나 추가합니다.
+
+인증서는 앱을 처음 열 때 발급합니다. 앞단 프록시가 발급하기 전에 앱 센터에 물어보고, 설치한 앱의 이름일 때만 진행합니다. 없는 이름으로 접속해 발급 한도를 쓰게 만들 수 없습니다.
 
 이미 설치한 NAS는 `.env`에 `NAS_APP_DOMAIN=apps.<NAS 주소>`를 적고 `COMPOSE_FILE` 끝에 `:compose.apps.yaml`을 붙인 뒤 다음을 실행합니다. `compose.https.yaml`을 쓰고 있어야 합니다.
 
@@ -29,25 +168,90 @@ sudo python3 scripts/install_host_services.py --only app-center
 docker compose up -d
 ```
 
-직접 운영하는 프록시를 쓰면 `compose.apps.yaml` 대신 `*.<앱 도메인>`을 `config.json`의 `listen_port`로 전달합니다. 프록시는 `Host`와 WebSocket 헤더를 그대로 넘겨야 합니다.
+직접 운영하는 프록시를 쓰면 `compose.apps.yaml` 대신 `*.<앱 도메인>`을 `config.json`의 `listen_port`로 넘깁니다. 프록시는 `Host`와 WebSocket 헤더를 그대로 넘겨야 합니다.
 
-- 앱은 앱 센터의 **열기**로만 들어갈 수 있습니다. 게이트웨이가 관리자 세션을 확인하고, 앱에는 shNAS 쿠키를 넘기지 않습니다. 관리자가 로그아웃하거나 권한을 잃으면 바로 막힙니다.
-- 그래서 앱의 전용 휴대폰 앱(예: 미디어 서버 앱)은 이 주소로 연결할 수 없습니다. 브라우저에서만 씁니다.
-- NAS 주소의 다른 포트에는 앱을 열지 마세요. 브라우저는 포트가 달라도 쿠키를 같이 씁니다. 하위 도메인은 shNAS 세션 쿠키가 `__Host-`로 시작해 앱이 읽거나 바꿀 수 없습니다.
-- 게이트웨이 소켓(`.app-center/gateway/apps.sock`)만 HTTPS 컨테이너에 보입니다. 앱을 설치하고 지우는 소켓은 보이지 않습니다.
+### 게이트웨이
 
-## 공식 카탈로그
+앱 센터의 **열기**를 누르면 60초 동안 한 번만 쓸 수 있는 주소를 만듭니다. 그 주소로 들어오면 앱 도메인에만 쓰는 쿠키(`__Host-shnas_app`)를 1시간 동안 줍니다.
 
-r236부터 공식 카탈로그(`deploy/app-center/catalog.json`)는 비어 있습니다. 설치하는 사람이 없던 앱 12개를 기본 목록에서 뺐습니다. 필요한 앱은 로컬 애드온으로 추가하거나, 모든 사용자에게 필요한 앱이면 카탈로그에 PR로 추가합니다. 앱 센터 테스트는 `scripts/fixtures/app_center_test_catalog.json`의 고정된 레시피를 씁니다.
+- 요청마다 원래 shNAS 세션이 살아 있고 관리자인지 다시 확인합니다. 로그아웃하거나 권한을 잃으면 바로 막힙니다. 열린 WebSocket은 15초마다 확인합니다.
+- shNAS의 쿠키는 앱에 넘기지 않습니다. 앱이 shNAS 쿠키와 같은 이름의 쿠키를 만드는 것도 막습니다.
+- 앱 주소로 바로 들어오면 앱 센터에서 열라는 안내만 나옵니다.
 
-기본으로 설치되는 기능 앱(ClamAV 백신, ONLYOFFICE 문서 편집, rHWP 뷰어, Google Calendar)은 아래 "기능 앱"에 있고 그대로 유지됩니다.
-
-## 로컬 애드온
-
-사용자는 매니페스트 파일(`<id>.shnas.json`)로 자기 NAS에만 앱을 추가할 수 있습니다. 애드온은 shnas.cloud로 전송되지 않습니다. 매니페스트는 root 사용자, privileged, 호스트 경로 마운트, 포트 공개를 허용하지 않고 메모리·CPU 상한을 요구합니다. 형식과 검증 규칙은 [addons.md](../addons.md)에 있고, `python3 scripts/app_center.py --check-manifest FILE`로 미리 검사할 수 있습니다.
+> **주의:** NAS 주소의 다른 포트에 앱을 열지 마세요. 브라우저는 포트가 달라도 쿠키를 같이 씁니다. 하위 도메인은 shNAS 세션 쿠키가 `__Host-`로 시작해 앱이 읽거나 바꿀 수 없습니다.
 
 ## 기능 앱
 
-`apps.rs`는 문서 편집기, 백신 같은 선택 기능을 "앱"으로 등록하고 엔드포인트를 연결합니다. 백신은 ClamAV 컨테이너의 clamd INSTREAM 프로토콜을 쓰며, `antivirus.rs`가 검사 대기열, 판정 저장, 격리를 맡습니다. 스캐너가 없어져도 내 파일을 다루는 기능은 계속 동작합니다. 다만 검사하지 않은 파일은 밖으로 내보내지 않으므로 공유 링크, 게스트 다운로드, 문서 편집은 멈춥니다.
+기능 앱은 다른 회사의 코드를 shNAS 프로세스에 불러오지 않습니다. 옆 컨테이너의 주소와 허용한 권한만 기록합니다. shNAS는 이미 가진 코드로 그 주소에 요청합니다.
 
-`./install.sh`는 메모리가 넉넉하면 백신을 함께 설치합니다(`.env`의 `COMPOSE_PROFILES=apps`, `NAS_ANTIVIRUS_URL=http://clamav:3310`). 처음 켤 때 검사 목록을 내려받느라 몇 분 걸립니다. 백신 없이 설치한 NAS에 추가하려면 `.env`에 이 두 줄을 넣고 `docker compose up -d --build`를 실행합니다.
+| 앱 | 권한 | 연결 |
+| --- | --- | --- |
+| `clamav` | 파일 검사 | clamav 컨테이너 |
+| `onlyoffice` | 문서 편집, 변환 | office 컨테이너 |
+| `rhwp` | 한글 문서 미리보기, 변환 | docrender 컨테이너 |
+| `google-calendar` | 일정 동기화 | shNAS 안에서 실행 |
+
+- 앱이 선언할 수 있는 권한은 `rust/src/apps.rs`의 `CAPABILITIES`에 있는 7개뿐입니다. 관리자는 선언한 것 중 일부만 허용할 수 있습니다.
+- 주소는 `호스트:포트`만 받습니다. 사설 주소나 점이 없는 컨테이너 이름이어야 합니다. 외부 주소를 거부하므로 파일 내용이 인터넷으로 나가는 통로가 되지 않습니다.
+- 끄거나 권한을 빼면 다음 요청부터 바로 쓰지 않습니다. 허용 여부를 캐시하지 않고 매번 데이터베이스에서 읽습니다.
+- `.env`에 주소가 있으면 처음 시작할 때 저절로 등록합니다. 관리자가 한 번이라도 바꾼 앱은 `.env`보다 관리자의 선택을 따릅니다.
+
+목록은 `GET /api/v2/apps`, 바꾸는 일은 `/api/v2/admin/apps/{plan,install,state,uninstall}`입니다. 문서 편집기는 [미리보기와 문서](Media-Documents.md)에, Google 캘린더는 [WebDAV와 일정](Protocols.md)에 있습니다.
+
+## 백신
+
+`rust/src/antivirus.rs`가 ClamAV에 파일 내용을 보내고 판정을 받습니다(clamd의 `INSTREAM`). 백신 컨테이너는 데이터 폴더와 키를 받지 않습니다.
+
+```mermaid
+stateDiagram-v2
+  [*] --> 대기: 파일이 바뀜 또는 검사 요청
+  대기 --> 검사중: 작업자가 맡음
+  검사중 --> 깨끗함: 사본 보관
+  검사중 --> 감염: 증거 사본 보관
+  검사중 --> 건너뜀: 너무 큼
+  검사중 --> 대기: 검사하는 동안 파일이 바뀜
+  검사중 --> 오류: 3번 실패
+  깨끗함 --> 대기: 사본을 비운 뒤 다시 필요함
+```
+
+1. 파일을 비공개 폴더(`.antivirus`)에 복사하면서 원본이 바뀌지 않았는지 확인합니다.
+2. 사본을 32KiB씩 백신에 보냅니다.
+3. 판정을 적기 전에 원본이 그대로인지 다시 확인합니다.
+4. 깨끗하면 사본을 보관합니다. 공유 링크와 게스트에게는 이 사본을 보냅니다.
+
+사본을 쓰는 이유는 검사한 내용과 보내는 내용을 같게 하려는 것입니다. 보내는 규칙은 [보안 설계](Security-Design.md)에 있습니다.
+
+| 설정 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `NAS_AV_MAX_BYTES` | 2GiB | 검사할 수 있는 최대 크기 |
+| `NAS_AV_TIMEOUT_SECONDS` | 120 | 파일 하나의 제한 시간 |
+| `NAS_AV_MAX_CONCURRENT` | 4 | 동시에 검사하는 수 |
+| `NAS_AV_STORAGE_MAX_BYTES` | 8GiB | 보관하는 사본의 합계 |
+| `NAS_AV_STORAGE_MAX_ARTIFACTS` | 20,000 | 보관하는 사본의 수 |
+| `NAS_AV_QUARANTINE` | 켜짐 | 감염된 파일의 증거 사본 보관 |
+
+보관 공간이 모자라면 오래 쓰지 않은 깨끗한 사본부터 지웁니다. 그 파일은 다음에 필요할 때 다시 검사합니다. 감염된 파일의 증거 사본은 저절로 지우지 않습니다.
+
+> **주의:** 감염된 파일을 찾아도 원본은 그대로 둡니다. 네트워크 드라이브처럼 다른 프로그램이 같은 이름의 파일을 동시에 바꿀 수 있어서, 엉뚱한 파일을 지울 위험이 있기 때문입니다. 밖으로 나가는 길만 막히므로 원본은 직접 지우세요.
+
+표는 `antivirus_queue`(대기열), `antivirus_scans`(판정), `antivirus_blobs`(사본), `antivirus_evidence`(증거)입니다. 상태는 `GET /api/v2/admin/antivirus`, 다시 검사는 `POST /api/v2/admin/antivirus/rescan`입니다.
+
+### 백신 켜기
+
+`./install.sh`는 메모리가 넉넉하면 백신을 함께 설치합니다. 없이 설치했다면 `.env`에 다음을 넣고 `docker compose up -d --build`를 실행합니다.
+
+```sh
+COMPOSE_PROFILES=apps
+NAS_ANTIVIRUS_URL=http://clamav:3310
+```
+
+처음 켤 때 검사 목록을 받느라 몇 분 걸립니다. 목록을 받지 못하면 백신을 시작하지 않습니다. 빈 목록으로 켜면 모든 파일이 깨끗하다고 나오기 때문입니다(`clamav-entrypoint.sh`). 이후에는 하루 12번 새 목록을 확인합니다.
+
+백신이 꺼지면 공유 링크, 게스트 다운로드, 문서 편집이 멈춥니다. 내 파일을 다루는 기능은 계속됩니다.
+
+## 알려진 한계
+
+- 앱 주소는 브라우저와 관리자만 쓸 수 있습니다. 앱의 전용 휴대폰 앱은 이 주소에 로그인할 수 없습니다.
+- 일반 사용자에게 앱을 열어 주는 기능은 없습니다.
+- 앱의 데이터는 shNAS의 [백업](Backup.md)이 아니라 앱 센터의 `backup`으로 저장합니다.
+- 2GiB보다 큰 파일은 기본 설정에서 검사하지 못하므로 공유 링크로 내보낼 수 없습니다. ClamAV의 한도도 2GiB이므로 shNAS 설정만 올려서는 바뀌지 않습니다.
