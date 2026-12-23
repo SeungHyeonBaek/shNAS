@@ -80,7 +80,7 @@ async function loadPasswordResets(){
      // primary action and the value stays selectable as a fallback.
      modal('<h2 id="modalTitle">'+esc(t('admin.resetTokenTitle'))+'</h2>'
       +'<p class="muted">'+esc(t('admin.resetTokenHint').replace('{user}',result.username||''))+'</p>'
-      +'<p><input id="resetTokenValue" type="text" readonly value="'+esc(result.token)+'" style="width:100%"></p>'
+      +'<p><input id="resetTokenValue" type="text" readonly value="'+esc(result.token)+'"></p>'
       +'<div class="modal-actions"><button id="resetTokenCopy" class="lime" type="button">'+esc(t('admin.resetTokenCopy'))+'</button></div>');
      const field=$('#resetTokenValue');
      if(field)field.select();
@@ -295,129 +295,6 @@ async function loadMonitor(){
  }catch(e){if(status)status.textContent=e.message}
 }
 
-async function loadPools(){
- const status=$('#poolStatus');
- if(!status)return;
- status.textContent=t('pool.loading');
- if(poolAlertsConfigured===null)await refreshPoolAlertConfig();
- try{
-  const d=await json('/api/v2/admin/storage/pools');
-  poolSnapshot=d;
-  const pools=Array.isArray(d.pools)?d.pools:[];
-  const devices=Array.isArray(d.devices)?d.devices:[];
-  const intents=Array.isArray(d.intents)?d.intents:[];
-  const agent=d.agent&&typeof d.agent==='object'?d.agent:{};
-
-  // A stale inventory means the device list cannot be trusted. Say so rather
-  // than letting someone build an array from it.
-  const warning=$('#poolAgentWarning');
-  if(warning)warning.hidden=!agent.stale;
-  // Redundancy only helps if someone finds out a disk died. Say so where the
-  // pools are, not only in the account security tab, which nobody opens while
-  // thinking about storage.
-  const alertNotice=$('#poolAlertNotice');
-  if(alertNotice)alertNotice.hidden=!pools.length||poolAlertsConfigured!==false;
-  const createBtn=$('#createPool');
-  if(createBtn)createBtn.disabled=Boolean(agent.stale);
-
-  rowList('#poolList',pools,pool=>{
-   const members=Array.isArray(pool.members)?pool.members:[];
-   const failed=members.filter(m=>m.role==='failed').length;
-   const spares=members.filter(m=>m.role==='spare').length;
-   // Count data disks and standby disks separately. Lumping a hot spare into
-   // the member count reads as if the pool were wider than it is, and hides the
-   // one fact a spare exists to communicate: a rebuild can start unattended.
-   const dataDisks=members.length-spares;
-   const facts=[poolLevelLabel(pool.level),t('pool.memberCount',dataDisks)];
-   if(pool.usable_bytes)facts.push(t('pool.usable',fmt(pool.usable_bytes)));
-   if(pool.device)facts.push(pool.device);
-   if(pool.mount_point)facts.push(pool.mount_point);
-   facts.push(pool.fault_tolerance>0?t('pool.tolerates',pool.fault_tolerance):t('pool.noRedundancy'));
-   if(spares)facts.push(t('pool.spareStandby',spares));
-   // Health, not raw state: an array can report itself active while a dead disk
-   // is still installed, and calling that "active" is how a replacement gets
-   // postponed until the second disk goes.
-   const health=pool.health||(pool.state==='degraded'?'needs-disk':'healthy');
-   // The kernel names what it is doing (resync on a new array, recovery onto a
-   // replacement, reshape during a grow). Showing it is what turns a scary
-   // "degraded" into something the operator can just wait out.
-   const rebuild=typeof pool.rebuild==='string'?pool.rebuild:null;
-   const rebuildPct=typeof pool.rebuild_percent==='number'?pool.rebuild_percent:null;
-   const needsOperator=pool.needs_operator===true;
-   const bad=needsOperator||pool.state==='degraded'||pool.state==='failed';
-   const memberChips=members.map(m=>
-     '<span class="pool-chip'+(m.role==='failed'?' bad':'')+(m.role==='spare'?' standby':'')+'">'+esc(m.device.replace('/dev/',''))
-     +'<small>'+esc(t('pool.role.'+m.role))+'</small></span>').join('');
-   // Attaching is what turns a pool from raw capacity into somewhere files
-   // actually land, so it leads the action row when unattached.
-   const attachState=pool.attach_state||'detached';
-   const actions=[];
-   if(attachState==='detached'||attachState==='failed')
-     actions.push('<button class="primary" data-pool-attach="'+esc(pool.id)+'">'+esc(t('pool.attach'))+'</button>');
-   if(pool.can_grow)actions.push('<button data-pool-grow="'+esc(pool.id)+'">'+esc(t('pool.grow'))+'</button>');
-   if(pool.can_spare)actions.push('<button data-pool-spare="'+esc(pool.id)+'" title="'+esc(t('pool.spareHint'))+'">'+esc(t('pool.spareTitle'))+'</button>');
-   actions.push('<button data-pool-scrub="'+esc(pool.id)+'">'+esc(t('pool.scrub'))+'</button>');
-   actions.push('<button data-pool-replace="'+esc(pool.id)+'">'+esc(t('pool.replace'))+'</button>');
-   if(attachState==='visible'||attachState==='awaiting-restart')
-     actions.push('<button data-pool-detach="'+esc(pool.id)+'">'+esc(t('pool.detach'))+'</button>');
-   actions.push('<button class="danger" data-pool-delete="'+esc(pool.id)+'">'+esc(t('pool.delete'))+'</button>');
-   const actionHtml=actions.join('');
-   if(pool.attach_path)facts.push('/'+pool.attach_path);
-   if(pool.team_folders)facts.push(t('pool.attachedFolders',pool.team_folders));
-   // A mounted pool the running containers cannot see is the one state people
-   // get stuck in, so name the fix inline instead of only flagging it.
-   const restartNote=attachState==='awaiting-restart'
-     ?'<small class="warn">'+esc(t('pool.restartNeeded'))+'</small>'
-     +'<small class="mono">'+esc(t('pool.restartCmd'))+': sudo systemctl restart shnas.target</small>'
-     :'';
-   return '<article class="lifecycle-row pool-row'+(bad?' warn':'')+'"><div><b>'+esc(pool.name)+'</b>'
-    +'<small>'+esc(facts.join(' · '))+'</small>'
-    +(failed?'<small class="bad">'+esc(t('pool.failedMembers',failed))+'</small>':'')
-    +(rebuild?'<small class="warn">'+esc(t('pool.syncing',t('pool.sync.'+rebuild),rebuildPct))+'</small>':'')
-    +(!rebuild&&health==='rebuildable'?'<small class="warn">'+esc(t('pool.rebuilding'))+'</small>':'')
-    +(!rebuild&&health==='needs-disk'&&!failed?'<small class="bad">'+esc(t('pool.needsDisk'))+'</small>':'')
-    +restartNote
-    +'<div class="pool-chips">'+memberChips+'</div>'
-    +'<div class="card-actions">'+actionHtml+'</div></div>'
-    +'<span>'+esc(t('pool.state.'+pool.state))+'</span>'
-    +'<span class="pool-attach '+esc(attachState)+'">'+esc(t('pool.attach.'+attachState))+'</span></article>';
-  });
-  const empty=$('#poolEmpty');
-  if(empty)empty.hidden=pools.length>0;
-
-  // Show ineligible disks too, with the reason. Hiding them makes "why can't I
-  // pick my disk" unanswerable from the UI.
-  rowList('#poolDeviceList',devices,dev=>{
-   const facts=[fmt(dev.size_bytes)];
-   if(dev.system)facts.push(t('pool.reason.system'));
-   else if(dev.pool_id)facts.push(t('pool.reason.claimed'));
-   else if(dev.in_use)facts.push(t('pool.reason.inUse'));
-   else facts.push(t('pool.reason.free'));
-   return '<article class="lifecycle-row'+(dev.eligible?'':' muted-row')+'"><div><b>'+esc(dev.name)+'</b>'
-    +'<small>'+esc(facts.join(' · '))+'</small></div>'
-    +'<span>'+esc(t(dev.eligible?'pool.eligible':'pool.ineligible'))+'</span><span></span></article>';
-  });
-
-  // Pending work is surfaced with age: an intent that sits pending means the
-  // host agent is not picking it up, which the operator needs to know.
-  const active=intents.filter(i=>['pending','running','failed'].includes(i.state)).slice(0,8);
-  rowList('#poolIntentList',active,intent=>{
-   const age=intent.requested?Math.max(0,Math.floor(Date.now()/1000)-intent.requested):0;
-   const facts=[t('pool.op.'+intent.operation),t('pool.intentAge',age)];
-   if(intent.detail)facts.push(intent.detail.slice(0,160));
-   const stuck=intent.state==='pending'&&age>90;
-   return '<article class="lifecycle-row'+(intent.state==='failed'||stuck?' warn':'')+'"><div><b>'
-    +esc(t('pool.intent.'+intent.state))+'</b><small>'+esc(facts.join(' · '))+'</small>'
-    +(stuck?'<small class="bad">'+esc(t('pool.intentStuck'))+'</small>':'')+'</div>'
-    +'<span></span><span></span></article>';
-  });
-
-  const parts=[t('pool.poolCount',pools.length),t('pool.eligibleCount',d.eligible_devices||0)];
-  if(agent.age!=null)parts.push(t('pool.agentAge',agent.age));
-  status.textContent=parts.join(' · ');
-  status.classList.toggle('warn',Boolean(agent.stale)||pools.some(p=>p.state==='degraded'||p.state==='failed'));
- }catch(e){status.textContent=e.message}
-}
 
 async function loadDisks(){
  const status=$('#diskStatus');
@@ -799,5 +676,5 @@ async function loadRansomware(){
  }catch(failure){box.dataset.state='bad';box.textContent=failure.message}
 }
 
-window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadPools,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware,loadMfaPolicy,setAdminMfaGate});
+window.ShNASAdminPanels=Object.freeze({verifyAudit,loadOidcAdmin,loadLdapAdmin,loadUsers,loadSignups,loadPasswordResets,loadGroups,loadBackups,loadMonitor,loadDisks,loadSharedQuota,loadRetention,loadAdvisor,loadGuestAccess,loadFeatures,loadDashboard,loadAudit,loadApps,loadAntivirus,loadRansomware,loadMfaPolicy,setAdminMfaGate});
 })();

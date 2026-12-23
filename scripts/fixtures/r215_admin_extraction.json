@@ -19,7 +19,7 @@
     },
     {
       "name": "loadPasswordResets",
-      "sha256": "296083eed58fdbbc8a4fec5fd554cefbee5c3897e0726e418b5ee25039bde167"
+      "sha256": "727986a1ae889d985084aa87ab14462054b9219b4187a8eeae2ad9a901fd6302"
     },
     {
       "name": "loadGroups",
@@ -32,10 +32,6 @@
     {
       "name": "loadMonitor",
       "sha256": "0bab00bd3b5ab1f7d128137c5bc273ecbd39aad85e9312fb8718893492be1535"
-    },
-    {
-      "name": "loadPools",
-      "sha256": "ee65d137b643ddca1b4c5fa15284933afd2e9ca2c3e919bcc8bce928099b3aca"
     },
     {
       "name": "loadDisks",

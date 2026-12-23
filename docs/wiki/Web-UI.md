@@ -19,6 +19,28 @@
 | `media-*`, `shnas-image-viewer*`, `shnas-player*` | 미디어 보기·재생 |
 | `sw.js` | 서비스 워커. 앱 셸 캐시와 보안 폴더 스트리밍 |
 
+## 필요할 때만 불러오는 화면
+
+첫 화면에 없는 기능은 따로 떼어, 그 화면을 열 때 `loadUIFeature('이름')`으로 불러옵니다.
+
+| 이름 | 파일 | 불러오는 때 |
+| --- | --- | --- |
+| `gallery` | `gallery-r215.js` | 갤러리 보기 |
+| `media` | `media-experience-r215.js` | 동영상·음악 재생 |
+| `actions` | `file-actions-r215.js` | 이동·복사·삭제 확인 |
+| `admin` | `admin-panels-r215.js` | 관리 페이지 |
+| `pools` | `storage-pools-r266.js` | 관리 페이지의 저장소 풀 |
+| `pim` | `pim-r266.js` | 캘린더, 주소록 |
+
+기능을 새로 떼어 낼 때는 다음 순서로 합니다.
+
+1. 함수와 문구를 새 파일로 옮기고 `(()=>{ … window.ShNAS이름=Object.freeze({…}) })()`로 감쌉니다. `index.html`이 `data-i18n`으로 먼저 보여 주는 문구는 `app-ui-r217.js`에 남깁니다.
+2. `loadUIFeature`의 `files`와 `ready`, `web/sw.js`의 `OPTIONAL_UI`에 등록합니다.
+3. `node scripts/web_names_test.js`로 두고 온 이름이 없는지 확인합니다. 화면 파일이 쓰는 이름 중 선언되지 않은 것이 있으면 실패합니다.
+4. `scripts/on_demand_pages_browser.py`에 그 화면을 여는 단계를 추가합니다.
+
+HTML 문자열에는 `style="…"`를 쓰지 않습니다. 보안 정책(CSP)이 막아서 화면에 반영되지 않습니다. 클래스를 쓰거나 요소를 만든 뒤 `element.style`로 지정합니다.
+
 `app-ui-r214`~`r216`, `app-media-r213`, `ui-details-r214`, `media-navigation-r213`은 지웠습니다. 이 파일을 검사하던 CI 단계와 테스트는 현재 파일(`app-ui-r217.js`, `ui-details-r215.js`, `media-navigation-r215.js`)을 검사합니다.
 
 ## 디자인 (r236)
