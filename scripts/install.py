@@ -204,13 +204,14 @@ def main():
                 'That part failed. The NAS works without it; try again later with: sudo python3 scripts/install_host_services.py')
 
     step('다 됐습니다', 'Done')
-    print('\n  ' + address(values) + '\n')
+    home = values.get('NAS_SITE_KIND') == 'home'
+    print('\n' + f"  https://{(values.get('NAS_SMB_NAME') or 'shnas').lower()}.local\n" * home + '  ' + address(values) + '\n')
     if login:
         print(login)
-    if values.get('NAS_SITE_KIND') == 'home':
+    if home:
         site = values['NAS_SITE_HOST']
-        say(f'\n같은 집 안의 PC나 휴대폰에서 여세요. 이 기기가 만든 인증서라 브라우저가 처음에 한 번 경고합니다.\n"고급 → 계속"을 누르거나, 기기마다 http://{site}/shnas-home.crt 를 설치하면 경고가 사라집니다.\n공유기에서 이 기기의 주소({site})를 고정해 두세요.',
-            f'\nOpen it on a PC or phone in the same home. This machine made the certificate, so the browser warns once.\nPress "Advanced → Continue", or install http://{site}/shnas-home.crt on each device to end the warning.\nGive this machine a fixed address ({site}) in the router.')
+        say(f'\n같은 집 안의 PC나 휴대폰에서 여세요. 이름으로 안 열리는 기기에서는 숫자 주소를 쓰세요. 이 기기가 만든 인증서라 브라우저가 처음에 한 번 경고합니다.\n"고급 → 계속"을 누르거나, 기기마다 http://{site}/shnas-home.crt 를 설치하면 경고가 사라집니다.\n공유기에서 이 기기의 주소({site})를 고정해 두세요.',
+            f'\nOpen it on a PC or phone in the same home. Where the name does not work, use the number. This machine made the certificate, so the browser warns once.\nPress "Advanced → Continue", or install http://{site}/shnas-home.crt on each device to end the warning.\nGive this machine a fixed address ({site}) in the router.')
     elif address(values).startswith('http://127.'):
         say('\n이 컴퓨터에서만 열립니다.', '\nIt opens on this computer only.')
     if values.get('NAS_ANTIVIRUS_URL'):

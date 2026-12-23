@@ -28,7 +28,7 @@ cd shNAS
 ./install.sh
 ```
 
-It asks where you will open the NAS from, then does the settings, the build and the start, and shows **the address to open and the first password**. Press Enter and it opens from every PC and phone in your home at an address such as `https://192.168.0.10`. If it stops half way, run it again and it goes on.
+It asks where you will open the NAS from, then does the settings, the build and the start, and shows **the address to open and the first password**. Press Enter and it opens from every PC and phone in your home at `https://shnas.local` or an address such as `https://192.168.0.10`. If it stops half way, run it again and it goes on.
 
 At home the NAS uses a certificate it made itself, so browsers warn once. Install the certificate file named at the end on your devices to stop the warning. This address does not open from the internet.
 

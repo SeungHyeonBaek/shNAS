@@ -50,7 +50,7 @@ class InstallTests(unittest.TestCase):
     def test_enter_alone_gives_a_nas_for_the_home(self):
         shown, env = self.install('--home', '192.168.0.7')
         self.assertEqual((env['NAS_SITE_KIND'], env['NAS_SITE_HOST']), ('home', '192.168.0.7'))
-        self.assertIn('https://192.168.0.7\n', shown)
+        self.assertIn('  https://shnas.local\n  https://192.168.0.7\n', shown)
         self.assertIn(env['NAS_PASSWORD'], shown)
         self.assertEqual([c for c in self.commands if 'docker' in c], ['docker compose build web', 'docker compose up -d'])
         with mock.patch('builtins.input', return_value=''), mock.patch.object(install, 'KOREAN', False), contextlib.redirect_stdout(io.StringIO()):
