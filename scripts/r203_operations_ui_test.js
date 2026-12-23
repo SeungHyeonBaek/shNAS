@@ -14,6 +14,7 @@ const one=warningText({v:1,warnings:['backup-failed']});
 check(one.includes('예약 백업'),'a failed backup must be visible');
 check(warningText({v:1,warnings:['backup-failed','backup-failed']})===one,'duplicate warnings must be collapsed');
 check(warningText({v:1,warnings:['backup-recovery-point-stale','operator-notifications-unconfigured']}).includes('복구 지점'),'stale recovery points must be visible');
+check(!/[가-힣]/.test(warningText({v:1,warnings:['backup-failed','jobs-not-progressing','disk-space-low'],stale_job_kinds:{'media.index':2}},false)),'the English page must not show Korean warnings');
 const day=86400,now=200*day,backups=extra=>({v:1,warnings:['backup-failed'],backups:{active:8,failed:8,last_success:now-102*day,last_error:'backup-target-authentication-required',...extra}});
 const alert=backupAlert(backups(),now,true);
 check(alert&&alert.title.includes('102일')&&alert.text.includes('다시 연결'),'a long backup outage must state its length and the fix');

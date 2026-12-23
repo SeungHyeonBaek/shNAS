@@ -14,7 +14,9 @@ async function file(fileScope,filePath,fileName='',c=context(fileScope)){
  if(!exactDto(d,['url','expires'])||!Number.isSafeInteger(d.expires)||d.expires<=Date.now()/1000)throw Error('invalid-download-ticket');native(d.url,fileName,c);return {handedOff:true};
 }
 function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;}
-function panel(label){const node=document.createElement('section');node.className='ui-action-result';node.setAttribute('role','status');const copy=document.createElement('span');copy.textContent=label;node.append(copy);document.body.append(node);return {node,copy};}
+function panel(label){const node=document.createElement('section');node.className='ui-action-result';node.setAttribute('role','status');const copy=document.createElement('span');copy.textContent=label;node.append(copy);
+ let stack=document.querySelector('.ui-action-stack');if(!stack){stack=document.createElement('div');stack.className='ui-action-stack';document.body.append(stack);}
+ stack.append(node);return {node,copy};}
 function valid(d){return d&&d.v===1&&typeof d.id==='string'&&/^[A-Za-z0-9_-]{20,128}$/.test(d.id)&&['queued','running','ready','failed'].includes(d.state)&&Number.isSafeInteger(d.expires);}
 async function archive(paths,label='shnas',c=context()){
  assert(c);if(!Array.isArray(paths)||!paths.length||paths.length>2000||paths.some(p=>typeof p!=='string'||!p))throw Error('invalid-archive-selection');if(tasks.size>=2)throw Error(text('진행 중인 ZIP 준비를 먼저 완료하거나 취소하세요.','Finish or cancel an existing ZIP preparation first.'));

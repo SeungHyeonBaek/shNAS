@@ -40,23 +40,34 @@ const upload=document.getElementById('fileInput')?.closest('label');
 let uploadLabel=null;
 if(upload){uploadLabel=document.createElement('span');uploadLabel.className='ui-action-label';uploadLabel.setAttribute('aria-hidden','true');upload.append(uploadLabel);}
 const navigatorStates=new Map();
-const categories=[['all','전체','All'],['general','계정·화면','Account & appearance'],['security','보안','Security'],['storage','저장소','Storage'],['sharing','공유·동기화','Sharing & sync'],['apps','앱·연동','Apps & integrations'],['advanced','고급·활동','Advanced & activity']];
+// The tabs of the settings and admin pages, and the sections in each, by the id or text key of
+// the first heading. A section nobody listed appears under "Advanced & activity" and in the search.
+const categories={
+ settingsPage:[['general','계정·화면','Account & appearance',/settings\.(language|theme|account)|profile|notification/],['security','보안','Security',/security|totp|recovery|session|device|passkey|privacy/],
+  ['connect','기기 연결','Connect devices',/sync|drive/],['storage','저장소','Storage',/snapshot|storage/],['sharing','공유','Sharing',/folder|group/]],
+ adminPage:[['overview','한눈에 보기','Overview',/dashboard|advisor|monitor|update/],['people','사용자·공유','People & sharing',/users|group|folderheading|signup|reset|guest|oidc|ldap/],
+  ['storage','저장소','Storage',/pool|storage|disk|quota|retention/],['backup','백업','Backup',/backup/],['security','보안','Security',/mfa|rgheading|avheading|audit/],['apps','기능·앱','Features & apps',/feature|apps/]],
+};
+const lastCategories=[['advanced','고급·활동','Advanced & activity'],['all','전체','All']];
 function sectionsFor(page){return [...page.children].filter(e=>e.matches('.settings-grid,.admin-section,.dashboard')&&!e.hidden&&!e.classList.contains('hidden'));}
-function categoryFor(node){
- const key=[node.id,...[...node.querySelectorAll('h2,h3')].map(x=>(x.id||'')+' '+(x.dataset.i18n||''))].join(' ').toLowerCase();
- if(/security|totp|recovery|session|device|antivirus|advisor|password|privacy/.test(key))return 'security';
- if(/snapshot|backup|storage|disk|pool|quota|retention/.test(key))return 'storage';
- if(/group|folder|team|sync|guest|shared/.test(key))return 'sharing';
- if(/apps|feature|oidc|ldap|integration|notification/.test(key))return 'apps';
- if(/language|theme|profile|account|settingsuser/.test(key))return 'general';
- return 'advanced';
+function categoryFor(node,page){
+ const key=node.matches('.dashboard')?'dashboard':(title=>title?((title.id||'')+' '+(title.dataset.i18n||'')).toLowerCase():'')(node.querySelector('h2,h3'));
+ return categories[page.id].find(([,,,names])=>names.test(key))?.[0]||'advanced';
 }
 function filterSections(page,model,entries){
+ // A tab whose sections are not there (yet) shows everything instead of an empty page.
+ const chosen=entries.some(x=>x.category===model.category)?model.category:'all';
  const query=model.query.trim().toLocaleLowerCase(root.lang.startsWith('ko')?'ko-KR':'en-US');let matches=0;
- for(const {node,category,terms}of entries){const show=query?terms.toLocaleLowerCase(root.lang.startsWith('ko')?'ko-KR':'en-US').includes(query):model.category==='all'||model.category===category;node.dataset.uiFiltered=String(!show);if(show)matches++;}
+ for(const {node,category,terms}of entries){const show=query?terms.toLocaleLowerCase(root.lang.startsWith('ko')?'ko-KR':'en-US').includes(query):chosen==='all'||chosen===category;node.dataset.uiFiltered=String(!show);if(show)matches++;}
  for(const section of sectionsFor(page).filter(e=>e.matches('.settings-grid'))){const nodes=entries.filter(x=>x.node.parentElement===section);section.dataset.uiFiltered=String(nodes.length>0&&nodes.every(x=>x.node.dataset.uiFiltered==='true'));}
- for(const link of model.nav.querySelectorAll('[data-category]'))link.setAttribute('aria-current',String(!query&&link.dataset.category===model.category));
+ for(const link of model.nav.querySelectorAll('[data-category]'))link.setAttribute('aria-current',String(!query&&link.dataset.category===chosen));
  const message=matches?'':text('일치하는 설정이 없습니다. 다른 검색어나 분류를 선택하세요.','No matching settings. Try another search or category.');if(model.status.textContent!==message)model.status.textContent=message;if(model.status.hidden!==!!matches)model.status.hidden=!!matches;
+}
+/** Opens the tab that holds this section, unless it is on the screen already. */
+function reveal(section){
+ const page=section.closest('#settingsPage,#adminPage'),model=navigatorStates.get(page);
+ if(!model||!section.closest('[data-ui-filtered="true"]'))return;
+ model.query='';model.input.value='';model.category=categoryFor(section,page);filterSections(page,model,model.entries);
 }
 function refreshSections(page){
  const sections=sectionsFor(page);if(sections.length<2)return;let model=navigatorStates.get(page);
@@ -65,13 +76,13 @@ function refreshSections(page){
   const searchLabel=document.createElement('label');searchLabel.className='ui-settings-search';const title=document.createElement('span');title.className='sr-only';const input=document.createElement('input');input.type='search';input.autocomplete='off';input.maxLength=128;input.className='ui-settings-query';searchLabel.append(title,input);
   const nav=document.createElement('nav');nav.className='ui-section-nav';const status=document.createElement('p');status.className='ui-settings-empty muted';status.setAttribute('role','status');status.hidden=true;box.append(searchLabel,nav,status);
   const top=page.querySelector(':scope>.admin-top');if(top)top.after(box);else page.prepend(box);
-  model={box,nav,status,input,title,category:page.id==='settingsPage'?'general':'all',query:'',signature:'',entries:[]};navigatorStates.set(page,model);sectionNavigators.set(page,box);
+  model={box,nav,status,input,title,category:categories[page.id][0][0],query:'',signature:'',entries:[]};navigatorStates.set(page,model);sectionNavigators.set(page,box);
   on(input,'input',()=>{model.query=input.value;filterSections(page,model,model.entries);});
  }
  label(model.nav,'설정 분류','Settings categories');label(model.input,'설정 검색','Search settings');model.input.placeholder=text('설정 이름이나 기능 검색','Search settings and features');const title=text('설정 검색','Search settings');if(model.title.textContent!==title)model.title.textContent=title;
- const entries=[];for(const section of sections){const nodes=section.matches('.settings-grid')?[...section.children].filter(e=>e.matches('.setting-card')&&!e.hidden&&!e.classList.contains('hidden')):[section];for(const node of nodes){const category=categoryFor(node),terms=[...node.querySelectorAll('h2,h3,label>span,button,[data-i18n$="subtitle"],[data-i18n$="hint"]')].map(x=>x.textContent).join(' ');entries.push({node,category,terms});}}
- model.entries=entries;const available=new Set(entries.map(x=>x.category));if(!available.has(model.category)&&model.category!=='all')model.category='all';
- const signature=root.lang+' '+[...available].sort().join('|');if(model.signature!==signature){model.signature=signature;const fragment=document.createDocumentFragment();for(const [key,ko,en]of categories){if(key!=='all'&&!available.has(key))continue;const link=document.createElement('a');link.href='#'+page.id;link.dataset.category=key;link.textContent=text(ko,en);link.setAttribute('aria-controls',page.id);
+ const entries=[];for(const section of sections){const nodes=section.matches('.settings-grid')?[...section.children].filter(e=>e.matches('.setting-card')&&!e.hidden&&!e.classList.contains('hidden')):[section];for(const node of nodes){const category=categoryFor(node,page),terms=[...node.querySelectorAll('h2,h3,label>span,button,[data-i18n$="subtitle"],[data-i18n$="hint"]')].map(x=>x.textContent).join(' ');entries.push({node,category,terms});}}
+ model.entries=entries;const available=new Set(entries.map(x=>x.category));
+ const signature=root.lang+' '+[...available].sort().join('|');if(model.signature!==signature){model.signature=signature;const fragment=document.createDocumentFragment();for(const [key,ko,en]of [...categories[page.id],...lastCategories]){if(key!=='all'&&!available.has(key))continue;const link=document.createElement('a');link.href='#'+page.id;link.dataset.category=key;link.textContent=text(ko,en);link.setAttribute('aria-controls',page.id);
   on(link,'click',event=>{event.preventDefault();if(!visible(page))return;model.category=key;model.query='';model.input.value='';filterSections(page,model,model.entries);const first=model.entries.find(x=>x.node.dataset.uiFiltered!=='true')?.node;const heading=first?.querySelector('h2,h3');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}model.box.scrollIntoView({block:'nearest',behavior:'auto'});});fragment.append(link);}
   model.nav.replaceChildren(fragment);
  }
@@ -101,6 +112,6 @@ for(const page of main.querySelectorAll(':scope>.workspace'))observer(page,{attr
 for(const form of document.querySelectorAll('#login form,#changePassword form'))observer(form,{attributes:true,attributeFilter:['class','hidden']});
 for(const id of ['login','changePassword'])observer(document.getElementById(id),{attributes:true,attributeFilter:['class']});
 observer(root,{attributes:true,attributeFilter:['lang']});
-window.ShNASUIDetails={sync,viewport,destroy(){if(dead)return;dead=true;abort.abort();observers.forEach(o=>o.disconnect());if(raf)cancelAnimationFrame(raf);passwords.forEach(p=>p.hide());}};
+window.ShNASUIDetails={sync,viewport,reveal,destroy(){if(dead)return;dead=true;abort.abort();observers.forEach(o=>o.disconnect());if(raf)cancelAnimationFrame(raf);passwords.forEach(p=>p.hide());}};
 viewport();sync();
 })();

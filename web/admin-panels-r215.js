@@ -19,7 +19,24 @@ async function loadLdapAdmin(){
  }catch(error){section.classList.remove('hidden');$('#ldapAdminStatus').textContent=error.message}
 }
 
-async function loadUsers(){const generation=sessionGeneration;try{const d=await json('/api/v2/admin/users',{sessionGeneration:generation});if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;const users=d.users||[];$('#users').innerHTML=users.length?users.map(u=>`<article class="user"><div><b>${esc(u.username)}</b><small>${esc(u.id)}</small>${userBadges(u)}</div><div>${esc(u.role)}</div><div>${esc(quotaBytesToGb(u.quota_bytes))} GB</div><div>${esc(u.state)}</div><button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;$$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)))}catch(e){if(generation===sessionGeneration)toast(e.message,true)}}
+async function loadUsers(){
+ const generation=sessionGeneration;
+ try{
+  // Without the numbers the list is still useful, so a failure there only hides the bars.
+  const [d,used]=await Promise.all([json('/api/v2/admin/users',{sessionGeneration:generation}),json('/api/v2/admin/usage',{sessionGeneration:generation}).catch(()=>null)]);
+  if(generation!==sessionGeneration||$('#adminPage').classList.contains('hidden'))return;
+  const users=d.users||[],bytes=new Map((used?.usage||[]).map(x=>[x.username,x.bytes]));
+  $('#users').innerHTML=users.length?users.map(u=>userRow(u,bytes.get(u.username))).join(''):`<div class="empty">${esc(t('admin.noUsers'))}</div>`;
+  $$('[data-user]').forEach(b=>b.onclick=()=>userActions(users.find(u=>u.id===b.dataset.user)));
+ }catch(e){if(generation===sessionGeneration)toast(e.message,true)}
+}
+function userRow(u,bytes){
+ const known=Number.isFinite(bytes),quota=Number(u.quota_bytes)||0,part=known&&quota?bytes/quota:0;
+ return `<article class="lifecycle-row user-row"><div><b>${esc(u.username)}</b><small>${esc(t('role.'+(u.role==='admin'?'admin':'user')))} · ${esc(known?t('admin.usedOf',fmt(bytes),fmt(quota)):fmt(quota))}</small>`
+  +(known&&quota?`<progress max="100" value="${Math.min(100,part*100).toFixed(1)}" data-level="${part>=.95?'bad':part>=.8?'warn':'ok'}" aria-label="${esc(t('admin.usedOf',fmt(bytes),fmt(quota)))}"></progress>`:'')
+  +`</div><span class="user-badges">${u.state==='active'?'':`<span class="user-badge ${u.state==='disabled'?'bad':'warn'}">${esc(userState(u.state))}</span>`}${userBadges(u)}</span>`
+  +`<button data-user="${esc(u.id)}">${esc(t('admin.manage'))}</button></article>`;
+}
 
 async function loadSignups(){
  const status=$('#signupStatus');
@@ -615,7 +632,7 @@ function setAdminMfaGate(on){
   '<div><h3>'+esc(ko?'2단계 인증을 먼저 등록하세요':'Set up two-factor first')+'</h3>'+
   '<p>'+esc(t('error.admin-mfa-required'))+'</p></div>'+
   '<button type="button" class="lime" id="adminMfaGateGo">'+esc(ko?'보안 설정 열기':'Open security settings')+'</button></section>');
- $('#adminMfaGateGo').onclick=()=>{setPage('settings');setTimeout(()=>$('#securityHeading')?.scrollIntoView({block:'start',behavior:'smooth'}),300)};
+ $('#adminMfaGateGo').onclick=()=>window.shnasGoToSection?.('#securityHeading');
 }
 
 if(typeof toast==='function'){

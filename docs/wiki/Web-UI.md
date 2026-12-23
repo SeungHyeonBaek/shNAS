@@ -70,6 +70,11 @@ r236에서 21개로 나뉘어 서로 덮어쓰던 스타일시트를 `web/shnas.
 
 `window.shnasGoToSection(selector)`(`web/ui-design-r220.js`)는 대상 heading이 속한 설정 또는 관리 페이지로 전환하고, 맞지 않는 설정 필터를 지운 뒤 heading으로 스크롤하고 포커스를 옮깁니다. 이동한 섹션에는 `.design-command-target` 강조가 잠깐 표시됩니다. 빠른 실행, 운영 경고 배너의 버튼, 보안 점검(`loadAdvisor`)의 "바로 가기" 버튼이 모두 이 함수를 씁니다. 640px 미만에서는 경고 버튼이 전체 너비, 높이 44px로 바뀝니다.
 
+## 설정·관리 화면의 탭
+탭 목록과 구역을 나누는 규칙은 `web/ui-details-r215.js`의 `categories`에 있습니다. 구역은 첫 제목으로 분류하고, 어디에도 맞지 않으면 "고급" 탭에 나옵니다. 다른 화면에서 구역으로 보낼 때는 `shnasGoToSection('#제목-id')`를 씁니다. 필요한 탭이 함께 열립니다.
+
+`scripts/settings_pages_browser.py`가 탭, 검색, 실행 취소, 영어 화면에 남은 한국어, 두 테마에서 읽기 어려운 글자(`scripts/page_contrast.py`)를 PC와 휴대폰 크기로 확인합니다. `scripts/web_styles_test.js`는 코드가 쓰는 클래스에 스타일이 있는지 확인합니다.
+
 ## 다국어
 
 한국어와 영어 문자열은 `app-ui-r217.js`의 사전에 있고, 서버 오류 코드(`error.*`)마다 번역이 있습니다.
