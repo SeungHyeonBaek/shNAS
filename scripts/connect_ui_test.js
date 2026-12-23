@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Addresses and states of the network drive section.
+// Addresses and states of the sections that connect other devices (SMB and WebDAV).
 const assert=require('node:assert/strict');
-const {address,guess,order,view}=require('../web/network-drive-r263.js');
+const {address,order,view}=require('../web/network-drive-r263.js'),{guess}=require('../web/connect-kit-r264.js'),dav=require('../web/internet-drive-r264.js');
 assert.equal(address('windows','192.168.0.5','bob.k'),'\\\\192.168.0.5\\bob.k');
 assert.equal(address('mac','192.168.0.5','Family photos'),'smb://192.168.0.5/Family%20photos');
 assert.equal(address('windows','fd00::5','a'),'\\\\fd00--5.ipv6-literal.net\\a');
@@ -16,4 +16,15 @@ assert.deepEqual(view({...on,issued:false},false).actions,['issue']);
 assert.equal(view({...on,addresses:[]},false).text,'noAddress');
 // A forgotten computer must be removable even while the service is down.
 assert.deepEqual(view({...on,running:false},false),{text:'notRunning',actions:['revoke']});
-console.log('network drive section: ok');
+
+assert.equal(dav.address('windows','https://nas.example.com:8443','/dav/home/'),'https://nas.example.com:8443/dav/home/');
+assert.equal(dav.address('linux','https://nas.example.com','/dav/shared/'),'davs://nas.example.com/dav/shared/');
+const web={enabled:true,issued:false,account_password:true};
+assert.deepEqual(dav.view({...web,enabled:false},false,true),{text:'off',actions:[]});
+assert.deepEqual(dav.view({...web,enabled:false},true,true).actions,['enable']);
+assert.deepEqual(dav.view(web,false,true),{text:'either',actions:['how','issue']});
+// With a second factor there is nothing to connect with until a password is made.
+assert.deepEqual(dav.view({...web,account_password:false},false,true),{text:'needed',actions:['issue']});
+assert.deepEqual(dav.view({...web,issued:true},false,true).actions,['how','issue','revoke']);
+assert.deepEqual(dav.view({...web,issued:true},false,false),{text:'plain',actions:['revoke']});
+console.log('connect sections: ok');

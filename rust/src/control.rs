@@ -3150,7 +3150,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 let conn = db::open(&config.db)?;
                 let row=conn.query_row("SELECT created FROM dav_passwords WHERE owner_id=? AND revoked=0 ORDER BY created DESC LIMIT 1",params![user.id],|r|r.get::<_,i64>(0)).optional()?;
                 Ok(auth::v2_ok(
-                    json!({"v":1,"enabled":feature_enabled(config,"webdav")?,"issued":row.is_some(),"created":row.unwrap_or(0),"username":user.username,"url":"/dav/"}),
+                    json!({"v":1,"enabled":feature_enabled(config,"webdav")?,"issued":row.is_some(),"created":row.unwrap_or(0),"username":user.username,"url":"/dav/","account_password":auth::password_alone_allowed(&conn,&user.id)?,"folders":crate::webdav::folders(&conn,&user)?}),
                 ))
             }
             "/api/v2/shared/policy" => Ok(auth::v2_ok(

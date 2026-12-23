@@ -1269,6 +1269,17 @@ pub(crate) fn admin_mfa_missing(conn: &rusqlite::Connection, user_id: &str) -> r
     Ok(!present)
 }
 
+/// Whether an account's own password may open a protocol that cannot ask for a second
+/// factor (WebDAV, CalDAV, CardDAV). When it may not, only a password made for that
+/// protocol works, which takes a full sign-in to create.
+pub(crate) fn password_alone_allowed(conn: &rusqlite::Connection, user_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM security_credentials WHERE user_id=?1 AND totp_secret IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM users JOIN settings ON settings.name='admin_mfa_required' AND settings.value='1' WHERE users.id=?1 AND users.role='admin')",
+        params![user_id],
+        |r| r.get(0),
+    )
+}
+
 pub fn issue_upload_token(config: &Config, user: &SessionUser, requested_ttl: i64) -> Result<Value> {
     if config.upload_public_base.is_empty() {
         return Ok(json!({"v":1,"enabled":false}));

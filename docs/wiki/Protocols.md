@@ -4,6 +4,23 @@
 
 `/dav/`에서 WebDAV를 제공합니다(`webdav.rs`). 잠금(LOCK)은 opaquelocktoken을 쓰고 POSIX 파일 잠금과 연동합니다. PROPFIND 결과는 `webdav_propfind_cache.rs`가 캐시하고, 같은 요청이 동시에 오면 한 번만 계산합니다. 파일이 바뀌면 메타데이터 비교로 캐시를 무효화합니다.
 
+설정의 "인터넷 드라이브"에서 폴더별 주소를 보고 연결용 비밀번호를 만듭니다. HTTPS로만 열립니다.
+
+| 폴더 | 주소 |
+|---|---|
+| 내 파일 | `/dav/home/` |
+| 팀 폴더 | `/dav/team/<폴더 id>/` |
+| 공유 폴더 | `/dav/shared/` |
+
+**비밀번호**
+
+WebDAV와 CalDAV·CardDAV는 2단계 인증 코드를 물어볼 수 없습니다. 그래서 아래 계정은 로그인 비밀번호로 접속할 수 없고, 연결용 비밀번호만 받습니다(`auth::password_alone_allowed`).
+
+- 인증 앱(TOTP)을 켠 계정
+- "관리자 2단계 인증 필수"가 켜져 있을 때의 관리자
+
+연결용 비밀번호를 만들려면 웹에서 본인 확인을 다시 해야 합니다. 로그인 비밀번호나 2단계 인증을 바꾸면 없어집니다.
+
 ## CalDAV·CardDAV
 
 `/caldav/`, `/carddav/`, `/pim/principals/`에서 캘린더와 주소록을 제공합니다(`pimdav.rs`). `/.well-known/caldav`, `/.well-known/carddav`로 자동 발견이 됩니다. 웹 UI의 캘린더·연락처 페이지는 `/api/v2/pim/*`를 씁니다.
