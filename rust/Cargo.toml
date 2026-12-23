@@ -13,7 +13,7 @@ base64 = "0.22"
 bytes = "1"
 cfb = "=0.15.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-chrono-tz = { version = "0.10", default-features = false }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo", "tzdb-bundle-always"] }
 cookie = "0.18"
 flate2 = "1"
 futures-util = "0.3"
