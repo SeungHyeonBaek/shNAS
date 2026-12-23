@@ -16,7 +16,8 @@ RUN touch src/main.rs \
 
 COPY scripts/precompress_assets.py /src/precompress_assets.py
 COPY web /public
-RUN python3 /src/precompress_assets.py /public --brotli require --manifest /src/public-assets.json
+RUN python3 /src/precompress_assets.py /public --brotli require --manifest /src/public-assets.json \
+ && find /public -type d -exec chmod 0755 {} + && find /public -type f -exec chmod 0644 {} +
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # The pinned 3.24.4 base still ships openssl 3.5.9-r0, busybox 1.37.0-r31 and
@@ -37,7 +38,6 @@ WORKDIR /app
 COPY --from=build /src/shnas-bin /usr/local/bin/shnas
 COPY --from=build /public /app/web
 COPY --from=build /src/public-assets.json /app/public-assets.json
-RUN find /app/web -type d -exec chmod 0755 {} + && find /app/web -type f -exec chmod 0644 {} +
 COPY compose.yaml /app/compose.yaml
 RUN mkdir /data /run/shnas-maintenance && chown nas:nas /data && chmod 0700 /run/shnas-maintenance
 USER nas

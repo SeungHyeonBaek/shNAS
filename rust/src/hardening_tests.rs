@@ -203,3 +203,23 @@ fn appliance_quota_ledger_admits_without_rescanning_and_rescans_before_refusing(
     let third=mutations::check_quota(&config,Some("audit-user"),&root,"home",600).unwrap();assert!(third.is_some(),"a stale over-count must not refuse");
     assert!(mutations::check_quota(&config,Some("audit-user"),&root,"home",900).is_err(),"the pending 600 still counts");
 }
+
+#[test]
+fn shared_and_team_uploads_do_not_count_the_whole_folder_every_time() {
+    let (_temp,config)=fixture();let shared=config.root.join("shared");fs::create_dir_all(&shared).unwrap();
+    let admit=|scope:&str,root:&std::path::Path,bytes:u64|mutations::check_quota(&config,Some("audit-user"),root,scope,bytes).map(|id|{mutations::release_quota(&config,id.as_deref());}).map_err(|error|error.to_string());
+    let conn=db::open(&config.db).unwrap();let limit=|bytes:u64|{conn.execute("INSERT OR REPLACE INTO settings(name,value) VALUES('quota:shared_bytes',?)",[bytes.to_string()]).unwrap();mutations::forget_quota_ledger(&conn,"shared").unwrap();};
+    let ledger=||conn.query_row("SELECT value FROM settings WHERE name='quota:shared_ledger'",[],|r|r.get::<_,String>(0)).ok().map(|raw|raw.split_once(':').unwrap().0.parse::<u64>().unwrap());
+    // Without a limit nothing is counted at all.
+    fs::write(shared.join("a"),vec![0;400]).unwrap();admit("shared",&shared,500).unwrap();assert_eq!(ledger(),None);
+    limit(1000);
+    admit("shared",&shared,100).unwrap();assert_eq!(ledger(),Some(500));
+    admit("shared",&shared,100).unwrap();assert_eq!(ledger(),Some(600),"the count is reused");
+    // The two admitted writes never happened, so the refusal is preceded by a real count.
+    admit("shared",&shared,600).unwrap();assert_eq!(ledger(),Some(1000));
+    fs::write(shared.join("b"),vec![0;600]).unwrap();
+    assert_eq!(admit("shared",&shared,1).unwrap_err(),"shared-quota-exceeded");
+    // Bytes written while there was no limit are seen as soon as one is set again.
+    limit(0);fs::write(shared.join("c"),vec![0;900]).unwrap();admit("shared",&shared,900).unwrap();limit(2000);
+    assert_eq!(admit("shared",&shared,200).unwrap_err(),"shared-quota-exceeded");
+}

@@ -97,17 +97,18 @@ fn entry(path: &Path, root: &Path, include_text: bool) -> Result<Entry> {
     })
 }
 
-fn terms(row:&Entry)->Vec<String>{
-    let mut terms=std::collections::BTreeSet::new();for source in [&row.name_fold,row.path.as_str(),row.search_text.as_str()]{for token in source.split(|c:char|!c.is_alphanumeric()).filter(|v|v.chars().count()>=2){terms.insert(fold_text(token));if terms.len()>=256{return terms.into_iter().collect()}}}terms.into_iter().collect()
+fn terms(row:&Entry)->Vec<String>{terms_of(&row.name_fold,&row.path,&row.search_text)}
+fn terms_of(name_fold:&str,path:&str,search_text:&str)->Vec<String>{
+    let mut terms=std::collections::BTreeSet::new();for source in [name_fold,path,search_text]{for token in source.split(|c:char|!c.is_alphanumeric()).filter(|v|v.chars().count()>=2){terms.insert(fold_text(token));if terms.len()>=256{return terms.into_iter().collect()}}}terms.into_iter().collect()
 }
 
-fn upsert(tx:&rusqlite::Transaction<'_>,namespace:&str,row:&Entry,now:i64,allow_restore:bool)->Result<()>{
+fn upsert(tx:&rusqlite::Transaction<'_>,namespace:&str,row:&Entry,now:i64,sequence:i64,allow_restore:bool)->Result<()>{
     // One logical object keeps its ID across replacement writes. A previously
     // tombstoned inode can recover that ID after a rename/restore; hardlinks at
     // two live paths remain two entries. Versions conservatively include ctime.
-    let previous=tx.query_row("SELECT file_id,content_version,size,modified_ns,ctime_ns,device,inode,directory,search_text,search_text_state,deleted,content_pending FROM file_catalog WHERE namespace=? AND path=?",params![namespace,row.path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?,r.get::<_,bool>(7)?,r.get::<_,String>(8)?,r.get::<_,String>(9)?,r.get::<_,bool>(10)?,r.get::<_,bool>(11)?))).optional()?;
+    let previous=tx.prepare_cached("SELECT file_id,content_version,size,modified_ns,ctime_ns,device,inode,directory,search_text,search_text_state,deleted,content_pending FROM file_catalog WHERE namespace=? AND path=?")?.query_row(params![namespace,row.path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?,r.get::<_,bool>(7)?,r.get::<_,String>(8)?,r.get::<_,String>(9)?,r.get::<_,bool>(10)?,r.get::<_,bool>(11)?))).optional()?;
     let same=previous.as_ref().is_some_and(|p|!p.10&&p.2==row.size as i64&&p.3==row.modified_ns&&p.4==row.ctime_ns&&p.5==row.device as i64&&p.6==row.inode as i64&&p.7==row.directory);
-    let restored=if previous.is_none()&&allow_restore{tx.query_row("SELECT file_id,MAX(content_version) FROM file_catalog old WHERE namespace=? AND device=? AND inode=? AND size=? AND modified_ns=? AND directory=? AND deleted=1 AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=old.namespace AND live.file_id=old.file_id AND live.deleted=0) HAVING COUNT(DISTINCT file_id)=1",params![namespace,row.device as i64,row.inode as i64,row.size as i64,row.modified_ns,row.directory],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?}else{None};
+    let restored=if previous.is_none()&&allow_restore{tx.prepare_cached("SELECT file_id,MAX(content_version) FROM file_catalog old WHERE namespace=? AND device=? AND inode=? AND size=? AND modified_ns=? AND directory=? AND deleted=1 AND NOT EXISTS(SELECT 1 FROM file_catalog live WHERE live.namespace=old.namespace AND live.file_id=old.file_id AND live.deleted=0) HAVING COUNT(DISTINCT file_id)=1")?.query_row(params![namespace,row.device as i64,row.inode as i64,row.size as i64,row.modified_ns,row.directory],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?}else{None};
     let legacy=if previous.is_none(){
         if let Some(owner)=namespace.strip_prefix("home:"){
             tx.prepare_cached("SELECT file_id FROM sync_objects WHERE owner_id=? AND scope='home' AND path=? AND deleted=0")?
@@ -116,7 +117,6 @@ fn upsert(tx:&rusqlite::Transaction<'_>,namespace:&str,row:&Entry,now:i64,allow_
     }else{None};let id=previous.as_ref().map(|p|p.0.clone()).or(legacy).or_else(||restored.as_ref().map(|p|p.0.clone())).filter(|v|!v.is_empty()).unwrap_or_else(||crate::security::random_token(16));
     let version=previous.as_ref().map(|p|if same||p.11{p.1}else{p.1.saturating_add(1)}).or_else(||restored.map(|p|p.1.saturating_add(1))).unwrap_or(1);
     let (body,state)=if same&&row.text_state=="unread"{let p=previous.as_ref().unwrap();(p.8.clone(),p.9.clone())}else{(row.search_text.clone(),row.text_state.clone())};
-    let sequence=tx.query_row("SELECT change_seq FROM catalog_state WHERE namespace=?",params![namespace],|r|r.get::<_,i64>(0)).optional()?.unwrap_or(0);
     tx.prepare_cached("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,search_text_state,file_id,content_version,observed_seq,deleted,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
         ON CONFLICT(namespace,path) DO UPDATE SET parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,search_text=excluded.search_text,search_text_state=excluded.search_text_state,file_id=excluded.file_id,content_version=excluded.content_version,observed_seq=excluded.observed_seq,content_pending=0,deleted=0,updated=excluded.updated")?
         .execute(params![namespace,row.path,row.parent,row.name,row.name_fold,row.directory as i64,i64::try_from(row.size)?,row.modified_ns,row.ctime_ns,i64::try_from(row.device)?,i64::try_from(row.inode)?,row.mime,body,state,id,version,sequence,now])?;
@@ -220,12 +220,13 @@ fn refresh_directory_inner(config:&Config,namespace:&str,root:&Path,directory:&P
         for row in rows.iter().filter(|row|!known.contains_key(&row.path)){
             *rename_targets.entry((row.device,row.inode,row.size,row.modified_ns)).or_insert(0usize)+=1;
         }
+        let current_sequence=change_sequence(&tx,namespace)?;
         for row in &rows{
             let identity=(row.size as i64,row.modified_ns,row.ctime_ns,row.device as i64,row.inode as i64,row.directory,false);
             if row.directory&&(recursive||!known.contains_key(&row.path)){dirty_directory_in(&tx,namespace,&row.path,sequence,true)?;}
             if known.get(&row.path)==Some(&identity){continue}
             let targets=rename_targets.get(&(row.device,row.inode,row.size,row.modified_ns)).copied().unwrap_or(0);
-            upsert(&tx,namespace,row,now,targets<=1)?;changes+=1;
+            upsert(&tx,namespace,row,now,current_sequence,targets<=1)?;changes+=1;
         }
         let folders=rows.iter().filter(|row|row.directory).count();
         let generation=if changes==0{previous.0.max(1)}else{previous.0.saturating_add(1)};
@@ -376,6 +377,10 @@ fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,name
     let mut count=0usize;let mut text_budget=std::env::var("NAS_CATALOG_RECOVERY_TEXT_BYTES").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(64*1024*1024).min(256*1024*1024);
     let mut heartbeat=std::time::Instant::now();
     {
+        // A file whose recorded identity still matches keeps its words and its text, so
+        // the regular full scan of a large library neither reads nor stages them again.
+        let known_conn = db::open_readonly(&config.db)?;
+        let mut known = known_conn.prepare("SELECT size,modified_ns,ctime_ns,device,inode,directory,search_text_state FROM file_catalog WHERE namespace=? AND path=? AND deleted=0 AND content_pending=0 AND file_id<>''")?;
         let mut batch = CatalogStageBatch::new(conn)?;
         for item in walkdir::WalkDir::new(root)
             .follow_links(false)
@@ -408,7 +413,22 @@ fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,name
             if item.depth() == 0 {
                 continue;
             }
-            let row = entry(item.path(), root, text_budget >= text_limit())?;
+            let mut row = entry(item.path(), root, false)?;
+            let recorded = known
+                .query_row(params![namespace, row.path], |r| {
+                    Ok((
+                        (r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, bool>(5)?),
+                        r.get::<_, String>(6)?,
+                    ))
+                })
+                .optional()?;
+            let same = recorded.as_ref().is_some_and(|(identity, _)| {
+                *identity == (row.size as i64, row.modified_ns, row.ctime_ns, row.device as i64, row.inode as i64, row.directory)
+            });
+            let text_known = same && recorded.is_some_and(|(_, state)| state != "unread");
+            if !row.directory && !text_known && text_budget >= text_limit() && text_searchable(item.path(), row.size) {
+                row = entry(item.path(), root, true)?;
+            }
             text_budget = text_budget.saturating_sub(row.search_text.len() as u64);
             let input_bytes = [
                 row.path.len(),
@@ -440,7 +460,7 @@ fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,name
                 ],
                 input_bytes,
             )?;
-            if !row.directory {
+            if !row.directory && (!same || row.text_state != "unread") {
                 for token in terms(&row) {
                     batch.insert(
                         CatalogStageInsert::Term,
@@ -502,6 +522,13 @@ fn reconcile_namespace_staged(conn:&mut rusqlite::Connection,config:&Config,name
        0,?,0,? FROM temp.catalog_stage s JOIN temp.catalog_changed c ON c.path=s.path LEFT JOIN file_catalog f ON f.namespace=? AND f.path=s.path WHERE 1
       ON CONFLICT(namespace,path) DO UPDATE SET parent=excluded.parent,name=excluded.name,name_fold=excluded.name_fold,directory=excluded.directory,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,search_text=excluded.search_text,search_text_state=excluded.search_text_state,file_id=excluded.file_id,content_version=excluded.content_version,content_pending=0,observed_seq=excluded.observed_seq,deleted=0,updated=excluded.updated",params![namespace,legacy_owner,legacy_owner,namespace,namespace,sequence,now,namespace])?;
     tx.execute("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) SELECT ?,t.token,t.path FROM temp.catalog_term_stage t JOIN temp.catalog_changed c ON c.path=t.path",params![namespace])?;
+    // A folder refresh may have replaced a row after the walk compared it. Such a path counts
+    // as changed here although no words were staged for it.
+    {let mut late=tx.prepare("SELECT f.path,f.name_fold,f.search_text FROM temp.catalog_changed c JOIN file_catalog f ON f.namespace=? AND f.path=c.path WHERE f.directory=0 AND NOT EXISTS(SELECT 1 FROM temp.catalog_term_stage t WHERE t.path=c.path)")?;
+        let mut rows=late.query(params![namespace])?;while let Some(row)=rows.next()?{
+            let(path,name,text)=(row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?);
+            for token in terms_of(&name,&path,&text){tx.prepare_cached("INSERT OR IGNORE INTO catalog_terms(namespace,token,path) VALUES(?,?,?)")?.execute(params![namespace,token,path])?;}
+        }}
     tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND NOT EXISTS(SELECT 1 FROM file_catalog f WHERE f.namespace=fulltext_documents.namespace AND f.path=fulltext_documents.path AND f.deleted=0 AND f.directory=0 AND f.content_pending=0 AND f.content_version=fulltext_documents.content_version)",params![namespace])?;
     tx.execute("DELETE FROM catalog_directories WHERE namespace=? AND NOT EXISTS(SELECT 1 FROM temp.catalog_dir_stage s WHERE s.path=catalog_directories.path)",params![namespace])?;
     tx.execute("INSERT INTO catalog_directories(namespace,path,generation,last_scan,mtime_ns,ctime_ns,device,inode,observed_seq,updated,item_count,folder_count) SELECT ?,d.path,1,?,d.modified_ns,d.ctime_ns,d.device,d.inode,?,?,COALESCE(c.items,0),COALESCE(c.folders,0) FROM temp.catalog_dir_stage d LEFT JOIN (SELECT parent,count(*) items,SUM(directory) folders FROM temp.catalog_stage GROUP BY parent) c ON c.parent=d.path WHERE 1 ON CONFLICT(namespace,path) DO UPDATE SET generation=catalog_directories.generation+CASE WHEN excluded.path IN (SELECT path FROM temp.catalog_affected) THEN 1 ELSE 0 END,last_scan=excluded.last_scan,mtime_ns=excluded.mtime_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,observed_seq=excluded.observed_seq,updated=excluded.updated,item_count=excluded.item_count,folder_count=excluded.folder_count",params![namespace,now,sequence,now])?;
@@ -531,19 +558,22 @@ pub(crate) struct SearchCandidate{pub path:String,pub file_id:String,pub content
 pub(crate) fn append_search_filter(sql:&mut String,values:&mut Vec<rusqlite::types::Value>,filter:Option<&SearchFilter<'_>>)->Result<()>{
     let Some(filter)=filter else{return Ok(())};if filter.tag.len()>256{bail!("invalid-search-query")}
     sql.push_str(" AND f.namespace=? AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.session_epoch=? AND u.guest=? AND u.state='active' AND u.must_change_password=0");
-    values.extend([namespace(filter.user,filter.scope).into(),filter.user.id.clone().into(),filter.user.session_epoch.into(),i64::from(filter.user.guest).into()]);
+    // The rights below name the namespace by value, not through f. Then they do not depend on
+    // the row and SQLite checks them once per search instead of once per file.
+    let scope_name=namespace(filter.user,filter.scope);
+    values.extend([scope_name.clone().into(),filter.user.id.clone().into(),filter.user.session_epoch.into(),i64::from(filter.user.guest).into()]);
     // Keep the original scope spelling: `home:<self>` is an administrator
     // capability, while `home` is the current user's personal namespace.
     // Administrators receive no implicit team grant. This is the same allow
     // table as auth::scope_root_checked, applied before counts and LIMIT.
     if filter.scope=="shared"{
-        sql.push_str(" AND f.namespace='shared' AND (u.guest=0 OR EXISTS(SELECT 1 FROM settings guest_policy WHERE guest_policy.name='guest_access' AND guest_policy.value='1'))");
+        values.push(scope_name.into());sql.push_str(" AND ?='shared' AND (u.guest=0 OR EXISTS(SELECT 1 FROM settings guest_policy WHERE guest_policy.name='guest_access' AND guest_policy.value='1'))");
     }else if filter.scope=="home"{
-        sql.push_str(" AND u.guest=0 AND f.namespace='home:'||u.id");
+        values.push(scope_name.into());sql.push_str(" AND u.guest=0 AND ?='home:'||u.id");
     }else if filter.scope.starts_with("home:"){
-        sql.push_str(" AND u.guest=0 AND u.role='admin' AND EXISTS(SELECT 1 FROM users target WHERE 'home:'||target.id=f.namespace)");
+        values.push(scope_name.into());sql.push_str(" AND u.guest=0 AND u.role='admin' AND EXISTS(SELECT 1 FROM users target WHERE 'home:'||target.id=?)");
     }else if filter.scope.starts_with("team:"){
-        sql.push_str(" AND u.guest=0 AND EXISTS(SELECT 1 FROM team_folders team WHERE 'team:'||team.id=f.namespace AND (team.created_by=u.id OR EXISTS(SELECT 1 FROM folder_grants grant_row WHERE grant_row.folder_id=team.id AND grant_row.access IN ('read','write','manage') AND ((grant_row.subject_kind='user' AND grant_row.subject_id=u.id) OR (grant_row.subject_kind='group' AND EXISTS(SELECT 1 FROM group_members member WHERE member.group_id=grant_row.subject_id AND member.user_id=u.id))))))");
+        values.push(scope_name.into());sql.push_str(" AND u.guest=0 AND EXISTS(SELECT 1 FROM team_folders team WHERE 'team:'||team.id=? AND (team.created_by=u.id OR EXISTS(SELECT 1 FROM folder_grants grant_row WHERE grant_row.folder_id=team.id AND grant_row.access IN ('read','write','manage') AND ((grant_row.subject_kind='user' AND grant_row.subject_id=u.id) OR (grant_row.subject_kind='group' AND EXISTS(SELECT 1 FROM group_members member WHERE member.group_id=grant_row.subject_id AND member.user_id=u.id))))))");
     }else{sql.push_str(" AND 0");}
     sql.push(')');
     if filter.favorite||!filter.tag.is_empty(){
@@ -557,7 +587,7 @@ pub(crate) fn search_authorized(config:&Config,filter:&SearchFilter<'_>)->Result
     let conn=db::open_readonly(&config.db)?;auth::scope_root_checked(&conn,config,filter.user,filter.scope,false)?;
     let mut sql="SELECT count(*) FROM (SELECT ? AS namespace,'' AS path) f WHERE 1".to_owned();let mut values=vec![namespace(filter.user,filter.scope).into()];
     let rights=SearchFilter{tag:"",favorite:false,..*filter};append_search_filter(&mut sql,&mut values,Some(&rights))?;
-    let allowed:i64=conn.query_row(&sql,rusqlite::params_from_iter(values),|row|row.get(0))?;
+    let allowed:i64=conn.prepare_cached(&sql)?.query_row(rusqlite::params_from_iter(values),|row|row.get(0))?;
     if allowed!=1{bail!("forbidden")}Ok(())
 }
 fn like_literal(value:&str)->String{value.replace('\\',"\\\\").replace('%',"\\%").replace('_',"\\_")}
@@ -565,13 +595,23 @@ pub(crate) fn search_candidates_in(conn:&rusqlite::Connection,namespace:&str,que
     if limit==0{return Ok(Vec::new())}if query.len()>4096{bail!("invalid-search-query")}
     let q=fold_text(query);let words=q.split(|c:char|!c.is_alphanumeric()).filter(|word|word.chars().count()>=2).collect::<std::collections::BTreeSet<_>>();if words.len()>32{bail!("invalid-search-query")}
     let pattern=format!("%{}%",like_literal(&q));
-    let mut sql="SELECT f.path,f.file_id,f.content_version FROM file_catalog f WHERE f.namespace=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0".to_owned();let mut values:Vec<rusqlite::types::Value>=vec![namespace.to_owned().into()];
+    // Collect matching paths first. Names and paths come from an index alone, words from
+    // their own table and text only from files that have any, so a search does not read the
+    // full record of every file in the library.
+    let mut values:Vec<rusqlite::types::Value>=Vec::new();
+    let mut sql=if q.is_empty(){"SELECT f.path,f.file_id,f.content_version FROM file_catalog f WHERE ".to_owned()}else{
+        let mut sql="WITH hits(path) AS (SELECT path FROM file_catalog INDEXED BY file_catalog_name_idx WHERE namespace=? AND deleted=0 AND (name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\')
+            UNION SELECT path FROM file_catalog INDEXED BY file_catalog_text_idx WHERE namespace=? AND deleted=0 AND search_text_state='ready' AND search_text LIKE ? ESCAPE '\\'".to_owned();
+        values.extend([namespace.to_owned().into(),pattern.clone().into(),pattern.clone().into(),namespace.to_owned().into(),pattern.into()]);
+        if !words.is_empty(){sql.push_str(" UNION SELECT t.path FROM catalog_terms t WHERE t.namespace=? AND t.token=?");
+            for(index,word)in words.iter().enumerate(){if index>0{sql.push_str(" AND EXISTS(SELECT 1 FROM catalog_terms o WHERE o.namespace=t.namespace AND o.token=? AND o.path=t.path)");}else{values.push(namespace.to_owned().into());}values.push((*word).to_owned().into());}}
+        sql.push_str(") SELECT f.path,f.file_id,f.content_version FROM hits CROSS JOIN file_catalog f WHERE f.path=hits.path AND ");sql
+    };
+    sql.push_str("f.namespace=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0");values.push(namespace.to_owned().into());
     append_search_filter(&mut sql,&mut values,filter)?;
-    sql.push_str(" AND (?='' OR f.name_fold LIKE ? ESCAPE '\\' OR lower(f.path) LIKE ? ESCAPE '\\' OR (f.search_text_state='ready' AND f.search_text LIKE ? ESCAPE '\\')");values.extend([q.clone().into(),pattern.clone().into(),pattern.clone().into(),pattern.into()]);
-    if !words.is_empty(){sql.push_str(" OR (");for (index,word) in words.iter().enumerate(){if index>0{sql.push_str(" AND ")}sql.push_str("EXISTS(SELECT 1 FROM catalog_terms t WHERE t.namespace=f.namespace AND t.path=f.path AND t.token=?)");values.push((*word).to_owned().into());}sql.push(')');}
     // Partial filenames are merged even when exact token hits exist. Names are
     // NFC + Unicode lower case; percent, underscore and slash escapes are literal.
-    sql.push_str(") ORDER BY CASE WHEN f.name_fold=? THEN 0 ELSE 1 END,f.name_fold,f.path LIMIT ? OFFSET ?");values.extend([q.into(),i64::try_from(limit)?.into(),i64::try_from(offset)?.into()]);
+    sql.push_str(" ORDER BY CASE WHEN f.name_fold=? THEN 0 ELSE 1 END,f.name_fold,f.path LIMIT ? OFFSET ?");values.extend([q.into(),i64::try_from(limit)?.into(),i64::try_from(offset)?.into()]);
     Ok(conn.prepare_cached(&sql)?.query_map(rusqlite::params_from_iter(values),|row|Ok(SearchCandidate{path:row.get(0)?,file_id:row.get(1)?,content_version:row.get(2)?}))?.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 pub fn search_paths(config:&Config,namespace:&str,root:&Path,query:&str,limit:usize)->Result<Vec<String>>{
@@ -586,7 +626,7 @@ pub(crate) fn validate_search_candidate(config:&Config,namespace:&str,root:&Path
     let file=match content_identity::open_nofollow(&target){Ok(value)=>value,Err(_)=>bail!("catalog-search-source-changed")};let metadata=file.metadata()?;
     let mut sql="SELECT f.name,f.size,f.modified_ns,f.ctime_ns,f.device,f.inode,f.mime FROM file_catalog f WHERE f.namespace=? AND f.path=? AND f.file_id=? AND f.content_version=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0".to_owned();
     let mut values=vec![namespace.to_owned().into(),candidate.path.clone().into(),candidate.file_id.clone().into(),candidate.content_version.into()];append_search_filter(&mut sql,&mut values,Some(filter))?;
-    let observed=db::open_readonly(&config.db)?.query_row(&sql,rusqlite::params_from_iter(values),|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,String>(6)?))).optional()?;
+    let observed=db::open_readonly(&config.db)?.prepare_cached(&sql)?.query_row(rusqlite::params_from_iter(values),|row|Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?,row.get::<_,i64>(4)?,row.get::<_,i64>(5)?,row.get::<_,String>(6)?))).optional()?;
     let Some((name,size,modified,ctime,device,inode,mime))=observed else{return Ok(None)};
     if !metadata.is_file()||metadata.len() as i64!=size||ns_time(metadata.mtime(),metadata.mtime_nsec())!=modified||ns_time(metadata.ctime(),metadata.ctime_nsec())!=ctime||metadata.dev() as i64!=device||metadata.ino() as i64!=inode||!content_identity::same_metadata(&metadata,&file.metadata()?){bail!("catalog-search-source-changed")}
     let current=match content_identity::open_nofollow(&target){Ok(value)=>value,Err(_)=>bail!("catalog-search-source-changed")};if !content_identity::same_metadata(&metadata,&current.metadata()?){bail!("catalog-search-source-changed")}
@@ -884,7 +924,17 @@ pub fn process_jobs(config:&Config,owner:&str,limit:usize)->Result<usize>{
         }processed+=1;
     }let _=jobs::prune(config)?;Ok(processed)
 }
-pub fn mark_all_dirty(config:&Config,kind:&str)->Result<usize>{let conn=db::open_readonly(&config.db)?;let mut statement=conn.prepare("SELECT namespace FROM catalog_state UNION SELECT 'shared' UNION SELECT 'home:'||id FROM users WHERE state IN ('active','password_change_required') UNION SELECT 'team:'||id FROM team_folders")?;let namespaces=statement.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;drop(statement);drop(conn);for namespace in &namespaces{let _=mark_dirty(config,namespace,".",kind,None);}Ok(namespaces.len())}
+/// Ask for a full comparison with the disk without distrusting what is already recorded.
+/// The scan compares every file's complete identity, so rows that still match keep their
+/// words, extracted text and versions; marking "." dirty would throw all of that away.
+pub fn request_rescan(config:&Config,namespace:&str,kind:&str)->Result<()>{
+    let mut conn=db::open(&config.db)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let now=auth::now();
+    tx.execute("INSERT INTO core_events(namespace,kind,path,detail,created) VALUES(?,?,'.','{}',?)",params![namespace,kind,now])?;let sequence=tx.last_insert_rowid();
+    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated,change_seq,full_required) VALUES(?,0,0,1,?,?,1) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated,change_seq=excluded.change_seq,full_required=1",params![namespace,now,sequence])?;
+    tx.execute("UPDATE quota_shadow SET state='dirty' WHERE namespace=? OR namespace='appliance'",params![namespace])?;
+    let queued=jobs::enqueue_in(&tx,"catalog.reconcile",Some(namespace),&json!({"namespace":namespace}),8)?;
+    tx.commit()?;perf::core_event();if queued{perf::job_enqueued();}jobs::wake(config);Ok(())
+}
 
 /// A managed file mutation already knows its one or two affected paths. Observe
 /// those exact files without enumerating their parent directory or namespace.
@@ -912,7 +962,7 @@ pub fn observe_sync_paths(config:&Config,namespace:&str,root:&Path,relative:&[&s
         let now=auth::now();
         // Retire the old path before reusing its stable ID at the new path.
         for(key,row)in &observed{if row.is_none(){tombstone_in(&tx,namespace,key,now)?;}}
-        for(_,row)in &observed{if let Some(row)=row{upsert(&tx,namespace,row,now,true)?;}}
+        for(_,row)in &observed{if let Some(row)=row{upsert(&tx,namespace,row,now,sequence,true)?;}}
         tx.commit()?;return Ok(())
     }
     bail!("catalog-busy")
@@ -1076,9 +1126,9 @@ mod search_quality_tests {
     fn common_term_prefix_does_not_truncate_intersection(){
         let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
         let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
-        for n in 0..1200{upsert(&tx,"qa-search",&row(&format!("a{n:04}.txt"),"alpha common"),1,true).unwrap();}
-        upsert(&tx,"qa-search",&row("zz-target.txt","alpha separated beta"),1,true).unwrap();
-        upsert(&tx,"other-scope",&row("private.txt","alpha separated beta"),1,true).unwrap();
+        for n in 0..1200{upsert(&tx,"qa-search",&row(&format!("a{n:04}.txt"),"alpha common"),1,0,true).unwrap();}
+        upsert(&tx,"qa-search",&row("zz-target.txt","alpha separated beta"),1,0,true).unwrap();
+        upsert(&tx,"other-scope",&row("private.txt","alpha separated beta"),1,0,true).unwrap();
         tx.commit().unwrap();drop(conn);
         assert_eq!(search_paths(&config,"qa-search",dir.path(),"alpha beta",10).unwrap(),vec!["zz-target.txt"]);
         assert_eq!(search_paths(&config,"qa-search",dir.path(),"BETA alpha beta",10).unwrap(),vec!["zz-target.txt"]);
@@ -1089,7 +1139,7 @@ mod search_quality_tests {
     fn literal_search_metacharacters_and_zero_limit(){
         let dir=tempfile::tempdir().unwrap();let config=Config::test(dir.path());db::initialize(&config).unwrap();
         let mut conn=db::open(&config.db).unwrap();let tx=conn.transaction().unwrap();
-        for (name,body) in [("slash.txt","a\\b"),("percent.txt","10%"),("underscore.txt","a_b"),("ordinary.txt","abcdef")]{upsert(&tx,"qa-literals",&row(name,body),1,true).unwrap();}
+        for (name,body) in [("slash.txt","a\\b"),("percent.txt","10%"),("underscore.txt","a_b"),("ordinary.txt","abcdef")]{upsert(&tx,"qa-literals",&row(name,body),1,0,true).unwrap();}
         tx.commit().unwrap();drop(conn);
         for (query,expected) in [("\\","slash.txt"),("%","percent.txt"),("_","underscore.txt")]{assert_eq!(search_paths(&config,"qa-literals",dir.path(),query,10).unwrap(),vec![expected]);}
         assert!(search_paths(&config,"qa-literals",dir.path(),"",0).unwrap().is_empty());
@@ -1161,5 +1211,41 @@ mod incremental_tests{
     #[test]
     fn exact_tokens_partial_names_and_korean_normalization_are_merged(){
         let(_temporary,config,root)=fixture();fs::write(root.join("exact.txt"),b"needle").unwrap();fs::write(root.join("xxneedlezz.bin"),b"binary").unwrap();let decomposed="한글-REPORT.txt";fs::write(root.join(decomposed),"본문").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();assert_eq!(search_paths(&config,"home:u1",&root,"needle",10).unwrap(),["exact.txt","xxneedlezz.bin"]);assert_eq!(search_paths(&config,"home:u1",&root,"한글-report",10).unwrap(),[decomposed]);assert_eq!(search_paths(&config,"home:u1",&root,"한글",10).unwrap(),[decomposed]);
+    }
+    #[test]
+    fn a_restart_scan_keeps_words_text_and_versions_and_still_finds_missed_changes(){
+        let temporary=tempfile::tempdir().unwrap();let config=Config::test(temporary.path());db::initialize(&config).unwrap();let root=temporary.path().join("home");fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("kept.txt"),b"steady needle").unwrap();fs::write(root.join("sub/edited.txt"),b"before").unwrap();fs::write(root.join("gone.txt"),b"gone").unwrap();
+        reconcile_namespace(&config,"home:u1",&root).unwrap();
+        let row=|path:&str|db::open(&config.db).unwrap().query_row("SELECT content_version,search_text,content_pending,deleted,(SELECT count(*) FROM catalog_terms t WHERE t.namespace=f.namespace AND t.path=f.path) FROM file_catalog f WHERE namespace='home:u1' AND path=?",params![path],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,bool>(3)?,r.get::<_,i64>(4)?))).unwrap();
+        let kept=row("kept.txt");assert!(kept.1.contains("needle")&&kept.4>0);
+        // While the service was down one file was edited, one added and one removed.
+        fs::write(root.join("sub/edited.txt"),b"afterwards").unwrap();fs::write(root.join("new.txt"),b"fresh").unwrap();fs::remove_file(root.join("gone.txt")).unwrap();
+        request_rescan(&config,"home:u1","catalog.watch-startup").unwrap();
+        assert_eq!(row("kept.txt"),kept,"asking for a scan must not discard the index");
+        reconcile_namespace(&config,"home:u1",&root).unwrap();
+        assert_eq!(row("kept.txt"),kept);
+        assert_eq!(row("sub/edited.txt").1,"afterwards");assert!(search_paths(&config,"home:u1",&root,"afterwards",10).unwrap().iter().any(|path|format!("{path:?}").contains("edited.txt")));
+        assert_eq!(row("new.txt").1,"fresh");assert!(row("new.txt").4>0);assert!(row("gone.txt").3);
+        let state:(bool,bool)=db::open(&config.db).unwrap().query_row("SELECT dirty,full_required FROM catalog_state WHERE namespace='home:u1'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();assert_eq!(state,(false,false));
+    }
+    #[test]
+    fn words_are_added_for_a_row_replaced_while_the_scan_was_walking(){
+        let temporary=tempfile::tempdir().unwrap();let config=Config::test(temporary.path());db::initialize(&config).unwrap();let root=temporary.path().join("home");fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("quarterly.bin"),b"x").unwrap();reconcile_namespace(&config,"home:u1",&root).unwrap();
+        reconcile_namespace_observed(&config,"home:u1",&root,None,||{db::open(&config.db)?.execute("UPDATE file_catalog SET size=99 WHERE path='quarterly.bin'",[])?;Ok(())}).unwrap();
+        let(size,words):(i64,i64)=db::open(&config.db).unwrap().query_row("SELECT size,(SELECT count(*) FROM catalog_terms WHERE path='quarterly.bin' AND token='quarterly') FROM file_catalog WHERE path='quarterly.bin'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!((size,words),(1,1));
+    }
+    #[test]
+    fn a_name_search_does_not_read_every_file_record(){
+        let temporary=tempfile::tempdir().unwrap();let config=Config::test(temporary.path());db::initialize(&config).unwrap();let conn=db::open(&config.db).unwrap();
+        let user=auth::SessionUser{id:"u1".into(),username:"guest".into(),role:"user".into(),state:"active".into(),quota_bytes:100,must_change_password:false,session_epoch:0,guest:false,created:1,password_changed:1,privacy_mode:false,csrf:"csrf".into(),sid:"session-a".into(),restricted:false,device_id:"device-a".into(),display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new()};let filter=SearchFilter{user:&user,scope:"home",tag:"",favorite:false};
+        search_candidates_in(&conn,"home:u1","report plan",Some(&filter),100,0).unwrap();
+        let mut sql=String::new();let mut values=Vec::new();append_search_filter(&mut sql,&mut values,Some(&filter)).unwrap();
+        assert!(!sql.split("EXISTS").skip(1).any(|part|part.contains("f.")),"the rights must be checked once, not for every file: {sql}");
+        for(query,index)in [("SELECT path FROM file_catalog INDEXED BY file_catalog_name_idx WHERE namespace='x' AND deleted=0 AND (name_fold LIKE '%a%' OR lower(path) LIKE '%a%')","COVERING INDEX file_catalog_name_idx"),("SELECT path FROM file_catalog INDEXED BY file_catalog_text_idx WHERE namespace='x' AND deleted=0 AND search_text_state='ready' AND search_text LIKE '%a%'","INDEX file_catalog_text_idx")]{
+            let plan=conn.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap().query_map([],|r|r.get::<_,String>(3)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap().join(" ");assert!(plan.contains(index),"{plan}");
+        }
     }
 }
