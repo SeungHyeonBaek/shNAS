@@ -55,7 +55,7 @@ pub fn version()->Value {
     // The image names it (see Dockerfile); a binary built by hand may have it compiled in.
     let revision=std::env::var("SHNAS_SOURCE_REVISION").ok().filter(|v|!v.is_empty()&&v.len()<=64&&v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.')))
         .unwrap_or_else(||option_env!("SHNAS_SOURCE_REVISION").unwrap_or("uncommitted-candidate").to_owned());
-    json!({"version":env!("CARGO_PKG_VERSION"),"release":"r210-integration","schema":db::SCHEMA_VERSION,
+    json!({"version":env!("CARGO_PKG_VERSION"),"release":env!("CARGO_PKG_VERSION"),"schema":db::SCHEMA_VERSION,
         "sqlite":rusqlite::version(),"source_revision":revision})
 }
 
