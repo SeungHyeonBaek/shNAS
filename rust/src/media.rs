@@ -83,6 +83,9 @@ fn valid_sha256(value: &str) -> bool {
 pub fn index(config: &Config, user: &SessionUser, scope: &str, root: &Path, source: &Path) -> Result<(String, String)> {
     index_with_metadata(config, user, scope, root, source, None, None, "")
 }
+pub fn asset_id(owner: &str, scope: &str, relative: &str) -> String {
+    hex::encode(Sha256::digest(format!("{owner}\0{scope}\0{relative}").as_bytes()))
+}
 pub fn index_with_metadata(
     config: &Config,
     user: &SessionUser,
@@ -102,7 +105,7 @@ pub fn index_with_metadata(
     require(config)?;
     let media_kind = kind(source)?.to_owned();
     let relative = files::rel(source, root)?;
-    let id = hex::encode(Sha256::digest(format!("{}\0{}\0{}", user.id, scope, relative).as_bytes()));
+    let id = asset_id(&user.id, scope, &relative);
     let now = auth::now();
     let meta = source.metadata()?;
     let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
@@ -206,12 +209,9 @@ pub fn process_index_outbox(config: &Config, limit: i64) -> Result<usize> {
         .filter_map(Result::ok)
         .collect::<Vec<_>>()
     };
-    drop(conn);
     let mut processed = 0;
     for (upload, owner, scope, path, attempts, digest, captured, mime) in rows {
-        let conn = db::open(&config.db)?;
         if conn.execute("UPDATE media_index_outbox SET state='running',attempts=attempts+1,updated=? WHERE upload_id=? AND state='queued' AND (retry_at<=? OR attempts>=8)",params![now,upload,now])?==0{continue}
-        drop(conn);
         let result = (|| -> Result<()> {
             let user = load_user(config, &owner)?;
             let root = auth::scope_root(config, &user, &scope)?;
@@ -219,7 +219,6 @@ pub fn process_index_outbox(config: &Config, limit: i64) -> Result<usize> {
             index_with_metadata(config, &user, &scope, &root, &source, digest.as_deref(), captured, &mime)?;
             Ok(())
         })();
-        let conn = db::open(&config.db)?;
         match result {
             Ok(_) => {
                 conn.execute("DELETE FROM media_index_outbox WHERE upload_id=? AND state='running'", params![upload])?;
@@ -244,7 +243,7 @@ pub fn process_index_outbox(config: &Config, limit: i64) -> Result<usize> {
     }
     Ok(processed)
 }
-fn load_user(config: &Config, id: &str) -> Result<SessionUser> {
+pub(crate) fn load_user(config: &Config, id: &str) -> Result<SessionUser> {
     let conn = db::open_readonly(&config.db)?;
     conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,password_changed,privacy_mode,display_name,email,timezone,locale FROM users WHERE id=?",params![id],|r|Ok(SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)
 }
@@ -258,6 +257,7 @@ pub fn gallery(
     path: &str,
     limit: i64,
     cursor: &str,
+    before: Option<i64>,
 ) -> Result<(Vec<Value>, Option<String>)> {
     require(config)?;
     let root = auth::scope_root(config, user, scope)?;
@@ -275,7 +275,7 @@ pub fn gallery(
     let everyone = scope != "home" && !user.guest;
     const IN_FOLDER: &str = "scope=?2 AND (owner_id=?1 OR ?7) AND substr(path,1,length(?3))=?3";
     let (created, id) = if cursor.is_empty() {
-        (i64::MAX, String::new())
+        (before.unwrap_or(i64::MAX), String::new())
     } else {
         conn.query_row(
             &format!("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE {IN_FOLDER} AND id=?4"),
@@ -888,10 +888,10 @@ mod authorization_tests {
         assert_eq!(derivative_artifact(&config, &current, &id).unwrap_err().to_string(), "reserved-path");
         assert_eq!(fs::read(artifact).unwrap(), b"private cached derivative");
         db::open(&config.db).unwrap().execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime) SELECT 'legacy-reserved',owner_id,scope,'.uploads/photo.jpg',kind,size,modified,created+1,content_sha256,captured_at,mime FROM media_assets WHERE id=?",params![asset_id]).unwrap();
-        let (hidden, next) = gallery(&config, &current, "home", "", 1, "").unwrap();
+        let (hidden, next) = gallery(&config, &current, "home", "", 1, "", None).unwrap();
         assert!(hidden.is_empty());
         assert_eq!(next.as_deref(), Some("legacy-reserved"));
-        let (visible, next) = gallery(&config, &current, "home", "", 1, next.as_deref().unwrap()).unwrap();
+        let (visible, next) = gallery(&config, &current, "home", "", 1, next.as_deref().unwrap(), None).unwrap();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0]["id"], asset_id);
         assert!(next.is_none());
@@ -927,7 +927,7 @@ mod gallery_tests {
         let ann = load_user(&config, "ann").unwrap();
         let bob = load_user(&config, "bob").unwrap();
         let ids = |user: &SessionUser, scope: &str, path: &str| {
-            gallery(&config, user, scope, path, 50, "")
+            gallery(&config, user, scope, path, 50, "", None)
                 .unwrap()
                 .0
                 .iter()
@@ -940,13 +940,13 @@ mod gallery_tests {
         assert_eq!(ids(&ann, "shared", ""), ["s2", "s1"]);
         assert_eq!(ids(&bob, "shared", "trip"), ["s1"]);
         // Pages of a folder follow on from each other, and never from a file outside it.
-        let (first, next) = gallery(&config, &ann, "home", "trip%", 1, "").unwrap();
+        let (first, next) = gallery(&config, &ann, "home", "trip%", 1, "", None).unwrap();
         assert_eq!(first[0]["id"], "a4");
-        let (second, end) = gallery(&config, &ann, "home", "trip%", 1, next.as_deref().unwrap()).unwrap();
+        let (second, end) = gallery(&config, &ann, "home", "trip%", 1, next.as_deref().unwrap(), None).unwrap();
         assert_eq!(second[0]["id"], "a2");
         assert!(end.is_none());
-        assert!(gallery(&config, &ann, "home", "trip%", 1, "a1").is_err());
-        assert!(gallery(&config, &ann, "home", "../bob", 1, "").is_err());
+        assert!(gallery(&config, &ann, "home", "trip%", 1, "a1", None).is_err());
+        assert!(gallery(&config, &ann, "home", "../bob", 1, "", None).is_err());
         assert!(asset(&config, &bob, "s1").is_ok());
         assert_eq!(asset(&config, &bob, "a1").unwrap_err().to_string(), "not-found");
     }

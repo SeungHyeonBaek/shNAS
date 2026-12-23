@@ -1,7 +1,7 @@
 use crate::{
     auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients, ldap,
-    lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, pimdav, scheduler, security, shares,
-    snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
+    lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, scheduler, security,
+    shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -2659,9 +2659,30 @@ async fn media_gallery(
     let limit = query.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 200);
     let cursor = query.get("cursor").cloned().unwrap_or_default();
     let path = query.get("path").cloned().unwrap_or_default();
+    let before = query.get("before").and_then(|v| v.parse::<i64>().ok());
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || media::gallery(&config, &user, &scope, &path, limit, &cursor)).await {
+    match tokio::task::spawn_blocking(move || media::gallery(&config, &user, &scope, &path, limit, &cursor, before))
+        .await
+    {
         Ok(Ok((items, next))) => auth::v2_ok(json!({"v":1,"items":items,"next_cursor":next})),
+        Ok(Err(e)) => media_error(e),
+        Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+async fn media_months(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/media/months") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let offset = query.get("offset").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    let config = Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move || photo_library::months(&config, &user, &scope, offset)).await {
+        Ok(Ok(months)) => auth::v2_ok(json!({"v":1,"months":months})),
         Ok(Err(e)) => media_error(e),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -5160,6 +5181,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/archive-jobs/{id}", get(crate::archive_jobs::status).delete(crate::archive_jobs::status))
         .route("/api/v2/files/extract", post(file_extract))
         .route("/api/v2/media/gallery", get(media_gallery))
+        .route("/api/v2/media/months", get(media_months))
         .route("/api/v2/media/index", post(media_index))
         .route("/api/v2/media/derivatives", post(media_derivative_create))
         .route("/api/v2/media/assets/{id}", get(media_asset))

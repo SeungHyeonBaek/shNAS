@@ -106,6 +106,20 @@ class SetupTests(unittest.TestCase):
             self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
         self.assertFalse((self.repo / '.env').exists())
 
+    def test_photos_are_dated_in_the_zone_of_this_machine(self):
+        import setup
+        self.assertEqual(self.run_setup('--home', '192.168.0.7').returncode, 0)
+        self.assertEqual(self.settings()['NAS_TIMEZONE'], setup.time_zone())
+        with tempfile.TemporaryDirectory() as temp:
+            zone = Path(temp) / 'zones/Asia/Seoul'
+            zone.parent.mkdir(parents=True)
+            zone.write_text('')
+            link = Path(temp) / 'localtime'
+            link.symlink_to(zone)
+            self.assertEqual(setup.time_zone(link, Path(temp) / 'zones'), 'Asia/Seoul')
+            # A copied file instead of a link says nothing about its name.
+            self.assertEqual(setup.time_zone(zone, Path(temp) / 'elsewhere'), 'UTC')
+
     def test_the_scanner_comes_along_because_unscanned_files_are_never_handed_out(self):
         self.assertEqual(self.run_setup().returncode, 0)
         env = self.settings()

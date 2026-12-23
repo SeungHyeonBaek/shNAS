@@ -97,6 +97,12 @@ def home_address(wanted=''):
     return str(address)
 
 
+def time_zone(link='/etc/localtime', zones='/usr/share/zoneinfo'):
+    """The zone this machine keeps its clock in, such as Asia/Seoul. Photos are dated with it."""
+    zone = os.path.relpath(os.path.realpath(link), os.path.realpath(zones))
+    return zone if re.fullmatch(r'[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*', zone) else 'UTC'
+
+
 def free_network(routes='/proc/net/route'):
     """First unused 10.231.x prefix, so container addresses are known before they start."""
     used = []
@@ -166,7 +172,7 @@ def main():
                 print(f'This kit was made by an older shNAS and has no sign-in for {location}.\n'
                       f'Before "recover restore", add it to {connections} under the name [{name}].')
     text = render((REPO / '.env.example').read_text(), {
-        'COMPOSE_FILE': ':'.join(files), 'NAS_PUBLIC_ORIGIN': origin, 'NAS_NETWORK_PREFIX': net,
+        'COMPOSE_FILE': ':'.join(files), 'NAS_TIMEZONE': time_zone(), 'NAS_PUBLIC_ORIGIN': origin, 'NAS_NETWORK_PREFIX': net,
         'NAS_TRUSTED_PROXIES': f'127.0.0.1,::1,{net}.1,{net}.129' + f',{net}.2' * https,
         'NAS_DAV_TRUSTED_PROXIES': f'127.0.0.1/32,::1/128,{net}.0/25',
         **({'NAS_SITE_KIND': 'home', 'NAS_SITE_HOST': home,

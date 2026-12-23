@@ -5124,6 +5124,8 @@ pub fn delete(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<
                 "DELETE FROM file_metadata WHERE owner_id=?",
                 "DELETE FROM media_assets WHERE owner_id=?",
                 "DELETE FROM media_index_outbox WHERE owner_id=?",
+                // Their photos in shared folders are still there; the library looks for them again.
+                "DELETE FROM catalog_consumers WHERE consumer='media' AND namespace<>'home:'||?",
                 "DELETE FROM notification_config WHERE user_id=?",
                 "DELETE FROM notification_events WHERE owner_id=?",
                 "DELETE FROM group_members WHERE user_id=?",

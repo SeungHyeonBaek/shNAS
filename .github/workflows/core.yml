@@ -150,6 +150,7 @@ jobs:
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 photo_library_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end
         run: |
           python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas

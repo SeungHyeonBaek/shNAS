@@ -42,6 +42,7 @@ mod passkeys;
 mod paths;
 mod pdf_tools;
 mod perf;
+mod photo_library;
 mod pimdav;
 #[cfg(test)]
 mod public_contract_tests;

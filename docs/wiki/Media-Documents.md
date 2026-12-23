@@ -1,12 +1,21 @@
 # 미디어와 문서
 
-관련 모듈: `media.rs`, `workers.rs`, `docrender.rs`, `documents.rs`, `editors.rs`, `pdf_tools.rs`, `render_process.rs`.
+관련 모듈: `media.rs`, `photo_library.rs`, `workers.rs`, `docrender.rs`, `documents.rs`, `editors.rs`, `pdf_tools.rs`, `render_process.rs`.
 
 ## 미디어
 
 `media-worker`가 이미지와 동영상의 썸네일과 파생 파일을 WebP로 만듭니다. HEIF/HEIC 이미지와 ffmpeg 기반 동영상 프레임 추출을 지원합니다. 갤러리는 `/api/v2/media/gallery`가 날짜순으로 돌려주고, `/api/v2/media/index`가 색인 상태를 알려 줍니다. 웹에는 이미지 뷰어와 동영상 플레이어가 있으며 좌우 이동과 키보드·스와이프 조작을 지원합니다.
 
-갤러리 보기는 목록 보기와 같은 `/api/v2/files/list`를 써서 지금 연 폴더의 하위 폴더, 사진, 동영상을 같은 순서로 보여 줍니다. 다른 폴더의 사진은 섞이지 않습니다. 모든 폴더의 사진은 앱 센터의 "사진"에서만 `/api/v2/media/gallery`의 미디어 색인으로 최신순으로 보여 줍니다. 색인은 업로드할 때 만들어지므로 SMB 등으로 넣은 파일은 이 보기에 빠질 수 있습니다.
+갤러리 보기는 목록 보기와 같은 `/api/v2/files/list`를 써서 지금 연 폴더의 하위 폴더, 사진, 동영상을 같은 순서로 보여 줍니다. 다른 폴더의 사진은 섞이지 않습니다.
+
+메뉴의 **사진**은 지금 고른 공간(내 파일, 공유, 팀 폴더)의 모든 폴더에 있는 사진과 동영상을 찍은 날짜별로 보여 주고, 월을 골라 이동할 수 있습니다. 사진의 메뉴에 있는 "폴더 열기"로 원래 폴더로 갑니다. 서버에서는 `photo_library.rs`가 파일 카탈로그를 따라가며 색인하므로 네트워크 드라이브, WebDAV, 동기화로 넣은 사진도 나옵니다. 날짜는 이 순서로 정합니다.
+
+1. 업로드한 기기가 알려 준 촬영 시각
+2. 파일 안의 정보: 사진은 EXIF(JPEG, HEIC, PNG, WebP, DNG), 동영상은 MP4·MOV의 만든 시각
+3. 파일 이름의 날짜(`KakaoTalk_20260512_153012345.jpg`, `IMG_20261223_101500.jpg`)
+4. 파일을 수정한 시각
+
+사진을 바꾸거나 외부로 보내지 않습니다. `/api/v2/media/gallery`가 목록을, `/api/v2/media/months`가 월별 개수를 줍니다.
 
 ## 미리보기
 

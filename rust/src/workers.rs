@@ -1,6 +1,6 @@
 use crate::{
     auth, backup, buffer_pool, catalog, catalog_watcher, config::Config, db, files, fulltext, http_clients, jobs,
-    lifecycle, maintenance, media, resource_limits, scheduler, snapshots,
+    lifecycle, maintenance, media, photo_library, resource_limits, scheduler, snapshots,
 };
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -1014,6 +1014,7 @@ pub async fn run_media() -> Result<()> {
     }
     let owner = worker_owner("media");
     let mut wake = jobs::WakeListener::new(&config);
+    let mut library = photo_library::Follow::default();
     loop {
         crate::operations::progress("media-worker")?;
         if lifecycle::is_read_only(&config) {
@@ -1036,6 +1037,23 @@ pub async fn run_media() -> Result<()> {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => eprintln!("media-index-error: {error}"),
                 Err(error) => eprintln!("media-index-join-error: {error}"),
+            }
+        }
+        if let Some(permit) = scheduler::try_work(&config, "media.index", Duration::from_millis(100)).await? {
+            let (cfg, mut state) = (config.clone(), std::mem::take(&mut library));
+            match tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                let done = photo_library::follow(&cfg, &mut state, 64);
+                (done, state)
+            })
+            .await
+            {
+                Ok((Ok(done), state)) => {
+                    worked |= done > 0;
+                    library = state;
+                }
+                Ok((Err(error), _)) => eprintln!("photo-library-error: {error}"),
+                Err(error) => eprintln!("photo-library-join-error: {error}"),
             }
         }
         for _ in 0..scheduler::quantum("media.derivative") {

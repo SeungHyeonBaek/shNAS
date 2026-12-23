@@ -1,0 +1,233 @@
+use super::*;
+use std::{collections::HashMap, path::PathBuf};
+
+const ANN: &str = "a1b2c3d4-0000-4000-8000-000000000001";
+const BOB: &str = "a1b2c3d4-0000-4000-8000-000000000002";
+
+/// A small photo as a camera writes it: a TIFF block with the time taken, and the zone when known.
+fn photo(taken: &str, zone: Option<&str>) -> Vec<u8> {
+    let mut entries: Vec<(u16, String)> = vec![(0x9003, format!("{taken}\0"))];
+    entries.extend(zone.map(|zone| (0x9011, format!("{zone}\0"))));
+    let mut tiff = b"II*\0\x08\0\0\0\x01\0\x69\x87\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0".to_vec();
+    tiff.extend((entries.len() as u16).to_le_bytes());
+    let mut texts: Vec<u8> = Vec::new();
+    let behind = 26 + 2 + entries.len() * 12 + 4;
+    for (tag, text) in &entries {
+        tiff.extend(tag.to_le_bytes());
+        tiff.extend(2u16.to_le_bytes());
+        tiff.extend((text.len() as u32).to_le_bytes());
+        tiff.extend(((behind + texts.len()) as u32).to_le_bytes());
+        texts.extend(text.as_bytes());
+    }
+    tiff.extend([0; 4]);
+    tiff.extend(texts);
+    let mut jpeg = b"\xff\xd8\xff\xe1".to_vec();
+    jpeg.extend((tiff.len() as u16 + 8).to_be_bytes());
+    jpeg.extend(b"Exif\0\0");
+    jpeg.extend(tiff);
+    jpeg.extend(b"\xff\xd9");
+    jpeg
+}
+fn video(seconds: u32) -> Vec<u8> {
+    let part = |name: &[u8], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], name, body].concat();
+    let head = [&[0u8; 4][..], &seconds.to_be_bytes(), &[0; 92]].concat();
+    [part(b"ftyp", b"isom\0\0\0\0"), part(b"mdat", &[7; 300]), part(b"moov", &part(b"mvhd", &head))].concat()
+}
+fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> i64 {
+    timestamp(NaiveDate::from_ymd_opt(year, month, day).unwrap().and_hms_opt(hour, minute, second).unwrap(), None)
+        .unwrap()
+}
+
+#[test]
+fn the_file_says_when_it_was_taken() {
+    let tmp = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = tmp.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    };
+    let seoul = write("a.jpg", &photo("2020:05:17 08:30:00", Some("+09:00")));
+    assert_eq!(taken_at(&seoul, "photo"), Some(1_589_671_800));
+    let unknown_zone = write("b.jpg", &photo("2020:05:17 08:30:00", None));
+    assert_eq!(taken_at(&unknown_zone, "photo"), Some(local(2020, 5, 17, 8, 30, 0)));
+    assert_eq!(taken_at(&write("c.mp4", &video(3_800_000_000)), "video"), Some(3_800_000_000 - MP4_EPOCH));
+    // Cameras without a set clock write zeros; a name may still help.
+    let unset = write("IMG_20190102_030405.jpg", &photo("0000:00:00 00:00:00", None));
+    assert_eq!(taken_at(&unset, "photo"), Some(local(2019, 1, 2, 3, 4, 5)));
+    assert_eq!(taken_at(&write("d.mp4", &video(0)), "video"), None);
+    // The future is a mistake.
+    assert_eq!(taken_at(&write("e.jpg", &photo("2099:01:01 00:00:00", None)), "photo"), None);
+}
+
+#[test]
+fn names_of_messengers_and_phones_carry_a_date() {
+    for (name, expected) in [
+        ("KakaoTalk_20260512_153012345.jpg", Some(local(2026, 5, 12, 15, 30, 12))),
+        ("Screenshot 2026-12-23 at 10.15.00.png", Some(local(2026, 12, 23, 10, 15, 0))),
+        ("PXL_20230704_101112999.mp4", Some(local(2023, 7, 4, 10, 11, 12))),
+        ("WhatsApp-Image-2021-03-04.jpg", Some(local(2021, 3, 4, 12, 0, 0))),
+        ("IMG_4711.jpg", None),
+        ("120210304.jpg", None),
+        ("20211304.jpg", None),
+        ("photo-20230231.jpg", None),
+        ("2023070412.jpg", None),
+    ] {
+        assert_eq!(from_name(name), expected, "{name}");
+    }
+}
+
+#[test]
+fn a_hostile_file_costs_little_and_breaks_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("x");
+    let good = [photo("2020:05:17 08:30:00", Some("+09:00")), video(3_800_000_000)];
+    let mut seed = 7u64;
+    let mut random = || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize
+    };
+    for round in 0..4000 {
+        let mut bytes = good[round % 2].clone();
+        for _ in 0..1 + random() % 4 {
+            let at = random() % bytes.len();
+            bytes[at] = random() as u8;
+        }
+        bytes.truncate(bytes.len() - random() % 40);
+        fs::write(&path, bytes).unwrap();
+        taken_at(&path, if round % 2 == 0 { "photo" } else { "video" });
+    }
+    // A PNG that claims gigabytes about itself.
+    let file = File::create(&path).unwrap();
+    file.set_len(3 * 1024 * 1024 * 1024).unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&file, b"\x89PNG\r\n\x1a\n\x7f\xff\xff\xffeXIf", 0).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(from_photo(&path), None);
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+struct Nas {
+    _tmp: tempfile::TempDir,
+    config: Config,
+    state: Follow,
+}
+impl Nas {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::test(tmp.path());
+        db::initialize(&config).unwrap();
+        let nas = Self { _tmp: tmp, config, state: Follow::default() };
+        let (conn, config) = (nas.db(), &nas.config);
+        for (id, role) in [(ANN, "user"), (BOB, "admin")] {
+            conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?1,?1,?2,'x',0,'active',1)",params![id,role]).unwrap();
+            fs::create_dir_all(config.root.join("homes").join(id)).unwrap();
+        }
+        conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='media'", []).unwrap();
+        fs::create_dir_all(config.root.join("shared")).unwrap();
+        nas
+    }
+    fn db(&self) -> db::DbConnection {
+        db::open(&self.config.db).unwrap()
+    }
+    fn file(&self, path: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.config.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+    /// What the workers do after files changed: the catalogue first, then the library.
+    fn settle(&mut self) {
+        catalog::reconcile_all(&self.config).unwrap();
+        self.db().execute("UPDATE catalog_state SET change_seq=change_seq+1,applied_seq=change_seq+1", []).unwrap();
+        while follow(&self.config, &mut self.state, 2).unwrap() > 0 {}
+    }
+    fn rows(&self) -> HashMap<String, (String, Option<i64>)> {
+        db::open_readonly(&self.config.db)
+            .unwrap()
+            .prepare("SELECT scope||'/'||path,owner_id,captured_at FROM media_assets")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+}
+
+#[test]
+fn photos_that_no_upload_brought_are_in_the_library() {
+    let mut nas = Nas::new();
+    let taken = photo("2020:05:17 08:30:00", Some("+09:00"));
+    for name in ["a", "b", "c", "d", "e"] {
+        nas.file(&format!("homes/{ANN}/trip/{name}.jpg"), &taken);
+    }
+    nas.file(&format!("homes/{ANN}/note.txt"), b"hello");
+    nas.file(&format!("homes/{ANN}/fake.jpg"), b"not a photo");
+    nas.file(&format!("homes/{ANN}/__shnas_secure_folder__/x/a.jpg"), &taken);
+    nas.file("shared/family.jpg", &taken);
+    nas.settle();
+    let rows = nas.rows();
+    let mut names = rows.keys().filter(|name| !name.contains("__shnas_secure")).cloned().collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "home/trip/a.jpg",
+            "home/trip/b.jpg",
+            "home/trip/c.jpg",
+            "home/trip/d.jpg",
+            "home/trip/e.jpg",
+            "shared/family.jpg"
+        ]
+    );
+    assert_eq!(rows["home/trip/a.jpg"], (ANN.to_owned(), Some(1_589_671_800)));
+    assert_eq!(rows["shared/family.jpg"].0, BOB);
+    assert_eq!(follow(&nas.config, &mut nas.state, 2).unwrap(), 0, "nothing changed, nothing to do");
+
+    // One is replaced, one is deleted, one is moved away behind the back of the NAS.
+    nas.file(&format!("homes/{ANN}/trip/a.jpg"), &[photo("2021:05:17 08:30:00", Some("+09:00")), vec![0; 9]].concat());
+    fs::remove_file(nas.config.root.join(format!("homes/{ANN}/trip/b.jpg"))).unwrap();
+    fs::rename(
+        nas.config.root.join(format!("homes/{ANN}/trip/c.jpg")),
+        nas.config.root.join(format!("homes/{ANN}/c.jpg")),
+    )
+    .unwrap();
+    nas.settle();
+    let rows = nas.rows();
+    assert_eq!(rows["home/trip/a.jpg"].1, Some(1_621_207_800));
+    assert!(!rows.contains_key("home/trip/b.jpg") && !rows.contains_key("home/trip/c.jpg"));
+    assert!(rows.contains_key("home/c.jpg"));
+}
+
+#[test]
+fn rows_from_before_get_a_date_and_a_date_from_the_phone_stays() {
+    let mut nas = Nas::new();
+    let taken = photo("2020:05:17 08:30:00", Some("+09:00"));
+    nas.file(&format!("homes/{ANN}/old.jpg"), &taken);
+    nas.file(&format!("homes/{ANN}/phone.jpg"), &taken);
+    let conn = nas.db();
+    for (path, captured) in [("old.jpg", None), ("phone.jpg", Some(1_000_000_000i64))] {
+        conn.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,captured_at) VALUES(?,?,'home',?,'photo',1,1,5,?)",params![media::asset_id(ANN,"home",path),ANN,path,captured]).unwrap();
+    }
+    nas.settle();
+    let rows = nas.rows();
+    assert_eq!(rows["home/old.jpg"].1, Some(1_589_671_800));
+    assert_eq!(rows["home/phone.jpg"].1, Some(1_000_000_000));
+    assert_eq!(rows.len(), 2);
+}
+
+#[test]
+fn months_count_what_the_caller_may_see() {
+    let mut nas = Nas::new();
+    nas.file(&format!("homes/{ANN}/a.jpg"), &photo("2020:06:01 08:30:00", Some("+09:00")));
+    nas.file(&format!("homes/{ANN}/b.jpg"), &photo("2020:07:09 08:30:00", Some("+09:00")));
+    nas.file(&format!("homes/{BOB}/c.jpg"), &photo("2019:07:09 08:30:00", Some("+09:00")));
+    nas.settle();
+    let user = |id: &str| media::load_user(&nas.config, id).unwrap();
+    // Half past eight in Seoul on the first of June is still May in UTC.
+    let seoul = months(&nas.config, &user(ANN), "home", 540).unwrap();
+    assert_eq!(json!(seoul), json!([{"month":"2020-07","count":1},{"month":"2020-06","count":1}]));
+    let utc = months(&nas.config, &user(ANN), "home", 0).unwrap();
+    assert_eq!(json!(utc), json!([{"month":"2020-07","count":1},{"month":"2020-05","count":1}]));
+    assert!(months(&nas.config, &user(ANN), "team:unknown", 0).is_err());
+    let before_june = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000)).unwrap().0;
+    assert_eq!(before_june.iter().map(|row| row["path"].as_str().unwrap()).collect::<Vec<_>>(), ["a.jpg"]);
+}
