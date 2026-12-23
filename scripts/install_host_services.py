@@ -16,6 +16,8 @@ SERVICES = {
     'app-center': ('app_center.py', 'App Center: installs Docker apps for an administrator'),
     'updater': ('update.py', 'updates from the web page, with a way back'),
 }
+# Runs once at every start of the server, next to the timer.
+AT_START = {'storage-pool': 'shnas-storage-pool-boot.service'}
 CODE = 'usr/local/libexec/shnas'
 UNITS = 'etc/systemd/system'
 
@@ -59,8 +61,7 @@ def install(names, text, dest):
     for name in names:
         script = SERVICES[name][0]
         put((REPO / 'scripts' / script).read_bytes(), dest / CODE / script, 0o755)
-        for kind in ('service', 'timer'):
-            unit = f'shnas-{name}.{kind}'
+        for unit in filter(None, (f'shnas-{name}.service', f'shnas-{name}.timer', AT_START.get(name))):
             put((REPO / 'deploy/systemd' / unit).read_bytes(), dest / UNITS / unit, 0o644)
 
 
@@ -143,7 +144,10 @@ def main():
             active = units / (f'shnas-{name}.service' if name == 'app-center' else f'shnas-{name}.timer')
             if active.exists():
                 systemctl('disable', '--now', active.name, *(['shnas-updater.path'] if name == 'updater' else []))
-            for path in (active, active.with_suffix('.service'), dest / CODE / SERVICES[name][0]):
+            start = units / AT_START.get(name, active.name)
+            if start != active and start.exists():
+                systemctl('disable', start.name)
+            for path in (active, start, active.with_suffix('.service'), dest / CODE / SERVICES[name][0]):
                 path.unlink(missing_ok=True)
             if name == 'updater':
                 (units / 'shnas-updater.path').unlink(missing_ok=True)
@@ -171,6 +175,8 @@ def main():
     systemctl('daemon-reload')
     for name in timers:
         systemctl('enable', '--now', f'shnas-{name}.timer')
+        if name in AT_START:
+            systemctl('enable', AT_START[name])
         print(f'  {name:15} {SERVICES[name][1]}')
     if 'app-center' in names:
         install_app_center(values, root, dest)

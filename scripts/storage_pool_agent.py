@@ -160,22 +160,7 @@ def root_backing_devices() -> set[str]:
 
 def md_members() -> dict[str, str]:
     """Map member device path -> md array path, from /proc/mdstat."""
-    try:
-        text = Path("/proc/mdstat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return {}
-    out: dict[str, str] = {}
-    header = re.compile(r"^(md[0-9]+)\s*:\s*(\S+)\s+(\S+)\s+(.*)$")
-    for line in text.splitlines():
-        match = header.match(line)
-        if not match:
-            continue
-        array = "/dev/" + match.group(1)
-        for token in match.group(4).split():
-            member = token.split("[")[0]
-            if member:
-                out["/dev/" + member] = array
-    return out
+    return {member: array for array, roles in member_roles().items() for member in roles}
 
 
 def inventory(pool_claims: dict[str, str]) -> list[dict[str, Any]]:
@@ -509,8 +494,37 @@ def container_visible(target: Path) -> bool:
             pass
 
 
-def fstab_line(device: str, target: Path, filesystem: str) -> str:
-    return f"{device} {target} {filesystem} defaults,nofail 0 2\n"
+def write_fstab(change: Any) -> bool:
+    """Rewrite /etc/fstab in one step, or leave it as it is. `change` gets and returns the lines."""
+    path = Path("/etc/fstab")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        wanted = change(list(lines))
+        if wanted == lines:
+            return True
+        fresh = path.with_name(".fstab.shnas")
+        with open(fresh, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), path.stat().st_mode & 0o777)
+            handle.write("".join(wanted))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(fresh, path)
+    except (OSError, UnicodeDecodeError):
+        return False
+    run(["systemctl", "daemon-reload"], timeout=60)
+    return True
+
+
+def mounted_at(line: str, target: Path) -> bool:
+    fields = line.split()
+    return len(fields) >= 2 and not fields[0].startswith("#") and fields[1] == str(target)
+
+
+def in_fstab(target: Path) -> bool:
+    try:
+        return any(mounted_at(line, target) for line in Path("/etc/fstab").read_text(encoding="utf-8").splitlines())
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def persist_fstab(device: str, target: Path, filesystem: str) -> bool:
@@ -520,45 +534,32 @@ def persist_fstab(device: str, target: Path, filesystem: str) -> bool:
     would serve an empty directory where a team folder used to be. That is worse
     than an obvious failure, so persistence is part of attaching rather than an
     optional extra.
+
+    The filesystem is named by its UUID: /dev/md0 is /dev/md127 after a reboot. Containers do not see
+    what is mounted after they started, so Docker waits for it, but no longer than a minute.
     """
-    line = fstab_line(device, target, filesystem)
-    try:
-        current = Path("/etc/fstab").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    # Idempotent: never write a second entry for the same target.
-    for existing in current.splitlines():
-        fields = existing.split()
-        if len(fields) >= 2 and fields[1] == str(target):
-            return True
-    try:
-        with open("/etc/fstab", "a", encoding="utf-8") as handle:
-            handle.write(line)
-        return True
-    except OSError:
-        return False
+    code, out = run(["blkid", "-o", "value", "-s", "UUID", device], timeout=30)
+    source = "UUID=" + out.strip() if code == 0 and re.fullmatch(r"[0-9A-Fa-f-]{8,64}", out.strip()) else device
+    options = "defaults,nofail,x-systemd.device-timeout=60s,x-systemd.before=docker.service"
+
+    def change(lines: list[str]) -> list[str]:
+        kept = [line for line in lines if not mounted_at(line, target)]
+        if kept and not kept[-1].endswith("\n"):
+            kept[-1] += "\n"
+        return kept + [f"{source} {target} {filesystem} {options} 0 2\n"]
+
+    return write_fstab(lambda lines: lines if [x.split()[0] for x in lines if mounted_at(x, target)] == [source] else change(lines))
 
 
 def drop_fstab(target: Path) -> bool:
-    try:
-        current = Path("/etc/fstab").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    kept = []
-    removed = False
-    for existing in current.splitlines(keepends=True):
-        fields = existing.split()
-        if len(fields) >= 2 and fields[1] == str(target):
-            removed = True
-            continue
-        kept.append(existing)
-    if not removed:
-        return True
-    try:
-        Path("/etc/fstab").write_text("".join(kept), encoding="utf-8")
-        return True
-    except OSError:
-        return False
+    return write_fstab(lambda lines: [line for line in lines if not mounted_at(line, target)])
+
+
+def guard(target: Path, on: bool) -> None:
+    """The bare folder under a mount takes no files: if the pool is not there, writing has to fail
+    instead of filling the system disk. Not every filesystem can do this, and it is only a safeguard."""
+    if target.is_dir() and not os.path.ismount(target):
+        run(["chattr", "+i" if on else "-i", str(target)], timeout=20)
 
 
 def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
@@ -598,9 +599,11 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         steps = [{"step": "mount", "code": 0, "output": "already-mounted"}]
     else:
         target.mkdir(parents=True, exist_ok=True)
+        guard(target, True)
         code, out = run(["mount", array, str(target)], timeout=180)
         steps = [{"step": "mount", "code": code, "output": out[-1000:]}]
         if code != 0:
+            guard(target, False)
             raise Refused("attach-mount-failed:" + out[-500:])
 
     # The API runs as a non-root user inside the container, so a freshly formatted
@@ -648,6 +651,7 @@ def op_detach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         steps.append({"step": "umount", "code": code, "output": out[-1000:]})
         if code != 0:
             raise Refused("detach-umount-failed:" + out[-500:])
+    guard(target, False)
     dropped = drop_fstab(target)
     steps.append({"step": "fstab", "code": 0 if dropped else 1, "output": "removed" if dropped else "not-removed"})
     try:
@@ -1028,27 +1032,112 @@ def member_roles() -> dict[str, dict[str, str]]:
     except OSError:
         return {}
     out: dict[str, dict[str, str]] = {}
-    header = re.compile(r"^(md[0-9]+)\s*:\s*(\S+)\s+(\S+)\s+(.*)$")
     for line in text.splitlines():
-        match = header.match(line)
+        match = re.match(r"^(md[0-9]+)\s*:\s*(.*)$", line)
         if not match:
             continue
-        array = "/dev/" + match.group(1)
-        roles: dict[str, str] = {}
-        for token in match.group(4).split():
-            name = token.split("[")[0]
-            if not name:
-                continue
-            flags = token[len(name):]
-            if "(F)" in flags:
-                role = "failed"
-            elif "(S)" in flags or "(W)" in flags:
-                role = "spare"
-            else:
-                role = "active"
-            roles["/dev/" + name] = role
-        out[array] = roles
+        # Members are the words with a slot number. Others, such as "active", "(auto-read-only)" and
+        # "raid1", come in a different number for an array that has not been started or written to.
+        members = re.findall(r"(\S+?)\[[0-9]+\]((?:\([A-Z]\))*)", match.group(2))
+        out["/dev/" + match.group(1)] = {
+            "/dev/" + name: "failed" if "(F)" in flags else "spare" if "(S)" in flags or "(W)" in flags else "active"
+            for name, flags in members
+        }
     return out
+
+
+def own_arrays() -> dict[str, str]:
+    """Pool name -> array, for every array op_create made, wherever Linux has put it.
+
+    The number of an array does not last: after a restart they are counted down from md127. The name
+    written on the disks does. Two arrays of one name, such as old disks put back in, are left alone.
+    """
+    found: dict[str, list[str]] = {}
+    for entry in sorted(Path("/sys/block").glob("md[0-9]*")):
+        device = "/dev/" + entry.name
+        code, out = run(["mdadm", "--detail", "--export", device], timeout=30)
+        name = dict(line.split("=", 1) for line in out.splitlines() if "=" in line).get("MD_NAME", "")
+        if code == 0 and name:
+            found.setdefault(name.split(":", 1)[-1], []).append(device)
+    return {name: devices[0] for name, devices in found.items() if len(devices) == 1}
+
+
+def follow_arrays(conn: sqlite3.Connection, marker: Path = Path("/run/shnas-storage-pools")) -> int:
+    """Put the pools back after a restart of the machine: right array, right disks, mounted."""
+    try:
+        pools = conn.execute(
+            "SELECT id, name, device, mount_point, filesystem, attach_path, attach_state FROM storage_pools "
+            "WHERE state IN ('active','degraded','failed') AND device!=''"
+        ).fetchall()
+    except sqlite3.Error:
+        return 0
+    if not pools:
+        return 0
+    arrays = own_arrays()
+    restarted = not marker.exists()
+    changed = 0
+    for pool in pools:
+        device = arrays.get(pool["name"])
+        if not device:
+            continue
+        # Linux does not start an array by itself that lacks a disk and carries another host's name.
+        # Running on fewer disks is what the pool is for.
+        try:
+            stopped = (Path("/sys/block") / Path(device).name / "md/array_state").read_text().strip() == "inactive"
+        except OSError:
+            continue
+        if stopped:
+            run(["mdadm", "--run", device], timeout=120)
+        moved = device != pool["device"]
+        if moved:
+            conn.execute("UPDATE storage_pools SET device=? WHERE id=?", (device, pool["id"]))
+            changed += 1
+        roles = member_roles().get(device) or {}
+        if roles and (moved or restarted):
+            # /dev/sdb may be another disk now, so the names from before mean nothing.
+            conn.execute("DELETE FROM storage_pool_members WHERE pool_id=?", (pool["id"],))
+            conn.executemany(
+                "INSERT INTO storage_pool_members(pool_id,device,role,size_bytes,added) VALUES(?,?,?,0,?)",
+                [(pool["id"], member, role, int(time.time())) for member, role in roles.items()],
+            )
+        base = Path(pool["mount_point"] or "/")
+        if base.parent == DEFAULT_MOUNT_BASE and not os.path.ismount(base):
+            base.mkdir(parents=True, exist_ok=True)
+            run(["mount", device, str(base)], timeout=180)
+        changed += follow_attachment(conn, pool, device)
+    conn.commit()
+    try:
+        marker.touch()
+    except OSError:
+        pass
+    return changed
+
+
+def follow_attachment(conn: sqlite3.Connection, pool: sqlite3.Row, device: str) -> int:
+    """Mount a pool again where it was attached. Only what is in fstab was ever attached."""
+    if not pool["attach_path"] or pool["attach_state"] not in ("visible", "awaiting-restart", "failed"):
+        return 0
+    try:
+        target = attach_target(Path(DEFAULT_DATA_ROOT), pool["attach_path"])
+        if not in_fstab(target):
+            return 0
+        persist_fstab(device, target, pool["filesystem"])
+        if not os.path.ismount(target):
+            # Files that were saved here while the pool was missing must not disappear under it.
+            if target.exists() and any(entry.name != "lost+found" for entry in target.iterdir()):
+                print("pool-not-mounted: files are in the way at " + str(target), file=sys.stderr)
+                return 0
+            guard(target, False)
+            target.mkdir(parents=True, exist_ok=True)
+            guard(target, True)
+            if run(["mount", device, str(target)], timeout=180)[0] != 0:
+                return 0
+    except (Refused, OSError):
+        return 0
+    if pool["attach_state"] != "failed":
+        return 0
+    conn.execute("UPDATE storage_pools SET attach_state='awaiting-restart' WHERE id=?", (pool["id"],))
+    return 1
 
 
 def sync_member_roles(conn: sqlite3.Connection) -> int:
@@ -1123,7 +1212,7 @@ def sync_pool_states(conn: sqlite3.Connection) -> int:
                 rebuilding[current] = True
     changed = 0
     try:
-        rows = conn.execute("SELECT id, device, state FROM storage_pools WHERE state IN ('active','degraded')").fetchall()
+        rows = conn.execute("SELECT id, device, state FROM storage_pools WHERE state IN ('active','degraded','failed')").fetchall()
     except sqlite3.Error:
         return 0
     for row in rows:
@@ -1231,6 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inventory-output", type=Path, default=DEFAULT_INVENTORY)
     parser.add_argument("--dry-run", action="store_true", help="validate without touching devices")
     parser.add_argument("--inventory-only", action="store_true")
+    parser.add_argument("--start", action="store_true", help="only put the pools back, before Docker starts")
     parser.add_argument("--limit", type=int, default=4)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -1242,6 +1332,11 @@ def main(argv: list[str] | None = None) -> int:
 
     conn = open_db(args.db)
     try:
+        # First of all: everything below takes the names of arrays and disks from the database.
+        drifted = follow_arrays(conn) if not (args.dry_run or args.inventory_only) else 0
+        if args.start:
+            sync_pool_states(conn)
+            return 0
         claims = pool_claims(conn)
         devices = inventory(claims)
         observation = {
@@ -1262,7 +1357,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         # Sync before executing so a disk that died between runs is reflected even
         # if no intent is pending.
-        drifted = sync_pool_states(conn)
+        drifted += sync_pool_states(conn)
         drifted += sync_member_roles(conn)
         results = process(conn, args.dry_run, max(1, args.limit))
         # Sync again afterwards. An intent that just failed or replaced a member

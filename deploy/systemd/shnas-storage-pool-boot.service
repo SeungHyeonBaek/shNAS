@@ -1,0 +1,19 @@
+[Unit]
+Description=Start and mount the shNAS storage pools before the containers
+# A container does not see what is mounted after it started.
+Before=docker.service
+Wants=systemd-udev-settle.service
+After=local-fs.target systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/shnas/host.env
+ExecStart=/usr/bin/python3 /usr/local/libexec/shnas/storage_pool_agent.py --start
+# Docker starts after this even if it fails.
+TimeoutStartSec=120
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
