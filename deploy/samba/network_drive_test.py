@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The parts of the network drive that need no Samba. live_test.py drives the built image."""
 import copy, json, os, re, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 import network_drive as drive
@@ -103,6 +104,22 @@ class NetworkDrive(unittest.TestCase):
             (root / 'other').mkdir()
             (root / 'other/#recycle').symlink_to(root / 'keep')
             self.assertEqual(drive.empty_recycle(root / 'other', 30), 0)
+
+    def test_the_name_is_answered_without_the_drive_only_on_a_nas_at_home(self):
+        with tempfile.TemporaryDirectory() as work:
+            for at_home, on, expected in ((False, False, []), (True, False, ['web.service']), (True, True, ['smb.service', 'web.service']), (False, True, ['smb.service'])):
+                nas = drive.NetworkDrive()
+                nas.windows.want, nas.mac.want = mock.Mock(), mock.Mock()
+                with mock.patch.multiple(drive, WORK=Path(work), AT_HOME=at_home):
+                    nas.announce([('eth0', '192.168.0.7/24')], on)
+                    nas.announce([('eth0', '192.168.0.7/24')], on)
+                    self.assertEqual(sorted(path.name for path in Path(work).glob('*.service')), expected)
+                    self.assertEqual([bool(call.args[0]) for call in nas.windows.want.call_args_list], [on, on])
+                    self.assertEqual([(bool(call.args[0]), call.kwargs['again']) for call in nas.mac.want.call_args_list], [(bool(expected), bool(expected)), (bool(expected), False)])
+                    nas.announce([], on)
+                    self.assertIsNone(nas.mac.want.call_args.args[0])
+                    for path in Path(work).glob('*.service'):
+                        path.unlink()
 
     def test_compose_gives_the_service_folders_only(self):
         text = (Path(__file__).resolve().parents[2] / 'compose.yaml').read_text()

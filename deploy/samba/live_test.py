@@ -13,6 +13,18 @@ TAG = 'shnas-smb-test-' + uuid.uuid4().hex[:8]
 CAPS = ['CHOWN', 'KILL', 'NET_BIND_SERVICE', 'SETGID', 'SETUID']  # as in compose.yaml
 
 
+# Asks the whole network who has a name, as browsers do for .local.
+WHO_IS = '''import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
+name = b"".join(bytes([len(p)]) + p.encode() for p in sys.argv[1].split(".")) + b"\\0"
+s.sendto(b"\\0\\7\\0\\0\\0\\1\\0\\0\\0\\0\\0\\0" + name + b"\\0\\1\\0\\1", ("224.0.0.251", 5353))
+try:
+    reply = s.recv(1500); print(socket.inet_ntoa(reply[-4:]) if reply[7] else "")
+except TimeoutError:
+    print("")
+'''
+
+
 def sh(*command, check=True, **extra):
     done = subprocess.run(command, capture_output=True, text=True, **extra)
     if check and done.returncode:
@@ -72,11 +84,16 @@ def main():
         # The client needs the internet once; the server never does.
         sh('docker', 'exec', client, 'apk', 'add', '-q', '--no-cache', 'samba-client', 'python3')
         sh('docker', 'run', '-d', '--name', TAG, '--network', TAG, '--read-only', '--init', '--cap-drop', 'ALL',
-           *(part for cap in CAPS for part in ('--cap-add', cap)), '--security-opt', 'no-new-privileges:true', '--group-add', '1000',
+           *(part for cap in CAPS for part in ('--cap-add', cap)), '--security-opt', 'no-new-privileges:true', '--group-add', '1000', '-e', 'NAS_SITE_KIND=home',
            '--tmpfs', '/run/network-drive:mode=755', '--tmpfs', '/run/avahi-daemon', '--tmpfs', '/tmp', '--tmpfs', '/var/lib/samba', '--tmpfs', '/var/log/samba',
            *(part for name in ('shared', 'homes', 'teams') for part in ('-v', f'{data / name}:/shares/{name}')), '-v', f'{control}:/run/shnas-smb', IMAGE)
         time.sleep(2)
         expect('no list, no open port', 'refused' in smb('shared', 'a', 'b').lower(), smb('shared', 'a', 'b'))
+
+        where = lambda: sh('docker', 'exec', client, 'python3', '-c', WHO_IS, 'shnas.local').strip()
+        address = sh('docker', 'inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', TAG).strip()
+        wait('shnas.local is found with the drive off', lambda: where() == address)
+        expect('and Explorer is told nothing', 'wsdd' not in sh('docker', 'exec', TAG, 'ps'))
 
         people = {'alice': 'alice-pass', 'bob.k': 'bob-pass'}
         folders = [('shared', 'shared', ['alice'], ['bob.k']), ('Family photos', 'teams/t1', ['alice'], ['bob.k']),
@@ -129,6 +146,7 @@ def main():
         running = sh('docker', 'exec', TAG, 'ps')
         expect('Explorer and Finder are told', 'wsdd' in running and 'avahi-daemon' in running, running)
         settings = sh('docker', 'exec', TAG, 'testparm', '-s', '/run/network-drive/smb.conf')
+        expect('the name is still found', where() == address, where())
         expect('Samba accepts every setting', 'Unknown parameter' not in settings and 'WARNING' not in settings.upper().replace('WEAK CRYPTO', ''), settings)
         expect('wide links stay off', 'wide links = Yes' not in settings)
 

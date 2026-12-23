@@ -471,6 +471,7 @@ services:
     environment:
       NAS_SMB_INTERFACES: ${NAS_SMB_INTERFACES:-}
       NAS_SMB_NAME: ${NAS_SMB_NAME:-}
+      NAS_SITE_KIND: ${NAS_SITE_KIND:-}
       NAS_SMB_RECYCLE_DAYS: ${NAS_SMB_RECYCLE_DAYS:-}
     depends_on:
       web:

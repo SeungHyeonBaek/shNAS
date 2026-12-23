@@ -168,6 +168,8 @@ def main():
         check('a name of the home network works', curl(f'https://shnas.local/', '-k', '--resolve', f'shnas.local:443:{site}')[0] == 200)
 
         code, body, _ = curl(f'https://{site}/api/v2/login', '-k', '-D', str(temp / 'head'), '-H', 'Content-Type: application/json', '-H', f'Origin: https://{site}', '-d', json.dumps({'username': USER, 'password': password}))
+        named = curl('https://shnas.local/api/v2/login', '-k', '--resolve', f'shnas.local:443:{site}', '-H', 'Content-Type: application/json', '-H', 'Origin: https://shnas.local', '-d', json.dumps({'username': USER, 'password': password}))
+        check('and also at the name', named[0] == 200, named)
         cookies = [line for line in (temp / 'head').read_text().splitlines() if line.lower().startswith('set-cookie:')]
         check('the first administrator signs in', code == 200, (code, body[:300]))
         check('every sign-in cookie is https only', cookies and all('; Secure' in line for line in cookies), len(cookies))

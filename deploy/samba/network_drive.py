@@ -4,6 +4,7 @@
 shNAS writes who may open which folder to access.json (rust/src/smb.rs). This program checks
 that file, turns it into settings for Samba, keeps Samba and the two services that make the NAS
 appear in Windows Explorer and the Finder running, and closes connections that lost a right.
+On a NAS that opens at its address at home it also answers for NAME.local, drive or no drive.
 It trusts nothing in the file: names and paths of any other shape stop the network drive.
 """
 import hashlib, ipaddress, json, os, re, signal, subprocess, sys, time
@@ -14,6 +15,10 @@ WORK = Path('/run/network-drive')
 DATA = Path('/shares')
 OWNER = 1000  # uid and gid all files of the NAS belong to
 NAME = os.environ.get('NAS_SMB_NAME') or 'SHNAS'
+AT_HOME = os.environ.get('NAS_SITE_KIND') == 'home'
+# What the Finder and other devices are told; the image links /etc/avahi/services to these.
+SERVICES = {'smb.service': '<service><type>_smb._tcp</type><port>445</port></service><service><type>_device-info._tcp</type><port>9</port><txt-record>model=RackMac</txt-record></service>',
+            'web.service': '<service><type>_https._tcp</type><port>443</port></service>'}
 FIXED = os.environ.get('NAS_SMB_INTERFACES', '').split()
 RECYCLE_DAYS = int(os.environ.get('NAS_SMB_RECYCLE_DAYS') or 30)
 RECYCLE = '#recycle'
@@ -247,7 +252,7 @@ class Service:
 class NetworkDrive:
     def __init__(self):
         self.samba, self.windows, self.mac = Service('smbd'), Service('wsdd'), Service('avahi-daemon')
-        self.access, self.files, self.addresses, self.raw = None, {}, [], None
+        self.access, self.files, self.addresses, self.raw, self.told_names = None, {}, [], None, None
         self.reported = self.looked = self.cleaned = 0
         self.cleaner = self.told = None
 
@@ -269,8 +274,8 @@ class NetworkDrive:
         if not access or not access['accounts']:
             if self.samba.command:
                 say('off')
-            for service in (self.samba, self.windows, self.mac):
-                service.want(None)
+            self.samba.want(None)
+            self.announce(addresses, False)
             self.access, self.files, self.addresses = access, {}, []
             return
         fixed = [value for value in FIXED if INTERFACE.fullmatch(value)]
@@ -284,7 +289,7 @@ class NetworkDrive:
             closed = set() if moved else self.reload(access)
             self.samba.want(['smbd', '-F', '--no-process-group', '-s', f'{WORK}/smb.conf'], again=moved or closed is None)
             say(f"{len(access['accounts'])} accounts, {len(access['shares'])} folders" + (f'; signed out {len(closed)}' if closed else ''))
-            self.announce(addresses)
+            self.announce(addresses, True)
         self.access, self.files, self.addresses = access, files, addresses
 
     def reload(self, access):
@@ -309,14 +314,20 @@ class NetworkDrive:
         except (OSError, ValueError, KeyError, AttributeError, subprocess.SubprocessError):
             return None
 
-    def announce(self, addresses):
-        """Show the NAS in Explorer (WS-Discovery) and the Finder (Bonjour)."""
+    def announce(self, addresses, drive):
+        """Show the drive in Explorer (WS-Discovery) and the Finder (Bonjour); answer for the name of the NAS."""
         names = list(dict.fromkeys(name for name, _ in addresses))
         self.windows.want(['wsdd', '--shortlog', '--hostname', NAME, '--workgroup', 'WORKGROUP', '--user', 'nobody:nobody',
-                           *(part for name in names for part in ('--interface', name))] if names else None)
-        if names:
+                           *(part for name in names for part in ('--interface', name))] if names and drive else None)
+        shown = [name for name, wanted in (('smb.service', drive), ('web.service', AT_HOME)) if wanted and names]
+        changed, self.told_names = (names, shown) != self.told_names, (names, shown)
+        if shown and changed:
+            for name, text in SERVICES.items():
+                (WORK / name).unlink(missing_ok=True)
+                if name in shown:
+                    replace(WORK / name, f'<service-group><name replace-wildcards="yes">%h</name>{text}</service-group>\n', 0o644)
             replace(WORK / 'avahi.conf', f"[server]\nhost-name={NAME}\nenable-dbus=no\nallow-interfaces={','.join(names)}\n[publish]\npublish-hinfo=no\npublish-workstation=no\n", 0o644)
-        self.mac.want(['avahi-daemon', '--file', f'{WORK}/avahi.conf', '--no-chroot', '--no-rlimits'] if names else None)
+        self.mac.want(['avahi-daemon', '--file', f'{WORK}/avahi.conf', '--no-chroot', '--no-rlimits'] if shown else None, again=bool(shown) and changed)
 
     def report(self):
         alive = not self.samba.command or self.samba.process and self.samba.process.poll() is None
@@ -340,7 +351,7 @@ class NetworkDrive:
         access = self.read()
         if time.monotonic() - self.looked > 30 or access is not self.access:
             self.looked = time.monotonic()
-            found = home_addresses(run('ip', '-o', 'addr').stdout) if access and access['network'] else []
+            found = home_addresses(run('ip', '-o', 'addr').stdout) if AT_HOME or access and access['network'] else []
             self.apply(access, found)
         for service in (self.samba, self.windows, self.mac):
             service.want(service.command)
