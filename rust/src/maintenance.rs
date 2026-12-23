@@ -1,101 +1,52 @@
+use crate::docker_helper::{self, Writer, WRITERS};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::{Path, PathBuf},
-    process::{Command, Output},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const WRITERS: [&str; 7] = ["web", "webdav", "samba", "worker", "media-worker", "archive-dedup-worker", "catalog-worker"];
 const TTL: i64 = 300;
 
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
-fn run(c: &mut Command) -> Result<Output> { c.output().map_err(|_| anyhow::anyhow!("maintenance-orchestrator-unavailable")) }
 fn fsync_dir(p: &Path) -> Result<()> { File::open(p)?.sync_all()?; Ok(()) }
-fn valid_project(v: &str) -> bool {
-    let mut it=v.chars();
-    match it.next(){Some(c) if c.is_ascii_lowercase()||c.is_ascii_digit()=>{},_=>return false}
-    it.all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c as u32==95||c as u32==45)
-}
-
-struct ComposeAdapter { project: String, ids: Option<BTreeMap<String,String>> }
-impl ComposeAdapter {
-    fn new() -> Result<Self> {
-        let project=std::env::var("COMPOSE_PROJECT_NAME").context("compose-project-required")?;
-        if !valid_project(&project){bail!("compose-project-required")}
-        Ok(Self{project,ids:None})
-    }
-    fn control(&self,action:&str,ids:&[String])->Result<Output>{let mut c=Command::new("docker");c.arg(action).args(ids);run(&mut c)}
-    fn ordered_ids(ids:&BTreeMap<String,String>)->Result<Vec<String>>{WRITERS.iter().map(|service|ids.get(*service).cloned().context("maintenance-writer-inventory:changed")).collect()}
-    fn containers(&self,filters:&[String])->Result<Vec<String>>{
-        let mut c=Command::new("docker"); c.args(["ps","--all","--quiet"]);
-        for f in filters { c.arg("--filter").arg(format!("label={f}")); }
-        let out=run(&mut c)?; if !out.status.success(){bail!("maintenance-inventory-failed")}
-        Ok(String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|v|!v.is_empty()).map(ToOwned::to_owned).collect())
-    }
-    fn inventory(&self)->Result<BTreeMap<String,String>>{
-        let project=format!("com.docker.compose.project={}",self.project); let mut ids=BTreeMap::new();
-        for service in WRITERS {
-            let rows=self.containers(&[project.clone(),format!("com.docker.compose.service={service}"),"com.shnas.writer=true".into()])?;
-            if rows.len()!=1 { bail!("maintenance-writer-inventory:{service}") }
-            ids.insert(service.into(),rows[0].clone());
-        }
-        let labelled=self.containers(&[project,"com.shnas.writer=true".into()])?;
-        let expected=ids.values().cloned().collect::<BTreeSet<_>>(); let actual=labelled.into_iter().collect::<BTreeSet<_>>();
-        if actual!=expected { bail!("maintenance-writer-inventory:unexpected") }
-        Ok(ids)
-    }
-    fn running(&self,id:&str)->Result<bool>{
-        let out=run(Command::new("docker").args(["inspect","--format","{{.State.Running}}",id]))?;
-        if !out.status.success(){bail!("maintenance-probe-failed")}
-        match String::from_utf8_lossy(&out.stdout).trim(){"true"=>Ok(true),"false"=>Ok(false),_=>bail!("maintenance-probe-failed")}
-    }
+/// The services that write files, seen through the Docker helper. `ids` remembers which
+/// containers were stopped, so that nothing else is taken for them later.
+struct Writers { ids: Option<BTreeMap<String,String>> }
+impl Writers {
+    fn ids(found:&BTreeMap<String,Writer>)->BTreeMap<String,String>{found.iter().map(|(service,writer)|(service.clone(),writer.id.clone())).collect()}
+    fn unchanged(saved:&BTreeMap<String,String>)->Result<BTreeMap<String,Writer>>{let found=docker_helper::writers()?;if &Self::ids(&found)!=saved{bail!("maintenance-writer-inventory:changed")}Ok(found)}
+    fn all_stopped(found:&BTreeMap<String,Writer>)->Result<()>{if let Some((service,_))=found.iter().find(|(_,writer)|writer.running){bail!("maintenance-writer-live:{service}")}Ok(())}
     fn start(&mut self)->Result<()> {
         let Some(saved)=self.ids.clone() else{return Ok(())};
-        if self.inventory()?!=saved { bail!("maintenance-writer-inventory:changed") }
-        let ordered=Self::ordered_ids(&saved)?;
-        if !self.control("start",&ordered)?.status.success(){bail!("maintenance-start-failed")}
-        let current=self.inventory()?; if current!=saved { bail!("maintenance-writer-inventory:changed") }
-        for(service,id) in current { if !self.running(&id)? { bail!("maintenance-writer-not-running:{service}") } }
+        Self::unchanged(&saved)?;docker_helper::switch(&WRITERS,true).context("maintenance-start-failed")?;
+        if let Some((service,_))=Self::unchanged(&saved)?.iter().find(|(_,writer)|!writer.running){bail!("maintenance-writer-not-running:{service}")}
         self.ids=None; Ok(())
     }
     fn stop(&mut self)->Result<()> {
-        let ids=self.inventory()?; self.ids=Some(ids.clone()); let ordered=Self::ordered_ids(&ids)?;
-        let result=(||->Result<()>{
-            if !self.control("stop",&ordered)?.status.success(){bail!("maintenance-stop-failed")}
-            let current=self.inventory()?; if current!=ids { bail!("maintenance-writer-inventory:changed") }
-            for(service,id) in &current { if self.running(id)? { bail!("maintenance-writer-live:{service}") } }
-            Ok(())
-        })();
+        let saved=Self::ids(&docker_helper::writers()?);self.ids=Some(saved.clone());
+        let result=docker_helper::switch(&WRITERS,false).context("maintenance-stop-failed").and_then(|()|Self::all_stopped(&Self::unchanged(&saved)?));
         if result.is_err(){let _=self.start();} result
     }
-    fn assert_quiescent(&self)->Result<()> {
-        let saved=self.ids.as_ref().context("maintenance-proof-required")?; let current=self.inventory()?;
-        if &current!=saved { bail!("maintenance-writer-inventory:changed") }
-        for(service,id) in current { if self.running(&id)? { bail!("maintenance-writer-live:{service}") } }
-        Ok(())
-    }
+    fn assert_quiescent(&self)->Result<()> {Self::all_stopped(&Self::unchanged(self.ids.as_ref().context("maintenance-proof-required")?)?)}
 }
 
 pub fn set_ungated_read_only(enabled:bool)->Result<Value>{
-    let adapter=ComposeAdapter::new()?;let ids=adapter.inventory()?;let samba=ids.get("samba").context("maintenance-writer-inventory:samba")?;
-    let before=adapter.running(samba)?;
-    if enabled&&before{if !adapter.control("stop",&[samba.clone()])?.status.success(){bail!("maintenance-samba-stop-failed")}}
-    if !enabled&&!before{if !adapter.control("start",&[samba.clone()])?.status.success(){bail!("maintenance-samba-start-failed")}}
-    let current=adapter.inventory()?;if current!=ids{bail!("maintenance-writer-inventory:changed")}
-    let after=adapter.running(samba)?;if enabled&&after{bail!("maintenance-samba-live")}if !enabled&&!after{bail!("maintenance-samba-not-running")}
+    let found=docker_helper::writers()?;let before=found["samba"].running;
+    if enabled==before{docker_helper::switch(&["samba"],!enabled).context(if enabled{"maintenance-samba-stop-failed"}else{"maintenance-samba-start-failed"})?}
+    let after=Writers::unchanged(&Writers::ids(&found))?["samba"].running;if enabled&&after{bail!("maintenance-samba-live")}if !enabled&&!after{bail!("maintenance-samba-not-running")}
     Ok(json!({"v":1,"service":"samba","read_only":enabled,"was_running":before,"running":after}))
 }
 
-pub struct Guard { adapter:Option<ComposeAdapter>, file:File, path:PathBuf, proof:Value, ttl:i64, released:bool }
+pub struct Guard { adapter:Option<Writers>, file:File, path:PathBuf, proof:Value, ttl:i64, released:bool }
 impl Guard {
     pub fn acquire(root:&Path,owner:&str)->Result<Self>{
         if owner.is_empty()||owner.len()>128 { bail!("invalid-maintenance-fence") }
-        let mut adapter=ComposeAdapter::new()?; adapter.stop()?;
+        let mut adapter=Writers{ids:None}; adapter.stop()?;
         let setup=(||->Result<(File,PathBuf,Value)>{
             let path=std::env::var("NAS_MAINTENANCE_AUTHORITY").map(|p|PathBuf::from(p).join("proof.lock")).unwrap_or_else(|_|root.parent().unwrap_or_else(||Path::new(".")).join(".shnas-maintenance.lock"));
             if let Some(parent)=path.parent(){fs::create_dir_all(parent)?}

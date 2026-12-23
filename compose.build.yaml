@@ -15,6 +15,8 @@ services:
     image: shnas-rust:local
   maintenance-controller:
     image: shnas-rust:local
+  docker-helper:
+    image: shnas-rust:local
   catalog-worker:
     image: shnas-rust:local
   media-worker:

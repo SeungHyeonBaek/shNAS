@@ -1,5 +1,5 @@
-//! The few Docker Engine calls the maintenance service repeats all day, sent straight to the
-//! socket. Starting the `docker` command for each of them kept an idle NAS busy, and
+//! The few Docker Engine calls shNAS needs, sent straight to the socket by the Docker helper
+//! (docker_helper.rs), the only process that has it. Starting the `docker` command for each of them kept an idle NAS busy, and
 //! `docker stats` needs more than a second because it waits for a second sample.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -12,7 +12,8 @@ pub struct Memory { pub limit: u64, pub usage: Option<u64> }
 
 trait Connection: Read + Write {}
 impl<T: Read + Write> Connection for T {}
-const WAIT: Option<Duration> = Some(Duration::from_secs(10));
+/// Longer than the ten seconds Docker gives a service to end by itself.
+const WAIT: Option<Duration> = Some(Duration::from_secs(30));
 
 /// Follows `DOCKER_HOST` like the `docker` command does, so an install that points it at a
 /// filtering proxy, or a test that points it nowhere, never reaches the real engine.
@@ -29,7 +30,7 @@ fn connect(host: &str) -> Result<Box<dyn Connection>> {
     stream.set_write_timeout(WAIT)?;
     Ok(Box::new(stream))
 }
-fn host() -> String { std::env::var("DOCKER_HOST").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_HOST.into()) }
+pub fn host() -> String { std::env::var("DOCKER_HOST").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_HOST.into()) }
 
 fn request(host: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
     let mut stream = connect(host)?;
@@ -60,20 +61,41 @@ fn used(stats: &Value) -> Option<u64> {
     memory["usage"].as_u64().map(|usage| usage.saturating_sub(cache))
 }
 
-fn memory_at(host: &str, name: &str) -> Result<Memory> {
+pub fn memory(host: &str, name: &str) -> Result<Memory> {
     let inspected = request(host, "GET", &container_path(name, "json")?, None)?;
     let limit = inspected["HostConfig"]["Memory"].as_u64().context("docker-reply-invalid")?;
     let usage = request(host, "GET", &container_path(name, "stats?stream=false&one-shot=true")?, None).ok().as_ref().and_then(used);
     Ok(Memory { limit, usage })
 }
 
-fn set_memory_at(host: &str, name: &str, bytes: u64) -> Result<()> {
+pub fn set_memory(host: &str, name: &str, bytes: u64) -> Result<()> {
     request(host, "POST", &container_path(name, "update")?, Some(&json!({"Memory": bytes, "MemorySwap": bytes.saturating_mul(2)})))?;
     Ok(())
 }
 
-pub fn memory(name: &str) -> Result<Memory> { memory_at(&host(), name) }
-pub fn set_memory(name: &str, bytes: u64) -> Result<()> { set_memory_at(&host(), name, bytes) }
+#[derive(Clone, Debug)]
+pub struct Container { pub id: String, pub service: String, pub running: bool }
+
+/// The containers of one Compose project that are marked as writing files.
+pub fn writers(host: &str, project: &str) -> Result<Vec<Container>> {
+    let filters = json!({"label": [format!("com.docker.compose.project={project}"), "com.shnas.writer=true"]}).to_string();
+    let query = url::form_urlencoded::byte_serialize(filters.as_bytes()).collect::<String>();
+    let rows = request(host, "GET", &format!("/containers/json?all=1&filters={query}"), None)?;
+    rows.as_array().context("docker-reply-invalid")?.iter().map(|row| Ok(Container {
+        id: row["Id"].as_str().context("docker-reply-invalid")?.into(),
+        service: row["Labels"]["com.docker.compose.service"].as_str().unwrap_or_default().into(),
+        // Paused and restarting services come back by themselves: only an ended one is stopped.
+        running: !matches!(row["State"].as_str().context("docker-reply-invalid")?, "exited" | "created" | "dead"),
+    })).collect()
+}
+
+/// Starts or stops one container. Docker answers 304 when it already is what was asked for.
+pub fn switch(host: &str, id: &str, on: bool) -> Result<()> {
+    match request(host, "POST", &container_path(id, if on { "start" } else { "stop" })?, None) {
+        Err(error) if error.to_string().starts_with("docker-request-failed:304:") => Ok(()),
+        result => result.map(drop),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -109,7 +131,7 @@ mod tests {
             (200, json!({"HostConfig": {"Memory": 1342177280u64}})),
             (200, json!({"memory_stats": {"usage": 895324160u64, "stats": {"inactive_file": 15949824u64}}})),
         ]);
-        let memory = memory_at(&socket, "shnas-pdf-engine").unwrap();
+        let memory = super::memory(&socket, "shnas-pdf-engine").unwrap();
         assert_eq!((memory.limit, memory.usage), (1342177280, Some(879374336)));
         let seen = worker.join().unwrap();
         assert!(seen[0].starts_with("GET /containers/shnas-pdf-engine/json HTTP/1.0\r\n"));
@@ -119,7 +141,7 @@ mod tests {
     #[test]
     fn a_stopped_container_has_a_limit_but_no_usage() {
         let (_directory, socket, worker) = engine(vec![(200, json!({"HostConfig": {"Memory": 0}})), (200, json!({"memory_stats": {}}))]);
-        let memory = memory_at(&socket, "shnas-office").unwrap();
+        let memory = super::memory(&socket, "shnas-office").unwrap();
         assert_eq!((memory.limit, memory.usage), (0, None));
         worker.join().unwrap();
     }
@@ -127,8 +149,8 @@ mod tests {
     #[test]
     fn changes_the_limit_and_reports_refusals() {
         let (_directory, socket, worker) = engine(vec![(200, json!({"Warnings": null})), (404, json!({"message": "No such container: x"}))]);
-        set_memory_at(&socket, "x", 2048).unwrap();
-        assert_eq!(memory_at(&socket, "x").err().unwrap().to_string(), "docker-request-failed:404:No such container: x");
+        set_memory(&socket, "x", 2048).unwrap();
+        assert_eq!(memory(&socket, "x").err().unwrap().to_string(), "docker-request-failed:404:No such container: x");
         assert!(worker.join().unwrap()[0].ends_with(r#"{"Memory":2048,"MemorySwap":4096}"#));
     }
 

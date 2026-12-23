@@ -47,6 +47,7 @@ mod backup;
 mod maintenance;
 mod lifecycle;
 mod docker_api;
+mod docker_helper;
 mod resource_limits;
 mod storage_health;
 mod storage_pools;
@@ -114,6 +115,7 @@ async fn run() -> Result<()> {
         "media-worker-once" => workers::run_media_once().await,
         "catalog-worker" => workers::run_catalog().await,
         "catalog-worker-once" => workers::run_catalog_once().await,
+        "docker-helper" => docker_helper::run_cli(),
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "snapshot-schedules-run-once" => {
             let config=config::Config::load()?;db::ensure_current_schema(&config)?;

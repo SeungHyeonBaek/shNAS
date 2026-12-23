@@ -36,6 +36,7 @@ EXPECTED_CONTAINERS = (
     "shnas-archive-dedup-worker",
     "shnas-catalog-worker",
     "shnas-maintenance-controller",
+    "shnas-docker-helper",
     "shnas-docrender",
     "shnas-pdf-engine",
     "shnas-office",

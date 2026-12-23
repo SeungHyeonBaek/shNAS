@@ -322,12 +322,8 @@ services:
     environment:
       NAS_SECRET: ${NAS_SECRET:?set NAS_SECRET in .env}
       NAS_WORKER_ID: deployment-controller
-      NAS_COMPOSE_FILE: /app/compose.yaml
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?set explicit outer Compose project name}
       NAS_MAINTENANCE_AUTHORITY: /run/shnas-maintenance
       NAS_RESOURCE_LIMIT_DIR: /data/.resource-limits
-      NAS_RESOURCE_PDF_CONTAINER: shnas-pdf-engine
-      NAS_RESOURCE_OFFICE_CONTAINER: shnas-office
       NAS_RESOURCE_PDF_BASE_BYTES: ${NAS_RESOURCE_PDF_BASE_BYTES:-1342177280}
       NAS_RESOURCE_PDF_MEDIUM_BYTES: ${NAS_RESOURCE_PDF_MEDIUM_BYTES:-2147483648}
       NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
@@ -357,7 +353,7 @@ services:
     cap_drop: ["ALL"]
     # The controller runs as uid 0 but normal data is uid 1000 and mode 0700.
     # Keep every capability dropped except DAC/FOWNER plus CHOWN needed to preserve
-    # snapshot artifact ownership across the root controller and uid-1000 web; Docker stays isolated here.
+    # snapshot artifact ownership across the root controller and uid-1000 web.
     cap_add: ["DAC_OVERRIDE", "FOWNER", "CHOWN"]
     security_opt: ["no-new-privileges:true"]
     tmpfs:
@@ -365,10 +361,32 @@ services:
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:rw
-      - ./compose.yaml:/app/compose.yaml:ro
-      - /var/run/docker.sock:/var/run/docker.sock
       - maintenance-authority:/run/shnas-maintenance
-    # Only this controller has Docker and writable maintenance-proof authority.
+      - docker-helper-socket:/run/shnas-docker
+    # Only this controller has writable maintenance-proof authority. Docker itself is out of
+    # its reach: it can ask docker-helper for the few things rust/src/docker_helper.rs allows.
+  docker-helper:
+    image: shnas-rust:r257-f9548d0
+    container_name: shnas-docker-helper
+    restart: unless-stopped
+    command: ["shnas", "docker-helper"]
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?set explicit outer Compose project name}
+      NAS_RESOURCE_PDF_CONTAINER: shnas-pdf-engine
+      NAS_RESOURCE_OFFICE_CONTAINER: shnas-office
+      NAS_RESOURCE_PDF_MAX_BYTES: ${NAS_RESOURCE_PDF_MAX_BYTES:-17179869184}
+      NAS_RESOURCE_OFFICE_MAX_BYTES: ${NAS_RESOURCE_OFFICE_MAX_BYTES:-12884901888}
+    # The socket belongs to root. No files, keys or network of the NAS are given to this service.
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 64
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-helper-socket:/run/shnas-docker
   catalog-worker:
     image: shnas-rust:r257-f9548d0
     labels:
@@ -493,6 +511,7 @@ volumes:
   catalog-sqlite-temp:
   samba-state:
   maintenance-authority:
+  docker-helper-socket:
   office-fonts:
   office-cache:
   office-db:
