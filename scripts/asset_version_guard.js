@@ -17,12 +17,13 @@ const args=process.argv.slice(2),opt=name=>{const i=args.indexOf(name);return i>
 const base=opt('--base')||'origin/master',bump=opt('--bump');
 const git=(...a)=>execFileSync('git',a,{cwd:repo,encoding:'utf8',maxBuffer:64<<20});
 const TEXT=/\.(html|js|json|webmanifest)$/;
-const LITERAL=/\/assets\/([A-Za-z0-9._/-]+?)\?v=([A-Za-z0-9._-]+)/g;
+// Either the whole address, or a quoted name that is put behind /assets/ later (loadUIFeature).
+const LITERAL=/(\/assets\/|['"`])([A-Za-z0-9][A-Za-z0-9._/-]*?\.[a-z0-9]+)\?v=([A-Za-z0-9._-]+)/g;
 
 function snapshot(read,list){
   const refs=new Map(),add=(asset,token)=>{if(!refs.has(asset))refs.set(asset,new Set());refs.get(asset).add(token)};
   for(const file of list.filter(f=>TEXT.test(f)&&!f.includes('/vendor/')))
-    for(const [,asset,token] of (read(file)||'').matchAll(LITERAL))add(asset,token);
+    for(const [,,asset,token] of (read(file)||'').matchAll(LITERAL))add(asset,token);
   const sw=read('sw.js')||'',end=sw.indexOf('const shellKey=');let state={version:'',shell:[],optional:[]};
   if(end>0)state=vm.runInNewContext(sw.slice(0,end)+`;({version:VERSION,shell:SHELL,optional:typeof OPTIONAL_UI==='undefined'?[]:OPTIONAL_UI})`,{},{timeout:1000});
   for(const url of [...state.shell,...state.optional]){const m=/^\/assets\/([^?]+)\?v=(.+)$/.exec(url);if(m)add(m[1],m[2])}
@@ -40,7 +41,7 @@ if(bump){
   const targets=new Set(changed.filter(a=>before.refs.has(a)));
   for(const file of headList().filter(f=>TEXT.test(f)&&!f.includes('/vendor/'))){
     const full=path.join(repo,webDir,file),text=fs.readFileSync(full,'utf8');
-    let next=text.replace(LITERAL,(all,asset)=>targets.has(asset)?`/assets/${asset}?v=${bump}`:all);
+    let next=text.replace(LITERAL,(all,lead,asset)=>targets.has(asset)?`${lead}${asset}?v=${bump}`:all);
     const [,date,rev,topic]=/^(\d{8})-r(\d+)-(.+)$/.exec(bump),shellBump=[...targets].some(a=>before.shellAssets.has(a));
     if(file==='sw.js'){
       if(targets.has('app-ui-r217.js'))next=next.replace(/const APP_VERSION='[^']+'/,`const APP_VERSION='${bump}'`);
@@ -58,6 +59,8 @@ for(const asset of changed){
   const stale=[...now].filter(t=>before.refs.get(asset)?.has(t));
   if(stale.length)problems.push({asset,stale_tokens:stale});
 }
+// One file under two tokens: a page may load the copy that was cached before the change.
+for(const [asset,tokens] of after.refs)if(tokens.size>1&&!problems.some(p=>p.asset===asset))problems.push({asset,stale_tokens:[...tokens]});
 // cache.addAll fails the whole service worker install on one 404, and a dangling ?v= URL
 // is a broken page either way, so every versioned reference must name a real file.
 for(const asset of after.refs.keys())

@@ -2,7 +2,7 @@ async function dispatchAdminUI(name,args){const generation=sessionGeneration,own
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261223-r256-gallery-viewer',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r256-gallery-viewer',admin:'admin-panels-r215.js?v=20261030-r233-a11y'};
+ const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r256-gallery-viewer',admin:'admin-panels-r215.js?v=20261030-r233-a11y'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
