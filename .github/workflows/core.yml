@@ -101,7 +101,7 @@ jobs:
           node scripts/r215_sw_cache_test.js
           python3 scripts/style_system_check.py
           (cd scripts && python3 test_style_system.py)
-          SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_upload_intent_test.js
           node scripts/r205_transport_race_test.js web/app-ui-r217.js
           node --check web/media-focus-r213.js
           node scripts/r213_navigation_test.js
@@ -116,7 +116,7 @@ jobs:
           node scripts/r205_operations_regression.js
           node scripts/r205_vault_regression.js
       - name: Gate uploads on preserved destinations and session isolation
-        run: SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
+        run: node scripts/r205_upload_intent_test.js
 
       - name: Gate direct-upload transport on account and session isolation
         run: |
@@ -199,7 +199,7 @@ jobs:
         run: |
           node --check web/app-ui-r217.js
           node --check web/app-center-r217.js
-          SHNAS_TEST_APP=web/app-ui-r217.js node scripts/r205_upload_intent_test.js
+          node scripts/r205_upload_intent_test.js
           node scripts/r205_transport_race_test.js web/app-ui-r217.js
           python3 -m py_compile scripts/app_center.py scripts/official_update.py scripts/release_admin.py scripts/r217_app_security_test.py scripts/r217_app_guard_test.py scripts/r217_app_e2e_test.py
           python3 scripts/update_channels_test.py

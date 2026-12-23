@@ -87,6 +87,8 @@ def main():
                 page.goto(f'http://127.0.0.1:{port}/')
                 sign_in()
 
+                page.wait_for_load_state('networkidle')
+                check(f'{label}: its code is not loaded by a page that does not use it', not loaded, loaded)
                 page.click('#newVaultFolder')
                 page.fill('#vaultCreateForm [name=name]', '금고')
                 page.fill('#vaultCreateForm [name=passphrase]', PASSPHRASE)

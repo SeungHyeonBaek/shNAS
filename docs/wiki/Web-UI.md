@@ -31,15 +31,16 @@
 | `admin` | `admin-panels-r215.js` | 관리 페이지 |
 | `pools` | `storage-pools-r266.js` | 관리 페이지의 저장소 풀 |
 | `pim` | `pim-r266.js` | 캘린더, 주소록 |
+| `vault` | `vault-r276.js` | 보안 폴더를 열거나 만들 때. 경로 판별, 잠금, 열쇠는 `app-ui`에 있음 |
 
 기능을 새로 떼어 낼 때는 다음 순서로 합니다.
 
-1. 함수와 문구를 새 파일로 옮기고 `(()=>{ … window.ShNAS이름=Object.freeze({…}) })()`로 감쌉니다. `index.html`이 `data-i18n`으로 먼저 보여 주는 문구는 `app-ui-r217.js`에 남깁니다.
+1. 함수와 문구를 새 파일로 옮기고 `(()=>{ … window.ShNAS이름=Object.freeze({…}) })()`로 감쌉니다. `index.html`이 `data-i18n`으로 먼저 보여 주는 문구는 `strings-ko-r276.js`와 `strings-en-r276.js`에 둡니다.
 2. `loadUIFeature`의 `files`와 `ready`, `web/sw.js`의 `OPTIONAL_UI`에 등록합니다.
 3. `node scripts/web_names_test.js`로 두고 온 이름이 없는지 확인합니다. 화면 파일이 쓰는 이름 중 선언되지 않은 것이 있으면 실패합니다.
 4. `scripts/on_demand_pages_browser.py`에 그 화면을 여는 단계를 추가합니다.
 
-문구는 `STRINGS`의 `ko`와 `en`에 함께 넣습니다. `node scripts/web_texts_test.js`가 한쪽에만 있는 문구, 없는 문구를 부르는 코드, 아무도 쓰지 않는 문구를 막습니다.
+공통 문구는 `strings-ko-r276.js`와 `strings-en-r276.js`에 한 줄씩, 같은 순서로 넣습니다. 열 때 불러오는 화면의 문구는 그 화면 파일에 둡니다. 브라우저는 쓰는 언어의 파일만 먼저 받습니다. 언어를 추가하려면 `strings-xx-r276.js`를 만들고 `locale-r276.js`의 `STRING_FILES`, `sw.js`에 한 줄씩 추가합니다. `node scripts/web_texts_test.js`가 한쪽에만 있는 문구, 없는 문구를 부르는 코드, 아무도 쓰지 않는 문구를 막습니다.
 
 HTML 문자열에는 `style="…"`를 쓰지 않습니다. 보안 정책(CSP)이 막아서 화면에 반영되지 않습니다. 클래스를 쓰거나 요소를 만든 뒤 `element.style`로 지정합니다.
 
@@ -77,7 +78,7 @@ r236에서 21개로 나뉘어 서로 덮어쓰던 스타일시트를 `web/shnas.
 
 ## 다국어
 
-한국어와 영어 문자열은 `app-ui-r217.js`의 사전에 있고, 서버 오류 코드(`error.*`)마다 번역이 있습니다.
+한국어와 영어 문자열은 `strings-ko-r276.js`와 `strings-en-r276.js`에 있고, 서버 오류 코드(`error.*`)마다 번역이 있습니다.
 ## 초기 설정 점검 (r232)
 
 `web/setup-checklist-r232.js`는 관리자가 로그인하면 0.6초 뒤 설정 점검 창을 엽니다. 단계는 관리자 계정, 2단계 인증, 안전한 접속 주소(HTTPS), 백업 예약, 알림입니다. 저장소 풀 단계는 비어 있는 디스크가 두 개 이상이거나 풀이 이미 있을 때만 나옵니다.

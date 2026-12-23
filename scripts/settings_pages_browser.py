@@ -51,6 +51,8 @@ def main():
                 page = context.new_page()
                 page.set_default_timeout(12000)
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                texts = []
+                page.on('request', lambda request: texts.append(request.url.split('/strings-')[1][:2]) if '/strings-' in request.url else None)
                 shot = lambda name: a.shots and page.screenshot(path=str(a.shots / f'{width}-{name}.png'))
                 try:
                     # A connection that breaks while the page loads: it loads again by itself, once.
@@ -141,6 +143,14 @@ def main():
                         korean = page.evaluate("[...document.querySelectorAll('#settingsPage *')].filter(n=>!n.children.length&&/[가-힣]/.test(n.textContent)).map(n=>n.textContent.trim())")
                         check(f'{label}: the English settings have no Korean text but the name of the language', set(korean) <= {'한국어'}, korean)
                     check(f'{label}: no settings tab is empty', all(tabs.values()), tabs)
+                    own, other = ('ko', 'en') if language == 'ko-KR' else ('en', 'ko')
+                    check(f'{label}: only the texts of the own language were loaded', set(texts) == {own}, texts)
+                    title = {'ko': '설정', 'en': 'Settings'}
+                    for name in (other, own):
+                        page.click('#settingsPage .ui-section-nav [data-category=general]')
+                        page.click(f'#localeChoice [data-value={name}]')
+                        page.wait_for_function("name=>document.documentElement.lang===name", arg=name)
+                        check(f'{label}: the page speaks {name} once it is chosen', page.text_content('#title') == title[name] and page.locator(f'#localeChoice [data-value={name}]').get_attribute('aria-checked') == 'true', page.text_content('#title'))
                     check(f'{label}: network and internet drive are under "Connect devices"', {'networkDriveHeading', 'internetDriveHeading'} <= set(tabs['connect']), tabs['connect'])
                     page.click('#settingsPage .ui-section-nav [data-category=general]')
                     page.evaluate("shnasGoToSection('#securityHeading')")

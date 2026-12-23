@@ -3,10 +3,10 @@ const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,ar
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261224-r272-save-files'};
+ const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261224-r272-save-files',vault:'vault-r276.js?v=20261224-r276-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
- const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open})[name];
+ const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault})[name];
  if(ready())return Promise.resolve();
  const task=new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name];script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);}).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
@@ -59,536 +59,7 @@ window.addEventListener('load',()=>{
  new MutationObserver(sync).observe(wrap,{attributes:true,attributeFilter:['class']});
  new MutationObserver(sync).observe(error,{childList:true,characterData:true,subtree:true});
 });
-const STRINGS={
- ko:{
-  "search.indexTitle":"이 저장 영역의 본문 검색 상태",
-  "search.ocrSettings":"스캔 문서 검색 설정",
-  "search.ocrLabel":"이미지와 스캔 PDF의 문자 인식 사용",
-  "search.ocrHint":"이 저장 영역의 기존 파일과 새 파일을 NAS 안에서 처리합니다. 외부 AI로 전송하지 않습니다. 끄면 기존 OCR 본문과 위치 정보가 검색에서 바로 제외되고, PDF의 기존 텍스트는 다시 추출합니다.",
-  "search.ocrLanguage":"인식 언어",
-  "search.ocrSaved":"문자 인식 설정을 저장했습니다. 본문 검색 상태에 진행 상황이 표시됩니다.",
-  "search.ocrScopeChanged":"저장 영역이 바뀌었습니다. 설정을 닫고 다시 열어 주세요.",
-  "search.ocrPolicyChanged":"다른 설정 변경이 먼저 저장되었습니다. 설정을 다시 열어 확인해 주세요.",
-  "search.ocrKorean":"한국어",
-  "search.ocrEnglish":"영어",
-  "search.ocrKoreanEnglish":"한국어 + 영어",
-  "search.ocrEnglishKorean":"영어 + 한국어",
-  "search.extractorUnavailable":"문서 추출 서비스를 사용할 수 없습니다.",
-  "search.exclusions":"미처리·일부 처리 파일",
-  "search.exclusionsLimit":"최근 50개까지 표시합니다.",
-  "search.reason.failed":"본문 추출 실패",
-  "search.reason.ocr-extract-failed":"문자 인식 실패",
-  "search.reason.ocr-disabled":"문자 인식 꺼짐",
-  "search.reason.document-encrypted":"암호화 문서",
-  "search.reason.document-format-unsupported":"본문 추출 미지원",
-  "search.reason.document-invalid":"문서 형식 또는 본문 손상",
-  "search.reason.extract-timeout":"본문 처리 시간 초과",
-  "search.reason.extractor-unavailable":"문서 추출 서비스 사용 불가",
-  "search.reason.budget":"처리 한도에 도달함",
-  "search.reason.partial":"일부 본문만 처리됨",
-  "search.state.ready":"검색 가능",
-  "search.state.queued":"추출 대기",
-  "search.state.pending":"변경 반영 대기",
-  "search.state.empty":"추출된 본문 없음",
-  "search.state.failed":"추출 실패",
-  "search.state.too_large":"파일 크기 초과",
-  "search.state.encrypted":"암호화됨",
-  "search.state.unsupported":"본문 추출 미지원",
-  "search.state.ocr_disabled":"문자 인식 꺼짐",
-  "search.pageLabel":"페이지",
-  "search.renderedPageLabel":"변환 문서 페이지",
-  "search.imageFrameLabel":"이미지 프레임",
-  "search.sectionLabel":"절",
-  "search.paragraphLabel":"문단",
-  "search.indexUpdated":"본문 상태 새로고침",
-  'advisor.title':'보안 점검','advisor.subtitle':'계정, 공유, 정책에서 위험한 설정을 찾아냅니다.','advisor.clean':'위험한 설정을 찾지 못했습니다.','advisor.score':(score,critical,warning)=>`점수 ${score}/100 · 심각 ${critical} · 주의 ${warning}`,'advisor.severity.critical':'심각','advisor.severity.warning':'주의','advisor.severity.notice':'참고','advisor.accountCount':n=>`계정 ${n}개`,'advisor.itemCount':n=>`${n}건`,'advisor.days':n=>`${n}일 이상`,'advisor.code.default-password':'비밀번호 변경이 필요한 계정','advisor.fix.default-password':'사용자와 할당량에서 해당 계정의 비밀번호를 재설정하세요.','advisor.code.admin-without-2fa':'2단계 인증이 없는 관리자','advisor.fix.admin-without-2fa':'설정 · 계정 보안에서 인증 앱을 등록하세요.','advisor.code.idle-admin':'오랫동안 접속하지 않은 관리자','advisor.fix.idle-admin':'쓰지 않는 관리자 계정은 사용자 등급으로 낮추거나 정지하세요.','advisor.code.too-many-admins':'관리자 비율이 높습니다','advisor.fix.too-many-admins':'관리 권한이 꼭 필요한 계정만 관리자로 두세요.','advisor.code.guest-enabled':'게스트 접근이 켜져 있습니다','advisor.fix.guest-enabled':'필요할 때만 켜고, 공유 파일 보관 시간을 짧게 두세요.','advisor.code.default-secret':'서버 서명 키가 기본값입니다','advisor.fix.default-secret':'NAS_SECRET 환경 변수를 임의의 긴 값으로 바꾸고 재시작하세요.','advisor.code.weak-password-policy':'비밀번호 정책이 약합니다','advisor.fix.weak-password-policy':'NAS_PASSWORD_MIN_LENGTH를 8자 이상으로 두세요.','advisor.code.no-password-expiry':'비밀번호 만료가 없습니다','advisor.fix.no-password-expiry':'NAS_PASSWORD_MAX_AGE로 주기적 변경을 강제할 수 있습니다.','advisor.code.trash-never-purged':'휴지통이 자동으로 비워지지 않습니다','advisor.fix.trash-never-purged':'보관 정책에서 휴지통 보관 일수를 지정하세요.','advisor.code.shares-without-expiry':'만료가 없는 공유 링크','advisor.fix.shares-without-expiry':'공유 링크에 만료 시간을 지정하거나 해지하세요.','advisor.code.shares-without-password':'비밀번호가 없는 공유 링크','advisor.fix.shares-without-password':'중요한 파일은 공유 링크에 비밀번호를 지정하세요.','advisor.code.webdav-without-credentials':'WebDAV가 켜져 있으나 사용 기록이 없습니다','advisor.fix.webdav-without-credentials':'쓰지 않으면 기능에서 WebDAV를 끄세요.','advisor.code.storage-pool-degraded':'저장소 풀이 축소 운영 중입니다 — 디스크를 교체하세요','advisor.code.storage-pool-failed':'저장소 풀이 고장났습니다','advisor.code.storage-pool-agent-not-running':'호스트 저장소 에이전트가 요청을 처리하지 않습니다','advisor.code.backup-schedules-failing':'백업 예약이 실패하고 있습니다','advisor.fix.backup-schedules-failing':'백업 화면에서 실패 사유를 확인하세요. 원격 대상이라면 인증이 만료됐을 수 있습니다.','advisor.code.no-successful-backup':'성공한 백업이 없습니다','advisor.fix.no-successful-backup':'백업 대상 연결을 점검하고 즉시 실행으로 한 번 성공시키세요. 스냅샷은 같은 디스크에 있어 디스크 고장을 대비하지 못합니다.','advisor.code.backup-stale':'최근 백업이 오래되었습니다','advisor.code.recovery-kit-missing':'복구 파일이 없습니다','advisor.fix.recovery-kit-missing':'이 서버가 고장 나면 복구 파일 없이는 백업을 열 수 없습니다. 복구 파일을 만들어 다른 곳에 보관하세요.','advisor.code.recovery-kit-outdated':'복구 파일이 지금 백업과 맞지 않습니다','advisor.fix.recovery-kit-outdated':'복구 파일을 만든 뒤 백업 위치나 비밀 키가 바뀌었습니다. 새로 만들어 다른 곳에 보관하세요.','advisor.fix.storage-pool-degraded':'지금 디스크가 하나 더 고장 나면 데이터를 잃을 수 있습니다. 저장소 풀에서 고장 난 디스크를 확인하고 교체하세요.','advisor.fix.storage-pool-failed':'백업이 최신인지 확인하고, 디스크를 건드리기 전에 저장소 풀 상태를 살펴보세요.','advisor.fix.storage-pool-agent-not-running':'서버에서 sudo python3 scripts/install_host_services.py --only storage-pool 을 실행하세요.','advisor.fix.backup-stale':'마지막 성공 이후 시간이 지났습니다. 예약과 대상 상태를 확인하세요.','retention.title':'보관 정책','retention.subtitle':'휴지통과 이전 버전은 여기 정한 기준에 따라 자동 정리됩니다.','retention.trashDays':'휴지통 보관 (일)','retention.versionKeep':'버전 보관 개수','retention.versionDays':'버전 보관 (일)','retention.runNow':'지금 정리','retention.confirmRun':'정책에 따라 오래된 휴지통 항목과 버전을 지금 삭제할까요? 되돌릴 수 없습니다.','retention.swept':(t2,v)=>`휴지통 ${t2}건, 버전 ${v}건을 정리했습니다.`,'retention.usage':(te,tb,ve,vb)=>`휴지통 ${te} · ${tb} / 버전 ${ve} · ${vb} (0은 정리하지 않음)`,
-  'error.appliance-quota-exceeded':'NAS 전체 저장 공간이 가득 찼습니다. 파일을 정리한 뒤 다시 시도하세요.','error.shared-quota-exceeded':'공유 파일 전체 용량 상한을 초과했습니다. 파일을 정리하거나 관리자에게 용량 상한을 늘려달라고 요청하세요.',
-  'col.kind':'유형','kind.folder':'폴더','kind.image':'이미지','kind.video':'동영상','kind.audio':'오디오','kind.document':'문서','kind.text':'텍스트','kind.code':'코드','kind.archive':'압축','kind.other':'기타','expiry.in':v=>`${v} 후 삭제`,'expiry.at':v=>`${v}에 자동 삭제됩니다.`,'expiry.listAt':v=>`삭제 예정: ${v}`,'expiry.none':'자동 삭제 없음',
-  'shared.retainLabel':'보관 기간','shared.retainHint':v=>`올린 파일은 ${v} 후 자동 삭제됩니다.`,
-  'folder.limit':'용량 상한','folder.limitGb':'상한 (GB, 0이면 무제한)','folder.limitHint':'이 폴더에 저장할 수 있는 총 용량입니다. 0으로 두면 디스크가 찰 때까지 제한이 없습니다.','folder.currentUsage':used=>`현재 사용 ${used}`,'folder.unlimitedUsage':used=>`${used} 사용 · 무제한`,
-  'guest.cta':'공유 저장소','guest.title':'공유 저장소','guest.subtitle':'로그인 없이 공유 파일만 사용하며, 올린 파일은 지정한 시간 뒤 삭제됩니다.','guest.confirmEnable':'공유 저장소 공개 접근을 켤까요? 비밀번호 없이 누구나 공유 파일을 보고 올릴 수 있게 됩니다.','guest.enabled':'공유 저장소 공개 접근을 켰습니다.','guest.disabled':'공유 저장소 공개 접근을 껐습니다.','error.guest-access-disabled':'공유 저장소 공개 접근이 꺼져 있습니다.','error.guest-scope-forbidden':'공유 저장소에서는 공유 파일만 사용할 수 있습니다.','duration.minutes':n=>`${n}분`,'duration.hours':n=>`${n}시간`,'error.invalid-shared-ttl':'보관 시간이 허용 범위를 벗어났습니다.','error.folder-quota-exceeded':'이 공유 폴더의 용량 상한을 초과했습니다.','error.invalid-folder-quota':'폴더 용량 상한이 올바르지 않습니다.',
-  'upload.action.cancel':'취소',
-  'download.starting':n=>`${n}개 파일을 내려받습니다. 브라우저가 여러 개 저장을 허용해야 합니다.`,'download.preparingFolder':'폴더를 ZIP 파일로 준비 중입니다.','tip.downloadSelected':'선택 항목 내려받기',
-  'density.label':'행 크기','density.compact':'좁게','density.cozy':'보통','density.roomy':'크게','viewer.tabs':'보기 탭','viewer.preview':'미리보기','viewer.details':'상세정보','viewer.previous':'이전 항목','viewer.next':'다음 항목','viewer.position':(n,total)=>`${n} / ${total}`,'detail.name':'이름','detail.location':'위치','detail.type':'종류','detail.size':'크기','detail.modified':'수정한 날짜','detail.expires':'자동 삭제','detail.uploader':'올린 사람','detail.guestUploader':'게스트','detail.unknownUploader':'알 수 없음 (기존 파일)','detail.favorite':'즐겨찾기','detail.yes':'예',
-  'upload.queue':'전송 목록','upload.collapse':'접기','upload.expand':'펼치기','upload.resumeAll':'전체 재개','upload.clearFailed':'실패 삭제','upload.failedShortcut':n=>`실패한 업로드 ${n}개 관리`,'upload.clearFailedConfirm':n=>`실패한 업로드 ${n}개를 큐에서 삭제할까요? 진행 중인 업로드는 유지됩니다.`,'upload.failedCleared':n=>`실패한 업로드 ${n}개를 삭제했습니다.`,'upload.duplicateTitle':'중복 파일 확인','upload.duplicateSummary':n=>`업로드 대상에 이미 같은 이름의 항목 ${n}개가 있습니다.`,'upload.duplicateHint':'전체 파일에 같은 작업을 적용할 수 있습니다.','upload.overwriteAll':'전체 덮어쓰기','upload.skipAll':'전체 건너뛰기','upload.duplicateCancel':'업로드 취소','upload.duplicateMore':n=>`외 ${n}개`,'upload.duplicateChecking':'중복 파일을 확인하는 중입니다…','upload.duplicateFailed':'중복 파일을 확인하지 못했습니다.','upload.overwriteFailed':'기존 파일을 처리하지 못해 업로드를 취소했습니다.','upload.skipped':n=>`중복 파일 ${n}개를 건너뛰었습니다.`,'upload.summaryProgress':(done,total)=>`${total}개 업로드 중 · ${done}개 완료`,'upload.summaryDone':n=>`${n}개 업로드 완료`,'upload.summaryFailed':(done,total,failed)=>`업로드 ${done}/${total} · ${failed}개 실패`,
-  'upload.speed':value=>`${value}/초`,'upload.speedWaiting':'속도 계산 중','upload.waiting':'전송 대기 중','upload.overallProgress':(percent,remaining)=>`전체 ${percent}% · 남은 파일 ${remaining}개`,'upload.overallEta':value=>`전체 약 ${value} 남음`,'upload.transferred':(sent,total)=>`${sent} / ${total}`,'upload.timeSeconds':n=>`${n}초`,'upload.timeMinutes':n=>`${n}분`,'upload.timeHours':(hours,minutes)=>minutes?`${hours}시간 ${minutes}분`:`${hours}시간`,'upload.details':'개별 파일 보기','upload.hideDetails':'개별 파일 접기',
-  'upload.err.unreadable':'파일을 읽지 못했습니다. 다시 선택해 올려 주세요.','upload.err.interrupted':'전송이 중단되었습니다. 다시 시도를 누르면 서버에 남은 만큼부터 확인합니다.','upload.err.vaultLocked':'같은 보안파일을 다시 선택하면 이어서 업로드합니다.',
-  'upload.action.retry':'다시 시도','upload.err.noHandle':'브라우저가 이 파일을 더 이상 읽을 수 없습니다. 목록에서 다시 올려 주세요.','upload.err.cleanupPending':'서버의 임시 업로드 정리에 실패했습니다. 잠시 후 ‘실패 삭제’를 다시 눌러 주세요.','upload.state.needsFile':'다시 시도 필요','upload.state.cleanup':'서버 정리 중',
-  'error.upload-destination-busy':'같은 이름의 업로드가 아직 진행 중입니다. 잠시 후 다시 시도하세요.','error.idempotency-conflict':'같은 업로드 키로 다른 파일을 보냈습니다. 다시 선택해 주세요.',
-  'trash.emptyAll':'휴지통 비우기','trash.confirmEmpty':'휴지통의 모든 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.','trash.emptied':n=>`${n}개 항목을 영구 삭제했습니다.`,'trash.emptiedPartly':(ok,bad)=>`${ok}개 삭제, ${bad}개 실패`,
 
-  'col.name':'이름','col.size':'크기','col.modified':'수정일','files.selectAll':'전체 선택','files.selectedCount':n=>`${n}개 선택`,'files.entryCount':n=>`${n}개 항목`,
-  'upload.state.retrying':'재시도 중','upload.state.fetching':'iCloud에서 받는 중','upload.err.icloud':'iCloud에서 원본을 내려받는 중입니다. 잠시 기다려 주세요.','upload.err.icloudTimeout':'iCloud 원본을 받지 못했습니다. Wi-Fi 연결을 확인하고 다시 시도하세요.','upload.err.retrying':n=>`서버가 이 조각을 아직 처리 중입니다. 다시 시도합니다 (${n}회).`,
-  'search.advanced':'상세 검색','search.clear':'초기화','search.contentMatch':'본문',
-  'feature.title':'기능','feature.subtitle':'서비스 기능을 켜고 끕니다. 워커가 필요한 기능은 해당 컨테이너가 떠 있어야 동작합니다.','feature.loading':'기능 상태를 불러오는 중입니다.','feature.on':'켜짐','feature.off':'꺼짐','feature.needsWorker':'워커 컨테이너 필요','feature.enabled':name=>`${name}을 켰습니다.`,'feature.disabled':name=>`${name}을 껐습니다.`,'feature.name.resumable_upload':'파일 업로드','feature.name.media':'사진·동영상 갤러리','feature.name.pim':'캘린더·주소록','feature.detail.pim':'일정과 연락처를 저장하고 다른 기기와 동기화','feature.name.federation':'다른 shNAS와 공유','feature.detail.federation':'다른 서버의 사용자와 폴더를 주고받기','feature.name.webdav':'WebDAV','feature.name.backup':'백업','feature.name.restore':'복구','feature.name.dedupe':'중복 제거','feature.name.smart_ingest':'디스크 SMART 수집','feature.detail.resumable_upload':'끄면 업로드 버튼과 드래그 업로드가 사라집니다.','feature.detail.media':'사진·동영상 미리보기와 갤러리 보기','feature.detail.webdav':'앱과 다른 서버에서 인터넷 주소로 파일 열기','feature.name.network_drive':'네트워크 드라이브','feature.detail.network_drive':'집 안 네트워크에서 Windows 탐색기·Mac Finder로 폴더 열기(SMB)','feature.detail.backup':'예약 백업 실행','feature.detail.restore':'백업에서 복구','feature.detail.dedupe':'보관 파일 중복 정리','feature.detail.smart_ingest':'디스크 상태 경고 수집',
-  'access.legend':'상위 권한은 아래 권한을 포함합니다. 쓰기는 읽기까지, 관리는 쓰기와 초대까지 허용합니다.','access.hint.none':'접근할 수 없습니다.','access.hint.read':'열기와 내려받기만 됩니다.','access.hint.write':'읽기 + 올리기, 이름 변경, 삭제까지 됩니다.','access.hint.manage':'쓰기 + 다른 사람 초대와 권한 변경까지 됩니다.',
-  'smart.smart-health':v=>`디스크 자체 진단 결과: ${v}`,'smart.smart-reallocated':v=>`재할당 섹터 ${v}개`,'smart.smart-pending':v=>`대기 섹터 ${v}개`,'smart.smart-temperature':v=>`온도 ${v}도`,'smart.smart-stale':v=>`관측이 오래되었습니다 (${new Date(v*1000).toLocaleString('ko-KR')})`,
-  'trash.restore':'복원','trash.purge':'영구 삭제','trash.restored':'항목을 복원했습니다.','trash.purged':'항목을 영구 삭제했습니다.','trash.confirmPurge':'이 항목을 영구적으로 삭제할까요? 이 작업은 되돌릴 수 없습니다.','trash.loading':'휴지통을 불러오는 중입니다.','search.running':'검색 중입니다.','label.noName':'이름 없음','label.noPath':'경로 정보 없음','label.unknown':'알 수 없음','label.unlimited':'제한 없음','action.open':'열기','action.retry':'다시 시도','share.expires':'만료일시','share.hint':'비워 두면 만료되지 않습니다. 링크를 아는 사람은 파일을 다운로드할 수 있습니다.','share.password':'비밀번호 (선택)','share.maxDownloads':'다운로드 횟수 제한 (0은 무제한)','share.protected':'비밀번호 보호','share.downloadsUsed':(used,total)=>`${used}/${total}회 사용`,'share.create':'공유 링크 만들기','share.stateRevoked':'해지된 링크','share.stateUpload':'업로드 수신 중','share.stateActive':'공유 중','share.noExpiry':'만료 없음','share.copy':'링크 복사','share.copied':'링크를 클립보드에 복사했습니다.','share.revoked':'공유 링크를 해지했습니다.','share.created':'공유 링크를 만들었습니다.','gallery.preparing':'미리보기 준비 중','gallery.previewFailed':'이 미디어의 미리보기를 만들 수 없습니다.','preview.loadingText':'파일을 읽는 중입니다.','preview.converting':'문서를 변환하는 중입니다. 처음 열 때만 시간이 걸립니다.','preview.readingArchive':'압축 파일 목록을 읽는 중입니다.','preview.archiveEmpty':'압축 파일이 비어 있습니다.','preview.archiveCount':n=>`항목 ${n}개`,'viewer.fullscreen':'전체 화면','viewer.exitFullscreen':'전체 화면 끝내기','preview.disabled':'문서 미리보기가 꺼져 있습니다.','preview.backendDown':'변환 서비스에 연결하지 못했습니다. 내려받아 확인하세요.','preview.timeout':'변환에 시간이 너무 오래 걸렸습니다. 내려받아 확인하세요.','preview.unsupported':'이 형식은 미리보기를 지원하지 않습니다.','preview.tooLarge':'파일이 너무 커서 변환하지 않습니다. 내려받아 확인하세요.','preview.cannotRender':'이 파일을 미리보기할 수 없습니다.','preview.pdfUnavailable':'PDF 표시 기능을 불러오지 못했습니다. 내려받아 확인하세요.','preview.pdfFailed':'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다.','preview.pdfLocked':'비밀번호로 보호된 PDF는 미리보기할 수 없습니다.','preview.pdfPage':(n,total)=>`${total}쪽 중 ${n}쪽`,'viewer.zoomIn':'확대','viewer.zoomOut':'축소','viewer.zoomFit':'화면에 맞추기','preview.tooLargeText':size=>`${size}보다 큰 파일은 미리보기하지 않습니다. 내려받아 확인하세요.`,'preview.badResponse':'미리보기 응답을 처리할 수 없습니다.','preview.badFailure':'미리보기 실패 응답을 처리할 수 없습니다.','preview.badUrl':'미리보기 URL을 처리할 수 없습니다.','preview.badCreate':'미리보기 생성 응답을 처리할 수 없습니다.','preview.badPoll':'미리보기 상태 URL을 처리할 수 없습니다.','preview.cancelled':'미리보기 생성이 취소되었습니다.','preview.timeout':'미리보기 생성 시간이 초과되었습니다. 다시 시도하세요.','upload.err.badStatus':'업로드 상태 응답이 올바르지 않습니다.','upload.err.badCreate':'업로드 생성 응답을 처리할 수 없습니다.','upload.err.badComplete':'업로드 완료 응답을 처리할 수 없습니다.','upload.err.badOffset':'서버 업로드 오프셋이 올바르지 않습니다.','upload.err.notComplete':'서버 업로드 상태가 완료되지 않았습니다.','security.recoveryOnce':'이 창을 닫으면 코드를 다시 볼 수 없습니다.','totp.setupTitle':'인증 앱 설정','totp.setupHint':'아래 링크를 인증 앱으로 열거나 일회성 비밀값을 직접 입력하세요. 이 창을 닫으면 다시 표시되지 않습니다.','totp.openApp':'인증 앱에서 열기','totp.secret':'일회성 비밀값','totp.copySecret':'비밀값 복사','totp.code':'6자리 코드','totp.verify':'확인 및 활성화','totp.secretCopied':'비밀값을 복사했습니다.','totp.secretCopyFailed':'비밀값을 복사하지 못했습니다.','totp.activated':'인증 앱을 활성화했습니다.','notify.enable':'Webhook 알림 사용','notify.destinationEnv':'대상 URL 환경 변수 이름','notify.hint':'URL이나 비밀값이 아니라 서버에 설정된 환경 변수 이름만 저장합니다.','notify.saved':'알림 설정을 저장했습니다.','notify.badEnv':'올바른 환경 변수 이름을 입력하세요.','notify.channel':'알림 방법','notify.channelWebhook':'Webhook','notify.channelPush':'브라우저 알림','notify.pushHint':'이 브라우저에 알림을 보냅니다. shNAS 탭을 닫아도 받을 수 있습니다.','notify.pushSubscribe':'이 브라우저 등록','notify.pushUnsubscribe':'등록 해제','notify.pushSubscribed':'이 브라우저를 등록했습니다.','notify.pushRemoved':'등록을 해제했습니다.','notify.pushDenied':'브라우저에서 알림 권한이 거부되었습니다. 사이트 설정에서 허용해 주세요.','notify.pushUnsupported':'이 브라우저는 알림을 지원하지 않습니다.','notify.pushNotConfigured':'서버에 알림 키가 설정되지 않았습니다. 관리자에게 문의하세요.','notify.pushDevices':n=>`등록된 브라우저 ${n}개`,'notify.pushNone':'등록된 브라우저가 없습니다.','notify.pushTest':'테스트 보내기','notify.pushTestQueued':'테스트 알림을 큐에 넣었습니다.','notify.usingPush':'브라우저 알림','notify.channelEmail':'이메일','notify.emailTo':'받는 사람 이메일','notify.smtpHost':'SMTP 서버 주소','notify.smtpPort':'포트','notify.smtpSecurity':'암호화','notify.securityStarttls':'STARTTLS (보통 587)','notify.securityImplicit':'TLS (보통 465)','notify.smtpFrom':'보내는 사람 이메일','notify.smtpUsernameEnv':'사용자 이름 환경 변수','notify.smtpPasswordEnv':'비밀번호 환경 변수','notify.emailHint':'메일 계정 정보는 저장하지 않습니다. 서버에 설정한 환경 변수 이름만 저장합니다. 연결은 항상 TLS로 인증서를 검증합니다.','notify.badEmail':'올바른 이메일 주소를 입력하세요.','notify.badHost':'SMTP 서버 주소를 입력하세요.','notify.usingEmail':address=>`이메일 ${address} 로 알림`,'admin.manage':'관리','admin.noUsers':'사용자가 없습니다.','admin.tempPassword':'임시 비밀번호','admin.role':'역할','admin.quotaBytes':'할당량 bytes','admin.create':'생성','admin.userCreated':'사용자를 생성했습니다.','admin.saveQuota':'할당량 저장','admin.quotaSaved':'할당량을 업데이트했습니다.','admin.state':'상태','admin.changeState':'상태 변경','admin.stateChanged':'상태를 변경했습니다.','admin.retire':'계정 퇴역','admin.confirmRetire':'이 계정을 퇴역시키고 모든 세션을 종료할까요?','audit.loading':'감사 로그를 불러오는 중입니다.','audit.unknownAction':'행위 정보 없음','view.dashboardRecent':'대시보드 최근 항목','trash.loadFailed':m=>`휴지통을 불러오지 못했습니다: ${m}`,'search.resultCount':n=>`${n}개 결과`,'search.loadFailed':m=>`검색을 불러오지 못했습니다: ${m}`,'share.loadFailed':m=>`공유 링크를 불러오지 못했습니다: ${m}`,'share.createFailed':m=>`공유 링크를 만들지 못했습니다: ${m}`,'share.linkIs':link=>`링크: ${link}`,'gallery.count':n=>`${n}개 미디어`,'gallery.loadFailed':m=>`갤러리를 불러오지 못했습니다: ${m}`,'files.loadFailed':m=>`목록을 불러오지 못했습니다: ${m}`,'view.recentCount':n=>`최근 ${n}개`,'audit.count':n=>`${n}개 이벤트`,'audit.loadFailed':m=>`감사 로그를 불러오지 못했습니다: ${m}`,'monitor.loadFailed':m=>`시스템 현황을 불러오지 못했습니다: ${m}`,
-  'audit.admin.feature.disabled':'기능 끔','audit.admin.feature.enabled':'기능 켬','audit.admin.guest.disabled':'손님 접속 끔','audit.admin.integrity.repaired':'파일 무결성 복구','audit.admin.ldap.linked':'LDAP 계정 연결','audit.admin.ldap.unlinked':'LDAP 계정 연결 해제',
-  'audit.admin.oidc.linked':'외부 로그인 연결','audit.admin.oidc.unlinked':'외부 로그인 연결 해제','audit.admin.retention.updated':'보관 기간 변경','audit.admin.shared.quota':'공유 용량 제한 변경','audit.admin.smart.observed':'디스크 상태 확인','audit.admin.user.created':'사용자 생성',
-  'audit.admin.user.purged':'사용자 완전 삭제','audit.admin.user.quota':'사용자 용량 제한 변경','audit.admin.user.sessions.revoked':'사용자 로그인 해제','audit.admin.user.state':'사용자 상태 변경','audit.app.disabled':'앱 끔','audit.app.enabled':'앱 켬',
-  'audit.system.update.requested':'shNAS 업데이트 시작','audit.app.installed':'앱 설치','audit.app.uninstalled':'앱 삭제','audit.backup.connection.created':'백업 위치 추가','audit.backup.connection.deleted':'백업 위치 삭제','audit.backup.connection.updated':'백업 위치 변경','audit.backup.drill.queued':'백업 복원 시험 시작',
-  'audit.backup.schedule.created':'백업 예약 추가','audit.backup.schedule.deleted':'백업 예약 삭제','audit.backup.schedule.disabled':'백업 예약 끔','audit.backup.schedule.enabled':'백업 예약 켬','audit.backup.schedule.run_now':'백업 바로 실행','audit.comment.created':'댓글 작성',
-  'audit.comment.deleted':'댓글 삭제','audit.comment.updated':'댓글 수정','audit.network-drive.password.issued':'네트워크 드라이브 비밀번호 발급','audit.network-drive.password.revoked':'네트워크 드라이브 연결 끊음','audit.dav.password.issued':'앱 비밀번호 발급','audit.dav.password.revoked':'앱 비밀번호 해지','audit.devices.bound':'새 기기 등록','audit.federation.invite.accepted':'다른 NAS 초대 수락',
-  'audit.federation.invite.created':'다른 NAS 초대 생성','audit.federation.peer.registered':'다른 NAS 연결','audit.federation.peer.removed':'다른 NAS 연결 해제','audit.federation.share.accepted':'다른 NAS 공유 수락','audit.federation.share.declined':'다른 NAS 공유 거절','audit.federation.share.received':'다른 NAS 공유 받음',
-  'audit.federation.share.revoked':'다른 NAS 공유 해지','audit.federation.share.sent':'다른 NAS로 공유','audit.file.extract':'압축 풀기','audit.file.pdf-tool':'PDF 편집','audit.folder.quota':'공유 폴더 용량 제한 변경','audit.group.member.added':'그룹 구성원 추가',
-  'audit.group.member.removed':'그룹 구성원 제외','audit.group.quota':'그룹 용량 제한 변경','audit.hwp.save_as':'한글 문서 저장','audit.identity.ldap.resolved':'LDAP 계정 확인','audit.login.guest':'손님 로그인','audit.login.ldap':'LDAP 로그인',
-  'audit.login.oidc':'외부 계정 로그인','audit.notification.config':'알림 설정 변경','audit.notifications.push.subscribed':'기기 알림 켬','audit.notifications.push.unsubscribed':'기기 알림 끔','audit.notifications.test.queued':'시험 알림 보냄','audit.office.save':'문서 저장',
-  'audit.office.session':'문서 열기','audit.pim.collection.created':'캘린더·주소록 생성','audit.pim.collection.deleted':'캘린더·주소록 삭제','audit.pim.collection.updated':'캘린더·주소록 변경','audit.pim.object.created':'일정·연락처 추가','audit.pim.object.deleted':'일정·연락처 삭제',
-  'audit.pim.object.updated':'일정·연락처 수정','audit.search.ocr-policy':'이미지 글자 검색 설정 변경','audit.security.admin_mfa_policy':'관리자 2단계 인증 정책 변경','audit.security.passkey.created':'패스키 등록','audit.security.passkey.failed':'패스키 인증 실패','audit.security.passkey.login':'패스키 로그인',
-  'audit.security.passkey.revoked':'패스키 삭제','audit.security.password.expired':'비밀번호 만료','audit.security.password.reset.approved':'비밀번호 재설정 승인','audit.security.password.reset.consumed':'비밀번호 재설정 완료','audit.security.password.reset.rejected':'비밀번호 재설정 거절','audit.security.password.reset.requested':'비밀번호 재설정 요청',
-  'audit.security.privacy.changed':'개인정보 보호 모드 변경','audit.security.ransomware.configured':'랜섬웨어 감시 설정 변경','audit.security.ransomware.detected':'랜섬웨어 의심 활동 감지','audit.security.ransomware.dismissed':'랜섬웨어 경고 닫음','audit.security.step_up.verified':'본인 확인','audit.security.totp.admin_reset':'관리자가 인증 앱 초기화',
-  'audit.security.totp.disabled':'인증 앱 해제','audit.security.totp.failed':'인증 코드 틀림','audit.security.vault.created':'보안 폴더 생성','audit.security.vault.deleted':'보안 폴더 삭제','audit.security.vault.item.completed':'보안 폴더에 파일 추가','audit.security.vault.item.deleted':'보안 폴더 파일 삭제',
-  'audit.security.vault.item.metadata':'보안 폴더 파일 정보 변경','audit.security.vault.item.moved':'보안 폴더 파일 이동','audit.security.vault.item.thumbnail':'보안 폴더 미리보기 저장','audit.security.vault.item.thumbnail.claimed':'보안 폴더 미리보기 준비','audit.security.vault.items.metadata_batch':'보안 폴더 여러 파일 정보 변경','audit.security.vault.renamed':'보안 폴더 이름 변경',
-  'audit.signup.approved':'계정 신청 승인','audit.signup.rejected':'계정 신청 거절','audit.snapshot.path_restored':'스냅샷에서 일부 복원','audit.snapshot.schedule.deleted':'스냅샷 예약 삭제','audit.snapshot.schedule.saved':'스냅샷 예약 저장','audit.snapshot.verified':'스냅샷 확인',
-  'audit.storage.move.completed':'저장 위치 이동 완료','audit.storage.move.failed':'저장 위치 이동 실패','audit.storage.move.location-published':'새 저장 위치 등록','audit.storage.move.location-refreshed':'저장 위치 정보 갱신','audit.storage.move.queued':'저장 위치 이동 시작','audit.storage.move.stage-completed':'저장 위치 이동 단계 완료',
-  'audit.storage.native.completed':'저장소 작업 완료','audit.storage.native.failed':'저장소 작업 실패','audit.storage.native.queued':'저장소 작업 시작','audit.sync.enrollment.acknowledge':'동기화 기기 연결 완료','audit.sync.enrollment.approve':'동기화 기기 승인','audit.sync.enrollment.deliver':'동기화 기기 정보 전달',
-  'audit.sync.enrollment.deny':'동기화 기기 거절','audit.sync.token.create':'동기화 연결 생성','audit.sync.token.revoke':'동기화 연결 해제','audit.sync.token.self_revoke':'동기화 기기에서 연결 해제','audit.trash.move.recovery_failed':'휴지통 이동 복구 실패','audit.version.capture':'이전 버전 저장',
-  'audit.login':'로그인','audit.file.mkdir':'폴더 생성','audit.file.move':'파일 이동','audit.file.copy':'파일 복사','audit.file.rename':'이름 변경','audit.file.metadata':'태그·즐겨찾기 변경','audit.trash.move':'휴지통으로 이동','audit.trash.restore':'휴지통에서 복원','audit.trash.purged':'영구 삭제','audit.share.created':'공유 링크 생성','audit.share.revoked':'공유 링크 해지','audit.snapshot.created':'스냅샷 생성','audit.snapshot.restored':'스냅샷 복원','audit.snapshot.deleted':'스냅샷 삭제','audit.folder.created':'공유 폴더 생성','audit.folder.deleted':'공유 폴더 삭제','audit.folder.grant':'폴더 권한 변경','audit.group.created':'그룹 생성','audit.group.deleted':'그룹 삭제','audit.security.recovery.used':'복구 코드 사용','audit.signup.requested':'계정 신청',
-  'activity.title':'최근 활동','activity.subtitle':'이 계정으로 수행한 작업을 확인합니다.','activity.empty':'기록이 없습니다.','activity.loading':'활동을 불러오는 중입니다.','audit.security.password.changed':'비밀번호 변경','audit.account.profile.updated':'프로필 수정','audit.account.sessions.revoked':'모든 세션 해제','audit.sessions.revoke':'세션 해제','audit.devices.revoke':'기기 해제','audit.security.totp.enabled':'인증 앱 활성화','audit.security.recovery.regenerated':'복구 코드 재발급',
-  'tip.account':'내 계정','tip.accountOf':name=>`내 계정: ${name}`,'account.settings':'계정 설정',
-  'security.unnamed':'식별자 없음','security.expires':v=>`만료 ${v}`,'security.revoked':'해제됨','security.revokeAction':'해제','security.confirmRevokeSession':'이 세션을 해제할까요? 해당 기기는 다시 로그인해야 합니다.','security.confirmRevokeDevice':'이 기기를 해제할까요? 이 기기의 세션도 함께 끊깁니다.','error.badResponse':label=>`${label} 응답을 처리할 수 없습니다.`,'security.sessionsFailed':m=>`세션을 불러오지 못했습니다: ${m}`,'security.devicesFailed':m=>`기기를 불러오지 못했습니다: ${m}`,'security.totpFailed':m=>`인증 앱 정보를 불러오지 못했습니다: ${m}`,
-  'profile.title':'내 프로필','profile.subtitle':'표시 이름과 연락처는 이 계정에 저장됩니다.','profile.displayName':'표시 이름','profile.email':'이메일','profile.timezone':'시간대','settings.memberSince':'가입','settings.passwordAge':'비밀번호 변경','settings.signOutAll':'모든 기기에서 로그아웃','confirm.signOutAll':'모든 기기의 세션을 해제할까요? 이 브라우저도 다시 로그인해야 합니다.','toast.signedOutAll':'모든 세션을 해제했습니다.','error.invalid-profile':'입력에 사용할 수 없는 문자가 있습니다.','error.profile-too-long':'입력이 너무 깁니다.','error.invalid-email':'이메일 형식을 확인하세요.','error.invalid-timezone':'시간대를 목록에서 선택하세요.',
-  'select.needed':'먼저 항목을 선택하세요.','confirm.trashMany':n=>`${n}개 항목을 휴지통으로 이동할까요?`,'toast.partial':(ok,bad)=>`${ok}개 처리, ${bad}개 실패`,'toast.deleting':'삭제 중입니다…','toast.trashedMany':'선택 항목을 휴지통으로 이동했습니다.','tip.moveSelected':'선택 항목 이동',
-  'picker.moveTitle':'이동할 위치 선택','picker.copyTitle':'복사할 위치 선택','picker.subtitle':n=>`${n}개 항목의 대상 폴더를 고르세요.`,'picker.breadcrumb':'폴더 경로','picker.folders':'폴더 목록','picker.loading':'폴더를 불러오는 중입니다.','picker.empty':'하위 폴더가 없습니다. 여기로 옮길 수 있습니다.','picker.here':(root,path)=>`대상: ${root}${path?'/'+path:''}`,'picker.confirm':'여기로',
-  'menu.showFolder':'폴더 열기','menu.albumAdd':'앨범에 넣기','menu.rename':'이름 변경','menu.move':'이동','menu.copy':'복사','menu.favoriteOff':'즐겨찾기 해제','menu.favoriteOn':'즐겨찾기','menu.tags':'태그','menu.versions':'버전 기록','menu.share':'공유 링크','menu.download':'다운로드','menu.edit':'편집','menu.extract':'압축 풀기','extract.running':'압축을 푸는 중입니다.','extract.done':n=>`${n}개 항목의 압축을 풀었습니다.`,'error.invalid-archive':'ZIP 파일을 읽을 수 없습니다.','error.unsupported-archive':'ZIP 파일만 압축을 풀 수 있습니다.','error.invalid-archive-member':'압축 파일에 안전하지 않은 경로가 있습니다.','error.archive-encrypted':'비밀번호가 걸린 압축 파일은 풀 수 없습니다.','error.archive-too-large':'압축을 풀면 용량이 너무 커집니다.','error.archive-ratio-suspicious':'비정상적으로 압축된 파일입니다.','error.archive-too-many-entries':'압축 파일의 항목이 너무 많습니다.','error.invalid-extract-dto':'압축 풀기 요청을 확인하세요.','error.office-disabled':'문서 편집이 꺼져 있습니다.','error.invalid-office-dto':'편집 요청을 확인하세요.','error.office-unreachable':'편집 서버에 연결하지 못했습니다.','error.office-store-failed':'편집한 문서를 저장하지 못했습니다.','error.office-result-too-large':'편집한 문서가 너무 큽니다.','menu.trash':'휴지통으로 이동','prompt.tags':'태그 (쉼표로 구분)','prompt.newFolder':'새 폴더','prompt.nameField':'이름','prompt.tagsField':'태그','prompt.tagsHint':'쉼표로 구분','action.confirm':'확인','toast.done':'완료했습니다.','toast.metadataSaved':'메타데이터를 저장했습니다.','toast.trashed':'휴지통으로 이동했습니다.','confirm.trash':'이 항목을 휴지통으로 이동할까요? 휴지통에서 복원하거나 영구 삭제할 수 있습니다.','version.retained':'동기화가 보존한 원본입니다. 이전에 파일을 열어 둔 프로그램의 추가 저장이 반영될 수 있으며 자동으로 삭제되지 않습니다.','version.retainedSize':'보관 당시 크기','version.title':'버전 기록','version.loading':'버전을 불러오는 중입니다.','version.none':'저장된 이전 버전이 없습니다.','version.restore':'이 버전 복원','version.confirm':'현재 파일을 선택한 버전으로 복원할까요?','version.restored':'이전 버전을 복원했습니다.','version.count':n=>`${n}개 버전`,'version.loadFailed':m=>`버전 기록을 불러오지 못했습니다: ${m}`,
-  'upload.state.queued':'대기','upload.state.uploading':'업로드 중','upload.state.paused':'일시정지','upload.state.offline':'연결 대기','upload.state.failed':'실패','upload.state.done':'완료','upload.state.pending':'완료 확인 필요','upload.state.verifying':'완료 확인 중','upload.state.resumable':'재개 대기','upload.state.mismatch':'충돌','upload.state.expired':'만료됨','upload.state.revoked':'취소됨','upload.action.pause':'일시정지','upload.action.check':'상태 확인','upload.action.resume':'재개','upload.err.offline':'네트워크 연결 후 재개하세요.','upload.err.network':'네트워크 오류입니다. 연결 후 재개하세요.','upload.err.expired':'업로드 세션이 만료되었습니다. 새 파일로 다시 업로드하세요.','upload.err.revoked':'업로드 세션이 취소되었습니다. 새 파일로 다시 업로드하세요.','upload.err.publishing':'서버에서 파일을 게시하고 있습니다. 상태 확인을 눌러 다시 확인하세요.','upload.err.checkResult':'서버의 게시 결과를 확인하세요.','upload.progress':name=>`${name} 업로드 진행률`,
-  'calendar.subtitle':'일정을 관리하고 CalDAV 클라이언트와 동기화합니다.', 'calendar.collection':'달력', 'calendar.today':'오늘', 'calendar.previous':'지난 달',
-  'calendar.next':'다음 달', 'calendar.newEvent':'새 일정', 'calendar.emptyTitle':'이 날은 일정이 없습니다.', 'calendar.emptyBody':'새 일정을 추가하거나 다른 날짜를 선택하세요.',
-  'contacts.subtitle':'연락처를 관리하고 CardDAV 클라이언트와 동기화합니다.', 'contacts.collection':'주소록', 'contacts.search':'연락처 검색',
-  'contacts.searchPlaceholder':'이름, 이메일, 전화', 'contacts.newContact':'새 연락처', 'contacts.emptyTitle':'연락처가 없습니다.',
-  'contacts.emptyBody':'새 연락처를 추가해 주소록을 시작하세요.', 'calendar.navigation':'달력 이동', 'googleCalendar.readOnlyShort':'읽기 전용',
-  'page.calendar':'캘린더','page.contacts':'주소록','field.title':'제목','field.start':'시작','field.end':'종료','field.location':'장소','field.description':'설명','field.fullName':'이름','field.email':'이메일','field.phone':'전화','field.organization':'소속','field.note':'메모',
-  'page.files':'보관함','page.photos':'사진','page.search':'검색','page.trash':'휴지통','page.appcenter':'앱 센터','page.security':'보안','page.admin':'관리',
-  'nav.main':'주 메뉴','nav.mobile':'모바일 메뉴',
-  'search.inFolder':'현재 폴더 검색','search.files':'파일 검색',
-  'tip.menu':'메뉴 열기','tip.menuClose':'메뉴 닫기','tip.gallery':'갤러리 보기','tip.gridView':'격자 보기','tip.listView':'목록 보기',
-  'tip.dashboard':'대시보드','tip.recent':'최근 항목','tip.favorites':'즐겨찾기','tip.duplicates':'중복 파일 찾기','tip.moreTools':'더 보기','nav.home':'shNAS 홈','nav.breadcrumb':'경로','tip.newFolder':'새 폴더','dup.title':'중복 파일','dup.scanning':'중복을 찾는 중입니다.','dup.none':'중복 파일이 없습니다.','dup.summary':(groups,bytes)=>`${groups}개 그룹 · ${bytes} 정리 가능`,'dup.copies':n=>`사본 ${n}개`,'dup.reclaim':bytes=>`${bytes} 절약`,'dup.keepOldest':'가장 오래된 것만 남기기','dup.confirm':n=>`${n}개 사본을 휴지통으로 옮길까요? 가장 오래된 파일은 남습니다.`,'dup.removed':n=>`${n}개를 휴지통으로 옮겼습니다.`,
-  'tip.upload':'파일 업로드','tip.uploadMedia':'사진/동영상 업로드','tip.uploadFolder':'폴더 업로드','tip.sortAsc':'이름 오름차순','tip.sortDesc':'이름 내림차순',
-  'tip.deleteSelected':'선택 항목 삭제','tip.refresh':'새로고침','tip.capacity':'저장 용량','scope.label':'저장소 범위','scope.readOnly':'읽기 전용','tip.more':'추가 작업',
-  'action.upload':'업로드','action.logout':'로그아웃','action.save':'저장','action.cancel':'취소','action.close':'닫기',
-  'theme.system':'시스템','theme.light':'라이트','theme.dark':'다크',
-  'quota.calculating':'사용량을 계산 중입니다.','quota.used':v=>`${v} 사용`,'quota.free':v=>`${v} 남음`,'quota.sharedPolicy':'공유 파일: 전체 용량 제한','quota.sharedUnlimitedPolicy':'공유 파일: 전체 용량 제한 없음','quota.homePolicy':'Home: 개인 할당량','quota.homeUnlimitedPolicy':'Home: 할당량 없음','quota.teamPolicy':'공유 폴더: 폴더별 할당량','quota.teamUnlimitedPolicy':'공유 폴더: 할당량 없음',
-  'stat.items':'항목','stat.folders':'폴더','stat.selected':'선택',
-  'nav.skipToContent':'본문으로 건너뛰기','settings.language':'언어','settings.theme':'색상 모드',
-  'settings.saved':'설정을 저장했습니다.',
-  'toast.signedOut':'로그아웃했습니다.','toast.passwordChanged':'비밀번호가 변경되었습니다. 다시 로그인하세요.','password.requirement':(n,c)=>`${n}자 이상, 대문자·소문자·숫자·기호 중 ${c}종류 이상을 섞어 주세요.`,'error.password-too-short':'비밀번호가 너무 짧습니다. 8자 이상 사용하세요.','error.password-too-simple':'영문자와 숫자를 함께 쓰는 등 두 종류 이상을 섞어 주세요.','error.password-too-common':'너무 흔한 비밀번호입니다.','error.password-contains-username':'사용자 이름을 포함할 수 없습니다.','toast.uploadDisabled':'이 서버에서는 업로드를 사용할 수 없습니다.',
-  'item.open':name=>`${name} 열기`,'item.select':name=>`${name} 선택`,'item.menu':name=>`${name} 추가 작업`,
-  'item.folder':'폴더',
-  'login.title':'파일 보관함','login.subtitle':'개인 파일을 안전하게 관리합니다.','login.remember':'이 브라우저에서 계속 로그인','login.rememberHint':'브라우저를 닫았다 열어도 현재 세션 만료 전까지 유지합니다.',
-  'field.username':'사용자 이름','field.password':'비밀번호','field.currentPassword':'현재 비밀번호','field.newPassword':'새 비밀번호',
-  'field.totp':'인증 앱 코드','field.recovery':'또는 복구 코드','field.query':'검색어','field.tags':'태그',
-  'twofa.legend':'2단계 인증','twofa.hint':'인증 앱 코드 또는 사용하지 않은 복구 코드 하나를 입력하세요.','twofa.authenticatorPrompt':'인증 앱의 6자리 코드를 입력하세요.','twofa.recoveryPrompt':'복구 코드 하나를 입력하세요. 사용한 복구 코드는 다시 사용할 수 없습니다.','twofa.useRecovery':'인증 앱을 사용할 수 없나요? 복구 코드 사용','twofa.useAuthenticator':'인증 앱 코드로 돌아가기','twofa.invalid':'입력한 인증 정보가 올바르지 않습니다. 다시 확인하세요.',
-  'bootstrap.hint':'(초기 admin 설정 시 필요)','action.login':'로그인','action.continue':'안전하게 계속',
-  'password.title':'비밀번호 변경','password.subtitle':'이 계정은 사용하기 전에 새 비밀번호를 설정해야 합니다.',
-  'notice.offline':'오프라인입니다. 연결을 확인한 뒤 다시 시도하세요.',
-  'files.heading':'항목','files.loading':'불러오는 중','files.emptyTitle':'아직 파일이 없습니다.','files.emptyBody':'파일을 업로드하거나 새 폴더를 만들어 시작하세요.','files.emptyReadOnly':'이 폴더는 읽기 전용입니다.',
-  'trash.subtitle':'삭제한 항목을 복원하거나 영구 삭제합니다.','trash.emptyTitle':'휴지통이 비어 있습니다.','trash.emptyBody':'삭제한 항목은 여기에서 복원할 수 있습니다.',
-  'search.favoritesOnly':'즐겨찾기만','search.emptyTitle':'검색 결과가 없습니다.','search.emptyBody':'다른 검색어 또는 태그를 사용하세요.','action.search':'검색',
-  'security.title':'계정 보안','security.subtitle':'2단계 인증, 복구 코드와 로그인 기기를 확인합니다.',
-  'security.totp':'인증 앱','security.loading':'상태를 불러오는 중입니다.','security.totpSetup':'TOTP 설정','security.totpResume':'등록 다시 열기','security.totpDisable':'2단계 인증 해제',
-  'security.recovery':'복구 코드','security.recoveryHint':'코드는 한 번만 표시됩니다. 안전한 곳에 보관하세요.','security.newRecovery':'새 복구 코드 만들기',
-  'security.notifications':'알림','security.notificationsUnknown':'현재 설정은 서버에서 조회할 수 없습니다.','security.notificationSettings':'알림 설정',
-  'security.sessions':'로그인 세션','security.sessionsHint':'활성 세션을 확인하고 필요한 세션만 해제할 수 있습니다.','security.sessionsEmpty':'세션이 없습니다.',
-  'security.devices':'등록 기기','security.devicesHint':'등록된 기기를 확인하고 해제할 수 있습니다.','security.devicesEmpty':'등록 기기가 없습니다.',
-  'error.quota-exceeded':'할당량이 부족합니다. 파일을 정리하거나 관리자에게 용량 증설을 요청하세요.',
-  'error.last-active-admin':'마지막 활성 관리자는 비활성화하거나 퇴역할 수 없습니다.',
-  'error.invalid-destination':'폴더를 자기 자신 또는 하위 폴더로 이동하거나 복사할 수 없습니다.',
-  'error.invalid-credentials':'사용자 이름 또는 비밀번호를 확인하세요.',
-  'error.two-factor-required':'인증 앱 코드 또는 복구 코드를 입력하세요.',
-  'error.invalid-totp':'인증 앱 코드를 확인하세요.',
-  'error.two-factor-unavailable':'2단계 인증을 지금 확인할 수 없습니다. 관리자에게 문의하세요.',
-  'error.authentication-required':'로그인이 필요합니다.',
-  'error.csrf-invalid':'보안 확인이 만료되었습니다. 다시 로그인하세요.',
-  'error.generic':'요청을 완료하지 못했습니다.','error.login-throttled':'로그인 시도가 너무 많습니다. 몇 분 뒤 다시 시도하세요.','error.login-busy':'로그인 요청이 몰려 있습니다. 잠시 후 다시 시도하세요.','error.invalid-login-request':'아이디와 비밀번호를 확인하세요.','error.bootstrap-token-required':'첫 관리자 계정을 만들려면 설치 토큰이 필요합니다. 서버 설정의 NAS_BOOTSTRAP_TOKEN 값을 입력하세요.','error.password-change-required':'계속하려면 비밀번호를 먼저 변경하세요.','error.admin-mfa-required':'관리 기능을 쓰려면 2단계 인증 확인이 필요합니다.','error.admin-mfa-enroll-first':'관리 기능을 쓰려면 먼저 설정에서 2단계 인증을 등록하세요.','error.body-too-large':'요청이 너무 큽니다. 더 작은 파일이나 묶음으로 나눠 보세요.','error.destination-exists':'같은 이름의 항목이 이미 있습니다.','error.direct-upload-disabled':'이 경로에서는 바로 업로드를 쓸 수 없습니다.','error.emergency-read-only':'저장소 보호를 위해 지금은 읽기 전용입니다. 관리자에게 문의하세요.','error.feature-disabled':'이 기능은 꺼져 있습니다. 관리 > 기능에서 켤 수 있습니다.','error.invalid-path':'경로가 올바르지 않습니다.','error.invalid-username':'아이디는 영문자나 숫자로 시작하고 영문자, 숫자, . _ - 만 쓸 수 있습니다(최대 64자).','error.not-found':'항목을 찾을 수 없습니다. 이미 이동되었거나 삭제되었을 수 있습니다.','error.notifications-disabled':'알림이 꺼져 있습니다.','error.office-engine-unavailable':'문서 편집기가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.','error.document-format-unsupported':'이 문서 형식은 지원하지 않습니다.','error.render-busy':'미리보기를 만드는 중입니다. 잠시 후 다시 시도하세요.','error.passkey-unavailable':'이 서버에서는 패스키를 쓸 수 없습니다.','error.download-ticket-invalid':'다운로드 링크가 만료되었습니다. 다시 받아 주세요.','error.oidc-rate-limited':'로그인 요청이 너무 많습니다. 잠시 후 다시 시도하세요.','error.invalid-quota':'할당량 값이 올바르지 않습니다.','error.internal-error':'서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.','error.operation-failed':'작업을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.','error.network-request-failed':'네트워크 연결을 확인한 뒤 다시 시도해 주세요.','error.inter-error':'서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
-  'page.settings':'설정','settings.subtitle':'언어와 색상 모드는 이 브라우저에만 저장됩니다.','sync.title':'데스크톱 동기화','sync.subtitle':'Windows, macOS, Linux에서 폴더를 shNAS와 동기화합니다.',
-  'settings.account':'계정','settings.signedInAs':'로그인 계정','settings.role':'역할','settings.quota':'할당량',
-  'settings.changePassword':'비밀번호 변경','settings.storage':'저장소','settings.storageMine':'내 저장 공간','settings.storageAppliance':'저장소 (전체)','settings.diskTotal':'전체','settings.diskFree':'여유','settings.policy':'정책',
-  'role.admin':'관리자','role.user':'사용자','policy.quota':'사용자별 할당량','policy.appliance':'NAS 전체 용량',
-  'signup.cta':'계정 만들기','signup.title':'계정 신청','signup.subtitle':'관리자가 승인하면 로그인할 수 있습니다.',
-  'signup.submit':'신청하기','signup.backToLogin':'로그인으로 돌아가기','field.confirmPassword':'비밀번호 확인',
-  'signup.mismatch':'비밀번호가 일치하지 않습니다.','signup.tooShort':'비밀번호는 8자 이상이어야 합니다.',
-  'signup.submitted':'신청을 보냈습니다. 관리자 승인 후 로그인할 수 있습니다.',
-  'reset.cta':'비밀번호를 잊으셨나요?','reset.title':'비밀번호 초기화 요청','reset.subtitle':'관리자가 승인하면 초기화 코드를 받게 됩니다.',
-  'reset.reason':'사유 (선택)','reset.submit':'요청 보내기','reset.haveToken':'초기화 코드가 있습니다',
-  'reset.submitted':'요청을 보냈습니다. 관리자가 승인하면 초기화 코드를 받게 됩니다.',
-  'reset.redeemTitle':'새 비밀번호 설정','reset.redeemSubtitle':'관리자에게 받은 초기화 코드를 입력하세요.',
-  'reset.token':'초기화 코드','reset.newPassword':'새 비밀번호','reset.redeemSubmit':'비밀번호 변경',
-  'reset.done':'비밀번호를 변경했습니다. 새 비밀번호로 로그인하세요.',
-  'admin.passwordResets':'비밀번호 초기화 요청','admin.passwordResetsEmpty':'대기 중인 초기화 요청이 없습니다.',
-  'admin.resetApproved':'승인됨','admin.resetApprovedWaiting':'코드 발급됨, 만료',
-  'admin.resetApprovedToast':'초기화를 승인했습니다.','admin.resetRejectedToast':'초기화 요청을 거절했습니다.',
-  'admin.resetTokenTitle':'초기화 코드','admin.resetTokenHint':'{user} 에게 이 코드를 안전하게 전달하세요. 다시 볼 수 없습니다.',
-  'admin.resetTokenCopy':'코드 복사','admin.resetTokenCopied':'코드를 복사했습니다.','admin.resetTokenCopyManual':'직접 복사하세요.',
-  'error.invalid-reset-dto':'입력 정보를 확인하세요.','error.invalid-reset-token':'초기화 코드가 올바르지 않거나 만료되었습니다.',
-  'error.reset-request-not-found':'요청을 찾을 수 없습니다.','error.reset-request-not-pending':'이미 처리된 요청입니다.',
-  'error.too-many-pending-resets':'대기 중인 초기화 요청이 너무 많습니다.',
-  'error.backup-rclone-binary-missing':'서버 이미지에 rclone이 없습니다. 관리자에게 이미지 업데이트를 요청하세요.',
-  'error.backup-rclone-config-missing':'클라우드 백업 자격증명이 설정되지 않았습니다. 백업 위치를 다시 연결하세요.',
-  'error.backup-rclone-unavailable':'rclone이 응답하지 않습니다. 백업 위치 설정을 확인하세요.',
-  'error.signup-already-requested':'이미 같은 이름으로 신청이 접수되었습니다.',
-  'error.invalid-signup-dto':'신청 정보를 확인하세요.','error.too-many-requests':'요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
-  'error.signup-not-found':'처리할 신청을 찾을 수 없습니다.','error.username-exists':'이미 사용 중인 사용자 이름입니다.',
-  'admin.signups':'계정 신청','dash.used':'저장소 사용량','dash.free':'남은 저장소','dash.users':'사용자','admin.signupsEmpty':'대기 중인 신청이 없습니다.',
-  'admin.approve':'승인','admin.reject':'거절','admin.signupApproved':'계정을 승인했습니다.','admin.signupRejected':'신청을 거절했습니다.',
-  'admin.requestedAt':'신청 시각',
-  'admin.groups':'그룹','admin.newGroup':'그룹 만들기','admin.groupsEmpty':'그룹이 없습니다.','admin.groupCreated':'그룹을 만들었습니다.','admin.groupDeleted':'그룹을 삭제했습니다.',
-  'admin.folders':'팀 폴더','admin.newFolder':'폴더 만들기','admin.foldersEmpty':'팀 폴더가 없습니다.','admin.folderCreated':'팀 폴더를 만들었습니다.',
-  'admin.members':'멤버','admin.access':'권한','admin.add':'추가','admin.remove':'제거','admin.delete':'삭제','admin.name':'이름',
-  'admin.group':'그룹','admin.user':'사용자',
-  'admin.memberCount':n=>`멤버 ${n}명`,'group.limitHint':'그룹 멤버 전원의 개인 저장소(홈·보안 폴더) 합계 상한입니다. 개인 할당량과 함께 적용되며 0이면 무제한입니다.','error.group-quota-exceeded':'그룹 저장 용량 상한을 초과했습니다. 파일을 정리하거나 관리자에게 상한 조정을 요청하세요.','error.invalid-group-quota':'0 이상의 숫자를 입력하세요.','admin.grantCount':n=>`권한 ${n}건`,
-  'access.none':'없음','access.read':'읽기','access.write':'쓰기','access.manage':'관리',
-  'error.group-exists':'같은 이름의 그룹이 이미 있습니다.','error.folder-exists':'같은 이름의 폴더가 이미 있습니다.',
-  'error.invalid-group-name':'이름은 영숫자로 시작하고 64자 이내여야 합니다.','error.forbidden':'권한이 없습니다.',
-  'snapshot.title':'스냅샷','snapshot.subtitle':'현재 폴더 상태를 같은 NAS에 저장해 빠르게 되돌립니다. 디스크 고장 대비 백업은 아닙니다.','snapshot.healthFallback':'스냅샷을 만드는 동안 파일을 바꾸면 파일마다 조금 다른 순간이 담길 수 있습니다. 만들 때와 되돌릴 때 파일이 온전한지 확인합니다.','snapshot.healthLegacy':n=>`이전 형식 스냅샷 ${n}개는 예전 방식으로 만들어져서 파일이 온전한지 일부만 확인할 수 있습니다.`,'snapshot.healthCritical':'스냅샷 기록이 손상됐습니다. 목록에서 각 스냅샷의 무결성을 확인하세요.','snapshot.sharedAdminOnly':'공유 파일 전체 스냅샷과 복원은 관리자만 사용할 수 있습니다.','snapshot.create':'스냅샷 만들기','snapshot.empty':'스냅샷이 없습니다.','snapshot.restore':'전체 복원','snapshot.verify':'무결성 검사','snapshot.partialRestore':'파일·폴더 복원','snapshot.restorePath':'복원할 경로','snapshot.restorePathHint':'스냅샷 안의 상대 경로를 입력하세요. 예: Documents/report.docx','snapshot.confirmPartialRestore':'선택한 경로의 현재 파일·폴더를 스냅샷 시점으로 교체합니다. 기존 파일은 버전 또는 롤백 스냅샷으로 보관됩니다. 계속할까요?','snapshot.created':'스냅샷을 만들었습니다.','snapshot.restored':'스냅샷으로 되돌렸습니다.','snapshot.pathRestored':'선택한 파일·폴더를 복원했습니다.','snapshot.verifiedOk':'스냅샷 무결성이 정상입니다.','snapshot.verifiedLegacy':'이전 형식 스냅샷입니다. 파일 해시 또는 폴더 메타데이터가 없어 무결성은 제한적으로 확인됩니다.','snapshot.verifiedCorrupt':'스냅샷 손상이 감지되었습니다. 복원이 차단됩니다.','snapshot.deleted':'스냅샷을 삭제했습니다.','snapshot.files':n=>`파일 ${n}개`,'snapshot.confirmRestore':'현재 내용을 스냅샷 시점으로 되돌립니다. 되돌리기 직전 상태는 새 스냅샷으로 보관됩니다. 계속할까요?','error.snapshot-limit-reached':'스냅샷 개수 한도에 도달했습니다. 오래된 스냅샷을 지우세요.','error.snapshot-not-found':'스냅샷을 찾을 수 없습니다.','error.invalid-snapshot-label':'이름은 1~80자이며 슬래시를 쓸 수 없습니다.','error.invalid-snapshot-dto':'스냅샷 요청을 확인하세요.','error.snapshot-too-large':'폴더가 너무 커서 스냅샷을 만들 수 없습니다.','error.snapshot-integrity-failed':'스냅샷 손상이 감지되어 복원을 중단했습니다.','error.snapshot-manifest-invalid':'스냅샷 무결성 정보가 없거나 손상되었습니다.','error.snapshot-path-not-found':'스냅샷에서 해당 파일·폴더를 찾을 수 없습니다.','error.invalid-snapshot-path':'복원 경로를 확인하세요.','error.snapshot-restore-conflict':'복원 중 파일 변경 충돌이 감지되었습니다. 다시 확인해 주세요.','error.snapshot-restore-in-progress':'이 보관함에서 다른 스냅샷 복원이 진행 중입니다. 완료 후 다시 시도하세요.','error.snapshot-restore-journal-invalid':'중단된 스냅샷 복구 기록이 손상되었습니다. 새 복원은 안전을 위해 차단되었습니다.','error.snapshot-restore-journal-incomplete':'중단된 복원 상태를 자동으로 이어갈 수 없습니다.','error.snapshot-restore-live-integrity-failed':'복원 후 무결성 검증에 실패했습니다.','error.snapshot-staging-integrity-failed':'복원 준비 파일 검증에 실패했습니다.','snapshot.schedule':'자동 스냅샷','snapshot.scheduleEdit':'예약 수정','snapshot.scheduleEnabled':'예약 사용','snapshot.scheduleSaved':'예약을 저장했습니다.','snapshot.scheduleDeleted':'예약을 삭제했습니다.','snapshot.lock':'삭제 잠금','snapshot.lockExtend':'잠금 연장','snapshot.lockedUntil':when=>`잠김 · ${when}까지`,'snapshot.lockTitle':'스냅샷 삭제 잠금','snapshot.lockHint':'잠금 기간 동안에는 소유자와 관리자도 이 스냅샷을 삭제하거나 자동 정리할 수 없습니다. 잠금은 늘릴 수만 있고 줄이거나 풀 수 없습니다.','snapshot.lockDays':'잠금 기간(일)','snapshot.locked':'스냅샷을 잠갔습니다.','snapshot.lockDaysShort':n=>`삭제 잠금 ${n}일`,'snapshot.scheduleLockDays':'새 스냅샷 자동 잠금(일, 0은 사용 안 함)','snapshot.retentionHint':'최근 8개, 최근 7일의 하루 1개, 이후 주 1개 순서로 보관 개수 안에서 남깁니다.','error.snapshot-locked':'잠긴 스냅샷이라 잠금 기간이 끝날 때까지 삭제할 수 없습니다.','error.snapshot-lock-shorten':'잠금은 늘릴 수만 있습니다. 지금보다 긴 기간을 고르세요.','error.invalid-snapshot-lock':'잠금 기간은 1일에서 365일 사이여야 합니다.','error.snapshot-lock-exceeds-keep':'잠금 기간 동안 생기는 스냅샷 수가 보관 개수보다 많습니다. 보관 개수를 늘리거나 잠금 기간을 줄이세요.','audit.snapshot.locked':'스냅샷 잠금','snapshot.nextRun':when=>`다음 실행 ${when}`,'backup.state.skipped':'건너뜀','error.invalid-snapshot-interval':'주기는 1시간 이상이어야 합니다.','error.invalid-snapshot-keep':'보관 개수는 1~20 사이여야 합니다.','error.snapshot-schedule-limit':'예약 개수 한도에 도달했습니다.','error.snapshot-schedule-not-found':'예약을 찾을 수 없습니다.',
-  'totp.unavailable':'이 서버에서는 인증 앱 설정을 사용할 수 없습니다.','totp.enabled':'인증 앱이 활성화되어 있습니다.','totp.pending':'인증 앱 등록 확인이 필요합니다.','totp.disabled':'인증 앱이 설정되어 있지 않습니다.','notify.using':name=>`Webhook 환경 변수 ${name} 사용 중`,'notify.off':'알림이 꺼져 있습니다.','notify.unavailable':'알림 설정을 불러오지 못했습니다.',
-  'backup.title':'백업 예약','backup.subtitle':'정해진 주기로 백업하고 지정한 개수만 보관합니다.','audit.searchHint':'행위·경로·사용자 검색','audit.search':'감사 로그 검색','audit.verify':'무결성 확인','audit.sealed':'감사 기록은 변조 방지 체인으로 봉인됩니다.','admin.usedOf':(used,quota)=>`${quota} 중 ${used} 사용`,'user.state.active':'사용 중','user.state.disabled':'사용 중지','user.state.password_change_required':'비밀번호 변경 필요','admin.userId':'내부 번호','backup.kit':'복구 파일 만들기','audit.recovery_kit.created':'복구 파일을 만들었습니다','backup.locations':'백업 위치','backup.create':'예약 추가','backup.empty':'예약이 없습니다.','backup.created':'예약을 추가했습니다.','backup.deleted':'예약을 삭제했습니다.','backup.scope':'범위','backup.interval':'주기','backup.keepLabel':'보관 개수','backup.hourly':'1시간마다','backup.daily':'매일','backup.weekly':'매주','backup.monthly':'매월','backup.everyHours':n=>`${n}시간마다`,'backup.keep':n=>`${n}개 보관`,'backup.never':'실행 기록 없음','backup.last':(state,when)=>`최근 ${state} · ${when}`,'backup.pause':'일시 중지','backup.resume':'재개','backup.state.succeeded':'성공','backup.state.failed':'실패','backup.state.queued':'대기','backup.state.running':'진행 중','backup.state.source-owner-purged':'원본 계정 삭제됨','error.invalid-backup-interval':'주기는 1시간 이상이어야 합니다.','error.invalid-backup-retention':'보관 개수는 1~365 사이여야 합니다.','error.invalid-backup-target':'대상 경로를 확인하세요.','error.invalid-backup-scope':'범위를 확인하세요.','error.backup-schedule-limit':'예약 개수 한도에 도달했습니다.','error.backup-schedule-not-found':'예약을 찾을 수 없습니다.','error.backup-source-owner-unavailable':'원본 계정이 삭제되었거나 비활성화되어 이 예약을 재개할 수 없습니다.','error.invalid-backup-dto':'예약 요청을 확인하세요.',
-  'drag.moved':n=>`${n}개 항목을 옮겼습니다.`,'drop.title':'여기에 놓아 업로드','drop.hint':'폴더도 그대로 올라갑니다.','error.invalid-archive-selection':'선택 항목을 확인하세요.','error.archive-entry-missing':'선택한 항목을 찾을 수 없습니다.','error.archive-too-large':'선택 항목이 너무 큽니다.','error.archive-too-many-entries':'선택 항목이 너무 많습니다.','error.invalid-archive-dto':'다운로드 요청을 확인하세요.','error.invalid-upload-destination':'업로드 위치를 확인하세요.','error.invalid-upload-conflicts-dto':'중복 확인 요청을 확인하세요.','error.upload-conflicts-too-many':'선택한 파일이 너무 많습니다.',
-  'pool.title':'저장소 풀','pool.subtitle':'여러 디스크를 묶어 용량을 늘리거나 디스크 고장에 대비합니다.','pool.create':'풀 만들기','pool.none':'아직 저장소 풀이 없습니다.','pool.noneHint':'디스크가 2개 이상이면 풀을 만들어 이중화할 수 있습니다.',
-  'pool.agentDown':'호스트 에이전트가 응답하지 않아 디스크 목록이 최신이 아닙니다.','pool.agentHint':'서버에서 sudo python3 scripts/install_host_services.py 를 실행하면 설치됩니다. 이미 설치했다면 shnas-storage-pool.timer 를 확인하세요.','pool.alertsOff':'디스크 고장 알림이 설정되지 않았습니다.','pool.alertsOffHint':'설정 > 계정 보안 > 알림에서 webhook을 켜면 디스크가 고장나는 즉시 알림을 받습니다.',
-  'pool.storageTarget':'저장 위치','pool.storageTargetMain':'기본 디스크',
-  'pool.storageTargetHint':'팀 폴더를 어떤 저장소에 만들지 선택합니다.',
-  'disk.integrityOk':'메타데이터 정상','disk.integrityFailed':'메타데이터 무결성 오류','disk.health.ok':'정상','disk.health.warning':'경고','disk.health.critical':'위험','disk.health.unknown':'확인 필요','disk.backend':v=>`백엔드 ${v}`,'disk.healthReasons':n=>`원인 ${n}건`,'disk.inodes':v=>`inode ${v}%`,'disk.fsErrors':n=>`파일시스템 오류 ${n}건`,'smart.smart-media':v=>`미디어 오류 ${v}건`,'smart.smart-wear':v=>`수명 사용 ${v}%`,'smart.smart-unsafe':v=>`비정상 종료 ${v}회`,'monitor.storageHealth':'저장소 건강','monitor.storageHealthHint':'디스크·파일시스템 종합 판정','disk.kernelHealth':v=>`커널 관측 ${v}`,'disk.ioErrors':n=>`입출력 오류 ${n}건`,'disk.deviceState':v=>`장치 상태 ${v}`,'disk.observe':'디스크 상태 확인','disk.observed':n=>`디스크 ${n}개의 상태를 기록했습니다.`,'disk.observedNone':'기록할 디스크가 없습니다. 허용 목록(NAS_SMART_ALLOWLIST)을 확인하세요.','error.smart-device-not-allowlisted':'허용 목록에 없는 디스크입니다. NAS_SMART_ALLOWLIST를 확인하세요.','error.smart-device-unknown':'그런 디스크를 찾을 수 없습니다.','error.invalid-smart-dto':'디스크 관측 요청을 확인하세요.','error.smart-observer-source-required':'디스크 관측 출처가 올바르지 않습니다.','disk.title':'디스크','disk.subtitle':'설치된 디스크와 파일 시스템 사용량을 확인합니다.','disk.loading':'디스크 정보를 불러오는 중입니다.','disk.none':'디스크 정보를 읽을 수 없습니다.','disk.spinning':'하드디스크','disk.solid':'SSD','disk.removable':'착탈식','disk.readOnly':'읽기 전용','disk.partitionCount':n=>`파티션 ${n}개`,'disk.traffic':(read,written)=>`읽기 ${read} · 쓰기 ${written}`,'disk.usageOf':(used,total)=>`${used} / ${total} 사용`,'disk.holdsData':'NAS 데이터 위치','disk.powerOn':h=>`가동 ${h}시간`,'disk.raidLevel':level=>`RAID ${String(level).replace(/^raid/,'')}`,'disk.raidMembers':(active,total)=>`디스크 ${active}/${total}`,'disk.raidResync':(action,percent)=>`${action} ${percent}%`,'disk.raidHealthy':'정상','disk.raidDegraded':'저하됨',
-  'monitor.title':'시스템 상태','monitor.subtitle':'부하, 메모리, 저장소와 디스크 경고를 확인합니다.','monitor.load':'평균 부하','monitor.loadHint':n=>`코어 ${n}개`,'monitor.memory':'메모리','monitor.memoryFree':v=>`여유 ${v}`,'monitor.storage':'저장소 사용률','monitor.storageFree':v=>`여유 ${v}`,'monitor.uptime':'가동 시간','monitor.days':n=>`${n}일`,'monitor.hours':n=>`${n}시간`,'monitor.warning':'경고','monitor.healthy':'경고가 없습니다.','monitor.alertCount':n=>`경고 ${n}건`,'monitor.opsStatus':'운영 상태','monitor.ops.ok':'정상','monitor.ops.warning':'경고','monitor.ops.critical':'위험','monitor.opsHint':(age,channel)=>`최근 관측 ${age}초 전 · ${channel}`,'monitor.localJournal':'로컬 journal 알림','monitor.externalAlert':'외부 webhook 알림','monitor.activeSchedules':n=>`활성 예약 ${n}개`,'monitor.sqliteOk':'SQLite 정상','monitor.backup':'최근 백업','monitor.backupNone':'예약 없음','monitor.drill':'최근 복구 점검','monitor.drillNone':'기록 없음','monitor.services':'서비스','monitor.serviceSummary':(up,total,restarts)=>`${up}/${total} 실행 · 재시작 ${restarts}회`,'monitor.tls':'TLS 인증서','monitor.tlsDays':days=>`${days}일 남음`,'monitor.leases':'활성 작업','monitor.leaseCount':n=>`${n}건`,'monitor.opsAlert':'운영 경고','monitor.stale':'수집 지연','smart.smart-health':v=>`SMART 상태 ${v}`,'smart.smart-reallocated':v=>`재할당 섹터 ${v}`,'smart.smart-pending':v=>`대기 섹터 ${v}`,'smart.smart-temperature':v=>`온도 ${v}도`,'smart.smart-stale':()=>'보고가 오래되었습니다',
-  'admin.purge':'완전 삭제','admin.purged':'계정을 완전히 삭제했습니다.','admin.purgeWarning':name=>`${name} 계정과 개인 폴더, 스냅샷이 모두 삭제됩니다. 되돌릴 수 없습니다.`,'admin.purgeConfirm':'확인을 위해 사용자 이름을 입력하세요','admin.purgeMismatch':'사용자 이름이 일치하지 않습니다.','error.self-purge-unsupported':'자신의 계정은 삭제할 수 없습니다.','error.last-active-admin':'마지막 관리자는 삭제할 수 없습니다.',
-  'team.title':'공유 폴더','team.subtitle':'폴더를 만들어 그룹이나 사용자와 나눠 쓰세요.','team.newFolder':'폴더 만들기','team.empty':'공유 폴더가 없습니다.','team.folderCreated':'공유 폴더를 만들었습니다.','team.folderDeleted':'공유 폴더를 삭제했습니다.','team.share':'공유 설정','team.shareCount':n=>`공유 ${n}건`,'team.groups':'내 그룹','team.groupsSubtitle':'여러 사람에게 한 번에 권한을 주려면 그룹을 쓰세요.','team.newGroup':'그룹 만들기','team.groupsEmpty':'그룹이 없습니다.','team.confirmForce':'폴더에 파일이 남아 있습니다. 계속하면 내용까지 삭제됩니다.','team.deleteTitle':'공유 폴더 삭제','team.deleteEverything':'내용까지 삭제','team.deleteWarning':name=>`${name} 폴더를 삭제하면 공유받은 모든 사람이 접근할 수 없게 됩니다. 되돌릴 수 없습니다.`,'access.manage':'관리','error.folder-not-empty':'폴더가 비어 있지 않습니다.','error.folder-not-found':'폴더를 찾을 수 없습니다.','error.group-not-found':'그룹을 찾을 수 없습니다.','error.invalid-grant':'권한 값을 확인하세요.',
-  'admin.title':'시스템 관리','admin.createUser':'사용자 생성','admin.users':'사용자와 할당량','admin.audit':'감사 로그','admin.exportCsv':'CSV 내보내기','admin.dashboard':'시스템 현황',
-  'lang.ko':'한국어','lang.en':'English',
-  'count.items':n=>`${n}개 항목`,
- },
- en:{
-  "search.indexTitle":"Content search in this storage area",
-  "search.ocrSettings":"Scanned document search settings",
-  "search.ocrLabel":"Recognize text in images and scanned PDFs",
-  "search.ocrHint":"Processes existing and new files in this storage area on the NAS, without sending them to external AI. Turning this off immediately removes OCR text and source locations from search; embedded PDF text is extracted again.",
-  "search.ocrLanguage":"Recognition language",
-  "search.ocrSaved":"Recognition settings saved. Content search status shows progress.",
-  "search.ocrScopeChanged":"The storage area changed. Close and reopen these settings.",
-  "search.ocrPolicyChanged":"Another settings change was saved first. Reopen settings to review it.",
-  "search.ocrKorean":"Korean",
-  "search.ocrEnglish":"English",
-  "search.ocrKoreanEnglish":"Korean + English",
-  "search.ocrEnglishKorean":"English + Korean",
-  "search.extractorUnavailable":"The document extraction service is unavailable.",
-  "search.exclusions":"Unprocessed and partially processed files",
-  "search.exclusionsLimit":"Shows up to 50 recent files.",
-  "search.reason.failed":"Text extraction failed",
-  "search.reason.ocr-extract-failed":"Text recognition failed",
-  "search.reason.ocr-disabled":"Text recognition is off",
-  "search.reason.document-encrypted":"Encrypted document",
-  "search.reason.document-format-unsupported":"Text extraction is unsupported",
-  "search.reason.document-invalid":"Invalid or damaged document content",
-  "search.reason.extract-timeout":"Text processing timed out",
-  "search.reason.extractor-unavailable":"Document extraction service unavailable",
-  "search.reason.budget":"Processing limit reached",
-  "search.reason.partial":"Only part of the content was processed",
-  "search.state.ready":"Searchable",
-  "search.state.queued":"Waiting for extraction",
-  "search.state.pending":"Waiting for changes",
-  "search.state.empty":"No extracted text",
-  "search.state.failed":"Extraction failed",
-  "search.state.too_large":"File size exceeded",
-  "search.state.encrypted":"Encrypted",
-  "search.state.unsupported":"Unsupported text format",
-  "search.state.ocr_disabled":"Text recognition off",
-  "search.pageLabel":"Page",
-  "search.renderedPageLabel":"Rendered page",
-  "search.imageFrameLabel":"Image frame",
-  "search.sectionLabel":"Section",
-  "search.paragraphLabel":"Paragraph",
-  "search.indexUpdated":"Refresh content status",
-  'advisor.title':'Security advisor','advisor.subtitle':'Finds risky settings across accounts, shares, and policy.','advisor.clean':'No risky settings found.','advisor.score':(score,critical,warning)=>`Score ${score}/100 · ${critical} critical · ${warning} warnings`,'advisor.severity.critical':'Critical','advisor.severity.warning':'Warning','advisor.severity.notice':'Notice','advisor.accountCount':n=>`${n} account${n===1?'':'s'}`,'advisor.itemCount':n=>`${n} item${n===1?'':'s'}`,'advisor.days':n=>`${n}+ days`,'advisor.code.default-password':'Accounts still on a forced password change','advisor.fix.default-password':'Reset those passwords under Users and quotas.','advisor.code.admin-without-2fa':'Administrators without two-factor','advisor.fix.admin-without-2fa':'Enroll an authenticator under Settings, Account security.','advisor.code.idle-admin':'Administrators that have not signed in','advisor.fix.idle-admin':'Demote or retire administrator accounts you no longer use.','advisor.code.too-many-admins':'A high share of accounts are administrators','advisor.fix.too-many-admins':'Keep the administrator role for accounts that need it.','advisor.code.guest-enabled':'Guest access is on','advisor.fix.guest-enabled':'Turn it on only when needed and keep Shared retention short.','advisor.code.default-secret':'The server signing key is the default','advisor.fix.default-secret':'Set NAS_SECRET to a long random value and restart.','advisor.code.weak-password-policy':'The password policy is weak','advisor.fix.weak-password-policy':'Keep NAS_PASSWORD_MIN_LENGTH at 8 or more.','advisor.code.no-password-expiry':'Passwords never expire','advisor.fix.no-password-expiry':'NAS_PASSWORD_MAX_AGE can force periodic changes.','advisor.code.trash-never-purged':'The trash is never emptied automatically','advisor.fix.trash-never-purged':'Set a trash retention window under Retention policy.','advisor.code.shares-without-expiry':'Share links without an expiry','advisor.fix.shares-without-expiry':'Give links an expiry or revoke the ones you finished with.','advisor.code.shares-without-password':'Share links without a password','advisor.fix.shares-without-password':'Add a password to links that carry sensitive files.','advisor.code.webdav-without-credentials':'WebDAV is on but unused','advisor.fix.webdav-without-credentials':'Turn WebDAV off under Features if you do not use it.','advisor.code.storage-pool-degraded':'A storage pool is degraded — replace the disk','advisor.code.storage-pool-failed':'A storage pool has failed','advisor.code.storage-pool-agent-not-running':'The host storage agent is not processing requests','advisor.code.backup-schedules-failing':'Backup schedules are failing','advisor.fix.backup-schedules-failing':'Open Backup and read the failure reason. For a remote target the credentials may have expired.','advisor.code.no-successful-backup':'No backup has ever succeeded','advisor.fix.no-successful-backup':'Check the target and force one successful run. Snapshots sit on the same disk and do not survive a disk failure.','advisor.code.backup-stale':'The last successful backup is old','advisor.code.recovery-kit-missing':'There is no recovery kit','advisor.fix.recovery-kit-missing':'If this server breaks, the backups cannot be opened without the recovery kit. Make one and keep it somewhere else.','advisor.code.recovery-kit-outdated':'The recovery kit does not match the backups','advisor.fix.recovery-kit-outdated':'A backup location or a secret key changed after the recovery kit was made. Make a new one and keep it somewhere else.','advisor.fix.storage-pool-degraded':'One more broken disk can lose data now. Find the broken disk under storage pools and replace it.','advisor.fix.storage-pool-failed':'Check that the backups are recent and look at the storage pool before touching any disk.','advisor.fix.storage-pool-agent-not-running':'On the server run sudo python3 scripts/install_host_services.py --only storage-pool.','advisor.fix.backup-stale':'Time has passed since the last success. Review the schedule and the target.','retention.title':'Retention','retention.subtitle':'Trash and older versions are cleaned up on this schedule.','retention.trashDays':'Keep trash (days)','retention.versionKeep':'Versions to keep','retention.versionDays':'Keep versions (days)','retention.runNow':'Run now','retention.confirmRun':'Delete old trash and versions now according to the policy? This cannot be undone.','retention.swept':(t2,v)=>`Cleaned ${t2} trash entries and ${v} versions.`,'retention.usage':(te,tb,ve,vb)=>`Trash ${te} · ${tb} / versions ${ve} · ${vb} (0 disables cleanup)`,
-  'error.appliance-quota-exceeded':'The NAS is out of space. Remove some files and try again.','error.shared-quota-exceeded':'Shared has reached its global size limit. Remove files or ask an administrator to increase the limit.',
-  'col.kind':'Kind','kind.folder':'Folder','kind.image':'Image','kind.video':'Video','kind.audio':'Audio','kind.document':'Document','kind.text':'Text','kind.code':'Code','kind.archive':'Archive','kind.other':'Other','expiry.in':v=>`deleted in ${v}`,'expiry.at':v=>`Deleted automatically at ${v}.`,'expiry.listAt':v=>`Scheduled deletion: ${v}`,'expiry.none':'No automatic deletion',
-  'shared.retainLabel':'Auto-delete after','shared.retainHint':v=>`Uploads are deleted automatically after ${v}.`,
-  'folder.limit':'Size limit','folder.limitGb':'Limit (GB, 0 for unlimited)','folder.limitHint':'The total this folder may hold. Zero means no limit until the disk fills.','folder.currentUsage':used=>`Currently using ${used}`,'folder.unlimitedUsage':used=>`${used} used · unlimited`,
-  'guest.cta':'Shared storage','guest.title':'Shared storage','guest.subtitle':'Open the Shared archive without signing in. Uploads are deleted after the chosen time.','guest.confirmEnable':'Turn on public Shared storage? Anyone will be able to use Shared without a password.','guest.enabled':'Public Shared storage enabled.','guest.disabled':'Public Shared storage disabled.','error.guest-access-disabled':'Public Shared storage is switched off.','error.guest-scope-forbidden':'Shared storage may only use Shared.','duration.minutes':n=>`${n} min`,'duration.hours':n=>`${n} h`,'error.invalid-shared-ttl':'That retention time is outside the allowed range.','error.folder-quota-exceeded':'This shared folder is over its size limit.','error.invalid-folder-quota':'That folder size limit is not valid.',
-  'upload.action.cancel':'Cancel',
-  'download.starting':n=>`Downloading ${n} file${n===1?'':'s'}. Your browser must allow multiple downloads.`,'download.preparingFolder':'Preparing the folder as a ZIP file.','tip.downloadSelected':'Download selection',
-  'density.label':'Row size','density.compact':'Compact','density.cozy':'Cozy','density.roomy':'Roomy','viewer.tabs':'View tabs','viewer.preview':'Preview','viewer.details':'Details','viewer.previous':'Previous item','viewer.next':'Next item','viewer.position':(n,total)=>`${n} / ${total}`,'detail.name':'Name','detail.location':'Location','detail.type':'Kind','detail.size':'Size','detail.modified':'Modified','detail.expires':'Auto-delete','detail.uploader':'Uploaded by','detail.guestUploader':'Guest','detail.unknownUploader':'Unknown (legacy file)','detail.favorite':'Favorite','detail.yes':'Yes',
-  'upload.queue':'Transfers','upload.collapse':'Collapse','upload.expand':'Expand','upload.resumeAll':'Resume all','upload.clearFailed':'Delete failed','upload.failedShortcut':n=>`Manage ${n} failed upload${n===1?'':'s'}`,'upload.clearFailedConfirm':n=>`Delete ${n} failed upload${n===1?'':'s'} from the queue? Active uploads will stay.`,'upload.failedCleared':n=>`Deleted ${n} failed upload${n===1?'':'s'}.`,'upload.duplicateTitle':'Duplicate files found','upload.duplicateSummary':n=>`${n} item${n===1?'':'s'} already exist at the upload destination.`,'upload.duplicateHint':'Apply one action to all duplicate items.','upload.overwriteAll':'Overwrite all','upload.skipAll':'Skip all','upload.duplicateCancel':'Cancel upload','upload.duplicateMore':n=>`${n} more`,'upload.duplicateChecking':'Checking for duplicate files…','upload.duplicateFailed':'Could not check for duplicate files.','upload.overwriteFailed':'The existing files could not be handled, so the upload was cancelled.','upload.skipped':n=>`Skipped ${n} duplicate item${n===1?'':'s'}.`,'upload.summaryProgress':(done,total)=>`Uploading ${total} file${total===1?'':'s'} · ${done} complete`,'upload.summaryDone':n=>`${n} upload${n===1?'':'s'} complete`,'upload.summaryFailed':(done,total,failed)=>`Uploading ${done}/${total} · ${failed} failed`,
-  'upload.speed':value=>`${value}/s`,'upload.speedWaiting':'Calculating speed','upload.waiting':'Waiting to transfer','upload.overallProgress':(percent,remaining)=>`Overall ${percent}% · ${remaining} file${remaining===1?'':'s'} remaining`,'upload.overallEta':value=>`About ${value} left overall`,'upload.transferred':(sent,total)=>`${sent} / ${total}`,'upload.timeSeconds':n=>`${n}s`,'upload.timeMinutes':n=>`${n}m`,'upload.timeHours':(hours,minutes)=>minutes?`${hours}h ${minutes}m`:`${hours}h`,'upload.details':'Show individual files','upload.hideDetails':'Hide individual files',
-  'upload.err.unreadable':'The file could not be read. Choose it again to upload.','upload.err.interrupted':'The transfer was interrupted. Retry checks what the server already holds.','upload.err.vaultLocked':'Select the same secure file again to resume this upload.',
-  'upload.action.retry':'Retry','upload.err.noHandle':'The browser can no longer read this file. Add it again from the list.','upload.err.cleanupPending':'The server could not remove the temporary upload. Try Delete failed again in a moment.','upload.state.needsFile':'Needs retry','upload.state.cleanup':'Cleaning up on server',
-  'error.upload-destination-busy':'An upload to the same name is still running. Try again in a moment.','error.idempotency-conflict':'That upload key was used for a different file. Pick the file again.',
-  'trash.emptyAll':'Empty trash','trash.confirmEmpty':'Permanently delete everything in the trash? This cannot be undone.','trash.emptied':n=>`Permanently deleted ${n} item${n===1?'':'s'}.`,'trash.emptiedPartly':(ok,bad)=>`${ok} deleted, ${bad} failed`,
-
-  'col.name':'Name','col.size':'Size','col.modified':'Modified','files.selectAll':'Select all','files.selectedCount':n=>`${n} selected`,'files.entryCount':n=>`${n} item${n===1?'':'s'}`,
-  'upload.state.retrying':'Retrying','upload.state.fetching':'Fetching from iCloud','upload.err.icloud':'Downloading the original from iCloud. This can take a moment.','upload.err.icloudTimeout':'The iCloud original never arrived. Check Wi-Fi and try again.','upload.err.retrying':n=>`The server is still holding this chunk. Retrying (attempt ${n}).`,
-  'search.advanced':'Advanced search','search.clear':'Clear','search.contentMatch':'Content',
-  'feature.title':'Features','feature.subtitle':'Turn services on or off. Worker-backed features need their container running.','feature.loading':'Loading feature status.','feature.on':'On','feature.off':'Off','feature.needsWorker':'needs a worker container','feature.enabled':name=>`${name} enabled.`,'feature.disabled':name=>`${name} disabled.`,'feature.name.resumable_upload':'File upload','feature.name.media':'Photo and video gallery','feature.name.pim':'Calendar and contacts','feature.detail.pim':'Keep events and contacts and sync them with other devices','feature.name.federation':'Sharing with other shNAS servers','feature.detail.federation':'Exchange folders with people on another server','feature.name.webdav':'WebDAV','feature.name.backup':'Backup','feature.name.restore':'Restore','feature.name.dedupe':'Deduplication','feature.name.smart_ingest':'Disk SMART ingest','feature.detail.resumable_upload':'Off hides the upload buttons and drag-and-drop.','feature.detail.media':'Photo and video previews plus gallery view','feature.detail.webdav':'Open files over the internet from apps and other servers','feature.name.network_drive':'Network drive','feature.detail.network_drive':'Open folders in Windows Explorer and the Mac Finder at home (SMB)','feature.detail.backup':'Run scheduled backups','feature.detail.restore':'Restore from a backup','feature.detail.dedupe':'Deduplicate archived files','feature.detail.smart_ingest':'Collect disk health warnings',
-  'access.legend':'Each level includes the ones below it. Write covers reading; Manage covers writing and inviting.','access.hint.none':'No access.','access.hint.read':'Open and download only.','access.hint.write':'Read plus upload, rename and delete.','access.hint.manage':'Write plus inviting people and changing access.',
-  'smart.smart-health':v=>`Self-test result: ${v}`,'smart.smart-reallocated':v=>`${v} reallocated sectors`,'smart.smart-pending':v=>`${v} pending sectors`,'smart.smart-temperature':v=>`${v} degrees`,'smart.smart-stale':v=>`Observation is stale (${new Date(v*1000).toLocaleString('en-US')})`,
-  'trash.restore':'Restore','trash.purge':'Delete permanently','trash.restored':'Item restored.','trash.purged':'Item permanently deleted.','trash.confirmPurge':'Delete this item permanently? This cannot be undone.','trash.loading':'Loading the trash.','search.running':'Searching.','label.noName':'No name','label.noPath':'No path','label.unknown':'Unknown','label.unlimited':'Unlimited','action.open':'Open','action.retry':'Try again','share.expires':'Expires','share.hint':'Leave empty for no expiry. Anyone with the link can download the file.','share.password':'Password (optional)','share.maxDownloads':'Download limit (0 for unlimited)','share.protected':'Password protected','share.downloadsUsed':(used,total)=>`${used}/${total} downloads`,'share.create':'Create share link','share.stateRevoked':'Revoked link','share.stateUpload':'Accepting uploads','share.stateActive':'Shared','share.noExpiry':'No expiry','share.copy':'Copy link','share.copied':'Link copied to the clipboard.','share.revoked':'Share link revoked.','share.created':'Share link created.','gallery.preparing':'Preparing preview','gallery.previewFailed':'No preview can be generated for this media.','preview.loadingText':'Reading the file.','preview.converting':'Converting the document. Only the first open takes a moment.','preview.readingArchive':'Reading the archive listing.','preview.archiveEmpty':'This archive is empty.','preview.archiveCount':n=>`${n} entries`,'viewer.fullscreen':'Full screen','viewer.exitFullscreen':'Exit full screen','preview.disabled':'Document preview is turned off.','preview.backendDown':'The conversion service is unreachable. Download the file instead.','preview.timeout':'Conversion took too long. Download the file instead.','preview.unsupported':'This format cannot be previewed.','preview.tooLarge':'This file is too large to convert. Download it instead.','preview.cannotRender':'This file cannot be previewed.','preview.pdfUnavailable':'The PDF renderer failed to load. Download the file instead.','preview.pdfFailed':'This PDF could not be read. The file may be damaged.','preview.pdfLocked':'Password-protected PDFs cannot be previewed.','preview.pdfPage':(n,total)=>`Page ${n} of ${total}`,'viewer.zoomIn':'Zoom in','viewer.zoomOut':'Zoom out','viewer.zoomFit':'Fit to screen','preview.tooLargeText':size=>`Files larger than ${size} are not previewed. Download it instead.`,'preview.badResponse':'Could not read the preview response.','preview.badFailure':'Could not read the preview failure response.','preview.badUrl':'Could not read the preview URL.','preview.badCreate':'Could not read the preview creation response.','preview.badPoll':'Could not read the preview status URL.','preview.cancelled':'Preview generation was cancelled.','preview.timeout':'Preview generation timed out. Try again.','upload.err.badStatus':'The upload status response is not valid.','upload.err.badCreate':'Could not read the upload creation response.','upload.err.badComplete':'Could not read the upload completion response.','upload.err.badOffset':'The server upload offset is not valid.','upload.err.notComplete':'The server has not marked the upload complete.','security.recoveryOnce':'Once you close this window the codes cannot be shown again.','totp.setupTitle':'Authenticator setup','totp.setupHint':'Open the link in your authenticator or enter the one-time secret. It is not shown again after you close this window.','totp.openApp':'Open in authenticator','totp.secret':'One-time secret','totp.copySecret':'Copy secret','totp.code':'Six-digit code','totp.verify':'Verify and enable','totp.secretCopied':'Secret copied.','totp.secretCopyFailed':'Could not copy the secret.','totp.activated':'Authenticator enabled.','notify.enable':'Use webhook notifications','notify.destinationEnv':'Environment variable holding the destination URL','notify.hint':'We store only the environment variable name configured on the server, never the URL or a secret.','notify.saved':'Notification settings saved.','notify.badEnv':'Enter a valid environment variable name.','notify.channel':'Delivery method','notify.channelWebhook':'Webhook','notify.channelPush':'Browser notifications','notify.pushHint':'Sends alerts to this browser, even with every shNAS tab closed.','notify.pushSubscribe':'Enable on this browser','notify.pushUnsubscribe':'Remove','notify.pushSubscribed':'This browser is registered.','notify.pushRemoved':'Registration removed.','notify.pushDenied':'The browser blocked notifications. Allow them in site settings.','notify.pushUnsupported':'This browser cannot receive push notifications.','notify.pushNotConfigured':'The server has no push key configured. Ask an administrator.','notify.pushDevices':n=>`${n} registered browser${n===1?'':'s'}`,'notify.pushNone':'No browser is registered yet.','notify.pushTest':'Send test','notify.pushTestQueued':'Test notification queued.','notify.usingPush':'browser notifications','notify.channelEmail':'Email','notify.emailTo':'Recipient address','notify.smtpHost':'SMTP server','notify.smtpPort':'Port','notify.smtpSecurity':'Encryption','notify.securityStarttls':'STARTTLS (usually 587)','notify.securityImplicit':'TLS (usually 465)','notify.smtpFrom':'Sender address','notify.smtpUsernameEnv':'Environment variable for the username','notify.smtpPasswordEnv':'Environment variable for the password','notify.emailHint':'Mail credentials are not stored. We keep only the environment variable names configured on the server, and the connection always verifies TLS certificates.','notify.badEmail':'Enter a valid email address.','notify.badHost':'Enter the SMTP server address.','notify.usingEmail':address=>`Alerting ${address} by email`,'admin.manage':'Manage','admin.noUsers':'No users.','admin.tempPassword':'Temporary password','admin.role':'Role','admin.quotaBytes':'Quota in bytes','admin.create':'Create','admin.userCreated':'User created.','admin.saveQuota':'Save quota','admin.quotaSaved':'Quota updated.','admin.state':'State','admin.changeState':'Change state','admin.stateChanged':'State changed.','admin.retire':'Retire account','admin.confirmRetire':'Retire this account and end all of its sessions?','audit.loading':'Loading the audit log.','audit.unknownAction':'No action recorded','view.dashboardRecent':'Dashboard recents','trash.loadFailed':m=>`Could not load the trash: ${m}`,'search.resultCount':n=>`${n} result${n===1?'':'s'}`,'search.loadFailed':m=>`Could not load search results: ${m}`,'share.loadFailed':m=>`Could not load share links: ${m}`,'share.createFailed':m=>`Could not create the share link: ${m}`,'share.linkIs':link=>`Link: ${link}`,'gallery.count':n=>`${n} media item${n===1?'':'s'}`,'gallery.loadFailed':m=>`Could not load the gallery: ${m}`,'files.loadFailed':m=>`Could not load the list: ${m}`,'view.recentCount':n=>`${n} recent`,'audit.count':n=>`${n} event${n===1?'':'s'}`,'audit.loadFailed':m=>`Could not load the audit log: ${m}`,'monitor.loadFailed':m=>`Could not load system status: ${m}`,
-  'audit.admin.feature.disabled':'Feature turned off','audit.admin.feature.enabled':'Feature turned on','audit.admin.guest.disabled':'Guest access turned off','audit.admin.integrity.repaired':'File integrity repaired','audit.admin.ldap.linked':'LDAP account linked','audit.admin.ldap.unlinked':'LDAP account unlinked',
-  'audit.admin.oidc.linked':'Single sign-on linked','audit.admin.oidc.unlinked':'Single sign-on unlinked','audit.admin.retention.updated':'Retention changed','audit.admin.shared.quota':'Shared space limit changed','audit.admin.smart.observed':'Disk health checked','audit.admin.user.created':'User created',
-  'audit.admin.user.purged':'User permanently deleted','audit.admin.user.quota':'User space limit changed','audit.admin.user.sessions.revoked':'User signed out','audit.admin.user.state':'User status changed','audit.app.disabled':'App turned off','audit.app.enabled':'App turned on',
-  'audit.system.update.requested':'shNAS update started','audit.app.installed':'App installed','audit.app.uninstalled':'App removed','audit.backup.connection.created':'Backup location added','audit.backup.connection.deleted':'Backup location removed','audit.backup.connection.updated':'Backup location changed','audit.backup.drill.queued':'Backup restore test started',
-  'audit.backup.schedule.created':'Backup schedule added','audit.backup.schedule.deleted':'Backup schedule removed','audit.backup.schedule.disabled':'Backup schedule paused','audit.backup.schedule.enabled':'Backup schedule turned on','audit.backup.schedule.run_now':'Backup started','audit.comment.created':'Comment added',
-  'audit.comment.deleted':'Comment deleted','audit.comment.updated':'Comment edited','audit.network-drive.password.issued':'Network drive password created','audit.network-drive.password.revoked':'Network drive disconnected','audit.dav.password.issued':'App password created','audit.dav.password.revoked':'App password revoked','audit.devices.bound':'New device registered','audit.federation.invite.accepted':'NAS invitation accepted',
-  'audit.federation.invite.created':'NAS invitation created','audit.federation.peer.registered':'NAS connected','audit.federation.peer.removed':'NAS disconnected','audit.federation.share.accepted':'Share from another NAS accepted','audit.federation.share.declined':'Share from another NAS declined','audit.federation.share.received':'Share received from another NAS',
-  'audit.federation.share.revoked':'Share with another NAS revoked','audit.federation.share.sent':'Shared with another NAS','audit.file.extract':'Archive extracted','audit.file.pdf-tool':'PDF edited','audit.folder.quota':'Shared folder limit changed','audit.group.member.added':'Group member added',
-  'audit.group.member.removed':'Group member removed','audit.group.quota':'Group limit changed','audit.hwp.save_as':'HWP document saved','audit.identity.ldap.resolved':'LDAP account checked','audit.login.guest':'Guest signed in','audit.login.ldap':'Signed in with LDAP',
-  'audit.login.oidc':'Signed in with single sign-on','audit.notification.config':'Notification settings changed','audit.notifications.push.subscribed':'Push notifications turned on','audit.notifications.push.unsubscribed':'Push notifications turned off','audit.notifications.test.queued':'Test notification sent','audit.office.save':'Document saved',
-  'audit.office.session':'Document opened','audit.pim.collection.created':'Calendar or address book created','audit.pim.collection.deleted':'Calendar or address book deleted','audit.pim.collection.updated':'Calendar or address book changed','audit.pim.object.created':'Event or contact added','audit.pim.object.deleted':'Event or contact deleted',
-  'audit.pim.object.updated':'Event or contact changed','audit.search.ocr-policy':'Image text search setting changed','audit.security.admin_mfa_policy':'Admin two-step policy changed','audit.security.passkey.created':'Passkey added','audit.security.passkey.failed':'Passkey sign-in failed','audit.security.passkey.login':'Signed in with a passkey',
-  'audit.security.passkey.revoked':'Passkey removed','audit.security.password.expired':'Password expired','audit.security.password.reset.approved':'Password reset approved','audit.security.password.reset.consumed':'Password reset completed','audit.security.password.reset.rejected':'Password reset rejected','audit.security.password.reset.requested':'Password reset requested',
-  'audit.security.privacy.changed':'Privacy mode changed','audit.security.ransomware.configured':'Ransomware watch settings changed','audit.security.ransomware.detected':'Possible ransomware detected','audit.security.ransomware.dismissed':'Ransomware warning dismissed','audit.security.step_up.verified':'Identity confirmed','audit.security.totp.admin_reset':'Authenticator reset by an admin',
-  'audit.security.totp.disabled':'Authenticator turned off','audit.security.totp.failed':'Wrong authenticator code','audit.security.vault.created':'Vault created','audit.security.vault.deleted':'Vault deleted','audit.security.vault.item.completed':'File added to vault','audit.security.vault.item.deleted':'Vault file deleted',
-  'audit.security.vault.item.metadata':'Vault file details changed','audit.security.vault.item.moved':'Vault file moved','audit.security.vault.item.thumbnail':'Vault preview saved','audit.security.vault.item.thumbnail.claimed':'Vault preview prepared','audit.security.vault.items.metadata_batch':'Several vault files changed','audit.security.vault.renamed':'Vault renamed',
-  'audit.signup.approved':'Signup approved','audit.signup.rejected':'Signup rejected','audit.snapshot.path_restored':'Item restored from snapshot','audit.snapshot.schedule.deleted':'Snapshot schedule removed','audit.snapshot.schedule.saved':'Snapshot schedule saved',
-  'audit.snapshot.verified':'Snapshot verified','audit.storage.move.completed':'Storage move finished','audit.storage.move.failed':'Storage move failed','audit.storage.move.location-published':'New storage location added','audit.storage.move.location-refreshed':'Storage location refreshed','audit.storage.move.queued':'Storage move started',
-  'audit.storage.move.stage-completed':'Storage move step finished','audit.storage.native.completed':'Storage task finished','audit.storage.native.failed':'Storage task failed','audit.storage.native.queued':'Storage task started','audit.sync.enrollment.acknowledge':'Sync device connected','audit.sync.enrollment.approve':'Sync device approved',
-  'audit.sync.enrollment.deliver':'Sync device set up','audit.sync.enrollment.deny':'Sync device denied','audit.sync.token.create':'Sync access created','audit.sync.token.revoke':'Sync access revoked','audit.sync.token.self_revoke':'Sync device disconnected itself','audit.trash.move.recovery_failed':'Trash move recovery failed',
-  'audit.version.capture':'Previous version saved',
-  'audit.login':'Signed in','audit.file.mkdir':'Folder created','audit.file.move':'File moved','audit.file.copy':'File copied','audit.file.rename':'Renamed','audit.file.metadata':'Tags or favorite changed','audit.trash.move':'Moved to trash','audit.trash.restore':'Restored from trash','audit.trash.purged':'Permanently deleted','audit.share.created':'Share link created','audit.share.revoked':'Share link revoked','audit.snapshot.created':'Snapshot created','audit.snapshot.restored':'Snapshot restored','audit.snapshot.deleted':'Snapshot deleted','audit.folder.created':'Shared folder created','audit.folder.deleted':'Shared folder deleted','audit.folder.grant':'Folder access changed','audit.group.created':'Group created','audit.group.deleted':'Group deleted','audit.security.recovery.used':'Recovery code used','audit.signup.requested':'Signup requested',
-  'activity.title':'Recent activity','activity.subtitle':'Actions taken with this account.','activity.empty':'No activity yet.','activity.loading':'Loading activity.','audit.security.password.changed':'Password changed','audit.account.profile.updated':'Profile updated','audit.account.sessions.revoked':'All sessions revoked','audit.sessions.revoke':'Session revoked','audit.devices.revoke':'Device revoked','audit.security.totp.enabled':'Authenticator enabled','audit.security.recovery.regenerated':'Recovery codes regenerated',
-  'tip.account':'My account','tip.accountOf':name=>`My account: ${name}`,'account.settings':'Account settings',
-  'security.unnamed':'No identifier','security.expires':v=>`expires ${v}`,'security.revoked':'Revoked','security.revokeAction':'Revoke','security.confirmRevokeSession':'Revoke this session? That device will need to sign in again.','security.confirmRevokeDevice':'Revoke this device? Its sessions end as well.','error.badResponse':label=>`Could not read the ${label} response.`,'security.sessionsFailed':m=>`Could not load sessions: ${m}`,'security.devicesFailed':m=>`Could not load devices: ${m}`,'security.totpFailed':m=>`Could not load authenticator details: ${m}`,
-  'profile.title':'My profile','profile.subtitle':'Your display name and contact details are stored on this account.','profile.displayName':'Display name','profile.email':'Email','profile.timezone':'Time zone','settings.memberSince':'Joined','settings.passwordAge':'Password changed','settings.signOutAll':'Sign out everywhere','confirm.signOutAll':'Revoke sessions on every device? This browser will need to sign in again.','toast.signedOutAll':'All sessions revoked.','error.invalid-profile':'That input contains characters we cannot store.','error.profile-too-long':'That input is too long.','error.invalid-email':'Check the email format.','error.invalid-timezone':'Pick a time zone from the list.',
-  'select.needed':'Select items first.','confirm.trashMany':n=>`Move ${n} item${n===1?'':'s'} to the trash?`,'toast.partial':(ok,bad)=>`${ok} done, ${bad} failed`,'toast.deleting':'Deleting…','toast.trashedMany':'Moved the selected items to the trash.','tip.moveSelected':'Move selection',
-  'picker.moveTitle':'Choose a destination','picker.copyTitle':'Choose a copy destination','picker.subtitle':n=>`Pick the destination folder for ${n} item${n===1?'':'s'}.`,'picker.breadcrumb':'Folder path','picker.folders':'Folder list','picker.loading':'Loading folders.','picker.empty':'No subfolders. You can drop items here.','picker.here':(root,path)=>`Destination: ${root}${path?'/'+path:''}`,'picker.confirm':'Put here',
-  'menu.showFolder':'Open its folder','menu.albumAdd':'Add to album','menu.rename':'Rename','menu.move':'Move','menu.copy':'Copy','menu.favoriteOff':'Remove favorite','menu.favoriteOn':'Favorite','menu.tags':'Tags','menu.versions':'Version history','menu.share':'Share link','menu.download':'Download','menu.edit':'Edit','menu.extract':'Extract here','extract.running':'Extracting.','extract.done':n=>`Extracted ${n} item${n===1?'':'s'}.`,'error.invalid-archive':'That ZIP file cannot be read.','error.unsupported-archive':'Only ZIP files can be extracted.','error.invalid-archive-member':'The archive contains an unsafe path.','error.archive-encrypted':'Password protected archives cannot be extracted.','error.archive-too-large':'Extracting this would be too large.','error.archive-ratio-suspicious':'That archive is compressed abnormally.','error.archive-too-many-entries':'That archive holds too many entries.','error.invalid-extract-dto':'Check the extract request.','error.office-disabled':'Document editing is turned off.','error.invalid-office-dto':'Check the editing request.','error.office-unreachable':'The editing service is unreachable.','error.office-store-failed':'The edited document could not be saved.','error.office-result-too-large':'The edited document is too large.','menu.trash':'Move to trash','prompt.tags':'Tags (comma separated)','prompt.newFolder':'New folder','prompt.nameField':'Name','prompt.tagsField':'Tags','prompt.tagsHint':'Separate with commas','action.confirm':'Confirm','toast.done':'Done.','toast.metadataSaved':'Metadata saved.','toast.trashed':'Moved to trash.','confirm.trash':'Move this item to the trash? You can restore it or delete it permanently later.','version.retained':'Retained from a sync replacement. Programs that already had this file open may still save changes to it. Automatic cleanup is disabled.','version.retainedSize':'Size when retained','version.title':'Version history','version.loading':'Loading versions.','version.none':'No earlier versions are stored.','version.restore':'Restore this version','version.confirm':'Restore the current file to the selected version?','version.restored':'Restored the earlier version.','version.count':n=>`${n} version${n===1?'':'s'}`,'version.loadFailed':m=>`Could not load version history: ${m}`,
-  'upload.state.queued':'Queued','upload.state.uploading':'Uploading','upload.state.paused':'Paused','upload.state.offline':'Waiting for network','upload.state.failed':'Failed','upload.state.done':'Done','upload.state.pending':'Confirm result','upload.state.verifying':'Confirming','upload.state.resumable':'Ready to resume','upload.state.mismatch':'Mismatch','upload.state.expired':'Expired','upload.state.revoked':'Cancelled','upload.action.pause':'Pause','upload.action.check':'Check status','upload.action.resume':'Resume','upload.err.offline':'Reconnect, then resume.','upload.err.network':'Network error. Reconnect, then resume.','upload.err.expired':'The upload session expired. Start a new upload.','upload.err.revoked':'The upload session was cancelled. Start a new upload.','upload.err.publishing':'The server is publishing the file. Use Check status to confirm.','upload.err.checkResult':'Check the publish result on the server.','upload.progress':name=>`Upload progress for ${name}`,
-  'calendar.subtitle':'Manage events and sync them with any CalDAV client.', 'calendar.collection':'Calendar', 'calendar.today':'Today',
-  'calendar.previous':'Previous month', 'calendar.next':'Next month', 'calendar.newEvent':'New event', 'calendar.emptyTitle':'No events on this day.',
-  'calendar.emptyBody':'Add an event or select another date.', 'contacts.subtitle':'Manage contacts and sync them with any CardDAV client.',
-  'contacts.collection':'Address book', 'contacts.search':'Search contacts', 'contacts.searchPlaceholder':'Name, email, phone',
-  'contacts.newContact':'New contact', 'contacts.emptyTitle':'No contacts yet.', 'contacts.emptyBody':'Add a contact to start your address book.',
-  'calendar.navigation':'Calendar navigation', 'googleCalendar.readOnlyShort':'Read only',
-  'page.calendar':'Calendar','page.contacts':'Contacts','field.title':'Title','field.start':'Start','field.end':'End','field.location':'Location','field.description':'Description','field.fullName':'Full name','field.email':'Email','field.phone':'Phone','field.organization':'Organization','field.note':'Note',
-  'page.files':'Files','page.photos':'Photos','page.search':'Search','page.trash':'Trash','page.appcenter':'App Center','page.security':'Security','page.admin':'Admin',
-  'nav.main':'Main menu','nav.mobile':'Mobile menu',
-  'search.inFolder':'Search this folder','search.files':'Search files',
-  'tip.menu':'Open menu','tip.menuClose':'Close menu','tip.gallery':'Gallery view','tip.gridView':'Grid view','tip.listView':'List view',
-  'tip.dashboard':'Dashboard','tip.recent':'Recent','tip.favorites':'Favorites','tip.duplicates':'Find duplicates','tip.moreTools':'More tools','nav.home':'shNAS home','nav.breadcrumb':'Breadcrumb','tip.newFolder':'New folder','dup.title':'Duplicate files','dup.scanning':'Scanning for duplicates.','dup.none':'No duplicates found.','dup.summary':(groups,bytes)=>`${groups} group${groups===1?'':'s'} · ${bytes} reclaimable`,'dup.copies':n=>`${n} copies`,'dup.reclaim':bytes=>`saves ${bytes}`,'dup.keepOldest':'Keep the oldest only','dup.confirm':n=>`Move ${n} copies to the trash? The oldest file stays.`,'dup.removed':n=>`Moved ${n} to the trash.`,
-  'tip.upload':'Upload files','tip.uploadMedia':'Upload photos or video','tip.uploadFolder':'Upload a folder','tip.sortAsc':'Sort A to Z','tip.sortDesc':'Sort Z to A',
-  'tip.deleteSelected':'Delete selected','tip.refresh':'Refresh','tip.capacity':'Storage capacity','scope.label':'Storage scope','scope.readOnly':'Read only','tip.more':'More actions',
-  'action.upload':'Upload','action.logout':'Sign out','action.save':'Save','action.cancel':'Cancel','action.close':'Close',
- 'theme.system':'System','theme.light':'Light','theme.dark':'Dark',
-  'quota.calculating':'Calculating usage.','quota.used':v=>`${v} used`,'quota.free':v=>`${v} free`,'quota.sharedPolicy':'Shared: global quota','quota.sharedUnlimitedPolicy':'Shared: no global quota','quota.homePolicy':'Home: personal quota','quota.homeUnlimitedPolicy':'Home: no quota','quota.teamPolicy':'Shared folder: folder quota','quota.teamUnlimitedPolicy':'Shared folder: no quota',
-  'stat.items':'Items','stat.folders':'Folders','stat.selected':'Selected',
-  'nav.skipToContent':'Skip to content','settings.language':'Language','settings.theme':'Color mode',
-  'settings.saved':'Settings saved.',
-  'toast.signedOut':'Signed out.','toast.passwordChanged':'Password changed. Please sign in again.','password.requirement':(n,c)=>`Use at least ${n} characters mixing ${c} of upper case, lower case, digits, or symbols.`,'error.password-too-short':'That password is too short. Use at least 8 characters.','error.password-too-simple':'Mix at least two kinds, for example letters and digits.','error.password-too-common':'That password is too common.','error.password-contains-username':'It cannot contain your username.','toast.uploadDisabled':'Uploads are not available on this server.',
-  'item.open':name=>`Open ${name}`,'item.select':name=>`Select ${name}`,'item.menu':name=>`More actions for ${name}`,
-  'item.folder':'Folder',
-  'login.title':'File vault','login.subtitle':'Keep your personal files safe.','login.remember':'Keep me signed in on this browser','login.rememberHint':'Keep this session after the browser closes, until the server session expires.',
-  'field.username':'Username','field.password':'Password','field.currentPassword':'Current password','field.newPassword':'New password',
-  'field.totp':'Authenticator code','field.recovery':'Or recovery code','field.query':'Query','field.tags':'Tags',
-  'twofa.legend':'Two-factor authentication','twofa.hint':'Enter the six-digit code from your authenticator app.','twofa.authenticatorPrompt':'Enter the six-digit code from your authenticator app.','twofa.recoveryPrompt':'Enter one recovery code. A used code cannot be used again.','twofa.useRecovery':'Can’t use your authenticator? Use a recovery code','twofa.useAuthenticator':'Use authenticator code instead','twofa.invalid':'That authentication code is not valid. Check it and try again.',
-  'bootstrap.hint':'(required for first admin setup)','action.login':'Sign in','action.continue':'Continue securely',
-  'password.title':'Change password','password.subtitle':'This account needs a new password before you can continue.',
-  'notice.offline':'You are offline. Check your connection and try again.',
-  'files.heading':'Items','files.loading':'Loading','files.emptyTitle':'Nothing here yet.','files.emptyBody':'Upload a file or create a folder to get started.','files.emptyReadOnly':'This folder is read only.',
-  'trash.subtitle':'Restore deleted items or remove them permanently.','trash.emptyTitle':'Trash is empty.','trash.emptyBody':'Deleted items can be restored from here.',
-  'search.favoritesOnly':'Favorites only','search.emptyTitle':'No results.','search.emptyBody':'Try a different query or tag.','action.search':'Search',
-  'security.title':'Account security','security.subtitle':'Review two-factor authentication, recovery codes, and sign-in devices.',
-  'security.totp':'Authenticator app','security.loading':'Loading status.','security.totpSetup':'Set up TOTP','security.totpResume':'Open enrollment again','security.totpDisable':'Disable two-factor',
-  'security.recovery':'Recovery codes','security.recoveryHint':'Codes are shown once. Store them somewhere safe.','security.newRecovery':'Generate new codes',
-  'security.notifications':'Notifications','security.notificationsUnknown':'The server cannot report the current setting.','security.notificationSettings':'Notification settings',
-  'security.sessions':'Sign-in sessions','security.sessionsHint':'Review active sessions and revoke the ones you no longer use.','security.sessionsEmpty':'No sessions.',
-  'security.devices':'Registered devices','security.devicesHint':'Review registered devices and revoke the ones you no longer use.','security.devicesEmpty':'No registered devices.',
-  'error.quota-exceeded':'Not enough quota. Remove files or ask an administrator for more space.',
-  'error.last-active-admin':'The last active administrator cannot be disabled or retired.',
-  'error.invalid-destination':'A folder cannot be moved or copied into itself or its own subfolder.',
-  'error.invalid-credentials':'Check your username and password.',
-  'error.two-factor-required':'Enter an authenticator code or a recovery code.',
-  'error.invalid-totp':'Check the authenticator code.',
-  'error.two-factor-unavailable':'Two-factor authentication cannot be verified right now. Contact an administrator.',
-  'error.authentication-required':'Please sign in.',
-  'error.csrf-invalid':'The security check expired. Sign in again.',
-  'error.generic':'The request could not be completed.','error.login-throttled':'Too many sign-in attempts. Try again in a few minutes.','error.login-busy':'Sign-in is busy right now. Try again shortly.','error.invalid-login-request':'Check your username and password.','error.bootstrap-token-required':'Creating the first admin needs the setup token. Enter the NAS_BOOTSTRAP_TOKEN value from the server configuration.','error.password-change-required':'Change your password to continue.','error.admin-mfa-required':'Admin tools need a two-step verification check.','error.admin-mfa-enroll-first':'Set up two-step verification in Settings before using admin tools.','error.body-too-large':'The request is too large. Try smaller files or batches.','error.destination-exists':'An item with that name already exists.','error.direct-upload-disabled':'Direct upload is not available for this location.','error.emergency-read-only':'Storage is read-only to protect your data. Contact your administrator.','error.feature-disabled':'This feature is turned off. An admin can enable it under Admin > Features.','error.invalid-path':'That path is not valid.','error.invalid-username':'Usernames start with a letter or digit and may use letters, digits, . _ and - (up to 64 characters).','error.not-found':'Item not found. It may have been moved or deleted.','error.notifications-disabled':'Notifications are turned off.','error.office-engine-unavailable':'The document editor is not ready yet. Try again shortly.','error.document-format-unsupported':'This document format is not supported.','error.render-busy':'The preview is still being prepared. Try again shortly.','error.passkey-unavailable':'Passkeys are not available on this server.','error.download-ticket-invalid':'The download link expired. Start the download again.','error.oidc-rate-limited':'Too many sign-in requests. Try again shortly.','error.invalid-quota':'That quota value is not valid.','error.internal-error':'A server error occurred. Please try again shortly.','error.operation-failed':'The operation could not be completed. Please try again shortly.','error.network-request-failed':'Check your network connection and try again.','error.inter-error':'A server error occurred. Please try again shortly.',
-  'page.settings':'Settings','settings.subtitle':'Language and color mode are stored in this browser only.','sync.title':'Desktop sync','sync.subtitle':'Sync a folder with shNAS from Windows, macOS or Linux.',
-  'settings.account':'Account','settings.signedInAs':'Signed in as','settings.role':'Role','settings.quota':'Quota',
-  'settings.changePassword':'Change password','settings.storage':'Storage','settings.storageMine':'My storage','settings.storageAppliance':'Storage (appliance)','settings.diskTotal':'Total','settings.diskFree':'Free','settings.policy':'Policy',
-  'role.admin':'Administrator','role.user':'User','policy.quota':'Per-user quota','policy.appliance':'NAS capacity',
-  'signup.cta':'Create an account','signup.title':'Request an account','signup.subtitle':'You can sign in once an administrator approves.',
-  'signup.submit':'Send request','signup.backToLogin':'Back to sign in','field.confirmPassword':'Confirm password',
-  'signup.mismatch':'Passwords do not match.','signup.tooShort':'Use at least 8 characters.',
-  'signup.submitted':'Request sent. You can sign in after an administrator approves it.',
-  'reset.cta':'Forgot your password?','reset.title':'Request a password reset','reset.subtitle':'You will receive a reset code once an administrator approves.',
-  'reset.reason':'Reason (optional)','reset.submit':'Send request','reset.haveToken':'I have a reset code',
-  'reset.submitted':'Request sent. You will receive a reset code once an administrator approves.',
-  'reset.redeemTitle':'Set a new password','reset.redeemSubtitle':'Enter the reset code an administrator gave you.',
-  'reset.token':'Reset code','reset.newPassword':'New password','reset.redeemSubmit':'Change password',
-  'reset.done':'Password changed. Sign in with the new one.',
-  'admin.passwordResets':'Password reset requests','admin.passwordResetsEmpty':'No pending reset requests.',
-  'admin.resetApproved':'Approved','admin.resetApprovedWaiting':'Code issued, expires',
-  'admin.resetApprovedToast':'Reset approved.','admin.resetRejectedToast':'Reset request rejected.',
-  'admin.resetTokenTitle':'Reset code','admin.resetTokenHint':'Give this code to {user} over a channel you trust. It is not shown again.',
-  'admin.resetTokenCopy':'Copy code','admin.resetTokenCopied':'Code copied.','admin.resetTokenCopyManual':'Copy it manually.',
-  'error.invalid-reset-dto':'Check the details you entered.','error.invalid-reset-token':'That reset code is not valid or has expired.',
-  'error.reset-request-not-found':'That request no longer exists.','error.reset-request-not-pending':'That request was already decided.',
-  'error.too-many-pending-resets':'Too many reset requests are waiting.',
-  'error.backup-rclone-binary-missing':'The server image has no rclone. Ask an administrator to update the image.',
-  'error.backup-rclone-config-missing':'Cloud backup credentials are not configured. Reconnect the backup target.',
-  'error.backup-rclone-unavailable':'rclone did not respond. Check the backup target configuration.',
-  'error.signup-already-requested':'A request with that name is already waiting.',
-  'error.invalid-signup-dto':'Check the request details.','error.too-many-requests':'Too many requests. Try again later.',
-  'error.signup-not-found':'That request no longer exists.','error.username-exists':'That username is already taken.',
-  'admin.signups':'Account requests','dash.used':'Storage used','dash.free':'Storage free','dash.users':'Users','admin.signupsEmpty':'No pending requests.',
-  'admin.approve':'Approve','admin.reject':'Reject','admin.signupApproved':'Account approved.','admin.signupRejected':'Request rejected.',
-  'admin.requestedAt':'Requested',
-  'admin.groups':'Groups','admin.newGroup':'New group','admin.groupsEmpty':'No groups yet.','admin.groupCreated':'Group created.','admin.groupDeleted':'Group deleted.',
-  'admin.folders':'Team folders','admin.newFolder':'New folder','admin.foldersEmpty':'No team folders yet.','admin.folderCreated':'Team folder created.',
-  'admin.members':'Members','admin.access':'Access','admin.add':'Add','admin.remove':'Remove','admin.delete':'Delete','admin.name':'Name',
-  'admin.group':'Group','admin.user':'User',
-  'admin.memberCount':n=>`${n} member${n===1?'':'s'}`,'group.limitHint':'A ceiling on the combined personal storage (home and Vault) of all members. Applies alongside personal quotas; 0 means unlimited.','error.group-quota-exceeded':'The group storage limit is full. Remove files or ask an administrator to raise it.','error.invalid-group-quota':'Enter a number of 0 or more.','admin.grantCount':n=>`${n} grant${n===1?'':'s'}`,
-  'access.none':'None','access.read':'Read','access.write':'Write','access.manage':'Manage',
-  'error.group-exists':'A group with that name already exists.','error.folder-exists':'A folder with that name already exists.',
-  'error.invalid-group-name':'Use up to 64 characters starting with a letter or digit.','error.forbidden':'You do not have permission.',
-  'snapshot.title':'Snapshots','snapshot.subtitle':'Capture the current folder state on the same NAS for fast rollback. This is not protection against disk failure.','snapshot.healthFallback':'If files change while a snapshot is being made, they may be captured at slightly different moments. Every file is checked when the snapshot is made and when it is restored.','snapshot.healthLegacy':n=>`${n} legacy snapshot${n===1?'':'s'} lack file hashes or directory metadata, so integrity verification is limited.`,'snapshot.healthCritical':'The snapshot records are damaged. Verify each snapshot in the list.','snapshot.sharedAdminOnly':'Full Shared snapshots and restores are available to administrators only.','snapshot.create':'New snapshot','snapshot.empty':'No snapshots yet.','snapshot.restore':'Restore all','snapshot.verify':'Verify integrity','snapshot.partialRestore':'Restore file/folder','snapshot.restorePath':'Path to restore','snapshot.restorePathHint':'Enter a path inside the snapshot, e.g. Documents/report.docx','snapshot.confirmPartialRestore':'This replaces the current file or folder at that path with the snapshot version. The current item is retained as a version or rollback snapshot. Continue?','snapshot.created':'Snapshot created.','snapshot.restored':'Restored from snapshot.','snapshot.pathRestored':'Selected file or folder restored.','snapshot.verifiedOk':'Snapshot integrity is OK.','snapshot.verifiedLegacy':'This is a legacy snapshot without complete file-hash or directory metadata, so integrity can only be checked partially.','snapshot.verifiedCorrupt':'Snapshot corruption was detected. Restore is blocked.','snapshot.deleted':'Snapshot deleted.','snapshot.files':n=>`${n} file${n===1?'':'s'}`,'snapshot.confirmRestore':'This rolls the current contents back to the snapshot. The state just before the restore is kept as a new snapshot. Continue?','error.snapshot-limit-reached':'Snapshot limit reached. Delete an older snapshot first.','error.snapshot-not-found':'That snapshot no longer exists.','error.invalid-snapshot-label':'Use 1 to 80 characters without slashes.','error.invalid-snapshot-dto':'Check the snapshot request.','error.snapshot-too-large':'That folder is too large to snapshot.','error.snapshot-integrity-failed':'Snapshot corruption was detected, so restore was stopped.','error.snapshot-manifest-invalid':'Snapshot integrity metadata is missing or invalid.','error.snapshot-path-not-found':'That file or folder was not found in the snapshot.','error.invalid-snapshot-path':'Check the restore path.','error.snapshot-restore-conflict':'A file changed during restore. Review the conflict and try again.','error.snapshot-restore-in-progress':'Another snapshot restore is already running for this vault. Try again after it completes.','error.snapshot-restore-journal-invalid':'An interrupted snapshot restore journal is damaged. New restores are blocked for safety.','error.snapshot-restore-journal-incomplete':'The interrupted restore cannot be resumed automatically.','error.snapshot-restore-live-integrity-failed':'Integrity verification failed after restore.','error.snapshot-staging-integrity-failed':'Restore staging verification failed.','snapshot.schedule':'Automatic snapshots','snapshot.scheduleEdit':'Edit schedule','snapshot.scheduleEnabled':'Schedule enabled','snapshot.scheduleSaved':'Schedule saved.','snapshot.scheduleDeleted':'Schedule deleted.','snapshot.lock':'Lock','snapshot.lockExtend':'Extend lock','snapshot.lockedUntil':when=>`Locked until ${when}`,'snapshot.lockTitle':'Lock snapshot against deletion','snapshot.lockHint':'While locked, neither the owner nor an administrator can delete or auto-prune this snapshot. A lock can only be extended, never shortened or lifted.','snapshot.lockDays':'Lock period (days)','snapshot.locked':'Snapshot locked.','snapshot.lockDaysShort':n=>`locked ${n}d`,'snapshot.scheduleLockDays':'Auto-lock new snapshots (days, 0 = off)','snapshot.retentionHint':'Within the keep count, shNAS keeps the latest 8, then one per day for 7 days, then one per week.','error.snapshot-locked':'This snapshot is locked and cannot be deleted until the lock expires.','error.snapshot-lock-shorten':'A lock can only be extended. Choose a longer period.','error.invalid-snapshot-lock':'The lock period must be between 1 and 365 days.','error.snapshot-lock-exceeds-keep':'More snapshots would be created during the lock period than the keep count allows. Raise the keep count or shorten the lock.','audit.snapshot.locked':'Snapshot locked','snapshot.nextRun':when=>`Next run ${when}`,'backup.state.skipped':'skipped','error.invalid-snapshot-interval':'The interval must be at least one hour.','error.invalid-snapshot-keep':'Keep between 1 and 20 snapshots.','error.snapshot-schedule-limit':'Schedule limit reached.','error.snapshot-schedule-not-found':'That schedule no longer exists.',
-  'totp.unavailable':'Authenticator setup is unavailable on this server.','totp.enabled':'Authenticator app is active.','totp.pending':'Authenticator enrollment needs confirmation.','totp.disabled':'No authenticator app configured.','notify.using':name=>`Using webhook environment variable ${name}`,'notify.off':'Notifications are off.','notify.unavailable':'Could not load notification settings.',
-  'backup.title':'Backup schedules','backup.subtitle':'Back up on a fixed interval and keep only the newest copies.','audit.searchHint':'Search actions, paths, people','audit.search':'Search the audit log','audit.verify':'Check integrity','audit.sealed':'Audit records are sealed in a tamper-evident chain.','admin.usedOf':(used,quota)=>`${used} of ${quota} used`,'user.state.active':'Active','user.state.disabled':'Disabled','user.state.password_change_required':'Must change password','admin.userId':'Internal number','backup.kit':'Make recovery kit','audit.recovery_kit.created':'Recovery kit made','backup.locations':'Backup locations','backup.create':'Add schedule','backup.empty':'No schedules yet.','backup.created':'Schedule added.','backup.deleted':'Schedule deleted.','backup.scope':'Scope','backup.interval':'Interval','backup.keepLabel':'Copies to keep','backup.hourly':'Every hour','backup.daily':'Daily','backup.weekly':'Weekly','backup.monthly':'Monthly','backup.everyHours':n=>`Every ${n} hours`,'backup.keep':n=>`keep ${n}`,'backup.never':'Never run','backup.last':(state,when)=>`Last ${state} · ${when}`,'backup.pause':'Pause','backup.resume':'Resume','backup.state.succeeded':'succeeded','backup.state.failed':'failed','backup.state.queued':'queued','backup.state.running':'running','backup.state.source-owner-purged':'source account deleted','error.invalid-backup-interval':'The interval must be at least one hour.','error.invalid-backup-retention':'Keep between 1 and 365 copies.','error.invalid-backup-target':'Check the target path.','error.invalid-backup-scope':'Check the scope.','error.backup-schedule-limit':'Schedule limit reached.','error.backup-schedule-not-found':'That schedule no longer exists.','error.backup-source-owner-unavailable':'The source account was deleted or disabled, so this schedule cannot be resumed.','error.invalid-backup-dto':'Check the schedule request.',
-  'drag.moved':n=>`Moved ${n} item${n===1?'':'s'}.`,'drop.title':'Drop to upload','drop.hint':'Folders keep their structure.','error.invalid-archive-selection':'Check the selected items.','error.archive-entry-missing':'A selected item no longer exists.','error.archive-too-large':'The selection is too large.','error.archive-too-many-entries':'Too many items selected.','error.invalid-archive-dto':'Check the download request.','error.invalid-upload-destination':'Check the upload location.','error.invalid-upload-conflicts-dto':'Check the duplicate-check request.','error.upload-conflicts-too-many':'Too many files were selected.',
-  'pool.title':'Storage pools','pool.subtitle':'Combine disks for more capacity or to survive a disk failure.','pool.create':'Create pool','pool.none':'No storage pools yet.','pool.noneHint':'With two or more disks you can build a redundant pool.',
-  'pool.agentDown':'The host agent is not responding, so the disk list is out of date.','pool.agentHint':'Run sudo python3 scripts/install_host_services.py on the server to install it. If it is installed, check shnas-storage-pool.timer.','pool.alertsOff':'Disk failure alerts are not configured.','pool.alertsOffHint':'Turn on a webhook under Settings > Account security > Notifications to be told the moment a disk fails.',
-  'pool.storageTarget':'Location','pool.storageTargetMain':'Main disk',
-  'pool.storageTargetHint':'Choose which storage the team folder is created on.',
-  'disk.integrityOk':'Metadata healthy','disk.integrityFailed':'Metadata integrity failure','disk.health.ok':'Healthy','disk.health.warning':'Warning','disk.health.critical':'Critical','disk.health.unknown':'Needs verification','disk.backend':v=>`Backend ${v}`,'disk.healthReasons':n=>`${n} reason${n===1?'':'s'}`,'disk.inodes':v=>`inodes ${v}%`,'disk.fsErrors':n=>`${n} filesystem error${n===1?'':'s'}`,'smart.smart-media':v=>`${v} media error${v===1?'':'s'}`,'smart.smart-wear':v=>`${v}% endurance used`,'smart.smart-unsafe':v=>`${v} unsafe shutdown${v===1?'':'s'}`,'monitor.storageHealth':'Storage health','monitor.storageHealthHint':'Combined disk and filesystem status','disk.kernelHealth':v=>`Kernel reading ${v}`,'disk.ioErrors':n=>`${n} I/O error${n===1?'':'s'}`,'disk.deviceState':v=>`Device state ${v}`,'disk.observe':'Check disk health','disk.observed':n=>`Recorded health for ${n} disk${n===1?'':'s'}.`,'disk.observedNone':'No disk was recorded. Check the allowlist (NAS_SMART_ALLOWLIST).','error.smart-device-not-allowlisted':'That disk is not on the allowlist. Check NAS_SMART_ALLOWLIST.','error.smart-device-unknown':'No such disk was found.','error.invalid-smart-dto':'Check the disk observation request.','error.smart-observer-source-required':'The disk observation source is not valid.','disk.title':'Disks','disk.subtitle':'Installed disks and filesystem usage.','disk.loading':'Loading disk information.','disk.none':'No disk information is readable.','disk.spinning':'Hard disk','disk.solid':'SSD','disk.removable':'Removable','disk.readOnly':'Read only','disk.partitionCount':n=>`${n} partition${n===1?'':'s'}`,'disk.traffic':(read,written)=>`${read} read · ${written} written`,'disk.usageOf':(used,total)=>`${used} of ${total} used`,'disk.holdsData':'Holds the NAS data','disk.powerOn':h=>`${h} h powered on`,'disk.raidLevel':level=>`RAID ${String(level).replace(/^raid/,'')}`,'disk.raidMembers':(active,total)=>`${active}/${total} disks`,'disk.raidResync':(action,percent)=>`${action} ${percent}%`,'disk.raidHealthy':'Healthy','disk.raidDegraded':'Degraded',
-  'monitor.title':'System status','monitor.subtitle':'Review load, memory, storage, and disk warnings.','monitor.load':'Load average','monitor.loadHint':n=>`${n} core${n===1?'':'s'}`,'monitor.memory':'Memory','monitor.memoryFree':v=>`${v} available`,'monitor.storage':'Storage used','monitor.storageFree':v=>`${v} free`,'monitor.uptime':'Uptime','monitor.days':n=>`${n} day${n===1?'':'s'}`,'monitor.hours':n=>`${n} h`,'monitor.warning':'Warning','monitor.healthy':'No warnings.','monitor.alertCount':n=>`${n} warning${n===1?'':'s'}`,'monitor.opsStatus':'Operations','monitor.ops.ok':'Healthy','monitor.ops.warning':'Warning','monitor.ops.critical':'Critical','monitor.opsHint':(age,channel)=>`Observed ${age}s ago · ${channel}`,'monitor.localJournal':'local journal alerts','monitor.externalAlert':'external webhook alerts','monitor.activeSchedules':n=>`${n} active schedule${n===1?'':'s'}`,'monitor.sqliteOk':'SQLite OK','monitor.backup':'Latest backup','monitor.backupNone':'No active schedule','monitor.drill':'Latest restore drill','monitor.drillNone':'No record','monitor.services':'Services','monitor.serviceSummary':(up,total,restarts)=>`${up}/${total} running · ${restarts} restarts`,'monitor.tls':'TLS certificate','monitor.tlsDays':days=>`${days} days left`,'monitor.leases':'Active work','monitor.leaseCount':n=>`${n} item${n===1?'':'s'}`,'monitor.opsAlert':'Operational alert','monitor.stale':'Collector stale','smart.smart-health':v=>`SMART health ${v}`,'smart.smart-reallocated':v=>`${v} reallocated sectors`,'smart.smart-pending':v=>`${v} pending sectors`,'smart.smart-temperature':v=>`${v} degrees`,'smart.smart-stale':()=>'Reporting is stale',
-  'admin.purge':'Delete permanently','admin.purged':'Account deleted permanently.','admin.purgeWarning':name=>`This deletes ${name}, their personal folder, and their snapshots. It cannot be undone.`,'admin.purgeConfirm':'Type the username to confirm','admin.purgeMismatch':'That username does not match.','error.self-purge-unsupported':'You cannot delete your own account.','error.last-active-admin':'The last administrator cannot be deleted.',
-  'team.title':'Shared folders','team.subtitle':'Create a folder and share it with a group or a person.','team.newFolder':'New folder','team.empty':'No shared folders yet.','team.folderCreated':'Shared folder created.','team.folderDeleted':'Shared folder deleted.','team.share':'Sharing','team.shareCount':n=>`${n} shared`,'team.groups':'My groups','team.groupsSubtitle':'Use a group to grant several people at once.','team.newGroup':'New group','team.groupsEmpty':'No groups yet.','team.confirmForce':'This folder still has files. Continuing deletes them too.','team.deleteTitle':'Delete shared folder','team.deleteEverything':'Delete contents too','team.deleteWarning':name=>`Deleting ${name} removes access for everyone it was shared with. This cannot be undone.`,'access.manage':'Manage','error.folder-not-empty':'That folder is not empty.','error.folder-not-found':'That folder no longer exists.','error.group-not-found':'That group no longer exists.','error.invalid-grant':'Check the access value.',
-  'admin.title':'System administration','admin.createUser':'Create user','admin.users':'Users and quotas','admin.audit':'Audit log','admin.exportCsv':'Export CSV','admin.dashboard':'System status',
-  'lang.ko':'한국어','lang.en':'English',
-  'count.items':n=>`${n} item${n===1?'':'s'}`,
- }};
-
-Object.assign(STRINGS.ko,{'page.appcenter':'앱 센터'});Object.assign(STRINGS.en,{'page.appcenter':'App Center'});
-Object.assign(STRINGS.ko,{'upload.vault':'보안','upload.vaultFile':'보안 파일'});
-Object.assign(STRINGS.en,{'upload.vault':'Secure','upload.vaultFile':'Secure file'});
-Object.assign(STRINGS.ko,{
- 'viewer.comments':'댓글','comments.loading':'댓글을 불러오는 중입니다.','comments.empty':'아직 댓글이 없습니다.','comments.placeholder':'댓글을 입력하세요. @사용자이름으로 멘션할 수 있습니다.','comments.send':'등록','comments.reply':'답글','comments.edit':'수정','comments.delete':'삭제','comments.deleted':'삭제된 댓글입니다.','comments.edited':'수정됨','comments.editPrompt':'댓글을 수정하세요.','comments.deleteConfirm':'이 댓글을 삭제할까요? 답글 흐름은 유지됩니다.','comments.failed':'댓글을 처리하지 못했습니다.','mentions.title':'내 멘션','mentions.empty':'새 멘션이 없습니다.','mentions.markAll':'모두 읽음','mentions.open':'파일 위치 열기','mentions.account':n=>n?`읽지 않은 멘션 ${n}개`:'내 멘션'
-});
-Object.assign(STRINGS.en,{
- 'viewer.comments':'Comments','comments.loading':'Loading comments.','comments.empty':'No comments yet.','comments.placeholder':'Write a comment. Use @username to mention someone.','comments.send':'Post','comments.reply':'Reply','comments.edit':'Edit','comments.delete':'Delete','comments.deleted':'Comment deleted.','comments.edited':'Edited','comments.editPrompt':'Edit comment','comments.deleteConfirm':'Delete this comment? Replies will remain in the thread.','comments.failed':'The comment could not be processed.','mentions.title':'My mentions','mentions.empty':'No new mentions.','mentions.markAll':'Mark all read','mentions.open':'Open file location','mentions.account':n=>n?`${n} unread mention${n===1?'':'s'}`:'My mentions'
-});
-Object.assign(STRINGS.ko,{'admin.quotaBytes':'할당량 (GB)','admin.quotaGbHint':'10, 20처럼 GB 단위로 입력하세요.','admin.quotaInvalid':'0보다 큰 GB 값을 입력하세요.'});
-Object.assign(STRINGS.en,{'admin.quotaBytes':'Quota (GB)','admin.quotaGbHint':'Enter the quota in GB, for example 10 or 20.','admin.quotaInvalid':'Enter a GB value greater than 0.'});
-Object.assign(STRINGS.ko,{'sharedQuota.title':'공유 파일 전체 용량 제한','sharedQuota.subtitle':'공유 파일 전체가 사용할 수 있는 용량을 제한합니다. 0 GB는 무제한이며 기존 파일은 삭제하지 않습니다.','sharedQuota.limitGb':'용량 상한 (GB)','sharedQuota.status':(used,limit,free,reserved)=>`사용 ${used} / 제한 ${limit} · 남음 ${free}${reserved?` · 업로드 예약 ${reserved}`:''}`,'sharedQuota.unlimitedStatus':(used,reserved)=>`무제한 · 현재 ${used} 사용${reserved?` · 업로드 예약 ${reserved}`:''}`,'sharedQuota.saved':'공유 파일 전체 용량 제한을 저장했습니다.','sharedQuota.invalid':'0 이상의 GB 값을 입력하세요.'});
-Object.assign(STRINGS.en,{'sharedQuota.title':'Shared global quota','sharedQuota.subtitle':'Limit the total user-visible data stored in Shared. 0 GB means unlimited and existing files are never deleted.','sharedQuota.limitGb':'Size limit (GB)','sharedQuota.status':(used,limit,free,reserved)=>`Used ${used} / limit ${limit} · ${free} free${reserved?` · ${reserved} upload reserved`:''}`,'sharedQuota.unlimitedStatus':(used,reserved)=>`Unlimited · ${used} used${reserved?` · ${reserved} upload reserved`:''}`,'sharedQuota.saved':'Shared global quota saved.','sharedQuota.invalid':'Enter a GB value of 0 or more.'});
-Object.assign(STRINGS.ko,{
- 'trash.scopeLabel':'보관 위치','trash.expiryAt':v=>`자동 삭제 예정: ${v}`,'trash.expiryIn':v=>`${v} 후 자동 삭제`,'trash.expiryPast':'정리 대기 중','menu.trash':()=>scope==='shared'?'영구 삭제':'휴지통으로 이동','confirm.trash':()=>scope==='shared'?'이 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.':'이 항목을 휴지통으로 이동할까요? 휴지통에서 복원하거나 영구 삭제할 수 있습니다.','confirm.trashMany':n=>scope==='shared'?`${n}개 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`:`${n}개 항목을 휴지통으로 이동할까요?`,'toast.trashed':()=>scope==='shared'?'공유 파일을 영구 삭제했습니다.':'휴지통으로 이동했습니다.','toast.trashedMany':()=>scope==='shared'?'선택 항목을 영구 삭제했습니다.':'선택 항목을 휴지통으로 이동했습니다.'
-});
-Object.assign(STRINGS.ko,{'error.vault-name-conflict':'같은 이름의 보안폴더가 이미 있습니다.','error.vault-not-found':'보안폴더를 찾을 수 없습니다.','error.invalid-vault-name':'보안폴더 이름을 확인하세요.','error.vault-id-required':'보안폴더를 지정하세요.','error.invalid-vault-item-name':'보안파일 이름을 확인하세요.','error.invalid-vault-item-metadata':'보안파일 메타데이터를 확인하세요.','error.invalid-vault-metadata-batch':'보안파일 이동 정보를 확인하세요.','error.invalid-tags':'태그를 확인하세요.'});
-Object.assign(STRINGS.ko,{'vault.downloadFolderTooLarge':'보안폴더 ZIP은 브라우저 메모리 한도 때문에 1GB까지만 만들 수 있습니다. 파일을 나누어 내려받으세요.','vault.itemRenamed':'보안파일 이름을 바꿨습니다.','vault.sameFolder':'선택한 보안파일이 이미 그 위치에 있습니다.','vault.copyTitle':'보안파일 복사','vault.moveTitle':'보안파일 이동','vault.targetHint':n=>`${n}개 보안파일을 암호화 상태를 유지한 채 이동하거나 복사합니다.`,'vault.targetFolder':'대상 보안폴더','vault.targetPath':'대상 하위 폴더','vault.targetPathHint':'비워 두면 보안폴더 최상위로 이동합니다. 예: 문서/2026','vault.copied':n=>`${n}개 보안파일을 복사했습니다.`,'vault.moved':n=>`${n}개 보안파일을 이동했습니다.`});
-Object.assign(STRINGS.ko,{'vault.moveUnavailable':'보안파일은 암호화 상태로 이동합니다. 대상 보안폴더의 암호가 필요합니다.','vault.dragInvalid':'보안폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.','vault.moveTooMany':n=>`한 번에 이동할 수 있는 보안파일은 ${n}개까지입니다. 폴더를 나누어 이동하세요.`});
-Object.assign(STRINGS.ko,{'vault.uploadFolder':'폴더 추가','vault.extractUnsupported':'이 브라우저는 보안 ZIP 압축 풀기를 지원하지 않습니다. 최신 Chrome에서 다시 시도하세요.','upload.folderEmpty':'선택한 폴더에 파일이 없습니다.','upload.folderPickerUnsupported':'현재 브라우저는 폴더 선택을 지원하지 않습니다. 최신 Android Chrome에서 열어 주세요.','upload.folderPickerFailed':'폴더 선택기를 열지 못했습니다. 브라우저의 파일 접근 권한을 확인하세요.'});
-Object.assign(STRINGS.ko,{'guest.folderPasswordCreateTitle':'폴더 비밀번호 설정','guest.folderPasswordCreateHint':name=>`${name} 폴더 안의 모든 파일에 같은 4자리 비밀번호를 적용합니다. 폴더 구조는 그대로 유지됩니다.`,'guest.folderPassword':'폴더 및 내부 파일 비밀번호'});
-Object.assign(STRINGS.en,{
- 'trash.scopeLabel':'Storage location','trash.expiryAt':v=>`Scheduled deletion: ${v}`,'trash.expiryIn':v=>`Automatically deleted in ${v}`,'trash.expiryPast':'Pending cleanup','menu.trash':()=>scope==='shared'?'Delete permanently':'Move to trash','confirm.trash':()=>scope==='shared'?'Delete this item permanently? This cannot be undone.':'Move this item to the trash? You can restore it or delete it permanently later.','confirm.trashMany':n=>scope==='shared'?`Delete ${n} item${n===1?'':'s'} permanently? This cannot be undone.`:`Move ${n} item${n===1?'':'s'} to the trash?`,'toast.trashed':()=>scope==='shared'?'Shared file permanently deleted.':'Moved to trash.','toast.trashedMany':()=>scope==='shared'?'Permanently deleted the selected items.':'Moved the selected items to the trash.'
-});
-const LOCALES=['ko','en'];
-Object.assign(STRINGS.ko,{
- 'security.recoverySave':'파일로 저장','security.recoveryCopy':'복사','security.recoveryCopied':'복구 코드를 복사했습니다.','security.totpResume':'등록 다시 열기','security.totpRestart':'새 인증 앱 등록','security.totpDisable':'2단계 인증 해제','security.recoveryRemaining':(unused,total)=>`사용 가능한 복구 코드 ${unused}/${total}개`,
- 'totp.qrAlt':'인증 앱 등록 QR 코드','totp.qrHint':'인증 앱으로 QR 코드를 스캔하세요.','totp.disabled2':'2단계 인증을 해제했습니다.',
- 'admin.totpReset':'인증 앱 초기화','admin.totpResetDone':'인증 앱을 초기화했습니다.','admin.confirmTotpReset':name=>`${name} 계정의 인증 앱과 복구 코드를 초기화할까요? 사용자는 다시 등록해야 합니다.`,
- 'error.totp-enrollment-missing':'진행 중인 인증 앱 등록이 없습니다.','error.totp-enrollment-expired':'인증 앱 등록 시간이 지났습니다. 다시 시작하세요.','error.totp-not-enabled':'인증 앱이 활성화되어 있지 않습니다.',
- 'guest.filePasswordTitle':'파일 비밀번호 입력','guest.filePasswordHint':name=>`${name}을(를) 편집하거나 변경할 때 설정한 4자리 숫자 비밀번호를 입력하세요.`,'guest.filePasswordCreateTitle':'파일 비밀번호 설정','guest.filePasswordCreateHint':name=>`${name}을(를) 나중에 편집하거나 변경할 때 사용할 4자리 숫자 비밀번호를 설정하세요.`,'guest.filePassword':'4자리 숫자 비밀번호','guest.filePasswordSet':'확인','guest.filePasswordCreate':'설정','guest.filePasswordCancel':'취소','guest.filePasswordInvalid':'4자리 숫자를 입력하세요.','guest.folderForbidden':'게스트는 폴더를 만들거나 이동할 수 없습니다.','menu.fileRequest':'파일 요청 만들기','request.title':'파일 요청','request.subtitle':'이 폴더에 외부 사용자가 파일을 올릴 수 있는 링크를 만듭니다.','request.created':'파일 요청 링크를 만들었습니다.','request.password':'업로드 비밀번호 (선택)','error.invalid-guest-file-password':'파일 비밀번호는 4자리 숫자여야 합니다.','error.guest-file-password-invalid':'파일 비밀번호가 올바르지 않습니다.','error.guest-file-password-throttled':'시도가 너무 많습니다. 잠시 후 다시 시도하세요.','error.guest-folder-forbidden':'게스트는 폴더를 만들거나 이동할 수 없습니다.','error.shared-owner-required':'이 파일은 올린 사용자 또는 관리자만 변경할 수 있습니다.'
-});
-Object.assign(STRINGS.en,{
- 'security.recoverySave':'Save as a file','security.recoveryCopy':'Copy','security.recoveryCopied':'Recovery codes copied.','security.totpResume':'Open enrollment again','security.totpRestart':'Start new enrollment','security.totpDisable':'Disable two-factor','security.recoveryRemaining':(unused,total)=>`${unused}/${total} recovery codes available`,
- 'totp.qrAlt':'Authenticator enrollment QR code','totp.qrHint':'Scan this QR code with your authenticator app.','totp.disabled2':'Two-factor authentication disabled.',
- 'admin.totpReset':'Reset authenticator','admin.totpResetDone':'Authenticator reset.','admin.confirmTotpReset':name=>`Reset the authenticator and recovery codes for ${name}? They will need to enroll again.`,
- 'error.totp-enrollment-missing':'There is no pending authenticator enrollment.','error.totp-enrollment-expired':'The authenticator enrollment expired. Start again.','error.totp-not-enabled':'The authenticator is not enabled.',
- 'guest.filePasswordTitle':'Enter file password','guest.filePasswordHint':name=>`Enter the four-digit password set for editing or changing ${name}.`,'guest.filePasswordCreateTitle':'Set file password','guest.filePasswordCreateHint':name=>`Set a four-digit password for editing or changing ${name} later.`,'guest.filePassword':'Four-digit file password','guest.filePasswordSet':'Continue','guest.filePasswordCreate':'Set password','guest.filePasswordCancel':'Cancel','guest.filePasswordInvalid':'Enter exactly four digits.','guest.folderForbidden':'Guests cannot create or move folders.','menu.fileRequest':'Create file request','request.title':'File request','request.subtitle':'Create a link that lets external users upload files into this folder.','request.created':'File request link created.','request.password':'Upload password (optional)','error.invalid-guest-file-password':'The file password must be four digits.','error.guest-file-password-invalid':'That file password is not valid.','error.guest-file-password-throttled':'Too many attempts. Try again later.','error.guest-folder-forbidden':'Guests cannot create or move folders.','error.shared-owner-required':'Only the uploader or an administrator can change this file.'
-});
-Object.assign(STRINGS.en,{'error.vault-name-conflict':'A secure folder with that name already exists.','error.vault-not-found':'The secure folder was not found.','error.invalid-vault-name':'Check the secure folder name.','error.vault-id-required':'Choose a secure folder.','error.invalid-vault-item-name':'Check the secure file name.','error.invalid-vault-item-metadata':'Check the secure file metadata.','error.invalid-vault-metadata-batch':'Check the secure-file move metadata.','error.invalid-tags':'Check the tags.'});
-// Keep API error codes readable when a proxy or an older client has not opened
-// the password dialog first.  These keys intentionally mirror the server's
-// public error codes instead of exposing the raw kebab-case identifier.
-Object.assign(STRINGS.ko,{'error.guest-file-password-required':'이 파일의 4자리 비밀번호를 입력하세요.','error.guest-file-password-invalid':'파일 비밀번호가 올바르지 않습니다.','error.guest-file-password-throttled':'시도가 너무 많습니다. 잠시 후 다시 시도하세요.','error.invalid-guest-file-password':'파일 비밀번호는 4자리 숫자여야 합니다.'});
-Object.assign(STRINGS.en,{'error.guest-file-password-required':'Enter this file\'s four-digit password.','error.guest-file-password-invalid':'That file password is not valid.','error.guest-file-password-throttled':'Too many attempts. Try again later.','error.invalid-guest-file-password':'The file password must be four digits.'});
-Object.assign(STRINGS.ko,{
- 'sync.createToken':'동기화 기기 등록','sync.tokenHint':'홈·공유 공간·팀 폴더 중 하나를 선택해 만료형 동기화 토큰을 발급합니다. 토큰은 한 번만 표시됩니다.','sync.tokensLoading':'등록 기기를 불러오는 중입니다.','sync.tokensEmpty':'등록된 동기화 기기가 없습니다.','sync.tokenName':'기기 이름','sync.tokenTtl':'유효 기간 (일)','sync.tokenCreate':'토큰 만들기','sync.tokenCreated':'동기화 토큰을 만들었습니다. 지금 안전한 곳에 복사하세요.','sync.tokenOnce':'이 창을 닫으면 토큰을 다시 볼 수 없습니다.','sync.tokenCopy':'토큰 복사','sync.commandCopy':'실행 명령 복사','sync.tokenCopied':'동기화 토큰을 복사했습니다.','sync.commandCopied':'실행 명령을 복사했습니다.','sync.lastUsed':v=>`최근 사용 ${v}`,'sync.neverUsed':'아직 사용하지 않음','sync.expires':v=>`만료 ${v}`,'sync.revoked':'해제됨','sync.expired':'만료됨','sync.revoke':'해제','sync.revokeConfirm':name=>`${name}의 동기화 접근을 해제할까요?`,'sync.tokenRevoked':'동기화 기기를 해제했습니다.','sync.clientBuild':'공식 shnas-sync 실행 파일은 Linux, Windows, macOS 릴리스로 빌드됩니다.','error.sync-token-capacity':'활성 동기화 기기는 최대 16개입니다. 사용하지 않는 기기를 해제하세요.','error.invalid-sync-token-name':'기기 이름을 확인하세요.','error.invalid-sync-token-ttl':'유효 기간은 1~365일이어야 합니다.'
-});
-Object.assign(STRINGS.en,{
- 'sync.createToken':'Register sync device','sync.tokenHint':'Choose one home, shared, or team folder for an expiring sync token. The token is shown once.','sync.tokensLoading':'Loading registered sync devices.','sync.tokensEmpty':'No sync devices are registered.','sync.tokenName':'Device name','sync.tokenTtl':'Lifetime (days)','sync.tokenCreate':'Create token','sync.tokenCreated':'Sync token created. Copy it somewhere safe now.','sync.tokenOnce':'The token cannot be shown again after this dialog closes.','sync.tokenCopy':'Copy token','sync.commandCopy':'Copy launch command','sync.tokenCopied':'Sync token copied.','sync.commandCopied':'Launch command copied.','sync.lastUsed':v=>`Last used ${v}`,'sync.neverUsed':'Never used','sync.expires':v=>`Expires ${v}`,'sync.revoked':'Revoked','sync.expired':'Expired','sync.revoke':'Revoke','sync.revokeConfirm':name=>`Revoke sync access for ${name}?`,'sync.tokenRevoked':'Sync device revoked.','sync.clientBuild':'The official shnas-sync binary is built for Linux, Windows and macOS releases.','error.sync-token-capacity':'Up to 16 active sync devices are allowed. Revoke an unused device first.','error.invalid-sync-token-name':'Check the device name.','error.invalid-sync-token-ttl':'Lifetime must be between 1 and 365 days.'
-});
-Object.assign(STRINGS.ko,{'sync.enrollTitle':'동기화 기기 연결','sync.enrollHint':name=>`${name} 기기가 아래 공간을 동기화하도록 허용할까요?`,'sync.enrollCode':'연결 코드','sync.enrollLifetime':days=>`접근 권한은 ${days}일 동안 유효합니다.`,'sync.enrollApprove':'연결 허용','sync.enrollDeny':'거부','sync.enrollApproved':'기기 연결을 승인했습니다. 데스크톱 앱으로 돌아가세요.','sync.enrollDenied':'기기 연결을 거부했습니다.','error.sync-enrollment-not-found':'연결 코드가 없거나 만료됐습니다.','error.sync-enrollment-not-pending':'이미 처리된 연결 요청입니다.','error.sync-enrollment-expired':'연결 코드가 만료됐습니다. 데스크톱 앱에서 다시 시작하세요.','error.sync-enrollment-rate-limited':'시도가 너무 많습니다. 잠시 후 다시 시도하세요.'});
-Object.assign(STRINGS.en,{'sync.enrollTitle':'Connect sync device','sync.enrollHint':name=>`Allow ${name} to synchronize the folder shown below?`,'sync.enrollCode':'Pairing code','sync.enrollLifetime':days=>`Access remains valid for ${days} days.`,'sync.enrollApprove':'Allow connection','sync.enrollDeny':'Deny','sync.enrollApproved':'Device approved. Return to the desktop app.','sync.enrollDenied':'Device connection denied.','error.sync-enrollment-not-found':'The pairing code is missing or expired.','error.sync-enrollment-not-pending':'This pairing request was already handled.','error.sync-enrollment-expired':'The pairing code expired. Start again from the desktop app.','error.sync-enrollment-rate-limited':'Too many attempts. Try again shortly.'});
-Object.assign(STRINGS.ko,{'sync.target':'동기화 대상','sync.home':'홈 폴더','sync.shared':'공유 공간','sync.scopeHint':'양방향 동기화에 쓸 수 있는 공간만 표시합니다. 이 토큰은 선택한 공간 하나에만 접근합니다.','sync.createUncertain':'발급 결과를 확인하지 못했습니다. 창을 닫고 등록 기기 목록을 확인한 뒤 필요하면 해당 기기를 해제하세요.','sync.approvalUncertain':'승인 결과를 확인하지 못했습니다. 이 페이지를 새로 열어 상태를 확인하세요.'});
-Object.assign(STRINGS.en,{'sync.target':'Sync target','sync.home':'Home folder','sync.shared':'Shared space','sync.scopeHint':'Only folders available for two-way sync are shown. This token can access one selected folder.','sync.createUncertain':'The issue result could not be confirmed. Close this dialog and check registered devices; revoke the device if needed.','sync.approvalUncertain':'The decision result could not be confirmed. Reopen this page to check its status.'});
-Object.assign(STRINGS.en,{'vault.downloadFolderTooLarge':'Browser memory limits secure-folder ZIP downloads to 1 GB. Download the files in smaller groups.','vault.itemRenamed':'Secure file renamed.','vault.sameFolder':'The selected secure file is already in that location.','vault.copyTitle':'Copy secure files','vault.moveTitle':'Move secure files','vault.targetHint':n=>`Move or copy ${n} secure file${n===1?'':'s'} while keeping them encrypted.`,'vault.targetFolder':'Target secure folder','vault.targetPath':'Target subfolder','vault.targetPathHint':'Leave blank for the secure-folder root. Example: Documents/2026','vault.copied':n=>`Copied ${n} secure file${n===1?'':'s'}.`,'vault.moved':n=>`Moved ${n} secure file${n===1?'':'s'}.`});
-Object.assign(STRINGS.en,{'vault.moveUnavailable':'Secure files are moved by re-encrypting them in the browser. The target folder passphrase is required.','vault.dragInvalid':'A secure folder cannot be moved into itself or one of its descendants.','vault.moveTooMany':n=>`A single secure move can contain up to ${n} files. Split the folder and try again.`});
-Object.assign(STRINGS.en,{'vault.uploadFolder':'Add folder','vault.extractUnsupported':'This browser cannot extract secure ZIP files. Try the latest Chrome.','upload.folderEmpty':'The selected folder has no files.','upload.folderPickerUnsupported':'This browser does not support folder selection. Open shNAS in the latest Android Chrome.','upload.folderPickerFailed':'Could not open the folder picker. Check the browser file-access permission.'});
-Object.assign(STRINGS.en,{'guest.folderPasswordCreateTitle':'Set folder password','guest.folderPasswordCreateHint':name=>`Apply one four-digit password to every file in ${name}. The folder structure will be preserved.`,'guest.folderPassword':'Folder and file password'});
-Object.assign(STRINGS.ko,{
- 'backup.runNow':'지금 실행','backup.restoreTitle':'복구와 점검','backup.restoreSubtitle':'외부 백업을 검증하거나 현재 보관함으로 복구합니다.','backup.restoreAction':'복구 요청','backup.restoreEmpty':'복구 요청이 없습니다.','backup.restoreTarget':'백업 대상','backup.restoreSnapshot':'스냅샷 ID','backup.restoreMode':'작업','backup.restoreVerify':'복구 가능성만 점검','backup.restoreCommit':'현재 보관함으로 복구','backup.restoreVerifyHint':'검증은 현재 파일을 바꾸지 않습니다.','backup.restoreConfirm':'현재 보관함을 백업 시점으로 교체합니다. 먼저 검증을 실행했는지 확인하세요. 계속할까요?','backup.restoreQueued':'복구 요청을 등록했습니다.','backup.restoreState.queued':'대기','backup.restoreState.running':'진행 중','backup.restoreState.succeeded':'완료','backup.restoreState.failed':'실패','backup.restoreState.verify':'검증','error.backup-schedule-disabled':'일시 중지된 예약은 먼저 재개하세요.','error.invalid-snapshot-id':'스냅샷 ID를 확인하세요.','error.invalid-restore-mode':'복구 작업을 확인하세요.'
-});
-Object.assign(STRINGS.en,{
- 'backup.runNow':'Run now','backup.restoreTitle':'Restore and verify','backup.restoreSubtitle':'Verify an external backup or restore it into the current vault.','backup.restoreAction':'Request restore','backup.restoreEmpty':'No restore requests yet.','backup.restoreTarget':'Backup target','backup.restoreSnapshot':'Snapshot ID','backup.restoreMode':'Operation','backup.restoreVerify':'Verify only','backup.restoreCommit':'Restore current vault','backup.restoreVerifyHint':'Verification does not change current files.','backup.restoreConfirm':'This replaces the current vault with the backup snapshot. Run verification first when possible. Continue?','backup.restoreQueued':'Restore request queued.','backup.restoreState.queued':'queued','backup.restoreState.running':'running','backup.restoreState.succeeded':'completed','backup.restoreState.failed':'failed','backup.restoreState.verify':'verify','error.backup-schedule-disabled':'Resume the paused schedule first.','error.invalid-snapshot-id':'Check the snapshot ID.','error.invalid-restore-mode':'Check the restore operation.'
-});
-Object.assign(STRINGS.ko,{'backup.runQueued':'백업을 실행 대기열에 넣었습니다.','backup.drillTitle':'복구 드릴','backup.drillSubtitle':'현재 보관함을 건드리지 않고 격리 공간에 실제 복구하여 RPO/RTO를 측정합니다.','backup.drillAction':'복구 드릴 요청','backup.drillEmpty':'복구 드릴 기록이 없습니다.','backup.drillQueued':'복구 드릴을 대기열에 넣었습니다.','backup.drillRpo':v=>`RPO ${v}`,'backup.drillRto':v=>`RTO ${v}`,'backup.drillVerify':v=>`검증 ${v}`,'backup.drillRestore':v=>`복구 ${v}`});
-Object.assign(STRINGS.en,{'backup.runQueued':'Backup queued.','backup.drillTitle':'Restore drill','backup.drillSubtitle':'Perform a real restore into isolated staging without changing the live vault, and measure RPO/RTO.','backup.drillAction':'Request restore drill','backup.drillEmpty':'No restore drill history yet.','backup.drillQueued':'Restore drill queued.','backup.drillRpo':v=>`RPO ${v}`,'backup.drillRto':v=>`RTO ${v}`,'backup.drillVerify':v=>`verify ${v}`,'backup.drillRestore':v=>`restore ${v}`});
-Object.assign(STRINGS.ko,{
- 'privacy.title':'프라이버시 모드','privacy.subtitle':'목록의 썸네일과 오프라인 기록을 숨기고 화면을 잠그면 보안 보관함도 잠급니다.','privacy.enabled':'켜짐','privacy.disabled':'꺼짐','privacy.hint':'공용 화면이나 다른 사람이 함께 보는 기기에서 사용하세요. 파일 내용은 서버 권한과 별개로 보안 폴더에서 암호화됩니다.','privacy.saved':'프라이버시 모드를 변경했습니다.','privacy.failed':'프라이버시 모드를 저장하지 못했습니다.',
- 'device.thisDevice':'이 기기','device.unknown':'알 수 없는 기기','device.sessions':n=>`세션 ${n}개`,'device.lastSeen':v=>`최근 사용 ${v}`,'device.created':v=>`등록 ${v}`,'device.id':v=>`식별자 ${v}`,'device.revoked':'해제됨',
- 'vault.title':'개인 보안 폴더','vault.subtitle':'파일명과 파일 내용은 브라우저에서 암호화됩니다. 관리자도 암호화 전 파일을 볼 수 없습니다.','vault.locked':'잠김','vault.unlocked':'잠금 해제됨','vault.folder':'보안 폴더','vault.notCreated':'아직 만들지 않았습니다.','vault.create':'보안 폴더 만들기','vault.unlock':'보안 폴더 열기','vault.lock':'잠그기','vault.folderName':'폴더 이름','vault.passphrase':'보안 폴더 암호','vault.confirmPassphrase':'암호 확인','vault.createAction':'만들기','vault.unlockAction':'열기','vault.passphraseHint':'암호를 잊으면 복구할 수 없습니다. 새 보안폴더는 10자 이상을 사용하세요.','vault.deletePasswordTitle':'보안폴더 삭제 인증','vault.deletePasswordHint':name=>`${name}을(를) 삭제하려면 보안폴더 암호를 입력하세요. 암호는 서버로 전송되지 않습니다.`,'vault.deletePasswordAction':'삭제 인증','vault.deletePasswordCancelled':'암호 확인이 취소되어 삭제하지 않았습니다.','vault.wrongPassphrase':'암호가 맞지 않거나 보관함이 손상되었습니다.','vault.created':'개인 보안 폴더를 만들었습니다.','vault.renamed':'보안폴더 이름을 바꿨습니다.','vault.deleted':'보안폴더를 삭제했습니다.','vault.itemDeleted':'보안 파일을 삭제했습니다.','vault.subfolderDeleted':n=>`보안 폴더와 파일 ${n}개를 삭제했습니다.`,'vault.deleting':'삭제 중입니다…','vault.confirmSubfolderDelete':(name,count)=>`${name} 폴더와 안의 보안 파일 ${count}개를 삭제할까요?`,'vault.lockedToast':'개인 보안 폴더를 잠갔습니다.','vault.empty':'파일이 없습니다.','vault.itemCount':n=>`${n}개 파일`,'vault.upload':'파일 추가','vault.download':'내려받기','vault.delete':'삭제','vault.previewUnavailable':'이 파일은 브라우저 미리보기를 지원하지 않습니다. 내려받기 버튼을 눌러 주세요.','vault.uploading':'암호화하여 올리는 중입니다.','vault.uploaded':'보안 폴더에 저장했습니다.','vault.videoPreparing':'암호화된 영상을 재생할 준비 중입니다…','vault.videoBuffering':(done,total)=>`영상 버퍼링 중 · ${fmt(done)} / ${fmt(total)}`,'vault.videoReady':'재생 준비가 끝났습니다.','vault.videoFailed':'영상 스트리밍을 준비하지 못했습니다. 내려받기를 이용해 주세요.','vault.confirmDelete':name=>`${name}을(를) 보안 폴더에서 삭제할까요?`,'vault.confirmFolderDelete':name=>`${name} 보안폴더와 안의 암호화 파일을 모두 삭제할까요?`,'vault.invalidCrypto':'이 브라우저는 보안 암호화를 지원하지 않습니다.','vault.fileFailed':name=>`${name}을(를) 처리하지 못했습니다.`,
- 'error.vault-already-exists':'개인 보안 폴더가 이미 있습니다.','error.invalid-vault-dto':'보안 폴더 정보를 확인하세요.','error.invalid-vault-iterations':'보안 폴더 암호 설정이 올바르지 않습니다.','error.invalid-vault-crypto-version':'지원하지 않는 보안 폴더 암호 형식입니다.','error.vault-storage-invalid':'보안 폴더 저장소를 사용할 수 없습니다.','error.invalid-vault-item-dto':'보안 파일 정보를 확인하세요.','error.vault-item-conflict':'보안 파일 작업이 충돌했습니다.','error.vault-item-not-found':'보안 파일을 찾을 수 없습니다.','error.vault-item-not-uploading':'보안 파일 업로드가 아닙니다.','error.invalid-vault-part':'보안 파일 조각을 확인하세요.','error.invalid-vault-part-size':'보안 파일 조각 크기가 올바르지 않습니다.','error.vault-part-conflict':'같은 보안 파일 조각이 이미 있습니다.','error.invalid-vault-part-hash':'보안 파일 조각 검증값이 올바르지 않습니다.','error.vault-part-hash-mismatch':'보안 파일 조각 검증에 실패했습니다.','error.vault-item-expired':'보안 파일 업로드 시간이 만료되었습니다.','error.vault-item-incomplete':'보안 파일 업로드가 완료되지 않았습니다.','error.vault-part-busy':'같은 조각을 다른 업로드가 쓰는 중입니다. 잠시 후 다시 시도해 주세요.','error.vault-upload-disconnected':'업로드 중 연결이 끊겼습니다. 다시 올리면 이어서 진행합니다.','error.vault-delete-cleanup-failed':'보안 폴더는 삭제됐지만 일부 임시 데이터를 정리하지 못했습니다.','error.vault-publish-failed':'보안 파일을 저장하지 못했습니다.','error.vault-file-key-invalid':'보안 파일 키가 손상되었습니다.',
-});
-Object.assign(STRINGS.en,{
- 'privacy.title':'Privacy mode','privacy.subtitle':'Hide thumbnails and offline records, and lock the secure folder when the page is hidden.','privacy.enabled':'On','privacy.disabled':'Off','privacy.hint':'Use this on a shared screen or device. The secure folder is encrypted separately from normal server permissions.','privacy.saved':'Privacy mode updated.','privacy.failed':'Could not save privacy mode.',
- 'device.thisDevice':'This device','device.unknown':'Unknown device','device.sessions':n=>`${n} session${n===1?'':'s'}`,'device.lastSeen':v=>`Last used ${v}`,'device.created':v=>`Registered ${v}`,'device.id':v=>`Identifier ${v}`,'device.revoked':'Revoked',
-  'vault.title':'Personal secure folder','vault.subtitle':'Names and file contents are encrypted in your browser. Administrators cannot read the plaintext.','vault.locked':'Locked','vault.unlocked':'Unlocked','vault.folder':'Secure folder','vault.notCreated':'Not created yet.','vault.create':'Create secure folder','vault.unlock':'Open secure folder','vault.lock':'Lock','vault.folderName':'Folder name','vault.passphrase':'Secure folder passphrase','vault.confirmPassphrase':'Confirm passphrase','vault.createAction':'Create','vault.unlockAction':'Open','vault.passphraseHint':'A forgotten passphrase cannot be recovered. Use at least 10 characters for new secure folders.','vault.deletePasswordTitle':'Confirm secure-folder deletion','vault.deletePasswordHint':name=>`Enter the secure-folder passphrase to delete ${name}. The passphrase is not sent to the server.`,'vault.deletePasswordAction':'Verify and delete','vault.deletePasswordCancelled':'Deletion cancelled because the passphrase was not verified.','vault.wrongPassphrase':'The passphrase is wrong or the vault is damaged.','vault.created':'Personal secure folder created.','vault.itemDeleted':'Secure file deleted.','vault.subfolderDeleted':n=>`Secure folder and ${n} file${n===1?'':'s'} deleted.`,'vault.deleting':'Deleting…','vault.confirmSubfolderDelete':(name,count)=>`Delete the ${name} folder and its ${count} secure file${count===1?'':'s'}?`,'vault.renamed':'Secure folder renamed.','vault.deleted':'Secure folder deleted.','vault.lockedToast':'Personal secure folder locked.','vault.empty':'No files yet.','vault.itemCount':n=>`${n} file${n===1?'':'s'}`,'vault.upload':'Add files','vault.download':'Download','vault.delete':'Delete','vault.previewUnavailable':'This file cannot be previewed in the browser. Use the Download button.','vault.uploading':'Encrypting and uploading.','vault.uploaded':'Saved in the secure folder.','vault.videoPreparing':'Preparing the encrypted video…','vault.videoBuffering':(done,total)=>`Buffering video · ${fmt(done)} / ${fmt(total)}`,'vault.videoReady':'Playback is ready.','vault.videoFailed':'Could not prepare video streaming. Use Download instead.','vault.confirmDelete':name=>`Delete ${name} from the secure folder?`,'vault.confirmFolderDelete':name=>`Delete secure folder ${name} and all encrypted files inside?`,'vault.invalidCrypto':'This browser does not support secure encryption.','vault.fileFailed':name=>`Could not process ${name}.`,
- 'error.vault-already-exists':'The personal secure folder already exists.','error.invalid-vault-dto':'Check the secure folder details.','error.invalid-vault-iterations':'The secure folder encryption settings are invalid.','error.invalid-vault-crypto-version':'This secure-folder encryption format is not supported.','error.vault-storage-invalid':'The secure folder storage is unavailable.','error.invalid-vault-item-dto':'Check the secure file details.','error.vault-item-conflict':'The secure file operation conflicted.','error.vault-item-not-found':'The secure file was not found.','error.vault-item-not-uploading':'That secure file is not being uploaded.','error.invalid-vault-part':'Check the secure file part.','error.invalid-vault-part-size':'The secure file part has the wrong size.','error.vault-part-conflict':'That secure file part already exists.','error.invalid-vault-part-hash':'The secure file checksum is invalid.','error.vault-part-hash-mismatch':'The secure file part failed verification.','error.vault-item-expired':'The secure file upload expired.','error.vault-item-incomplete':'The secure file upload is incomplete.','error.vault-part-busy':'Another upload is writing this part. Try again shortly.','error.vault-upload-disconnected':'The connection dropped during upload. Upload again to resume.','error.vault-delete-cleanup-failed':'The secure folder was deleted, but some temporary data could not be cleaned up.','error.vault-publish-failed':'Could not save the secure file.','error.vault-file-key-invalid':'The secure-file key is damaged.',
-});
-Object.assign(STRINGS.ko,{'vault.unlocking':'암호를 확인하고 보안 목록을 준비하는 중입니다…'});
-Object.assign(STRINGS.en,{'vault.unlocking':'Checking the passphrase and preparing the secure list…'});
-Object.assign(STRINGS.ko,{
- 'pdf.title':'PDF 도구','pdf.menu':'문서 변환','pdf.selectionTip':'선택 항목 변환','pdf.subtitle':n=>`${n}개 파일을 NAS 안에서 처리합니다. 원본은 변경하지 않습니다.`,'pdf.operation':'작업','pdf.outputName':'결과 파일 이름','pdf.run':'처리 시작','pdf.running':'문서를 처리하는 중입니다. 큰 파일과 OCR은 시간이 걸릴 수 있습니다.','pdf.done':name=>`${name}을(를) 저장했습니다.`,'pdf.sourceList':'선택 파일','pdf.pages':'페이지','pdf.pagesHint':'예: 1-3,5 또는 all','pdf.password':'PDF 비밀번호','pdf.text':'텍스트','pdf.quality':'압축 강도','pdf.level.light':'낮음 (화질 우선)','pdf.level.balanced':'보통','pdf.level.strong':'높음 (용량 우선)','pdf.position':'위치','pdf.start':'시작 번호','pdf.dpi':'해상도 (DPI)','pdf.format':'출력 형식','pdf.languages':'인식 언어','pdf.lang.ko':'한국어','pdf.lang.en':'영어','pdf.lang.ja':'일본어','pdf.lang.zh':'중국어 간체','pdf.option.grayscale':'흑백으로 처리','pdf.option.deskew':'기울기 보정','pdf.option.force':'기존 텍스트도 다시 OCR','pdf.option.toc':'목차 생성','pdf.option.strict':'엄격한 표준 검사','pdf.option.regex':'정규식 사용','pdf.option.wholeWord':'단어 단위로 찾기','pdf.option.metadata':'메타데이터 제거','pdf.option.links':'링크 제거','pdf.option.formsOnly':'양식만 평면화','pdf.option.autoRotate':'사진 자동 회전','pdf.whitePercent':'빈 페이지 판정 (%)','pdf.opacity':'투명도','pdf.rotation':'회전 각도','pdf.fontSize':'글자 크기','pdf.mode':'배열 방식',
- 'pdf.op.merge':'PDF 병합','pdf.op.split':'PDF 분할','pdf.op.remove_pages':'페이지 제거','pdf.op.organize':'페이지 재배열','pdf.op.rotate':'페이지 회전','pdf.op.crop':'여백 자동 자르기','pdf.op.compress':'PDF 압축','pdf.op.repair':'PDF 복구','pdf.op.ocr':'검색 가능한 PDF (OCR)','pdf.op.page_numbers':'페이지 번호 추가','pdf.op.watermark':'워터마크 추가','pdf.op.protect':'비밀번호 설정','pdf.op.unlock':'비밀번호 제거','pdf.op.sanitize':'위험 요소 정리','pdf.op.flatten':'양식·주석 평면화','pdf.op.remove_blanks':'빈 페이지 제거','pdf.op.redact_text':'텍스트 영구 가림','pdf.op.images_to_pdf':'이미지를 PDF로','pdf.op.file_to_pdf':'문서를 PDF로','pdf.op.pdf_to_images':'PDF를 이미지로','pdf.op.pdf_to_word':'PDF를 Word로','pdf.op.pdf_to_presentation':'PDF를 PowerPoint로','pdf.op.pdf_to_excel':'PDF를 Excel로','pdf.op.pdf_to_markdown':'PDF를 Markdown으로','pdf.op.pdf_to_pdfa':'PDF/A 보존 형식으로','pdf.op.extract_images':'포함 이미지 추출',
- 'error.invalid-pdf-tool-dto':'PDF 도구 요청을 확인하세요.','error.invalid-pdf-tool-input-count':'이 작업에 필요한 파일 수가 맞지 않습니다.','error.pdf-tool-input-unsupported':'선택한 파일 형식은 이 작업에서 지원하지 않습니다.','error.pdf-tool-source-too-large':'선택 파일이 변환 허용 크기를 초과합니다.','error.pdf-tool-invalid-pages':'페이지 범위를 확인하세요.','error.pdf-tool-invalid-option':'작업 옵션을 확인하세요.','error.pdf-tool-invalid-password':'PDF 비밀번호를 입력하세요.','error.pdf-tool-processing-failed':'문서를 처리하지 못했습니다. 파일 손상 또는 지원되지 않는 구조인지 확인하세요.','error.pdf-tool-result-too-large':'변환 결과가 허용 크기를 초과합니다.','error.pdf-tool-timeout':'문서 처리 시간이 초과되었습니다. 파일을 나누거나 다시 시도하세요.','error.pdf-tool-busy':'다른 문서 작업이 진행 중입니다. 잠시 후 다시 시도하세요.','error.pdf-tool-unavailable':'PDF 처리 엔진에 연결할 수 없습니다.','error.pdf-tool-empty-result':'PDF 처리 결과가 비어 있습니다.'
-});
-Object.assign(STRINGS.en,{
- 'pdf.title':'PDF tools','pdf.menu':'Document tools','pdf.selectionTip':'Convert selected','pdf.subtitle':n=>`Process ${n} file${n===1?'':'s'} inside this NAS. Originals are not changed.`,'pdf.operation':'Operation','pdf.outputName':'Output file name','pdf.run':'Start processing','pdf.running':'Processing the document. Large files and OCR may take a while.','pdf.done':name=>`${name} was saved.`,'pdf.sourceList':'Selected files','pdf.pages':'Pages','pdf.pagesHint':'Example: 1-3,5 or all','pdf.password':'PDF password','pdf.text':'Text','pdf.quality':'Compression strength','pdf.level.light':'Light (quality first)','pdf.level.balanced':'Balanced','pdf.level.strong':'Strong (size first)','pdf.position':'Position','pdf.start':'Starting number','pdf.dpi':'Resolution (DPI)','pdf.format':'Output format','pdf.languages':'Recognition languages','pdf.lang.ko':'Korean','pdf.lang.en':'English','pdf.lang.ja':'Japanese','pdf.lang.zh':'Simplified Chinese','pdf.option.grayscale':'Convert to grayscale','pdf.option.deskew':'Deskew pages','pdf.option.force':'OCR pages that already contain text','pdf.option.toc':'Generate table of contents','pdf.option.strict':'Strict standards validation','pdf.option.regex':'Use regular expression','pdf.option.wholeWord':'Match whole words','pdf.option.metadata':'Remove metadata','pdf.option.links':'Remove links','pdf.option.formsOnly':'Flatten forms only','pdf.option.autoRotate':'Auto-rotate photos','pdf.whitePercent':'Blank page threshold (%)','pdf.opacity':'Opacity','pdf.rotation':'Rotation','pdf.fontSize':'Font size','pdf.mode':'Arrangement',
- 'pdf.op.merge':'Merge PDFs','pdf.op.split':'Split PDF','pdf.op.remove_pages':'Remove pages','pdf.op.organize':'Organize pages','pdf.op.rotate':'Rotate pages','pdf.op.crop':'Auto-crop margins','pdf.op.compress':'Compress PDF','pdf.op.repair':'Repair PDF','pdf.op.ocr':'Searchable PDF (OCR)','pdf.op.page_numbers':'Add page numbers','pdf.op.watermark':'Add watermark','pdf.op.protect':'Protect with password','pdf.op.unlock':'Remove password','pdf.op.sanitize':'Sanitize PDF','pdf.op.flatten':'Flatten forms and annotations','pdf.op.remove_blanks':'Remove blank pages','pdf.op.redact_text':'Permanently redact text','pdf.op.images_to_pdf':'Images to PDF','pdf.op.file_to_pdf':'Document to PDF','pdf.op.pdf_to_images':'PDF to images','pdf.op.pdf_to_word':'PDF to Word','pdf.op.pdf_to_presentation':'PDF to PowerPoint','pdf.op.pdf_to_excel':'PDF to Excel','pdf.op.pdf_to_markdown':'PDF to Markdown','pdf.op.pdf_to_pdfa':'Convert to archival PDF/A','pdf.op.extract_images':'Extract embedded images',
- 'error.invalid-pdf-tool-dto':'Check the PDF tool request.','error.invalid-pdf-tool-input-count':'This operation needs a different number of files.','error.pdf-tool-input-unsupported':'The selected file type is not supported by this operation.','error.pdf-tool-source-too-large':'The selected files exceed the conversion size limit.','error.pdf-tool-invalid-pages':'Check the page range.','error.pdf-tool-invalid-option':'Check the operation options.','error.pdf-tool-invalid-password':'Enter the PDF password.','error.pdf-tool-processing-failed':'The document could not be processed. Check whether it is damaged or unsupported.','error.pdf-tool-result-too-large':'The converted result exceeds the size limit.','error.pdf-tool-timeout':'Document processing timed out. Split the file or try again.','error.pdf-tool-busy':'Other document jobs are running. Try again shortly.','error.pdf-tool-unavailable':'The PDF processing engine is unavailable.','error.pdf-tool-empty-result':'The PDF tool returned an empty result.'
-});
-Object.assign(STRINGS.ko,{'upload.cancelAll':'전체 취소','upload.cancelAllConfirm':'진행 중인 업로드와 서버의 임시 예약을 모두 취소할까요?','upload.cancelledAll':'업로드를 모두 취소하고 서버 정리를 시작했습니다.'});
-Object.assign(STRINGS.en,{'upload.cancelAll':'Cancel all','upload.cancelAllConfirm':'Cancel all active uploads and release their server reservations?','upload.cancelledAll':'All uploads were cancelled; server cleanup has started.'});
-Object.assign(STRINGS.ko,{'preview.videoFailed':'동영상을 불러오지 못했습니다.'});
-Object.assign(STRINGS.en,{'preview.videoFailed':'Could not load the video.'});
-Object.assign(STRINGS.ko,{'vault.filePreparing':'보안 파일 미리보기를 준비하는 중입니다…','vault.fileBuffering':(done,total)=>`보안 파일 준비 중 · ${fmt(done)} / ${fmt(total)}`,'vault.mediaFailed':'보안 파일을 읽지 못했습니다. 내려받기를 이용해 주세요.'});
-Object.assign(STRINGS.en,{'vault.filePreparing':'Preparing the secure-file preview…','vault.fileBuffering':(done,total)=>`Preparing secure file · ${fmt(done)} / ${fmt(total)}`,'vault.mediaFailed':'Could not read the secure file. Use Download instead.'});
-Object.assign(STRINGS.ko,{
- 'oidc.loginWith':label=>`${label}(으)로 로그인`,'oidc.separator':'또는','oidc.title':'조직 Single Sign-On','oidc.subtitle':'조직 계정을 현재 shNAS 계정과 연결해 비밀번호 없이 로그인할 수 있습니다.','oidc.connect':'조직 계정 연결','oidc.linked':'연결됨','oidc.notLinked':'연결되지 않음','oidc.lastLogin':value=>`마지막 SSO 로그인 ${value}`,'oidc.connecting':'인증 공급자로 이동합니다…','oidc.failed':'Single Sign-On 인증을 완료하지 못했습니다. 다시 시도하거나 관리자에게 문의하세요.','oidc.adminTitle':'Single Sign-On','oidc.adminSubtitle':'OIDC 공급자와 로컬 계정 연결을 관리합니다. 관리자 권한은 claim에서 자동 부여하지 않습니다.','oidc.autoProvision':'자동 계정 생성','oidc.requiredGroup':'필수 그룹','oidc.manualLink':'계정 직접 연결','oidc.subject':'공급자 subject','oidc.unlink':'연결 해제','oidc.unlinkConfirm':name=>`${name}의 SSO 연결을 해제하고 활성 세션을 모두 종료할까요?`,'oidc.saved':'SSO 계정을 연결했습니다.','oidc.unlinked':'SSO 연결을 해제하고 해당 사용자의 세션을 종료했습니다.',
-});
-Object.assign(STRINGS.en,{
- 'oidc.loginWith':label=>`Continue with ${label}`,'oidc.separator':'or','oidc.title':'Organization single sign-on','oidc.subtitle':'Link your organization identity to this shNAS account for passwordless sign-in.','oidc.connect':'Link organization account','oidc.linked':'Linked','oidc.notLinked':'Not linked','oidc.lastLogin':value=>`Last SSO sign-in ${value}`,'oidc.connecting':'Redirecting to the identity provider…','oidc.failed':'Single sign-on could not be completed. Try again or contact an administrator.','oidc.adminTitle':'Single sign-on','oidc.adminSubtitle':'Manage the OIDC provider and local account bindings. Claims never grant administrator privileges automatically.','oidc.autoProvision':'Automatic account creation','oidc.requiredGroup':'Required group','oidc.manualLink':'Link account manually','oidc.subject':'Provider subject','oidc.unlink':'Unlink','oidc.unlinkConfirm':name=>`Unlink SSO for ${name} and revoke all active sessions?`,'oidc.saved':'The SSO identity was linked.','oidc.unlinked':'The SSO identity was unlinked and that user’s sessions were revoked.',
-});
-Object.assign(STRINGS.ko,{
- 'ldap.loginWith':label=>`${label} 계정으로 로그인`,'ldap.title':'LDAP / Active Directory','ldap.subtitle':'조직 디렉터리 계정을 현재 shNAS 계정과 안전하게 연결합니다.','ldap.connect':'디렉터리 계정 연결','ldap.linked':'연결됨','ldap.notLinked':'연결되지 않음','ldap.lastLogin':value=>`마지막 디렉터리 로그인 ${value}`,'ldap.directoryUsername':'디렉터리 사용자 이름','ldap.directoryPassword':'디렉터리 비밀번호','ldap.linkModalTitle':'디렉터리 계정 연결','ldap.linkHint':'디렉터리 비밀번호는 계정 확인에만 사용하며 shNAS에 저장하지 않습니다.','ldap.adminTitle':'LDAP / Active Directory','ldap.adminSubtitle':'안정적인 디렉터리 식별자와 로컬 계정의 연결을 관리합니다. 디렉터리 계정에 관리자 권한을 자동 부여하지 않습니다.','ldap.autoProvision':'자동 계정 생성','ldap.requiredGroup':'필수 그룹','ldap.manualLink':'계정 직접 연결','ldap.unlink':'연결 해제','ldap.unlinkConfirm':name=>`${name}의 디렉터리 연결을 해제하고 활성 세션을 모두 종료할까요?`,'ldap.saved':'디렉터리 계정을 연결했습니다.','ldap.unlinked':'디렉터리 연결을 해제하고 해당 사용자의 세션을 종료했습니다.','error.ldap-unavailable':'조직 디렉터리에 연결할 수 없습니다. 잠시 후 다시 시도하세요.','error.ldap-disabled':'LDAP 로그인이 설정되지 않았습니다.','error.ldap-required-group-missing':'이 디렉터리 계정은 허용된 그룹에 속하지 않습니다.'
-});
-Object.assign(STRINGS.en,{
- 'ldap.loginWith':label=>`Sign in with ${label}`,'ldap.title':'LDAP / Active Directory','ldap.subtitle':'Securely link your organization directory identity to this shNAS account.','ldap.connect':'Link directory account','ldap.linked':'Linked','ldap.notLinked':'Not linked','ldap.lastLogin':value=>`Last directory sign-in ${value}`,'ldap.directoryUsername':'Directory username','ldap.directoryPassword':'Directory password','ldap.linkModalTitle':'Link directory account','ldap.linkHint':'Your directory password is used only to verify the account and is never stored by shNAS.','ldap.adminTitle':'LDAP / Active Directory','ldap.adminSubtitle':'Manage stable directory identities and local account bindings. Directory identities never receive administrator privileges automatically.','ldap.autoProvision':'Automatic account creation','ldap.requiredGroup':'Required group','ldap.manualLink':'Link account manually','ldap.unlink':'Unlink','ldap.unlinkConfirm':name=>`Unlink the directory identity for ${name} and revoke all active sessions?`,'ldap.saved':'The directory identity was linked.','ldap.unlinked':'The directory identity was unlinked and that user’s sessions were revoked.','error.ldap-unavailable':'The organization directory is unavailable. Try again shortly.','error.ldap-disabled':'LDAP sign-in is not configured.','error.ldap-required-group-missing':'This directory account is not in an allowed group.'
-});
-Object.assign(STRINGS.ko,{'ldap.lastLogin':value=>`마지막 디렉터리 자격 증명 확인 ${value}`});
-Object.assign(STRINGS.en,{'ldap.lastLogin':value=>`Last directory credential verification ${value}`});
-Object.assign(STRINGS.ko,{
- 'stepup.title':'계정 보안 확인','stepup.hint':'이 변경에 사용할 기존 인증수단을 확인합니다. 확인은 현재 세션과 이 작업에만 적용됩니다.','stepup.password':'현재 비밀번호','stepup.totp':'등록된 인증 앱','stepup.passkey':'등록된 패스키로 확인','stepup.confirm':'확인하고 계속','stepup.working':'인증수단을 확인하는 중입니다…','stepup.replaceTotp':'인증 앱 교체','stepup.federated':'SSO만 사용하는 계정은 등록된 인증 앱이나 패스키를 사용하세요. 사용할 수단이 없으면 관리자에게 계정 복구를 요청하세요.','stepup.impact':'인증수단을 변경하면 다른 세션과 앱 비밀번호·동기화 토큰이 해제됩니다. 연결한 앱에서 다시 인증해야 합니다.',
- 'error.step-up-required':'이 작업을 위해 인증수단을 다시 확인하세요.','error.step-up-session-invalid':'로그인 또는 인증수단이 변경되었습니다. 다시 로그인하고 시도하세요.','error.step-up-existing-factor-required':'등록된 인증 앱의 새 코드 또는 기존 패스키로 확인하세요.','error.step-up-forbidden':'현재 계정 상태에서는 보안 설정을 변경할 수 없습니다.','error.step-up-method-unavailable':'등록된 인증 앱·패스키를 사용하거나 관리자에게 계정 복구를 요청하세요.','error.step-up-throttled':'보안 확인 요청이 많습니다. 잠시 후 다시 시도하세요.','error.step-up-capacity':'보안 확인 요청이 많습니다. 잠시 후 다시 시도하세요.','error.passkey-login-throttled':'패스키 요청이 많습니다. 잠시 후 다시 시도하세요.','error.passkey-verification-failed':'패스키를 확인하지 못했습니다. 다시 시도하세요.','error.passkey-challenge-invalid':'패스키 요청이 만료되거나 로그인 상태가 바뀌었습니다. 다시 시도하세요.','error.storage-space-low':'디스크에 남은 공간이 부족합니다. 파일을 정리한 뒤 다시 시도하세요.','error.passkey-not-configured':'패스키를 쓰려면 서버 설정에 접속 주소(NAS_PUBLIC_ORIGIN)가 있어야 합니다.','error.passkey-limit':'등록 가능한 패스키 수에 도달했습니다. 기존 항목을 확인하세요.','error.two-factor-replayed':'이미 사용한 인증 코드입니다. 새 코드가 표시되면 다시 시도하세요.','error.totp-enrollment-conflict':'인증 앱 등록 상태가 바뀌었습니다. 설정에서 다시 시작하세요.','error.totp-enrollment-missing':'이 로그인 세션에서 시작한 인증 앱 등록이 없습니다.','error.totp-enrollment-expired':'인증 앱 등록 시간이 만료되었습니다. 다시 시작하세요.','error.invalid-step-up-dto':'보안 확인 요청을 처리할 수 없습니다. 앱을 새로고침하세요.','error.invalid-step-up-purpose':'보안 확인 대상 작업이 올바르지 않습니다.','error.invalid-step-up-target':'보안 확인 대상이 바뀌었습니다. 새로고침하고 다시 시도하세요.'
-});
-Object.assign(STRINGS.en,{
- 'stepup.title':'Verify account security','stepup.hint':'Verify an existing authentication method for this change. Verification applies only to this session and action.','stepup.password':'Current password','stepup.totp':'Enrolled authenticator','stepup.passkey':'Verify with an enrolled passkey','stepup.confirm':'Verify and continue','stepup.working':'Verifying your authentication method…','stepup.replaceTotp':'Replace authenticator','stepup.federated':'SSO-only accounts must use an enrolled authenticator or passkey. If none is available, ask an administrator for account recovery.','stepup.impact':'Changing an authentication method revokes other sessions, app passwords and sync tokens. Connected apps must sign in again.',
- 'error.step-up-required':'Verify your authentication method again for this action.','error.step-up-session-invalid':'Your login or authentication methods changed. Sign in and try again.','error.step-up-existing-factor-required':'Use a fresh code from the enrolled authenticator or an existing passkey.','error.step-up-forbidden':'The current account state does not allow security changes.','error.step-up-method-unavailable':'Use an enrolled authenticator or passkey, or contact an administrator for account recovery.','error.step-up-throttled':'Too many security checks. Please try again shortly.','error.step-up-capacity':'Too many security checks. Please try again shortly.','error.passkey-login-throttled':'Too many passkey requests. Please try again shortly.','error.passkey-verification-failed':'The passkey could not be verified. Please try again.','error.passkey-challenge-invalid':'The passkey request expired or your login changed. Please try again.','error.storage-space-low':'There is not enough free disk space. Free some space and try again.','error.passkey-not-configured':'Passkeys need the server address (NAS_PUBLIC_ORIGIN) to be set.','error.passkey-limit':'The passkey limit has been reached. Review existing entries.','error.two-factor-replayed':'That code was already used. Wait for the next code and try again.','error.totp-enrollment-conflict':'Authenticator setup changed. Restart setup in settings.','error.totp-enrollment-missing':'No authenticator setup belongs to this login session.','error.totp-enrollment-expired':'Authenticator setup expired. Please start again.','error.invalid-step-up-dto':'The verification request could not be processed. Refresh the app.','error.invalid-step-up-purpose':'The verification action is invalid.','error.invalid-step-up-target':'The verification target changed. Refresh and try again.'
-});
-function systemLocale(){
- for(const tag of (navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'en'])){
-  const base=String(tag).toLowerCase().split('-')[0];
-  if(LOCALES.includes(base))return base;
- }
- return 'en';
-}
-let localePreference=localStorage.getItem('shnas-locale')||'';
-if(!LOCALES.includes(localePreference))localePreference='';
-let locale=localePreference||systemLocale();
-function t(key,...args){
- const entry=STRINGS[locale]?.[key]??STRINGS.en[key];
- if(typeof entry==='function')return entry(...args);
- return entry??key;
-}
 function applyLocale(){
  document.documentElement.lang=locale;
  for(const el of $$('[data-i18n]'))el.textContent=t(el.dataset.i18n);
@@ -607,18 +78,17 @@ function applyTips(root){
 }
 function setLocalePreference(value){
  localePreference=LOCALES.includes(value)?value:'';
- locale=localePreference||systemLocale();
  if(localePreference)localStorage.setItem('shnas-locale',localePreference);
  else localStorage.removeItem('shnas-locale');
- applyLocale();
- document.dispatchEvent(new CustomEvent('shnas:locale'));
+ const shown=useLocale(localePreference||systemLocale());
  // Remember the choice on the account so other devices open in the same language.
  if(me&&!me.guest&&csrf&&me.profile&&me.profile.locale!==localePreference){
   const next={...me.profile,locale:localePreference};
   post('/api/v2/me/profile',{v:1,...next}).then(()=>{me.profile=next}).catch(()=>{});
  }
+ return shown;
 }
-window.addEventListener('languagechange',()=>{if(!localePreference){locale=systemLocale();applyLocale();document.dispatchEvent(new CustomEvent('shnas:locale'))}});
+window.addEventListener('languagechange',()=>{if(!localePreference)useLocale(systemLocale()).catch(()=>{})});
 // Accepts a selector or an element, so nodes built at runtime can use it too.
 function setIcon(target,id){const el=typeof target==='string'?$(target):target;const use=el?.querySelector('use');if(use)use.setAttribute('href','#'+id)}
 function segmented(name,options,current){
@@ -754,7 +224,7 @@ function loadSettings(){
    $$(`${host} button`).forEach(other=>other.setAttribute('aria-checked',String(other===button)));
    apply(button.dataset.value);
   });
-  bind('#localeChoice',value=>{setLocalePreference(value);render();toast(t('settings.saved'))});
+  bind('#localeChoice',value=>setLocalePreference(value).then(()=>{render();toast(t('settings.saved'))},error=>toast(error.message,true)));
   bind('#themeChoice',value=>{setTheme(value);toast(t('settings.saved'))});
  };
  render();
@@ -810,7 +280,6 @@ function syncPrivacyControls(){
  button.setAttribute('aria-pressed',String(privacyMode));button.textContent=t(privacyMode?'privacy.enabled':'privacy.disabled');button.classList.toggle('lime',privacyMode);
 }
 const VAULT_CLIENT_CHUNK=8*1024*1024,VAULT_DESKTOP_CHUNK=16*1024*1024,VAULT_VIDEO_CHUNK=4*1024*1024,VAULT_VIDEO_MOBILE_CHUNK=2*1024*1024,VAULT_MAX_CHUNK=32*1024*1024,VAULT_DEFAULT_ITERATIONS=600000,VAULT_MIN_PASSPHRASE=10,VAULT_CHECK_TEXT='shNAS-vault-check-v1',VAULT_HOME_PATH='.shnas-vault',VAULT_HOME_PATTERN='\\.shnas-vault';
-const vaultEncoder=new TextEncoder(),vaultDecoder=new TextDecoder();
 let vaultDialogSession=false,vaultSessionId='',vaultFolders=[];
 let vaultBrowseProgress={active:false,done:0,total:0,folderId:'',subpath:''};
 let vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};
@@ -820,111 +289,9 @@ let vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:
 // gets checked as needed for nested-folder discovery; only visible rows and
 // their nearby thumbnails are put into the DOM.
 const VAULT_PAGE_LIMIT=128,VAULT_INITIAL_PAGE_LIMIT_MOBILE=24,VAULT_INITIAL_PAGE_LIMIT_DESKTOP=32,VAULT_METADATA_CACHE_VERSION=3,VAULT_METADATA_BATCH_MAX=1024,VAULT_EAGER_RENDER_LIMIT=2000;
-function vaultInitialPageLimit(){return matchMedia('(max-width:768px)').matches?VAULT_INITIAL_PAGE_LIMIT_MOBILE:VAULT_INITIAL_PAGE_LIMIT_DESKTOP}
 let vaultPageStates=new Map(),vaultMetadataCacheRecords=new Map(),vaultBrowseDemand=null,vaultBrowseCompletion=null,vaultMetadataRestoreGeneration=0,vaultMetadataRestorePending=null,vaultMetadataRestoreStarted=false;
-function cancelVaultBrowse(){const demand=vaultBrowseDemand;vaultBrowseDemand=null;vaultBrowseCompletion=null;demand?.cancel?.()}
-function requestVaultBrowseMore(){const demand=vaultBrowseDemand;if(!demand?.paused)return false;return demand.requestMore?.()===true}
-function completeVaultBrowse(){const demand=vaultBrowseDemand;if(!demand)return false;return demand.complete?.()===true}
 function secureBrowseScanPending(){const demand=vaultBrowseDemand;return !!(demand?.paused&&path===vaultFolderPath(demand.activeVaultId,demand.subpath))}
-let vaultMetadataCacheSaveTimers=new Map();
-function cancelVaultMetadataCacheSaves(vaultId=''){
- for(const [id,timer] of vaultMetadataCacheSaveTimers){if(vaultId&&id!==vaultId)continue;clearTimeout(timer);vaultMetadataCacheSaveTimers.delete(id)}
-}
-function clearVaultMetadataMemory(){cancelVaultMetadataCacheSaves();vaultNames.clear();vaultMetadataCacheRecords.clear();vaultMetadataRestoreGeneration++;vaultMetadataRestorePending=null;vaultMetadataRestoreStarted=false}
-function vaultMetadataCacheKey(vaultId){return `shnas:vault-meta:${vaultId}`}
-function vaultMetadataItemFingerprint(item){return [item?.id||'',item?.plaintext_size||0,item?.chunk_count||0,item?.name_nonce||'',item?.name_ciphertext||''].join('|')}
-async function vaultMetadataRevision(folder){
- // Thumbnail generation updates the server's `modified` timestamp but does
- // not change encrypted name/type/path metadata. Keep that unrelated update
- // out of the cache fingerprint so a thumbnail refresh does not force every
- // name to be decrypted again.
- const source=(folder?.items||[]).map(vaultMetadataItemFingerprint).join('\n');
- const digest=await crypto.subtle.digest('SHA-256',vaultEncoder.encode(source));
- return bytesHex(new Uint8Array(digest));
-}
-function safeVaultMetadataCacheRead(vaultId){
- try{const raw=localStorage.getItem(vaultMetadataCacheKey(vaultId));return raw?JSON.parse(raw):null}catch{return null}
-}
-function safeVaultMetadataCacheWrite(vaultId,value){
- try{localStorage.setItem(vaultMetadataCacheKey(vaultId),JSON.stringify(value));return true}catch{return false}
-}
-function safeVaultMetadataCacheDelete(vaultId){try{localStorage.removeItem(vaultMetadataCacheKey(vaultId))}catch{}}
-async function restoreVaultMetadataCache(folder,key){
- if(!folder?.id||!key)return {revision:'',complete:false,count:0};
- const generation=vaultMetadataRestoreGeneration,active=()=>vaultKey===key&&generation===vaultMetadataRestoreGeneration;
- let revision;try{revision=await vaultMetadataRevision(folder)}catch{return {revision:'',complete:false,count:0}}
- if(!active())return {revision,complete:false,count:0};
- const record=safeVaultMetadataCacheRead(folder.id);
- const partial=folder.paged===true;
- if(!record||record.v!==VAULT_METADATA_CACHE_VERSION||(!partial&&record.revision!==revision)||typeof record.payload!=='string'){
-  if(record)safeVaultMetadataCacheDelete(folder.id);
-  return {revision,complete:false,count:0};
- }
- try{
-  const decoded=JSON.parse(vaultDecoder.decode(await vaultDecrypt(key,b64Bytes(record.payload),`metadata-index:${folder.id}`)));
-  if(!active())return {revision,complete:false,count:0};
-  if(decoded?.v!==VAULT_METADATA_CACHE_VERSION||!decoded.items||typeof decoded.items!=='object')throw Error('invalid-vault-metadata-cache');
-  const valid=new Map((folder.items||[]).map(item=>[item.id,item]));let count=0;vaultMetadataCacheRecords.clear();
-  for(const [id,value] of Object.entries(decoded.items)){
-   if(!active())return {revision,complete:false,count:0};
-   if(!value||typeof value!=='object'||typeof value._fingerprint!=='string')continue;
-   const cached={...value};delete cached._fingerprint;const normalized=normalizeVaultMetadata(cached,{id});vaultMetadataCacheRecords.set(id,{fingerprint:value._fingerprint,value:normalized});
-   const item=valid.get(id);if(!item||value._fingerprint!==vaultMetadataItemFingerprint(item))continue;
-   vaultNames.set(id,normalized);count++;
-  }
-  const expected=Number(folder.item_count)||valid.size;return {revision,complete:record.complete===true&&count===expected,count};
- }catch{
-  safeVaultMetadataCacheDelete(folder.id);return {revision,complete:false,count:0};
- }
-}
-function scheduleVaultMetadataCacheRestore(folder,key){
- if(!folder?.id||!key||vaultKey!==key||vaultMetadataRestorePending||vaultMetadataRestoreStarted)return;
- // Start immediately, but do not await it here. The first secure-folder
- // viewport can then reuse the encrypted index while the rest of the page is
- // being prepared. Deferring this until an idle callback made a cold browse
- // decrypt the same visible metadata one item at a time before the cache was
- // available.
- startVaultMetadataCacheRestore(folder,key);
-}
-function startVaultMetadataCacheRestore(folder,key){
- if(!folder?.id||!key||vaultKey!==key)return null;
- if(vaultMetadataRestorePending)return vaultMetadataRestorePending;
- if(vaultMetadataRestoreStarted)return null;
- vaultMetadataRestoreStarted=true;
- const pending=restoreVaultMetadataCache(folder,key).catch(()=>({revision:'',complete:false,count:0}));
- vaultMetadataRestorePending=pending;
- pending.then(()=>{if(vaultMetadataRestorePending===pending)vaultMetadataRestorePending=null});
- return pending;
-}
-async function persistVaultMetadataCache(folder,key,complete=true){
- if(!folder?.id||!key)return false;
- try{
-  const revision=await vaultMetadataRevision(folder),items={};
-  // A paged browse may stop after the first viewport. Do not replace a
-  // previously complete/partial cache with only that page: nested secure
-  // folders still need the cached names from older pages to avoid decrypting
-  // them again on the next visit. Current page values win so renamed or
-  // relabelled items replace stale cached values immediately.
-  for(const [id,record] of vaultMetadataCacheRecords){
-   if(!record?.value||typeof record.fingerprint!=='string')continue;
-   items[id]={...record.value,_fingerprint:record.fingerprint};
-  }
-  for(const item of folder.items||[]){const value=vaultNames.get(item.id);if(value)items[item.id]={...value,_fingerprint:vaultMetadataItemFingerprint(item)}}
-  const plain=vaultEncoder.encode(JSON.stringify({v:VAULT_METADATA_CACHE_VERSION,items})),payload=await vaultEncrypt(key,plain,`metadata-index:${folder.id}`);
-  if(vaultKey!==key)return false;
-  return safeVaultMetadataCacheWrite(folder.id,{v:VAULT_METADATA_CACHE_VERSION,revision,complete:!!complete,payload:bytesB64(payload),saved:Date.now()});
- }catch{return false}
-}
-function scheduleVaultMetadataCacheSave(folder,key,complete=false){
- if(!folder?.id||!key||vaultKey!==key)return;
- const vaultId=folder.id;if(vaultMetadataCacheSaveTimers.has(vaultId))return;
- const timer=setTimeout(()=>{
-  vaultMetadataCacheSaveTimers.delete(vaultId);
-  if(vaultKey!==key)return;
-  void persistVaultMetadataCache(folder,key,complete).catch(()=>{});
- },complete?0:350);
- vaultMetadataCacheSaveTimers.set(vaultId,timer);
-}
+function clearVaultMetadataMemory(){window.ShNASVault?.cancelVaultMetadataCacheSaves();vaultNames.clear();vaultMetadataCacheRecords.clear();vaultMetadataRestoreGeneration++;vaultMetadataRestorePending=null;vaultMetadataRestoreStarted=false}
 function vaultLogicalPath(value){return String(value||'').replace(/\\/g,'/').split('/').map(part=>part.trim()).filter(part=>part&&part!=='.'&&part!=='..').join('/')}
 function vaultFolderPath(vaultId,subpath=''){const clean=vaultLogicalPath(subpath);return `${VAULT_HOME_PATH}/${vaultId}${clean?`/${clean}`:''}`}
 function vaultBrowseProgressLabel(done,total){return locale==='ko'?`보안 목록 확인 중 ${done}/${total} · 보이는 항목부터 표시합니다.`:`Checking secure list ${done}/${total} · Showing visible items first.`}
@@ -941,201 +308,17 @@ function vaultFolderSubpath(value=path){return vaultFolderParts(value).subpath}
 function vaultItemPath(vaultId,itemId){return `${vaultFolderPath(vaultId)}/${itemId}`}
 function vaultItemIdFromPath(value=path){const match=String(value||'').match(new RegExp(`^${VAULT_HOME_PATTERN}/[0-9a-f-]{36}/([A-Za-z0-9_-]{20,128})$`));return match?match[1]:''}
 function vaultBrowsePath(value=path){const parts=vaultFolderParts(value);return !!parts.id&&!vaultItemIdFromPath(value)}
-function bytesB64(bytes){let binary='';const data=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);for(let index=0;index<data.length;index+=0x8000)binary+=String.fromCharCode(...data.subarray(index,index+0x8000));return btoa(binary)}
-function b64Bytes(value){const binary=atob(value);const bytes=new Uint8Array(binary.length);for(let index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);return bytes}
-function bytesHex(bytes){return [...(bytes instanceof Uint8Array?bytes:new Uint8Array(bytes))].map(value=>value.toString(16).padStart(2,'0')).join('')}
-function vaultAad(value){return vaultEncoder.encode('shNAS-vault-v1:'+value)}
-async function deriveVaultKey(passphrase,salt,iterations){
- const material=await crypto.subtle.importKey('raw',vaultEncoder.encode(passphrase),{name:'PBKDF2'},false,['deriveKey']);
- return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-}
-async function importVaultDataKey(raw){
- return crypto.subtle.importKey('raw',raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-}
-async function unlockVaultKey(folder,passphrase){
- const passwordKey=await deriveVaultKey(passphrase,b64Bytes(folder.salt),Number(folder.iterations));
- const check=await vaultDecrypt(passwordKey,new Uint8Array([...b64Bytes(folder.check_nonce),...b64Bytes(folder.check_ciphertext)]),'check');
- if(vaultDecoder.decode(check)!==VAULT_CHECK_TEXT)throw Error('wrong');
- if(Number(folder.crypto_version||1)<2)return passwordKey;
- if(!folder.key_nonce||!folder.key_ciphertext)throw Error('vault-key-missing');
- const raw=await vaultDecrypt(passwordKey,new Uint8Array([...b64Bytes(folder.key_nonce),...b64Bytes(folder.key_ciphertext)]),'keywrap');
- if(raw.length!==32)throw Error('vault-key-invalid');
- return importVaultDataKey(raw);
-}
-async function vaultEncrypt(key,plain,aad){
- const nonce=crypto.getRandomValues(new Uint8Array(12));const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:vaultAad(aad)},key,plain);const payload=new Uint8Array(nonce.length+encrypted.byteLength);payload.set(nonce);payload.set(new Uint8Array(encrypted),nonce.length);return payload;
-}
-async function vaultDecrypt(key,payload,aad){
- const bytes=payload instanceof Uint8Array?payload:new Uint8Array(payload);if(bytes.length<28)throw Error('vault-ciphertext-short');
- return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:vaultAad(aad)},key,bytes.slice(12)));
-}
-const VAULT_THUMB_EDGE=320;
-const VAULT_THUMB_IMAGE_EXTENSIONS=new Set(['jpg','jpeg','png','webp','gif','bmp','avif']);
-const VAULT_THUMB_VIDEO_EXTENSIONS=new Set(['mp4','webm','mov','m4v','avi','mkv']);
-const VAULT_MIME_BY_EXTENSION={
- jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',avif:'image/avif',bmp:'image/bmp',svg:'image/svg+xml',
- mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska',avi:'video/x-msvideo',
- mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',flac:'audio/flac',aac:'audio/aac',
- pdf:'application/pdf',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-};
-function vaultMimeType(name,type=''){
- const supplied=String(type||'').toLowerCase();
- if(supplied&&supplied!=='application/octet-stream'&&supplied!=='binary/octet-stream')return supplied;
- const suffix=String(name||'').toLowerCase().split('.').pop();
- return VAULT_MIME_BY_EXTENSION[suffix]||supplied||'application/octet-stream';
-}
 let renderedListSignature='';
-function vaultThumbnailKind(file){
- const suffix=String(file?.name||'').toLowerCase().split('.').pop();
- const type=String(file?.type||'').toLowerCase();
- if(type==='image/svg+xml'||suffix==='svg')return '';
- if(type.startsWith('image/')||VAULT_THUMB_IMAGE_EXTENSIONS.has(suffix))return 'image';
- if(type.startsWith('video/')||VAULT_THUMB_VIDEO_EXTENSIONS.has(suffix))return 'video';
- return '';
-}
-// Waiting for metadata is not waiting for a decoded video frame. Every wait is
-// cancellable and bounded so one corrupt/unsupported movie cannot hold the queue.
-function vaultLoadedMedia(element,eventName,{signal,timeout=15000}={}){
- return new Promise((resolve,reject)=>{
-  if(signal?.aborted){reject(new DOMException('Aborted','AbortError'));return}
-  let settled=false,timer=0;
-  const events=eventName==='seeked'?['seeked','loadeddata','canplay']:[eventName];
-  const cleanup=()=>{clearTimeout(timer);for(const name of events)element.removeEventListener(name,done);element.removeEventListener('error',fail);signal?.removeEventListener('abort',abort)};
-  const finish=error=>{if(settled)return;settled=true;cleanup();error?reject(error):resolve()};
-  const ready=()=>eventName==='load'?element.complete&&element.naturalWidth>0:eventName==='loadedmetadata'?element.readyState>=1:element.readyState>=2&&!element.seeking;
-  const done=()=>{if(ready())finish()};
-  const fail=()=>finish(Error('vault-thumbnail-decode-failed'));
-  const abort=()=>finish(new DOMException('Aborted','AbortError'));
-  for(const name of events)element.addEventListener(name,done);
-  element.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',abort,{once:true});
-  timer=setTimeout(()=>finish(Error('vault-thumbnail-timeout')),Math.max(1,timeout));
-  if(element.error)fail();else done();
- });
-}
-async function vaultThumbnailFrame(video,signal){
- await vaultLoadedMedia(video,'loadedmetadata',{signal});
- const duration=Number(video.duration);
- if(Number.isFinite(duration)&&duration>0){
-  const target=Math.min(3,duration/10);
-  if(Math.abs(video.currentTime-target)>.01)video.currentTime=target;
- }
- // A timeout must reject, never authorize drawImage on an undecoded black frame.
- await vaultLoadedMedia(video,'seeked',{signal});
-}
-async function createVaultThumbnail(file,{signal}={}){
- const kind=vaultThumbnailKind(file);if(!kind||signal?.aborted)return null;
- // A local File URL can seek even a large video without copying it into memory.
- if(kind==='image'&&file.size>128*1024*1024)return null;
- const sourceUrl=URL.createObjectURL(file);let source=null,closeSource=false;
- try{
-  if(kind==='image'){
-   if(typeof createImageBitmap==='function'){source=await createImageBitmap(file);closeSource=true}
-   else{source=new Image();source.decoding='async';source.src=sourceUrl;await vaultLoadedMedia(source,'load',{signal})}
-  }else{
-   source=document.createElement('video');source.preload='auto';source.muted=true;source.playsInline=true;source.src=sourceUrl;
-   await vaultThumbnailFrame(source,signal);
-  }
-  if(signal?.aborted)return null;
-  const width=source.videoWidth||source.naturalWidth||source.width,height=source.videoHeight||source.naturalHeight||source.height;
-  if(!width||!height)return null;
-  const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
-  const context=canvas.getContext('2d',{alpha:false});if(!context)return null;context.drawImage(source,0,0,canvas.width,canvas.height);
-  return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
- }catch{return null}
- finally{if(closeSource)source?.close();if(kind==='video'&&source){try{source.pause();source.removeAttribute('src');source.load()}catch{}}URL.revokeObjectURL(sourceUrl)}
-}
-const vaultThumbnailRetries=new Map(),vaultThumbnailLoadControllers=new Map();
 function vaultPlaybackBusy(){return !!vaultViewerEntry?.encrypted_vault_item&&['video','audio'].includes(mediaKind(vaultViewerEntry))&&!$('#viewer').classList.contains('hidden')}
-function vaultThumbnailCanRetry(item,meta){
- if(!vaultThumbnailKind({name:meta?.name,type:meta?.type}))return false;
- const attempt=vaultThumbnailRetries.get(item.id);
- return !attempt||attempt.key!==vaultKey||(attempt.count<3&&Date.now()>=attempt.nextAt);
-}
-function clearVaultThumbnailUrls(){for(const controller of vaultThumbnailLoadControllers.values())controller.abort();vaultThumbnailLoadControllers.clear();vaultThumbnailRetries.clear();renderedListSignature='';vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear();vaultThumbnailLoads.clear();vaultThumbnailRepairCandidates.clear();vaultThumbnailRepairAttempted.clear()}
-// A mounted thumbnail is either the node itself, because the gallery replaces
-// its placeholder outright, or the node's only child, because a file row keeps
-// its icon frame. Both spellings have to count as shown, otherwise a rebuild
-// either re-creates a picture that is already there or leaves a card blank.
-function vaultThumbnailShown(host,url){
- if(host.tagName==='IMG')return host.src===url;
- const child=host.firstElementChild;
- return child?.tagName==='IMG'&&child.src===url;
-}
-function vaultThumbnailHosts(id){return $$('.vault-file-thumb,[data-vault-list-thumb],[data-vault-gallery-thumb]').filter(node=>node.dataset.vaultThumb===id||node.dataset.vaultListThumb===id||node.dataset.vaultGalleryThumb===id)}
-function mountVaultThumbnail(id,url){
- for(const host of vaultThumbnailHosts(id)){
-  if(vaultThumbnailShown(host,url))continue;
-  const image=document.createElement('img');image.src=url;image.alt='';image.draggable=false;image.loading='eager';image.decoding='async';
-  // A gallery card's slot is a centred status box with padding, so putting the
-  // picture inside it would shrink the picture to a fraction of the card. The
-  // slot is replaced there, matching how the server-backed gallery swaps its
-  // own placeholder. A file row's slot is the icon frame and stays put.
-  if(host.classList.contains('media-loading')||host.classList.contains('media-error')){
-   image.dataset.vaultGalleryThumb=id;host.replaceWith(image);continue;
-  }
-  // A decrypted row thumbnail is a picture, not a lock icon. Keeping the old
-  // vault-lock class left theme overlays above a successfully loaded image.
-  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
-  host.replaceChildren(image);
- }
-}
-// Re-attach every thumbnail this session already decrypted. Rendering is
-// destructive -- a streaming vault listing rebuilds its rows several times
-// while metadata is still being scanned -- and without this the pictures
-// blink out on each pass and wait on the viewport observer to fetch them
-// again. The URLs are already in memory, so this costs nothing.
-function remountVaultThumbnails(){
- if(!vaultThumbnailUrls.size)return;
- // Walk the slots once and look each one up in the cache. Asking
- // mountVaultThumbnail for every cached id instead would run a whole-document
- // selector query per id -- with several hundred decrypted pictures and a
- // virtualised view that rebuilds on every scroll step, that is the difference
- // between one pass over the visible nodes and hundreds of passes over the
- // document.
- for(const host of $$('.vault-file-thumb,[data-vault-list-thumb],[data-vault-gallery-thumb]')){
-  const id=host.dataset.vaultThumb||host.dataset.vaultListThumb||host.dataset.vaultGalleryThumb;
-  if(!id)continue;
-  const url=vaultThumbnailUrls.get(id);
-  if(!url||vaultThumbnailShown(host,url))continue;
-  const image=document.createElement('img');image.src=url;image.alt='';image.draggable=false;image.loading='eager';image.decoding='async';
-  if(host.classList.contains('media-loading')||host.classList.contains('media-error')){
-   image.dataset.vaultGalleryThumb=id;host.replaceWith(image);continue;
-  }
-  host.classList.add('thumb','has-thumb');host.classList.remove('vault-lock');host.removeAttribute?.('aria-label');host.setAttribute('aria-hidden','true');
-  host.replaceChildren(image);
- }
-}
 function vaultSummaryState(){
  const state=$('#vaultState');if(!state)return;
  if(!vaultMeta){state.textContent=t('vault.notCreated');return}
  const count=Number.isFinite(Number(vaultMeta.item_count))?Number(vaultMeta.item_count):(vaultMeta.items?.length||0);
  state.textContent=`${t(vaultKey?'vault.unlocked':'vault.locked')} · ${t('vault.itemCount',count)}`;
 }
-function verifyVaultPassphrase(folder){
- return new Promise(resolve=>{
-  if(!folder){resolve(false);return}
-  const folderName=folder.name||t('vault.title');
-  modal(`<h2 id="modalTitle">${esc(t('vault.deletePasswordTitle'))}</h2><p class="muted">${esc(t('vault.deletePasswordHint',folderName))}</p><form id="vaultDeleteAuthForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultDeleteAuthStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultDeleteAuthCancel">${esc(t('action.cancel'))}</button><button class="danger" type="submit">${esc(t('vault.deletePasswordAction'))}</button></div></form>`);
-  const dialog=$('#modal'),form=$('#vaultDeleteAuthForm'),status=$('#vaultDeleteAuthStatus'),input=form?.elements.passphrase;
-  let settled=false;
-  const onClose=()=>finish(false);
-  const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('close',onClose);if(dialog.open)dialog.close();resolve(value)};
-  dialog.addEventListener('close',onClose);
-  $('#vaultDeleteAuthCancel').onclick=()=>finish(false);
-  form.onsubmit=async event=>{
-   event.preventDefault();
-   const submit=form.querySelector('button[type="submit"]');submit.disabled=true;
-   try{
-    await unlockVaultKey(folder,input.value);
-    finish(true);
-   }catch{
-    status.textContent=t('vault.wrongPassphrase');input.value='';input.focus();submit.disabled=false;
-   }
-  };
- });
-}
+async function verifyVaultPassphrase(...args){return dispatchUI('vault','ShNASVault','verifyVaultPassphrase',args);}
 async function loadVaultSummary({summary=false}={}){
- if(!me||me.guest){vaultFolders=[];vaultMeta=null;vaultKey=null;clearVaultMetadataMemory();clearVaultThumbnailUrls();syncVaultHomeAction();return null}
+ if(!me||me.guest){vaultFolders=[];vaultMeta=null;vaultKey=null;clearVaultMetadataMemory();window.ShNASVault?.clearVaultThumbnailUrls();syncVaultHomeAction();return null}
  try{
   const data=await json(summary?'/api/v2/vault?summary=1':'/api/v2/vault');
   if(data.v!==1||!Array.isArray(data.vaults))throw Error(t('error.badResponse',t('vault.title')));
@@ -1144,203 +327,10 @@ async function loadVaultSummary({summary=false}={}){
   vaultMeta=vaultSessionId?vaultFolders.find(folder=>folder.id===vaultSessionId)||null:null;
   vaultSummaryState();syncVaultHomeAction();return data;
  }catch(error){
-  vaultFolders=[];vaultMeta=null;vaultKey=null;clearVaultMetadataMemory();clearVaultThumbnailUrls();vaultSummaryState();syncVaultHomeAction();
+  vaultFolders=[];vaultMeta=null;vaultKey=null;clearVaultMetadataMemory();window.ShNASVault?.clearVaultThumbnailUrls();vaultSummaryState();syncVaultHomeAction();
   const state=$('#vaultState');if(state)state.textContent=error.message;
   return null;
  }
-}
-async function fetchVaultListing(){
- const data=await json('/api/v2/vault');
- if(data.v!==1||!Array.isArray(data.vaults))throw Error(t('error.badResponse',t('vault.title')));
- return data;
-}
-async function fetchVaultListingPage(vaultId,cursor='',limit=VAULT_PAGE_LIMIT){
- const query=new URLSearchParams({paged:'1',vault_id:String(vaultId||''),limit:String(limit)});if(cursor)query.set('cursor',cursor);
- const data=await json(`/api/v2/vault?${query}`);
- const folder=data.vaults?.find(value=>value.id===vaultId);
- if(data.v!==1||!folder||!Array.isArray(folder.items))throw Error(t('error.badResponse',t('vault.title')));
- return {data,folder};
-}
-async function fetchVaultFirstPage(folder){
- const vaultId=String(folder?.id||'');if(!vaultId)throw Error(t('error.vault-not-found'));
- try{return await fetchVaultListingPage(vaultId,'',vaultInitialPageLimit())}
- catch(error){
-  // Verify the passphrase before reaching this function. A slow or stale
-  // listing request must never make a valid password look invalid.
-  const status=Number(error?.status||0),retryable=!!error?.networkFailure||[408,425,429,500,502,503,504].includes(status);
-  if(retryable){await new Promise(resolve=>setTimeout(resolve,180));try{return await fetchVaultListingPage(vaultId,'',vaultInitialPageLimit())}catch(retryError){error=retryError}}
-  if(['authentication-required','password-change-required','password_change_required','csrf-invalid'].includes(error?.code))throw error;
-  // Keep clients usable during a rolling update where the new paged endpoint
-  // is not available yet. This is an emergency compatibility path; normal
-  // unlocks still use the small first page.
-  const data=await fetchVaultListing(),legacy=data.vaults?.find(value=>value.id===vaultId);
-  if(!legacy||!Array.isArray(legacy.items))throw error;
-  return {data:{...data,next_cursor:'',item_count:legacy.items.length},folder:legacy};
- }
-}
-function setVaultPageState(folder,nextCursor='',total=0){
- if(!folder?.id)return null;
- const state=vaultPageStates.get(folder.id)||{nextCursor:'',total:0,loading:null};state.nextCursor=String(nextCursor||'');state.total=Math.max(0,Number(total)||Number(folder.item_count)||0);state.loaded=Array.isArray(folder.items)?folder.items.length:0;vaultPageStates.set(folder.id,state);return state;
-}
-function mergeVaultPage(folder,pageFolder,data){
- if(!folder||!pageFolder)return folder;
- const existing=new Map((folder.items||[]).map(item=>[item.id,item]));for(const item of pageFolder.items||[])existing.set(item.id,item);
- folder.items=[...existing.values()];folder.item_count=Number(data.item_count)||Number(pageFolder.item_count)||folder.items.length;folder.summary=false;folder.paged=true;
- setVaultPageState(folder,data.next_cursor,folder.item_count);return folder;
-}
-async function loadNextVaultPage(folder){
- const state=vaultPageStates.get(folder?.id);if(!folder||!state||!state.nextCursor)return false;
- if(state.loading)return state.loading;
- const cursor=state.nextCursor;
- state.loading=(async()=>{const page=await fetchVaultListingPage(folder.id,cursor,VAULT_PAGE_LIMIT);mergeVaultPage(folder,page.folder,page.data);return true})().finally(()=>{if(state.loading)state.loading=null});
- return state.loading;
-}
-async function ensureVaultAllItems(folder){
- const state=vaultPageStates.get(folder?.id),activeKey=vaultKey;if(!folder||!state)return folder;
- while(state.nextCursor){if(vaultKey!==activeKey)break;const before=state.nextCursor,loaded=await loadNextVaultPage(folder);if(!loaded||state.nextCursor===before)break}
- return folder;
-}
-async function loadVaultFull(vaultId){
- const data=await fetchVaultListing();
- const folder=data.vaults.find(value=>value.id===vaultId);
- if(!folder)throw Error(t('error.vault-not-found'));
- vaultPageStates.delete(vaultId);
- vaultFolders=data.vaults;vaultMeta=folder;vaultSummaryState();syncVaultHomeAction();return folder;
-}
-// A mutation refresh must not fall back to the legacy full listing. Keep the
-// locked/home summary cheap, and when the active secure folder is open fetch
-// only the first viewport-sized ciphertext page; the browse scanner will fetch
-// later pages again only when its list sentinel requests them.
-async function refreshVaultBrowseFolder(vaultId){
- cancelVaultMetadataCacheSaves(vaultId);
- const data=await loadVaultSummary({summary:true}),summary=data?.vaults?.find(folder=>folder.id===vaultId);
- if(!summary)throw Error(t('error.vault-not-found'));
- if(!vaultKey)return summary;
- const page=await fetchVaultListingPage(vaultId,'',vaultInitialPageLimit());
- const folder={...summary,...page.folder,items:[...(page.folder.items||[])],summary:false,paged:true};
- vaultPageStates.delete(vaultId);setVaultPageState(folder,page.data.next_cursor,folder.item_count);
- const index=vaultFolders.findIndex(value=>value.id===vaultId);
- vaultFolders=index<0?[...vaultFolders,folder]:vaultFolders.map((value,position)=>position===index?folder:value);
- if(vaultSessionId===vaultId||vaultMeta?.id===vaultId)vaultMeta=folder;
- vaultSummaryState();syncVaultHomeAction();return folder;
-}
-let vaultModalItems=[],vaultModalRendered=0,vaultModalNextCursor='',vaultModalPageLoading=false,vaultModalRenderObserver=null,vaultModalScrollHandler=null,vaultModalRenderToken=0;
-function clearVaultModalRender(){
- vaultModalRenderObserver?.disconnect();vaultModalRenderObserver=null;
- const list=$('#vaultFileList');if(list&&vaultModalScrollHandler)list.removeEventListener('scroll',vaultModalScrollHandler);
- vaultModalScrollHandler=null;vaultModalItems=[];vaultModalRendered=0;vaultModalNextCursor='';vaultModalPageLoading=false;vaultModalRenderToken++;
-}
-function vaultModalRowHtml(item){
- const known=vaultNames.get(item.id),modified=vaultTimestamp(known?.modified||item.modified||item.created);
- return `<article class="vault-file-row" data-vault-id="${esc(item.id)}"><div class="vault-file-main"><span class="vault-file-thumb" data-vault-thumb="${esc(item.id)}">${item.thumbnail?fileIconSvg('file'):''}</span><span class="vault-file-copy"><b data-vault-name>${esc(known?.name||t('label.unknown'))}</b><small data-vault-meta>${esc(fmt(item.plaintext_size))} · ${esc(dateTime(modified))}</small></span></div><div class="vault-file-actions"><button type="button" data-vault-download="${esc(item.id)}">${esc(t('vault.download'))}</button><button type="button" class="danger" data-vault-delete="${esc(item.id)}">${esc(t('vault.delete'))}</button></div></article>`;
-}
-function bindVaultModalRows(nodes){
- for(const row of nodes){
-  const id=row.dataset.vaultId,current=()=>vaultMeta?.items?.find(item=>item.id===id);
-  row.querySelector('[data-vault-download]')?.addEventListener('click',()=>{const item=current();if(item)downloadVaultItem(item)});
-  row.querySelector('[data-vault-delete]')?.addEventListener('click',()=>{const item=current();if(item)deleteVaultItem(item)});
- }
-}
-function armVaultModalRows(token){
- const list=$('#vaultFileList');if(!list||token!==vaultModalRenderToken||(vaultModalRendered>=vaultModalItems.length&&!vaultModalNextCursor))return;
- const sentinel=document.createElement('div');sentinel.className='vault-render-sentinel';sentinel.setAttribute('aria-hidden','true');list.append(sentinel);
- const append=async()=>{
-  if(token!==vaultModalRenderToken){sentinel.remove();return}
-  sentinel.remove();vaultModalRenderObserver?.disconnect();vaultModalRenderObserver=null;
-  if(vaultModalScrollHandler){list.removeEventListener('scroll',vaultModalScrollHandler);vaultModalScrollHandler=null}
-  if(vaultModalRendered<vaultModalItems.length){renderVaultModalRows(token);return}
-  if(!vaultModalNextCursor||vaultModalPageLoading)return;
-  const cursor=vaultModalNextCursor;vaultModalPageLoading=true;
-  try{
-   const page=await fetchVaultListingPage(vaultMeta?.id,cursor,VAULT_PAGE_LIMIT);
-   if(token!==vaultModalRenderToken||!vaultMeta?.id)return;
-   mergeVaultPage(vaultMeta,page.folder,page.data);vaultModalItems=(vaultMeta.items||[]).slice();vaultModalNextCursor=String(page.data.next_cursor||'');renderVaultModalRows(token);
-  }catch(error){if(token===vaultModalRenderToken)setVaultStatus(error?.message||t('error.operation-failed'),true)}
-  finally{if(token===vaultModalRenderToken)vaultModalPageLoading=false}
- };
- if(typeof IntersectionObserver==='function'){
-  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))void append()},{root:list,rootMargin:'320px 0px',threshold:0});
-  vaultModalRenderObserver=observer;observer.observe(sentinel);return;
- }
- vaultModalScrollHandler=()=>{if(list.scrollTop+list.clientHeight>=list.scrollHeight-240)void append()};list.addEventListener('scroll',vaultModalScrollHandler,{passive:true});
-}
-function renderVaultModalRows(token=vaultModalRenderToken){
- const list=$('#vaultFileList');if(!list||token!==vaultModalRenderToken)return;
- vaultModalRenderObserver?.disconnect();vaultModalRenderObserver=null;
- if(vaultModalScrollHandler){list.removeEventListener('scroll',vaultModalScrollHandler);vaultModalScrollHandler=null}
- list.querySelector('.vault-render-sentinel')?.remove();
- if(!vaultModalItems.length){list.replaceChildren(Object.assign(document.createElement('p'),{className:'empty-inline',textContent:t('vault.empty')}));return}
- const visibleHeight=list.clientHeight||Math.round((window.innerHeight||720)*.48),rowHeight=matchMedia('(max-width:600px)').matches?96:68,batchSize=Math.max(12,Math.min(32,Math.ceil(visibleHeight/rowHeight)+6)),batch=vaultModalItems.slice(vaultModalRendered,vaultModalRendered+batchSize),template=document.createElement('template');
- template.innerHTML=batch.map(vaultModalRowHtml).join('');const nodes=[...template.content.querySelectorAll('.vault-file-row')];list.append(template.content);vaultModalRendered+=batch.length;bindVaultModalRows(nodes);
- if(vaultModalRendered<vaultModalItems.length||vaultModalNextCursor)armVaultModalRows(token);
- void resolveVaultNames(batch).catch(()=>{});
- loadVaultListThumbnails();
-}
-function renderVaultModal(){
- if(!vaultMeta){
-  clearVaultModalRender();
-  modal(`<h2 id="modalTitle">${esc(t('vault.create'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultCreateForm" class="form"><label>${esc(t('vault.folderName'))}<input name="name" type="text" maxlength="255" autocomplete="off" required></label><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="new-password" minlength="${VAULT_MIN_PASSPHRASE}" required></label><label>${esc(t('vault.confirmPassphrase'))}<input name="confirm" type="password" autocomplete="new-password" minlength="${VAULT_MIN_PASSPHRASE}" required></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime">${esc(t('vault.createAction'))}</button></form>`);
-  $('#vaultCreateForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),folderName=form.elements.name.value.trim(),passphrase=form.elements.passphrase.value,confirmation=form.elements.confirm.value;if(!folderName){status.textContent=t('vault.folderName');return}if(passphrase!==confirmation){status.textContent=t('vault.confirmPassphrase');return}if(passphrase.length<VAULT_MIN_PASSPHRASE){status.textContent=t('vault.passphraseHint');return}try{const salt=crypto.getRandomValues(new Uint8Array(16)),iterations=VAULT_DEFAULT_ITERATIONS,passwordKey=await deriveVaultKey(passphrase,salt,iterations),dataKeyMaterial=crypto.getRandomValues(new Uint8Array(32)),wrapped=await vaultEncrypt(passwordKey,dataKeyMaterial,'keywrap'),check=await vaultEncrypt(passwordKey,vaultEncoder.encode(VAULT_CHECK_TEXT),'check');dataKeyMaterial.fill(0);await post('/api/v2/vault',{v:1,name:folderName,salt:bytesB64(salt),iterations,crypto_version:2,check_nonce:bytesB64(check.slice(0,12)),check_ciphertext:bytesB64(check.slice(12)),key_nonce:bytesB64(wrapped.slice(0,12)),key_ciphertext:bytesB64(wrapped.slice(12))});vaultMeta=null;vaultSessionId='';vaultKey=null;clearVaultMetadataMemory();vaultDialogSession=false;$('#modal').close();toast(t('vault.created'));await loadVaultSummary({summary:true});if(currentPage==='files'&&scope==='home'&&!path)loadFiles()}catch(error){status.textContent=error.message}};
-  return;
- }
- if(!vaultKey){
-  clearVaultModalRender();
-  modal(`<h2 id="modalTitle">${esc(t('vault.unlock'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultUnlockForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime" type="submit">${esc(t('vault.unlockAction'))}</button></form>`);
-  $('#vaultUnlockForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),submit=form.querySelector('button[type="submit"]')||form.querySelector('button'),summaryFolder=vaultMeta?.summary===true?vaultMeta:null;if(submit)submit.disabled=true;status.classList.remove('error');status.textContent=t('vault.unlocking');let key=null;try{
-   // Derive and verify the key first. The old order started the listing
-   // request before password verification, so a stale session or slow page
-   // could strand a valid unlock attempt in this dialog.
-   key=await unlockVaultKey(vaultMeta,form.passphrase.value);let folder=vaultMeta;
-   // A valid passphrase enters the secure folder immediately. Listing hydration
-   // and upload recovery are follow-up work and must never block navigation.
-   vaultKey=key;key=null;vaultMeta=folder;clearVaultMetadataMemory();vaultDialogSession=false;$('#modal').close();path=vaultFolderPath(vaultMeta.id);syncRoute(true);
-   const enterUnlockedFolder=async()=>{try{await loadFiles()}catch(error){toast(error?.message||t('error.operation-failed'),true)}};
-   void enterUnlockedFolder();
-   if(summaryFolder){
-    void fetchVaultFirstPage(summaryFolder).then(async page=>{
-     if(!page?.folder||vaultSessionId!==summaryFolder.id||!vaultKey)return;
-     folder={...summaryFolder,...page.folder,items:[...(page.folder.items||[])],summary:false,paged:true};setVaultPageState(folder,page.data.next_cursor,folder.item_count);const index=vaultFolders.findIndex(value=>value.id===folder.id);vaultFolders=index<0?[...vaultFolders,folder]:vaultFolders.map((value,position)=>position===index?folder:value);vaultMeta=folder;vaultSummaryState();syncVaultHomeAction();scheduleVaultMetadataCacheRestore(vaultMeta,vaultKey);await enterUnlockedFolder();
-    }).catch(error=>toast(error?.message||t('error.operation-failed'),true));
-   }else scheduleVaultMetadataCacheRestore(vaultMeta,vaultKey);
-   void bindVaultQueuedUploads(vaultMeta,vaultKey).catch(error=>console.warn('vault queued upload recovery failed',error));
-  }catch(error){status.classList.add('error');status.textContent=error?.message==='wrong'?t('vault.wrongPassphrase'):(error?.message||t('error.operation-failed'));if(submit)submit.disabled=false;form.elements.passphrase.select()}};
-  return;
- }
- const modalItems=(vaultMeta.items||[]).slice();clearVaultModalRender();vaultModalItems=modalItems;vaultModalNextCursor=String(vaultPageStates.get(vaultMeta.id)?.nextCursor||'');
-  modal(`<h2 id="modalTitle">${esc(vaultMeta.name||t('vault.title'))}</h2><p class="muted">${esc(t('vault.subtitle'))}</p><div class="modal-actions vault-toolbar"><label class="button-link lime">${esc(t('vault.upload'))}<input id="vaultFileInput" type="file" multiple hidden></label><label class="button-link">${esc(t('vault.uploadFolder'))}<input id="vaultFolderInput" type="file" webkitdirectory directory multiple hidden></label><button type="button" id="vaultLock">${esc(t('vault.lock'))}</button></div><p id="vaultModalStatus" class="muted" role="status"></p><div id="vaultFileList" class="vault-file-list"></div>`);
- $('#vaultFileInput').onchange=secureFileUpload;
- $('#vaultFolderInput').onchange=secureFileUpload;
- $('#vaultFileInput').onclick=event=>armUploadInput(event.currentTarget,true);
- $('#vaultFolderInput').onclick=event=>armUploadInput(event.currentTarget,true);
- const vaultFolderLabel=$('#vaultFolderInput')?.closest('label');
- vaultFolderLabel?.addEventListener('click',event=>{
-  if(event.target instanceof HTMLInputElement)return;
-  event.preventDefault();event.stopPropagation();openFolderUploadChooser(true);
- });
- $('#vaultLock').onclick=()=>lockVault(true);
- syncVaultUploadProgress();
- renderVaultModalRows();
-}
-async function loadVaultThumbnail(item,meta){
- if(!item.thumbnail||!vaultKey)return false;
- const cached=vaultThumbnailUrls.get(item.id);if(cached){mountVaultThumbnail(item.id,cached);return true}
- const ongoing=vaultThumbnailLoads.get(item.id);if(ongoing)return ongoing;
- const activeKey=vaultKey,controller=new AbortController();vaultThumbnailLoadControllers.set(item.id,controller);const promise=(async()=>{let fetched=false;try{
-  const fileKey=await vaultItemKey(item,meta,activeKey),response=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{signal:controller.signal}),payload=new Uint8Array(await response.arrayBuffer());fetched=true;
-  let plain,legacyKey=false;
-  try{plain=await vaultDecrypt(fileKey,payload,`thumb:${item.id}`)}
-  catch(primaryError){if(fileKey===activeKey)throw primaryError;plain=await vaultDecrypt(activeKey,payload,`thumb:${item.id}`);legacyKey=true}
-  if(vaultKey!==activeKey||!vaultMeta?.items?.some(value=>value.id===item.id))return false;
-  const url=URL.createObjectURL(new Blob([plain],{type:'image/jpeg'}));
-  try{const image=new Image();image.src=url;await vaultLoadedMedia(image,'load',{signal:controller.signal});}
-  catch(error){URL.revokeObjectURL(url);throw error;}
-  if(controller.signal.aborted||vaultKey!==activeKey){URL.revokeObjectURL(url);return false;}
-  const old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);vaultThumbnailUrls.set(item.id,url);vaultThumbnailRepairCandidates.delete(item.id);mountVaultThumbnail(item.id,url);
-  // Older thumbnails used the vault key. They are still authenticated, so show
-  // them immediately and migrate only the tiny thumbnail ciphertext in place.
-  if(legacyKey)void vaultEncrypt(fileKey,plain,`thumb:${item.id}`).then(body=>request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body,headers:{'Content-Type':'application/octet-stream'}})).catch(()=>{});
-  return true;
- }catch{if(fetched&&vaultKey===activeKey&&!controller.signal.aborted)vaultThumbnailRepairCandidates.add(item.id);return false}})();vaultThumbnailLoads.set(item.id,promise);try{return await promise}finally{if(vaultThumbnailLoads.get(item.id)===promise)vaultThumbnailLoads.delete(item.id);if(vaultThumbnailLoadControllers.get(item.id)===controller)vaultThumbnailLoadControllers.delete(item.id)}
 }
 // Rebuilding the viewport observer throws away whatever it was about to
 // deliver. A secure folder republishes its listing every few frames while
@@ -1350,132 +340,6 @@ async function loadVaultThumbnail(item,meta){
 // never arrived at all. Keep one observation session per list and take in
 // only the rows that are new.
 let vaultThumbnailSession=null;
-function observeVaultThumbnailJobs(jobs,{root=null,allowBackfill=false,modalMode=false,activeKey=vaultKey,activeVaultId=vaultMeta?.id,onLoaded=null}={}){
- const key=[modalMode?'m':(onLoaded?'g':'l'),allowBackfill?'b':'-',String(activeVaultId||''),String(sessionGeneration)].join('\u0000');
- let session=vaultThumbnailSession;
- if(!session||session.key!==key||session.root!==root||session.activeKey!==activeKey){
-  vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;
-  const generation=vaultThumbnailObserverGeneration,activeSessionGeneration=sessionGeneration,observers=new Map();
-  session={key,root,activeKey,modalMode,observers,jobMap:new Map(),hosts:new Map(),
-   normalQueue:[],backfillQueue:[],normalActive:0,backfillActive:0,fallbackLoaded:0,onLoaded,retryTimers:new Map(),fetchAttempts:new Map()};
-  session.isCurrent=()=>generation===vaultThumbnailObserverGeneration&&sessionGeneration===activeSessionGeneration&&vaultKey===activeKey&&
-   (!activeVaultId||modalMode||vaultFolderId()===activeVaultId);
-  session.pump=()=>{
-   if(!session.isCurrent()){session.normalQueue.length=0;session.backfillQueue.length=0;for(const timer of session.retryTimers.values())clearTimeout(timer);session.retryTimers.clear();return}
-   while(session.normalActive<VAULT_THUMBNAIL_FETCH_PARALLEL&&session.normalQueue.length){
-    const job=session.normalQueue.shift(),id=job.item.id,attempt=(session.fetchAttempts.get(id)||0)+1;
-    session.fetchAttempts.set(id,attempt);session.normalActive++;
-    Promise.resolve(loadVaultThumbnail(job.item,job.meta)).then(loaded=>{
-     if(!session.isCurrent())return;
-     if(!loaded&&!vaultThumbnailRepairCandidates.has(id)&&attempt<3){
-      session.retryTimers.set(id,setTimeout(()=>{session.retryTimers.delete(id);if(!session.isCurrent())return;session.normalQueue.push(job);session.pump()},500*attempt));
-     }else if(!loaded&&allowBackfill&&vaultThumbnailRepairCandidates.has(id)&&!vaultThumbnailRepairAttempted.has(id)){
-      vaultThumbnailRepairAttempted.add(id);session.backfillQueue.push({...job,repair:true});
-     }else session.onLoaded?.({...job,loaded:!!loaded});
-    }).finally(()=>{session.normalActive--;session.pump()});
-   }
-   while(!vaultPlaybackBusy()&&session.backfillActive<VAULT_THUMBNAIL_BACKFILL_PARALLEL&&session.backfillQueue.length){const job=session.backfillQueue.shift();session.backfillActive++;Promise.resolve(backfillVaultThumbnail(job.item,job.meta,{repair:!!job.repair})).then(loaded=>{
-    if(!session.isCurrent())return;session.onLoaded?.({...job,loaded:!!loaded});
-    const attempt=vaultThumbnailRetries.get(job.item.id);
-    if(!loaded&&!job.item.thumbnail&&attempt?.key===activeKey&&attempt.count<3&&!session.retryTimers.has(job.item.id)){
-     session.retryTimers.set(job.item.id,setTimeout(()=>{session.retryTimers.delete(job.item.id);if(!session.isCurrent())return;session.backfillQueue.push(job);session.pump()},Math.max(250,attempt.nextAt-Date.now())));
-    }
-   }).finally(()=>{session.backfillActive--;session.pump()})}
-  };
-  session.schedule=id=>{
-   const job=session.jobMap.get(id);if(!job||!session.isCurrent())return;
-   session.jobMap.delete(id);
-   if(job.item.thumbnail)session.normalQueue.push(job);
-   else if(allowBackfill)session.backfillQueue.push(job);
-   session.pump();
-  };
-  // Existing encrypted thumbnails are cheap to fetch slightly ahead of the
-  // viewport, but generating a missing one decrypts the whole source file.
-  // That backfill stays viewport-only so opening a large secure folder never
-  // starts work for hidden rows.
-  session.observe=(host,rootMargin)=>{
-   let observer=observers.get(rootMargin);
-   if(observer===undefined){
-    observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
-     for(const entry of entries){if(!entry.isIntersecting)continue;observer.unobserve(entry.target);session.schedule(entry.target.dataset.vaultThumb||entry.target.dataset.vaultListThumb||entry.target.dataset.vaultGalleryThumb)}
-    },{root,rootMargin,threshold:0.01}):null;
-    observers.set(rootMargin,observer);
-   }
-   if(observer){observer.observe(host);return}
-   // Very old WebViews may not expose IntersectionObserver. Keep the fallback
-   // bounded so an old client still never decrypts hundreds of hidden files.
-   const bounds=root?.getBoundingClientRect()||{top:0,bottom:window.innerHeight||720},margin=Number.parseInt(rootMargin,10)||0,rect=host.getBoundingClientRect();
-   if(rect.bottom<bounds.top-margin||rect.top>bounds.bottom+margin||session.fallbackLoaded>=24)return;
-   session.fallbackLoaded++;session.schedule(host.dataset.vaultThumb||host.dataset.vaultListThumb||host.dataset.vaultGalleryThumb);
-  };
-  vaultThumbnailSession=session;
-  vaultThumbnailObserver={disconnect:()=>{session.normalQueue.length=0;session.backfillQueue.length=0;for(const timer of session.retryTimers.values())clearTimeout(timer);session.retryTimers.clear();for(const observer of observers.values())observer?.disconnect();observers.clear();if(vaultThumbnailSession===session)vaultThumbnailSession=null}};
- }
- if(onLoaded)session.onLoaded=onLoaded;
- if(!jobs.length)return;
- const selector=modalMode?'.vault-file-thumb':'[data-vault-list-thumb],[data-vault-gallery-thumb]';
- const hostMap=new Map();
- for(const host of (root?root.querySelectorAll(selector):document.querySelectorAll(selector))){const id=host.dataset.vaultThumb||host.dataset.vaultListThumb||host.dataset.vaultGalleryThumb;if(id&&!hostMap.has(id))hostMap.set(id,host)}
- for(const job of jobs){
-  const id=job.item.id,host=hostMap.get(id);
-  if(!host)continue;
-  // A cached thumbnail only counts as handled while its picture is actually on
-  // screen. Virtualised views rebuild their nodes, so the same id can need
-  // mounting again against a fresh host.
-  const cached=vaultThumbnailUrls.get(id);
-  if(cached){if(!vaultThumbnailShown(host,cached))mountVaultThumbnail(id,cached);continue}
-  if(session.hosts.get(id)===host)continue;
-  session.hosts.set(id,host);session.jobMap.set(id,job);
-  // The encrypted thumbnails are only a few KiB each and decrypt independently
-  // from their large source files. Once the stable secure list exists, fetch all
-  // stored thumbnails with the bounded queue so scrolling never reveals blanks.
-  // Missing thumbnails still stay viewport-only because creating one may read a
-  // large encrypted original.
-  if(job.item.thumbnail&&!modalMode)session.schedule(id);else session.observe(host,job.item.thumbnail?'120px 0px':'0px');
- }
- session.pump();
-}
-async function loadVaultListThumbnails(){
- const modalMode=!!$('#vaultFileList');
- if((!vaultBrowsePath()&&!modalMode)||!vaultKey||privacyMode||!vaultMeta?.items)return;
- const activeKey=vaultKey,activeVaultId=vaultMeta.id,allowBackfill=!vaultUploadPending(activeVaultId);
- // The item metadata may describe hundreds of files, but thumbnail work is
- // scheduled only when a row enters the viewport (plus a small look-ahead).
- const jobs=vaultMeta.items.map(item=>({item,meta:vaultNames.get(item.id)})).filter(value=>value.meta&&
-  (value.item.thumbnail||vaultThumbnailCanRetry(value.item,value.meta)));
- observeVaultThumbnailJobs(jobs,{root:modalMode?$('#vaultFileList'):null,allowBackfill:!modalMode&&allowBackfill,modalMode,activeKey,activeVaultId});
-}
-async function resolveVaultNames(requestedItems=null){
- if(!vaultKey||!vaultMeta?.items)return;
- const activeKey=vaultKey,source=(Array.isArray(requestedItems)?requestedItems:vaultMeta.items).slice(),modalList=$('#vaultFileList');
- const rowMap=new Map([...(modalList?.querySelectorAll('.vault-file-row')||[])].map(row=>[row.dataset.vaultId,row]));
- const metadataParallel=matchMedia('(max-width:768px)').matches?6:12;
- const resolveBatch=async batch=>{
-  let cursor=0;
-  const metadataWorker=async()=>{for(;;){const item=batch[cursor++];if(!item)return;if(vaultKey!==activeKey)return;try{
-    const cached=vaultNames.get(item.id),data=cached||normalizeVaultMetadata(JSON.parse(vaultDecoder.decode(await vaultDecrypt(activeKey,new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]),'meta:'+item.id))),item);
-    if(vaultKey!==activeKey)return;
-    if(typeof data.name==='string')vaultNames.set(item.id,data);
-    const row=rowMap.get(item.id),name=row?.querySelector('[data-vault-name]'),meta=row?.querySelector('[data-vault-meta]');
-    if(name)name.textContent=data.name;if(meta)meta.textContent=`${fmt(item.plaintext_size)} · ${dateTime(vaultTimestamp(data.modified||item.modified||item.created))}`;
-   }catch{}}};
-  await Promise.all(Array.from({length:Math.min(metadataParallel,Math.max(1,batch.length))},()=>metadataWorker()));
- };
- // The secure browse route must inspect every encrypted name to discover which
- // items belong to a nested path. The modal, however, only requests the rows
- // that were just mounted; more rows are resolved when the user scrolls.
- const fullScan=!Array.isArray(requestedItems),firstCount=modalList?Math.min(source.length,Math.max(24,Math.ceil((modalList.clientHeight||440)/68)+12)):source.length;
- const backgroundBatchSize=fullScan&&modalList?96:source.length;
- for(let start=0;start<source.length;){
-  if(vaultKey!==activeKey)return;
-  const size=fullScan&&start===0&&modalList?firstCount:backgroundBatchSize;
-  await resolveBatch(source.slice(start,start+size));
-  await loadVaultListThumbnails();
-  start+=size;
-  if(start<source.length)await new Promise(resolve=>requestAnimationFrame(resolve));
- }
- if(fullScan)await persistVaultMetadataCache(vaultMeta,activeKey,true);
-}
 function ensureVaultHomeButton(){
  const host=$('#filesPage .toolbar>div:last-child');
  if(!host)return;
@@ -1516,604 +380,15 @@ function vaultHomeItem(data){
          type:'inode/directory',entries:Number.isFinite(Number(data.item_count))?Number(data.item_count):(Array.isArray(data.items)?data.items.length:0),
          encrypted_vault:true,vault_id:data.id,locked:true};
 }
-async function createVaultFromHome(){
- if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
- if(!me||me.guest||scope!=='home'||path)return;
- vaultSessionId='';vaultMeta=null;lockVault(false);
- await loadVaultSummary({summary:true});
- renderVaultModal();vaultDialogSession=true;
-}
-async function openVaultFolder(vault){
- if(!crypto?.subtle){toast(t('vault.invalidCrypto'),true);return}
- if(!vault?.vault_id)return;
- lockVault(false);vaultSessionId=vault.vault_id;vaultMeta=null;
- const cached=vaultFolders.find(folder=>folder.id===vaultSessionId);
- if(cached){
-  vaultMeta=cached;renderVaultModal();vaultDialogSession=true;return;
- }
- const data=await loadVaultSummary({summary:true});
- vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||null;
- if(!vaultMeta){vaultSessionId='';syncVaultHomeAction();return}
- renderVaultModal();vaultDialogSession=true;
-}
-// Kept as a compatibility alias for older in-page callers; entering the folder
-// always starts from the locked state and therefore asks for the passphrase.
-function openVaultModal(){return openVaultFolder(vaultFolders[0]?{vault_id:vaultFolders[0].id}:null)}
-async function refreshVault(){
- const activeId=vaultFolderId()||vaultSessionId||vaultMeta?.id||'';
- if(vaultKey&&activeId)await refreshVaultBrowseFolder(activeId);else{
-  const data=await loadVaultSummary({summary:true});
-  vaultMeta=data?.vaults?.find(folder=>folder.id===vaultSessionId)||vaultMeta;
- }
- if($('#modal').open&&vaultKey)renderVaultModal();
- if(vaultKey&&vaultBrowsePath())await loadFiles();
-}
-function setVaultStatus(message,bad=false){const node=$('#vaultModalStatus');if(node){node.textContent=message;node.classList.toggle('error',bad)}syncVaultUploadProgress()}
-function vaultUploadPending(vaultId){
- return uploads.some(job=>job.kind==='vault'&&(job.vaultId||job.targetFolder?.id)===vaultId&&['queued','uploading','retrying','verifying'].includes(job.status));
-}
-function cancelVaultThumbnailBackfills(vaultId=''){
- for(const entry of vaultThumbnailBackfills.values())if(!vaultId||entry.vaultId===vaultId)entry.controller.abort();
-}
-async function claimVaultThumbnail(item,signal){if(!item||item.thumbnail||item.thumbnail_attempted)return false;try{const result=await uploadPost(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail/claim`,{v:1},{signal});item.thumbnail_attempted=true;return result?.claimed===true}catch(error){if(error?.name==='AbortError')throw error;return false}}
+async function createVaultFromHome(...args){return dispatchUI('vault','ShNASVault','createVaultFromHome',args);}
+async function openVaultFolder(...args){return dispatchUI('vault','ShNASVault','openVaultFolder',args);}
 const VAULT_UPLOAD_RETRY_LIMIT=8,VAULT_UPLOAD_PARALLEL=2,VAULT_UPLOAD_FILE_CONCURRENCY=2,VAULT_BATCH_REFRESH_MS=1000;
 let vaultBatchRefreshTimer=0,vaultBatchRefreshFolders=new Set(),vaultUploadThumbnailQueue=[],vaultUploadThumbnailWorker=null,vaultUploadThumbnailActive=null;
-function vaultUploadTransportPlan(file){
- const mobile=!!navigator.userAgentData?.mobile||matchMedia('(max-width:768px)').matches,memory=Number(navigator.deviceMemory)||0,saveData=!!navigator.connection?.saveData;
- const sourceName=file?.vaultName||file?.webkitRelativePath||file?.name||'',video=mediaKind({name:sourceName,type:file?.type})==='video';
- const chunkSize=video?(mobile?VAULT_VIDEO_MOBILE_CHUNK:VAULT_VIDEO_CHUNK):(!mobile&&!saveData&&(memory===0||memory>=4)?VAULT_DESKTOP_CHUNK:VAULT_CLIENT_CHUNK);
- return {chunkSize,partParallel:VAULT_UPLOAD_PARALLEL};
-}
 function vaultUploadQueueBusy(vaultId=''){
  return uploads.some(job=>job.kind==='vault'&&(!vaultId||(job.vaultId||job.targetFolder?.id)===vaultId)&&['queued','uploading','retrying','verifying','fetching'].includes(job.status));
 }
-function scheduleVaultBatchRefresh(vaultId='',immediate=false){
- if(vaultId)vaultBatchRefreshFolders.add(vaultId);
- if(vaultBatchRefreshTimer&&!immediate)return;
- if(vaultBatchRefreshTimer)clearTimeout(vaultBatchRefreshTimer);
- vaultBatchRefreshTimer=setTimeout(flushVaultBatchRefresh,immediate?100:VAULT_BATCH_REFRESH_MS);
-}
-async function flushVaultBatchRefresh(){
- vaultBatchRefreshTimer=0;if(!vaultBatchRefreshFolders.size)return;
- const folders=new Set(vaultBatchRefreshFolders);vaultBatchRefreshFolders.clear();
- try{
-  const activeId=vaultFolderId();
-  if(vaultKey&&activeId&&folders.has(activeId))await refreshVaultBrowseFolder(activeId);
-  else await loadVaultSummary({summary:true});
-  if(vaultKey&&vaultBrowsePath()&&activeId&&folders.has(activeId))await loadFiles();
-  loadQuota();
- }catch{}
- finally{if(vaultBatchRefreshFolders.size&&!vaultUploadQueueBusy())scheduleVaultBatchRefresh('',true)}
-}
-function queueVaultUploadThumbnail(file,itemId,fileKey,vaultId,logicalName,type){
- const kind=vaultThumbnailKind({name:logicalName,type});if(!kind)return;
- vaultUploadThumbnailQueue.push({file,itemId,fileKey,vaultId,logicalName,type,kind,controller:null});startVaultUploadThumbnailDrain();
-}
-function cancelVaultUploadThumbnailWork(vaultId=''){
- if(vaultUploadThumbnailActive&&(!vaultId||vaultUploadThumbnailActive.vaultId===vaultId))vaultUploadThumbnailActive.controller?.abort();
- vaultUploadThumbnailQueue=vaultUploadThumbnailQueue.filter(task=>{const drop=!vaultId||task.vaultId===vaultId;if(drop){task.file=null;task.fileKey=null}return !drop});
-}
-function startVaultUploadThumbnailDrain(){
- if(vaultUploadThumbnailWorker||vaultUploadQueueBusy()||vaultPlaybackBusy()||!vaultUploadThumbnailQueue.length)return;
- vaultUploadThumbnailWorker=(async()=>{
-  while(vaultUploadThumbnailQueue.length&&!vaultUploadQueueBusy()&&!vaultPlaybackBusy()){
-   const task=vaultUploadThumbnailQueue.shift(),controller=task.controller=new AbortController();vaultUploadThumbnailActive=task;
-   try{
-    const thumbnail=task.file?await createVaultThumbnail(task.file,{signal:controller.signal}):null;
-    if(controller.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-    if(thumbnail){const payload=await vaultEncrypt(task.fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${task.itemId}`);await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(task.itemId)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}})}
-    // A failed or skipped thumbnail remains eligible for a bounded retry on browse.
-   }catch(error){if(error?.name!=='AbortError')console.warn('vault thumbnail deferred',error?.message||error)}
-   finally{task.file=null;task.fileKey=null;if(vaultUploadThumbnailActive===task)vaultUploadThumbnailActive=null}
-  }
- })().finally(()=>{vaultUploadThumbnailWorker=null;if(vaultUploadThumbnailQueue.length&&!vaultUploadQueueBusy())startVaultUploadThumbnailDrain()});
-}
 
-const VAULT_TRANSIENT_HTTP_STATUS=new Set([408,409,425,429,499,500,502,503,504,520,521,522,523,524]);
-function vaultUploadRetryable(error){
- const status=Number(error?.status||0);
- const transientStatus=status===409?!error?.code:VAULT_TRANSIENT_HTTP_STATUS.has(status);
- return error?.networkFailure||!navigator.onLine||transientStatus||
-  (status===400&&error?.responseEmpty)||['network-request-failed','vault-storage-invalid','vault-publish-failed','vault-part-busy'].includes(error?.code);
-}
-function vaultUploadWait(ms,signal){
- return new Promise((resolve,reject)=>{
-  const timer=setTimeout(done,ms);
-  function done(){signal?.removeEventListener('abort',abort);resolve()}
-  function abort(){clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(Object.assign(Error('aborted'),{name:'AbortError'}))}
-  if(signal?.aborted){abort();return}
-  signal?.addEventListener('abort',abort,{once:true});
- });
-}
-function updateVaultUploadJob(job,status,error=''){
- if(!job)return;
- job.status=status;job.error=error;
- renderUploads();syncVaultUploadProgress();
-}
-async function vaultUploadStatus(itemId,signal){
- const d=await uploadJson(`/api/v2/vault/items/${encodeURIComponent(itemId)}/upload-status`,{signal});
- if(!d||d.v!==1||d.id!==itemId||!['uploading','complete'].includes(d.state)||typeof d.vault_id!=='string'||!Number.isSafeInteger(d.plaintext_size)||!Number.isSafeInteger(d.chunk_size)||!Number.isSafeInteger(d.chunk_count)||!Array.isArray(d.received_parts)||d.received_parts.some(index=>!Number.isSafeInteger(index)||index<0||index>=d.chunk_count)||typeof d.name_nonce!=='string'||typeof d.name_ciphertext!=='string')throw Error(t('upload.err.badStatus'));
- return d;
-}
-function vaultConfirmedBytes(size,chunkSize,parts){
- let bytes=0;
- for(const index of parts){const start=index*chunkSize;if(start<size)bytes+=Math.min(chunkSize,size-start)}
- return Math.min(size,bytes);
-}
-async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{refresh=true,announce=true,throwOnError=false,job=null,signal=null}={}){
- const logicalName=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file',idHint=logicalName||file.name;
- let created=null,fileKey=null,metadata=null,thumbnail=null;
- try{
-  if(signal?.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-  if(!targetFolder?.id||!targetKey)throw Error(t('upload.err.vaultLocked'));
-  updateVaultUploadJob(job,'uploading');setVaultStatus(t('vault.uploading'));
-  if(job?.itemId){
-   try{created=await vaultUploadStatus(job.itemId,signal)}
-   catch(error){
-    if(error?.code==='vault-item-expired')try{await request(`/api/v2/vault/items/${encodeURIComponent(job.itemId)}`,{method:'DELETE',signal})}catch{}
-    if(['vault-item-not-found','vault-item-expired'].includes(error?.code)){job.itemId='';created=null;saveQueue()}
-    else throw error
-   }
-  }
-  if(created?.state==='complete'){
-   if(job){job.offset=job.size;job.percent=100;job.status='done';job.error='';job.file=null;job.speedBps=0;job.speedUpdatedAt=0;forgetUpload(job);renderUploads()}
-   if(announce)toast(t('vault.uploaded'));if(refresh)scheduleVaultBatchRefresh(targetFolder.id,true);return created;
-  }
-  if(created){
-   const resumeChunk=Number(created.chunk_size),expectedCount=resumeChunk>0?Math.max(1,Math.ceil(file.size/resumeChunk)):0;
-   if(created.vault_id!==targetFolder.id||created.plaintext_size!==file.size||resumeChunk<1024*1024||resumeChunk>VAULT_MAX_CHUNK||created.chunk_count!==expectedCount)throw Error(t('upload.err.badStatus'));
-   metadata=await vaultItemMetadata(created,targetKey);fileKey=await vaultItemKey(created,metadata,targetKey);
-  }else{
-   const itemId=crypto.randomUUID(),fileKeyMaterial=crypto.getRandomValues(new Uint8Array(32));fileKey=await importVaultDataKey(fileKeyMaterial);
-   const wrappedFileKey=await vaultEncrypt(targetKey,fileKeyMaterial,'filekey:'+itemId);fileKeyMaterial.fill(0);
-   metadata={name:logicalName,type:vaultMimeType(logicalName,file.type),modified:vaultTimestamp(file.lastModified||0),tags:[],favorite:false,file_key:bytesB64(wrappedFileKey)};
-   const plan=vaultUploadTransportPlan(file),chunkSize=plan.chunkSize,meta=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+itemId),chunkCount=Math.max(1,Math.ceil(file.size/chunkSize));
-   if(job){job.itemId=itemId;job.vaultId=targetFolder.id;job.chunkSize=chunkSize;job.partParallel=plan.partParallel;job.chunkCount=chunkCount;persistUpload(job);saveQueue()}
-   let response;
-   try{response=await uploadPost('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:file.size,chunk_size:chunkSize,chunk_count:chunkCount},{signal})}
-   catch(error){if(error?.code==='vault-item-conflict')response=await vaultUploadStatus(itemId,signal);else throw error}
-   created={...response,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),received_parts:response.received_parts||[]};
-   if(job){job.expires=response.expires||0;persistUpload(job);saveQueue()}
-  }
-  if(targetFolder.id===vaultMeta?.id&&targetKey===vaultKey)vaultNames.set(created.id,metadata);
-  const chunkSize=created.chunk_size||VAULT_CLIENT_CHUNK,chunkCount=created.chunk_count||Math.max(1,Math.ceil(file.size/chunkSize)),received=new Set(created.received_parts||[]);
-  let completedBytes=vaultConfirmedBytes(file.size,chunkSize,received),cursor=0;
-  const startBytes=completedBytes,startAt=performance.now(),missing=[];
-  for(let index=0;index<chunkCount;index++)if(!received.has(index))missing.push(index);
-  function noteVaultPart(index){
-   received.add(index);completedBytes=vaultConfirmedBytes(file.size,chunkSize,received);
-   if(job){const elapsed=Math.max(.05,(performance.now()-startAt)/1000),moved=Math.max(0,completedBytes-startBytes);job.speedBps=moved/elapsed;job.speedUpdatedAt=Date.now();job.offset=completedBytes;job.percent=file.size?Math.floor(completedBytes/file.size*100):100;job.status='uploading';job.error='';refreshUploadProgress(job)}
-   setVaultStatus(`${t('vault.uploading')} ${received.size}/${chunkCount}`);
-  }
-  if(job){job.offset=completedBytes;job.percent=file.size?Math.floor(completedBytes/file.size*100):100;job.status='uploading';job.error='';refreshUploadProgress(job)}
-  async function uploadPart(index){
-   if(signal?.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-   const start=index*chunkSize,end=Math.min(file.size,start+chunkSize),plain=await file.slice(start,end).arrayBuffer(),payload=await vaultEncrypt(fileKey,plain,`part:${created.id}:${index}:${file.size}`),hash=bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)));
-   let attempt=0;
-   for(;;){
-    try{
-     await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(created.id)}?part=${index}`,{method:'PUT',body:payload,signal,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}});
-     noteVaultPart(index);return;
-    }catch(error){
-     if(error?.name==='AbortError')throw error;
-     attempt++;if(attempt>VAULT_UPLOAD_RETRY_LIMIT||!vaultUploadRetryable(error))throw error;
-     // The origin may have committed a part just before the tunnel lost the
-     // response.  Reconcile markers before sending the same ciphertext again.
-     try{
-      const status=await vaultUploadStatus(created.id,signal);
-      for(const part of status.received_parts)received.add(part);
-      if(status.state==='complete'||received.has(index)){noteVaultPart(index);return}
-     }catch(statusError){
-      if(statusError?.name==='AbortError')throw statusError;
-      if(['vault-item-not-found','vault-item-expired'].includes(statusError?.code))throw statusError;
-     }
-     updateVaultUploadJob(job,'retrying',t('upload.err.retrying',attempt));await vaultUploadWait(Math.min(15000,750*2**(attempt-1)),signal);updateVaultUploadJob(job,'uploading');
-    }
-   }
-  }
-  async function worker(){for(;;){const position=cursor++;if(position>=missing.length)return;await uploadPart(missing[position])}}
-  await Promise.all(Array.from({length:Math.min(Math.max(1,job?.partParallel||VAULT_UPLOAD_PARALLEL),missing.length)},()=>worker()));
-  updateVaultUploadJob(job,'verifying');await uploadPost(`/api/v2/vault/items/${encodeURIComponent(created.id)}/complete`,{v:1},{signal});
-  // Thumbnail decoding is not part of the upload critical path. Keep only the
-  // File handle and CryptoKey, then generate one thumbnail at a time after all
-  // secure uploads are idle. Native clients can use the same server protocol.
-  queueVaultUploadThumbnail(file,created.id,fileKey,targetFolder.id,logicalName,file.type);
-  if(job){job.offset=job.size;job.percent=100;job.speedBps=0;job.speedUpdatedAt=0;job.status='done';job.error='';job.file=null;forgetUpload(job);renderUploads()}
-  if(announce)toast(t('vault.uploaded'));if(refresh)scheduleVaultBatchRefresh(targetFolder.id,true);return created;
- }catch(error){
-  if(job){job.speedBps=0;job.speedUpdatedAt=0;job.status=error?.name==='AbortError'?(job.canceling?'cleanup':job.terminal?'revoked':'paused'):(!navigator.onLine?'offline':'failed');job.error=job.canceling?'':error?.name==='AbortError'?'':error.message;persistUpload(job);saveQueue();renderUploads()}
-  setVaultStatus(`${t('vault.fileFailed',idHint)} ${error.message||''}`,true);if(throwOnError)throw error;return null;
- }
-}
-async function vaultFileFingerprint(file){
- const edge=64*1024,head=new Uint8Array(await file.slice(0,Math.min(edge,file.size)).arrayBuffer()),tailStart=Math.max(0,file.size-edge),tail=new Uint8Array(await file.slice(tailStart,file.size).arrayBuffer()),meta=vaultEncoder.encode(`${file.size}:${file.lastModified||0}:`),bytes=new Uint8Array(meta.length+head.length+tail.length);bytes.set(meta);bytes.set(head,meta.length);bytes.set(tail,meta.length+head.length);return bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)));
-}
-async function prepareVaultUpload(files,targetFolder,targetKey,context=null){
- const target=context||vaultUploadContext(targetFolder,targetKey);
- const current=()=>vaultUploadContextCurrent(target)&&target.folder.id===targetFolder?.id&&target.key===targetKey;
- if(!current())return null;
- const existing=new Map(),entries=[];
- try{
-  toast(t('upload.duplicateChecking'));
-  await ensureVaultAllItems(targetFolder);
-  if(!current())return null;
-  for(const item of targetFolder.items||[]){
-   let meta=vaultNames.get(item.id);
-   if(!meta){meta=await vaultItemMetadata(item,targetKey);if(!current())return null;vaultNames.set(item.id,meta)}
-   const logical=vaultLogicalPath(meta?.name||'');if(!logical)continue;
-   const parts=logical.split('/');existing.set(logical,{path:parts.slice(0,-1).join('/'),name:parts[parts.length-1],kind:'file',itemId:item.id});
-  }
-  for(const file of files){
-   const logical=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file',parts=logical.split('/');
-   entries.push({file,logical,path:parts.slice(0,-1).join('/'),name:parts[parts.length-1]});
-  }
- }catch(error){if(current())toast(error.message||t('upload.duplicateFailed'),true);return null}
- const conflicts=entries.map(entry=>{const item=existing.get(entry.logical);return item?{...item,file:entry.file,logical:entry.logical}:null}).filter(Boolean);
- if(!conflicts.length)return {files:entries.map(entry=>entry.file)};
- const policy=await chooseUploadConflictPolicy(conflicts,!me.guest);
- if(!current()||!['skip','overwrite'].includes(policy))return null;
- const conflictNames=new Set(conflicts.map(item=>item.logical));
- if(policy==='skip'){
-  const remaining=entries.filter(entry=>!conflictNames.has(entry.logical)).map(entry=>entry.file);
-  toast(t('upload.skipped',files.length-remaining.length));return remaining.length?{files:remaining}:null;
- }
- try{
-  for(const item of new Map(conflicts.map(value=>[value.itemId,value])).values()){
-   if(!current())return null;
-   await request(`/api/v2/vault/items/${encodeURIComponent(item.itemId)}`,{method:'DELETE',sessionGeneration:target.generation});
-   if(!current())return null;
-   if(targetFolder.items)targetFolder.items=targetFolder.items.filter(value=>value.id!==item.itemId);
-   vaultNames.delete(item.itemId);
-  }
- }catch(error){if(current())toast(error.message||t('upload.overwriteFailed'),true);return null}
- return {files:entries.map(entry=>entry.file)};
-}
-async function bindVaultQueuedUploads(folder,key){
- const jobs=uploads.filter(job=>job.kind==='vault'&&(job.vaultId||job.targetFolder?.id)===folder.id&&!UPLOAD_SETTLED.has(job.status));
- for(const job of jobs){job.targetFolder=folder;job.targetKey=key;job.vaultId=folder.id;if(job.file&&job.status==='paused'){job.status='queued';job.error=''}}
- renderUploads();pumpUploads();
-}
-async function queueVaultUploads(files,targetFolder=vaultMeta,targetKey=vaultKey,context=null){
- const target=context||vaultUploadContext(targetFolder,targetKey);
- const current=()=>vaultUploadContextCurrent(target)&&target.folder.id===targetFolder?.id&&target.key===targetKey;
- if(!files.length||!current())return [];
- const prepared=await prepareVaultUpload([...files],targetFolder,targetKey,target);
- if(!current()||!prepared?.files?.length)return [];
- // Complete asynchronous fingerprints before publishing any queue changes.
- const staged=[];
- for(const file of prepared.files){
-  const name=vaultLogicalPath(file.vaultName||file.webkitRelativePath||file.name||'secure-file')||'secure-file';
-  const fingerprint=await vaultFileFingerprint(file);
-  if(!current())return [];
-  staged.push({file,name,fingerprint});
- }
- cancelVaultThumbnailBackfills(targetFolder.id);setUploadPanelDismissed(false);
- const wasEmpty=!uploads.length,added=[],newJobs=[],included=new Set(),queueIndex=new Map();
- const queueKey=(name,size,fingerprint)=>`${name}\u0000${size}\u0000${fingerprint}`;
- for(const job of uploads){if(job.kind==='vault'&&job.generation===target.generation&&!UPLOAD_SETTLED.has(job.status)&&(job.vaultId||job.targetFolder?.id)===targetFolder.id)queueIndex.set(queueKey(job.name,job.size,job.fingerprint),job);}
- for(const {file,name,fingerprint} of staged){
-  // Equal contents under distinct logical names are distinct user files.
-  const key=queueKey(name,file.size,fingerprint),existing=queueIndex.get(key);
-  if(existing){
-   if(!['uploading','retrying','verifying'].includes(existing.status))Object.assign(existing,{file,name,type:file.type,lastModified:file.lastModified||0,targetFolder,targetKey,vaultId:targetFolder.id,needsFile:false,status:'queued',error:''});
-   if(!included.has(existing)){included.add(existing);added.push(existing)}continue;
-  }
-  const job={kind:'vault',file,name,size:file.size,type:file.type,scope:'vault',path:vaultFolderPath(targetFolder.id),generation:target.generation,ownerId:target.ownerId,targetFolder,targetKey,vaultId:targetFolder.id,itemId:'',key:crypto.randomUUID(),fingerprint,lastModified:file.lastModified||0,offset:0,percent:0,speedBps:0,speedUpdatedAt:0,status:'queued',error:'',controller:null,terminal:false,needsFile:false};
-  queueIndex.set(key,job);included.add(job);added.push(job);newJobs.push(job);
- }
- for(const job of newJobs)uploads.push(job);
- if(wasEmpty)setUploadPanelExpanded(true);renderUploads();pumpUploads();return added;
-}
-async function startVaultUploadJob(job){
- if(!job||job.kind!=='vault'||job.generation!==sessionGeneration||job.terminal||['uploading','retrying','verifying','done'].includes(job.status))return;
- if(!job.file){job.status='needsFile';job.error=t('upload.err.vaultLocked');renderUploads();return}
- if(!job.targetFolder||!job.targetKey){job.status='paused';job.error=t('upload.err.vaultLocked');renderUploads();return}
- if(!navigator.onLine){job.status='offline';job.error=t('upload.err.offline');renderUploads();return}
- cancelVaultThumbnailBackfills(job.vaultId||job.targetFolder.id);
- const targetFolderId=job.vaultId||job.targetFolder.id;job.controller?.abort();job.controller=new AbortController();job.status='uploading';job.error='';job.speedBps=0;job.speedUpdatedAt=0;renderUploads();
- try{
-  if(job.status==='done')return;
-  const result=await uploadVaultFile(job.file,job.targetFolder,job.targetKey,{refresh:false,announce:false,throwOnError:true,job,signal:job.controller.signal});
-  if(result){forgetUpload(job);toast(t('vault.uploaded'));scheduleVaultBatchRefresh(targetFolderId);job.targetKey=null;job.targetFolder=null}
- }catch{}finally{job.controller=null;renderUploads();pumpUploads();if(!vaultUploadQueueBusy()){scheduleVaultBatchRefresh(targetFolderId,true);startVaultUploadThumbnailDrain()}syncVaultUploadProgress()}
-}
-async function uploadVaultFiles(files){return queueVaultUploads([...files],vaultMeta,vaultKey)}
-function vaultCopyName(name){
- const value=String(name||'secure-file'),slash=Math.max(value.lastIndexOf('/'),value.lastIndexOf('\\')),prefix=slash<0?'':value.slice(0,slash+1),leaf=slash<0?value:value.slice(slash+1),dot=leaf.lastIndexOf('.');
- return `${prefix}${dot>0?leaf.slice(0,dot):leaf} (copy)${dot>0?leaf.slice(dot):''}`;
-}
-async function vaultTransferPartWithRetry(itemId,index,payload){
- const hash=bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)));let attempt=0;
- for(;;){
-  try{return await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(itemId)}?part=${index}`,{method:'PUT',body:payload,headers:{'Content-Type':'application/octet-stream','X-SHNAS-Vault-Part-SHA256':hash}})}
-  catch(error){if(error?.name==='AbortError')throw error;if(++attempt>VAULT_UPLOAD_RETRY_LIMIT||!vaultUploadRetryable(error))throw error;await vaultUploadWait(Math.min(15000,750*2**(attempt-1)))}
- }
-}
-async function transferVaultItemStreaming(sourceItem,sourceMeta,sourceKey,targetFolder,targetKey,logicalName){
- const sourceFileKey=await vaultItemKey(sourceItem,sourceMeta,sourceKey),itemId=crypto.randomUUID(),fileKeyMaterial=crypto.getRandomValues(new Uint8Array(32)),targetFileKey=await importVaultDataKey(fileKeyMaterial),wrappedFileKey=await vaultEncrypt(targetKey,fileKeyMaterial,'filekey:'+itemId);fileKeyMaterial.fill(0);
- const metadata={...sourceMeta,name:logicalName,file_key:bytesB64(wrappedFileKey)},meta=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+itemId),chunkSize=Number(sourceItem.chunk_size),chunkCount=Number(sourceItem.chunk_count),size=Number(sourceItem.plaintext_size);
- let created=null;
- try{
-  try{created=await uploadPost('/api/v2/vault/items',{v:1,id:itemId,vault_id:targetFolder.id,name_nonce:bytesB64(meta.slice(0,12)),name_ciphertext:bytesB64(meta.slice(12)),plaintext_size:size,chunk_size:chunkSize,chunk_count:chunkCount})}
-  catch(error){if(error?.code==='vault-item-conflict')created=await vaultUploadStatus(itemId);else throw error}
-  let cursor=0;
-  async function worker(){
-   for(;;){
-    const index=cursor++;if(index>=chunkCount)return;
-    const plainLength=Math.max(0,Math.min(chunkSize,size-index*chunkSize)),cipherLength=plainLength+28,cipherOffset=index*(chunkSize+28),response=await request(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}`,{headers:{Range:`bytes=${cipherOffset}-${cipherOffset+cipherLength-1}`}}),sourcePayload=new Uint8Array(await response.arrayBuffer());
-    if(sourcePayload.length!==cipherLength)throw Error('vault-ciphertext-size');
-    const plain=await vaultDecrypt(sourceFileKey,sourcePayload,`part:${sourceItem.id}:${index}:${size}`),targetPayload=await vaultEncrypt(targetFileKey,plain,`part:${itemId}:${index}:${size}`);
-    await vaultTransferPartWithRetry(itemId,index,targetPayload);
-   }
-  }
-  await Promise.all(Array.from({length:Math.min(VAULT_UPLOAD_PARALLEL,chunkCount)},()=>worker()));
-  await uploadPost(`/api/v2/vault/items/${encodeURIComponent(itemId)}/complete`,{v:1});
-  if(sourceItem.thumbnail){
-   try{const response=await request(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}/thumbnail`),sourceThumb=new Uint8Array(await response.arrayBuffer()),plainThumb=await vaultDecrypt(sourceFileKey,sourceThumb,`thumb:${sourceItem.id}`),targetThumb=await vaultEncrypt(targetFileKey,plainThumb,`thumb:${itemId}`);await uploadRequest(`/api/v2/vault/items/${encodeURIComponent(itemId)}/thumbnail`,{method:'PUT',body:targetThumb,headers:{'Content-Type':'application/octet-stream'}})}catch{}
-  }
-  return {id:itemId,metadata};
- }catch(error){if(created?.id)try{await request(`/api/v2/vault/items/${encodeURIComponent(created.id)}`,{method:'DELETE'})}catch{}throw error}
-}
-// Per-file-key (v2) items can be moved by renaming their encrypted payload on
-// the server. Only the small metadata envelope and file-key wrapper cross the
-// browser; legacy v1 items intentionally return false and keep the streamed
-// decrypt/re-encrypt fallback below.
-async function moveVaultItemAtomic(sourceItem,sourceMeta,sourceKey,targetFolder,targetKey,logicalName){
- if(typeof sourceMeta?.file_key!=='string'||!sourceMeta.file_key)return false;
- const raw=await vaultDecrypt(sourceKey,b64Bytes(sourceMeta.file_key),'filekey:'+sourceItem.id);
- if(raw.length!==32)throw Error('vault-file-key-invalid');
- try{
-  const wrapped=await vaultEncrypt(targetKey,raw,'filekey:'+sourceItem.id);
-  const metadata={...sourceMeta,name:logicalName,file_key:bytesB64(wrapped)};
-  const encrypted=await vaultEncrypt(targetKey,vaultEncoder.encode(JSON.stringify(metadata)),'meta:'+sourceItem.id);
-  await post(`/api/v2/vault/items/${encodeURIComponent(sourceItem.id)}/move`,{v:1,target_vault_id:targetFolder.id,name_nonce:bytesB64(encrypted.slice(0,12)),name_ciphertext:bytesB64(encrypted.slice(12))});
-  return true;
- }finally{raw.fill(0)}
-}
-function vaultMoveTargetPath(value){
- const raw=String(value||'').replace(/\\/g,'/').trim();if(raw.length>1024)throw Error(t('error.invalid-vault-item-name'));
- const parts=raw?raw.split('/').map(part=>part.trim()).filter(Boolean):[];
- if(parts.some(part=>part==='.'||part==='..'||part.length>255||[...part].some(char=>{const code=char.charCodeAt(0);return code<0x20||code===0x7f})))throw Error(t('error.invalid-vault-item-name'));
- return parts.join('/');
-}
-function vaultLeafName(value){const parts=vaultLogicalPath(value).split('/').filter(Boolean);return parts.at(-1)||'secure-file'}
-function vaultJoinMovePath(folder,name){const clean=vaultMoveTargetPath(folder),leaf=vaultLeafName(name);return clean?`${clean}/${leaf}`:leaf}
-function vaultKnownSubpaths(){const paths=new Set();for(const meta of vaultNames.values()){const parts=vaultLogicalPath(meta?.name||'').split('/').filter(Boolean);for(let i=1;i<parts.length;i++)paths.add(parts.slice(0,i).join('/'))}return [...paths].sort((a,b)=>a.localeCompare(b))}
-async function ensureVaultMoveMetadata(folder,key){
- if(!folder||!key||vaultKey!==key)throw Error(t('error.vault-not-found'));
- if(vaultMetadataRestorePending)try{await vaultMetadataRestorePending}catch{}
- await ensureVaultAllItems(folder);
- if(vaultKey!==key)throw Error('vault-locked');
- const source=folder.items||[];let cursor=0;
- async function worker(){
-  for(;;){
-   const item=source[cursor++];if(!item)return;
-   if(vaultNames.has(item.id))continue;
-   const cached=vaultMetadataCacheRecords.get(item.id);
-   if(cached?.fingerprint===vaultMetadataItemFingerprint(item)&&cached.value){vaultNames.set(item.id,cached.value);continue}
-   const meta=await vaultItemMetadata(item,key);if(vaultKey!==key)throw Error('vault-locked');vaultNames.set(item.id,meta);
-  }
- }
- await Promise.all(Array.from({length:Math.min(8,Math.max(1,source.length))},()=>worker()));
- if(vaultKey!==key)throw Error('vault-locked');
- return source;
-}
-function vaultLogicalMoveConflict(a,b){return a===b||a.startsWith(b+'/')||b.startsWith(a+'/')}
-function vaultPlanLogicalMove(entries,itemNames,targetPath){
- const cleanTarget=vaultMoveTargetPath(targetPath),rows=(itemNames||[]).map(row=>({id:String(row.id||''),name:vaultLogicalPath(row.name||'')})).filter(row=>row.id&&row.name),nameById=new Map(rows.map(row=>[row.id,row.name]));
- const rawFolders=entries.filter(entry=>entry?.encrypted_vault_folder).map(entry=>vaultLogicalPath(vaultFolderSubpath(entry.path||''))).filter(Boolean).sort((a,b)=>a.length-b.length||a.localeCompare(b)),folderSources=[];
- for(const source of rawFolders)if(!folderSources.some(parent=>source===parent||source.startsWith(parent+'/')))folderSources.push(source);
- for(const source of folderSources)if(cleanTarget===source||cleanTarget.startsWith(source+'/'))throw Error(t('vault.dragInvalid'));
- const folderMoves=folderSources.map(source=>({source,target:vaultJoinMovePath(cleanTarget,source)})).filter(move=>move.target!==move.source),folderTargets=new Set();
- for(const move of folderMoves){if(folderTargets.has(move.target))throw Error(t('error.vault-item-conflict'));folderTargets.add(move.target)}
- const moves=new Map();
- for(const move of folderMoves){for(const row of rows)if(row.name===move.source||row.name.startsWith(move.source+'/'))moves.set(row.id,{id:row.id,name:move.target+row.name.slice(move.source.length)})}
- for(const entry of entries.filter(entry=>entry?.encrypted_vault_item)){
-  const id=String(entry.vault_item_id||''),oldName=nameById.get(id);if(!oldName)throw Error(t('error.vault-item-not-found'));
-  if(folderSources.some(source=>oldName===source||oldName.startsWith(source+'/')))continue;
-  const name=vaultJoinMovePath(cleanTarget,oldName);if(name!==oldName)moves.set(id,{id,name});
- }
- const plan=[...moves.values()].map(move=>({...move,name:vaultMoveTargetPath(move.name)}));if(plan.length>VAULT_METADATA_BATCH_MAX)throw Error(t('vault.moveTooMany',VAULT_METADATA_BATCH_MAX));
- const movingIds=new Set(plan.map(move=>move.id)),stationary=rows.filter(row=>!movingIds.has(row.id));
- for(const target of folderTargets)for(const row of stationary)if(row.name===target||row.name.startsWith(target+'/')||target.startsWith(row.name+'/'))throw Error(t('error.vault-item-conflict'));
- for(const move of plan)for(const row of stationary)if(vaultLogicalMoveConflict(move.name,row.name))throw Error(t('error.vault-item-conflict'));
- for(let i=0;i<plan.length;i++)for(let j=i+1;j<plan.length;j++)if(vaultLogicalMoveConflict(plan[i].name,plan[j].name))throw Error(t('error.vault-item-conflict'));
- return {cleanTarget,moves:plan,folderMoves};
-}
-async function moveVaultEntriesWithinFolder(entries,targetPath){
- const folder=vaultMeta,key=vaultKey;if(!folder||!key)throw Error(t('error.vault-not-found'));
- if(!entries.length||entries.some(entry=>entry?.vault_id!==folder.id||(!entry?.encrypted_vault_item&&!entry?.encrypted_vault_folder)))throw Error(t('vault.moveUnavailable'));
- await ensureVaultMoveMetadata(folder,key);
- const itemNames=(folder.items||[]).map(item=>({id:item.id,name:vaultNames.get(item.id)?.name||''})),plan=vaultPlanLogicalMove(entries,itemNames,targetPath);
- if(!plan.moves.length)throw Error(t('vault.sameFolder'));
- const updates=[],cache=[];
- for(const move of plan.moves){const item=folder.items?.find(value=>value.id===move.id),meta=item&&vaultNames.get(item.id);if(!item||!meta)throw Error(t('error.vault-item-not-found'));const next={...meta,name:move.name},payload=await vaultEncrypt(key,vaultEncoder.encode(JSON.stringify(next)),'meta:'+item.id),nonce=bytesB64(payload.slice(0,12)),ciphertext=bytesB64(payload.slice(12));updates.push({id:item.id,name_nonce:nonce,name_ciphertext:ciphertext});cache.push({item,next,nonce,ciphertext})}
- if(vaultKey!==key||vaultMeta?.id!==folder.id)throw Error('vault-locked');
- const saved=await post('/api/v2/vault/items/metadata-batch',{v:1,vault_id:folder.id,items:updates}),updated=Number(saved?.updated)||Math.floor(Date.now()/1000);
- if(vaultKey!==key||vaultMeta?.id!==folder.id)return;
- for(const row of cache){row.item.name_nonce=row.nonce;row.item.name_ciphertext=row.ciphertext;row.item.modified=updated;vaultNames.set(row.item.id,row.next)}
- for(const entry of entries)selected.delete(entry.path);
- safeVaultMetadataCacheDelete(folder.id);vaultMetadataCacheRecords.clear();
- if(vaultKey&&vaultBrowsePath())await refreshVault();else await loadVaultSummary({summary:true});
- toast(t('vault.moved',updates.length));
-}
-async function transferVaultItems(mode,entries,targetId,targetPath=''){
- const sourceFolder=vaultMeta,sourceKey=vaultKey,targetFolder=vaultFolders.find(folder=>folder.id===targetId),cleanTarget=vaultMoveTargetPath(targetPath);
- if(!sourceFolder||!sourceKey||!targetFolder)throw Error(t('error.vault-not-found'));
- if(mode==='move'&&targetFolder.id===sourceFolder.id)return moveVaultEntriesWithinFolder(entries,cleanTarget);
- const targetKey=targetFolder.id===sourceFolder.id?sourceKey:await requestVaultKey(targetFolder);if(!targetKey)return;
- // A copy gets another name only where its own is taken already.
- const plan=[],taken=new Set(targetFolder.id===sourceFolder.id?[...vaultNames.values()].map(meta=>vaultLogicalPath(meta.name)):[]);
- for(const entry of entries){const sourceItem=sourceFolder.items?.find(item=>item.id===entry.vault_item_id);if(!sourceItem)throw Error(t('error.vault-item-not-found'));const meta=vaultNames.get(sourceItem.id)||await vaultItemMetadata(sourceItem,sourceKey),leaf=vaultLeafName(meta.name);let logicalName=vaultJoinMovePath(cleanTarget,leaf);while(taken.has(logicalName))logicalName=vaultCopyName(logicalName);taken.add(logicalName);plan.push({entry,sourceItem,meta,logicalName})}
- if(mode==='move'&&targetFolder.id!==sourceFolder.id){
-  const failed=[],stream=[];
-  for(const row of plan){
-   try{if(await moveVaultItemAtomic(row.sourceItem,row.meta,sourceKey,targetFolder,targetKey,row.logicalName)){vaultNames.delete(row.sourceItem.id);selected.delete(row.entry.path);continue}}catch(error){failed.push(`${row.entry.name}: ${error.message}`);continue}
-   stream.push(row);
-  }
-  const staged=[];
-  for(const row of stream){try{const created=await transferVaultItemStreaming(row.sourceItem,row.meta,sourceKey,targetFolder,targetKey,row.logicalName);staged.push({...row,targetId:created.id})}catch(error){failed.push(`${row.entry.name}: ${error.message}`)}}
-  for(const row of staged){try{await request(`/api/v2/vault/items/${encodeURIComponent(row.sourceItem.id)}`,{method:'DELETE'});vaultNames.delete(row.sourceItem.id);selected.delete(row.entry.path)}catch(error){failed.push(`${row.entry.name}: ${error.message}`)}}
-  if(vaultKey&&vaultBrowsePath())await refreshVault();else await loadVaultSummary({summary:true});
-  const completed=plan.length-failed.length;toast(failed.length?t('toast.partial',completed,failed.length):t('vault.moved',completed),!!failed.length);return;
- }
- const staged=[];
- try{for(const row of plan){const created=await transferVaultItemStreaming(row.sourceItem,row.meta,sourceKey,targetFolder,targetKey,row.logicalName);staged.push({...row,targetId:created.id})}}
- catch(error){for(const row of staged.reverse()){try{await request(`/api/v2/vault/items/${encodeURIComponent(row.targetId)}`,{method:'DELETE'})}catch{}}throw error}
- const failed=[];
- if(mode==='move'){for(const row of staged){try{await request(`/api/v2/vault/items/${encodeURIComponent(row.sourceItem.id)}`,{method:'DELETE'});vaultNames.delete(row.sourceItem.id);selected.delete(row.entry.path)}catch(error){failed.push(`${row.entry.name}: ${error.message}`)}}}
- if(vaultKey&&vaultBrowsePath())await refreshVault();else await loadVaultSummary({summary:true});
- const completed=staged.length-failed.length;toast(failed.length?t('toast.partial',completed,failed.length):t(mode==='move'?'vault.moved':'vault.copied',staged.length),!!failed.length);
-}
-function vaultTargetPicker(mode,entries){
- if(!entries.length)return;
- closeRowMenu();
- const current=vaultMeta?.id||'',containsFolder=entries.some(entry=>entry?.encrypted_vault_folder),folders=vaultFolders.filter(folder=>folder?.id&&(!containsFolder||folder.id===current)),subpaths=vaultKnownSubpaths();
- if(containsFolder&&mode!=='move'){toast(t('vault.moveUnavailable'),true);return}
- if(!folders.length){toast(t('error.vault-not-found'),true);return}
- modal(`<h2 id="modalTitle">${esc(t(mode==='move'?'vault.moveTitle':'vault.copyTitle'))}</h2><p class="muted">${esc(t('vault.targetHint',entries.length))}</p><form id="vaultTargetForm" class="form"><label>${esc(t('vault.targetFolder'))}<select name="target">${folders.map(folder=>`<option value="${esc(folder.id)}"${folder.id===current?' selected':''}>${esc(folder.name)}</option>`).join('')}</select></label><label>${esc(t('vault.targetPath'))}<input name="subpath" list="vaultTargetPaths" maxlength="1024" autocomplete="off" placeholder="${esc(t('vault.targetPathHint'))}"><datalist id="vaultTargetPaths">${subpaths.map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist></label><p class="muted">${esc(t('vault.targetPathHint'))}</p><p id="vaultTargetStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultTargetCancel">${esc(t('action.cancel'))}</button><button class="lime" type="submit">${esc(t('action.confirm'))}</button></div></form>`);
- const dialog=$('#modal'),form=$('#vaultTargetForm');$('#vaultTargetCancel').onclick=()=>dialog.close();form.onsubmit=async event=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');submit.disabled=true;try{const target=form.elements.target.value,subpath=form.elements.subpath.value;dialog.close();await transferVaultItems(mode,entries,target,subpath)}catch(error){toast(error.message,true);submit.disabled=false}};
-}
-function vaultTimestamp(value){const number=Number(value)||0;return number>100000000000?Math.floor(number/1000):Math.max(0,Math.floor(number))}
-function normalizeVaultMetadata(data,item=null){
- const value=data&&typeof data==='object'&&!Array.isArray(data)?{...data}:{};
- value.name=typeof value.name==='string'&&value.name?value.name:(item?.id||'secure-file');
- value.type=vaultMimeType(value.name,value.type||'');
- value.modified=vaultTimestamp(value.modified);
- value.tags=Array.isArray(value.tags)?[...new Set(value.tags.filter(tag=>typeof tag==='string').map(tag=>tag.trim()).filter(Boolean))].slice(0,20):[];
- value.favorite=!!value.favorite;
- return value;
-}
-async function vaultItemMetadata(item,key=vaultKey){
- const payload=new Uint8Array([...b64Bytes(item.name_nonce),...b64Bytes(item.name_ciphertext)]);
- return normalizeVaultMetadata(JSON.parse(vaultDecoder.decode(await vaultDecrypt(key,payload,'meta:'+item.id))),item);
-}
-function secureItemName(value){
- const name=String(value||'').trim();
- if(!name||name==='.'||name==='..'||name.length>255||/[\\/\0]/.test(name)||[...name].some(char=>{const code=char.charCodeAt(0);return code<0x20||code===0x7f}))throw Error(t('error.invalid-vault-item-name'));
- return name;
-}
-function secureRenamedLogicalName(oldName,newName){
- const slash=Math.max(String(oldName||'').lastIndexOf('/'),String(oldName||'').lastIndexOf('\\'));
- const leaf=secureItemName(newName);
- return slash<0?leaf:`${String(oldName).slice(0,slash+1).replace(/\\/g,'/')}${leaf}`;
-}
-function normalizeVaultTags(tags){
- if(!Array.isArray(tags)||tags.length>20||tags.some(tag=>typeof tag!=='string'||tag.trim().length>64))throw Error(t('error.invalid-tags'));
- return [...new Set(tags.map(tag=>tag.trim()).filter(Boolean))];
-}
-async function saveVaultItemMetadata(item,metadata){
- if(!item||!vaultKey)throw Error('vault-locked');
- const value=normalizeVaultMetadata(metadata,item),encrypted=await vaultEncrypt(vaultKey,vaultEncoder.encode(JSON.stringify(value)),'meta:'+item.id);
- const saved=await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/metadata`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,name_nonce:bytesB64(encrypted.slice(0,12)),name_ciphertext:bytesB64(encrypted.slice(12))})});
- item.name_nonce=bytesB64(encrypted.slice(0,12));item.name_ciphertext=bytesB64(encrypted.slice(12));item.modified=Number(saved.updated)||Math.floor(Date.now()/1000);
- vaultNames.set(item.id,value);
- return value;
-}
-async function renameVaultItem(entry,name){
- const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));
- const current=vaultNames.get(item.id)||await vaultItemMetadata(item),next={...current,name:secureRenamedLogicalName(current.name,name)};
- await saveVaultItemMetadata(item,next);entry.name=next.name;entry.modified=item.modified;entry.revision=`vault-item-${item.id}-${item.modified}`;
- if(viewerOpen()&&viewerPath===entry.path)$('#viewerTitle').textContent=entry.name;
- toast(t('vault.itemRenamed'));await loadFiles();
-}
-async function saveVaultItemLabels(entry,tags,favorite){
- const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);if(!item)throw Error(t('error.vault-item-not-found'));
- const current=vaultNames.get(item.id)||await vaultItemMetadata(item),next={...current,tags:normalizeVaultTags(tags),favorite:!!favorite};
- await saveVaultItemMetadata(item,next);entry.tags=next.tags;entry.favorite=next.favorite;entry.modified=item.modified;entry.revision=`vault-item-${item.id}-${item.modified}`;
- toast(t('toast.metadataSaved'));await loadFiles();
-}
-async function vaultItemKey(item,meta,key=vaultKey){
- if(typeof meta.file_key!=='string'||!meta.file_key)return key;
- const raw=await vaultDecrypt(key,b64Bytes(meta.file_key),'filekey:'+item.id);
- if(raw.length!==32)throw Error('vault-file-key-invalid');
- return importVaultDataKey(raw);
-}
-async function readVaultPlainFile(item,meta,key=vaultKey,options={}){
- const fileKey=options?.fileKey||await vaultItemKey(item,meta,key),response=options?.response||await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{signal:options?.signal}),state=options?.streamState||{controller:{signal:options?.signal},doneBytes:0,cipherBytes:0},plain=[];
- if(options?.firstChunk){plain.push(options.firstChunk);options?.onProgress?.(state.doneBytes,Number(item.plaintext_size)||0)}
- const stream=options?.chunkStream||vaultReadEncryptedChunks(response,item,fileKey,state);
- for await(const decrypted of stream){plain.push(decrypted);options?.onProgress?.(state.doneBytes,Number(item.plaintext_size)||0)}
- return {fileKey,blob:new Blob(plain,{type:vaultMimeType(meta.name,meta.type)})};
-}
-function vaultStreamStatus(id,message,done=0,total=0){
- const node=$$('[data-vault-stream-status]').find(value=>value.dataset.vaultStreamStatus===id);if(!node)return;
- node.textContent=message;
- const bar=$$('[data-vault-stream-progress]').find(value=>value.dataset.vaultStreamProgress===id);if(bar){bar.max=Math.max(1,total||1);bar.value=Math.max(0,Math.min(total||1,done||0));bar.hidden=!(total>0)}
-}
-function vaultStreamIsCurrent(id,state){return vaultViewerStreams.get(id)===state&&vaultKey===state.key&&vaultViewerEntry?.vault_item_id===id&&!$('#viewer').classList.contains('hidden')}
-const VAULT_MSE_MAX_BUFFER_AHEAD=45,VAULT_MSE_BUFFER_WAKE_MS=250;
-function vaultMediaBufferedAhead(media){
- if(!media?.buffered?.length)return 0;
- const current=Math.max(0,Number(media.currentTime)||0);
- for(let index=0;index<media.buffered.length;index++){
-  try{const start=media.buffered.start(index),end=media.buffered.end(index);if(current>=start-.25&&current<=end+.25)return Math.max(0,end-current)}catch{return 0}
- }
- return 0;
-}
-async function vaultWaitForBufferRoom(state,sourceBuffer,signal){
- const media=state.media;if(!media||!sourceBuffer)return;
- while(!signal?.aborted&&media.isConnected&&vaultMediaBufferedAhead(media)>VAULT_MSE_MAX_BUFFER_AHEAD){
-  await new Promise((resolve,reject)=>{
-   let timer=0;const events=['timeupdate','playing','progress','seeking','canplay'];
-   const cleanup=()=>{if(timer)clearTimeout(timer);for(const name of events)media.removeEventListener(name,wake);signal?.removeEventListener('abort',abort)};
-   const wake=()=>{cleanup();resolve()};const abort=()=>{cleanup();reject(new DOMException('Aborted','AbortError'))};
-   for(const name of events)media.addEventListener(name,wake,{once:true});signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(wake,VAULT_MSE_BUFFER_WAKE_MS);
-  });
- }
- if(signal?.aborted)throw new DOMException('Aborted','AbortError');
-}
-function vaultMediaSourceOpen(mediaSource,signal){return new Promise((resolve,reject)=>{
- const done=()=>{cleanup();resolve()};const fail=()=>{cleanup();reject(Error('vault-media-source-failed'))};const abort=()=>{cleanup();reject(new DOMException('Aborted','AbortError'))};const cleanup=()=>{mediaSource.removeEventListener('sourceopen',done);mediaSource.removeEventListener('error',fail);signal?.removeEventListener('abort',abort)};
- if(mediaSource.readyState==='open'){resolve();return}mediaSource.addEventListener('sourceopen',done,{once:true});mediaSource.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',abort,{once:true});
- })}
-function vaultAppendBuffer(sourceBuffer,bytes,signal){return new Promise((resolve,reject)=>{
- let started=false,waitingAppend=null;const done=()=>{if(!started)return;cleanup();resolve()};const fail=()=>{cleanup();reject(Error('vault-media-append-failed'))};const abort=()=>{cleanup();reject(new DOMException('Aborted','AbortError'))};const cleanup=()=>{sourceBuffer.removeEventListener('updateend',done);sourceBuffer.removeEventListener('error',fail);sourceBuffer.removeEventListener('abort',fail);if(waitingAppend)sourceBuffer.removeEventListener('updateend',waitingAppend);signal?.removeEventListener('abort',abort)};const append=()=>{waitingAppend=null;try{sourceBuffer.appendBuffer(bytes);started=true}catch(error){cleanup();reject(error)}};
- sourceBuffer.addEventListener('updateend',done);sourceBuffer.addEventListener('error',fail,{once:true});sourceBuffer.addEventListener('abort',fail,{once:true});signal?.addEventListener('abort',abort,{once:true});if(sourceBuffer.updating){waitingAppend=append;sourceBuffer.addEventListener('updateend',waitingAppend,{once:true})}else append();
- })}
-async function* vaultReadEncryptedChunks(response,item,fileKey,state){
- const reader=response.body?.getReader();if(!reader)throw Error('vault-stream-unavailable');state.reader=reader;const pieces=[],totalCiphertext=Number(response.headers.get('content-length'))||0,expectedCiphertext=Number(item.plaintext_size||0)+Number(item.chunk_count||0)*28;let available=0;
- if(totalCiphertext&&totalCiphertext!==expectedCiphertext)throw Error('vault-ciphertext-size');
- const reportCipherProgress=bytes=>{
-  if(!bytes)return;
-  state.cipherBytes=Math.max(0,Number(state.cipherBytes)||0)+bytes;
-  const plainTotal=Math.max(0,Number(item.plaintext_size)||0),cipherTotal=Math.max(1,totalCiphertext||expectedCiphertext),estimated=Math.min(plainTotal,Math.floor(state.cipherBytes*plainTotal/cipherTotal));
-  state.onCipherProgress?.(estimated,plainTotal);
- };
- const readChunk=async expected=>{while(available<expected){const next=await reader.read();if(next.done)throw Error('vault-ciphertext-short');const value=new Uint8Array(next.value);if(value.length){pieces.push(value);available+=value.length;reportCipherProgress(value.length)}}
-  const output=new Uint8Array(expected);let offset=0;while(offset<expected){const head=pieces[0],take=Math.min(head.length,expected-offset);output.set(head.subarray(0,take),offset);offset+=take;available-=take;if(take===head.length)pieces.shift();else pieces[0]=head.subarray(take)}return output};
- let plainBytes=0;
- for(let index=0;index<item.chunk_count;index++){
-  if(state.controller?.signal?.aborted)throw new DOMException('Aborted','AbortError');const plainLength=Math.min(item.chunk_size,Math.max(0,item.plaintext_size-index*item.chunk_size)),payload=await readChunk(plainLength+28),decrypted=await vaultDecrypt(fileKey,payload,`part:${item.id}:${index}:${item.plaintext_size}`);plainBytes+=decrypted.length;state.doneBytes=plainBytes;state.onProgress?.(plainBytes,Math.max(0,Number(item.plaintext_size)||0));yield decrypted;
- }
- if(available!==0)throw Error('vault-ciphertext-size');
-}
-async function vaultVideoBlobFallback(item,meta,state,source={}){
- state.fallback=true;if(!source.chunkStream&&!source.firstChunk)state.doneBytes=0;vaultStreamStatus(item.id,source.firstChunk?t('vault.videoBuffering',state.doneBytes,Number(item.plaintext_size)||0):t('vault.videoPreparing'),state.doneBytes,Number(item.plaintext_size)||0);
- try{
-  const data=await readVaultPlainFile(item,meta,state.key,{signal:state.controller.signal,response:source.response,fileKey:source.fileKey,chunkStream:source.chunkStream,firstChunk:source.firstChunk,streamState:state,onProgress:(done,total)=>{state.doneBytes=done;vaultStreamStatus(item.id,t('vault.videoBuffering',done,total),done,total)}});
-  if(!vaultStreamIsCurrent(item.id,state))return;
-  const old=vaultViewerUrls.get(item.id);if(old)URL.revokeObjectURL(old.url);const url=URL.createObjectURL(data.blob);vaultViewerUrls.set(item.id,{url,blob:data.blob});vaultViewerStreams.delete(item.id);vaultStreamStatus(item.id,t('vault.videoReady'),Number(item.plaintext_size)||0,Number(item.plaintext_size)||0);renderViewer();
- }catch(error){if(error?.name==='AbortError')return;if(vaultStreamIsCurrent(item.id,state)){vaultViewerStreams.delete(item.id);vaultStreamStatus(item.id,t('vault.videoFailed'));const host=$('#viewerBody');host.classList.remove('viewer-media-loading');host.classList.add('viewer-media-error')}}
-}
-async function streamVaultMedia(item,meta){
- const id=item.id,existing=vaultViewerStreams.get(id);existing?.controller.abort();
- const state={key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:true,reader:null};
- state.onCipherProgress=(done,total)=>{if(vaultStreamIsCurrent(id,state))vaultStreamStatus(id,t('vault.fileBuffering',done,total),done,total)};
- vaultViewerStreams.set(id,state);
- try{
-  vaultStreamStatus(id,t('vault.filePreparing'),0,Number(item.plaintext_size)||0);
-  const data=await readVaultPlainFile(item,meta,state.key,{signal:state.controller.signal,streamState:state,onProgress:(done,total)=>{state.doneBytes=done;if(vaultStreamIsCurrent(id,state))vaultStreamStatus(id,t('vault.fileBuffering',done,total),done,total)}});
-  if(!vaultStreamIsCurrent(id,state))return;
-  const old=vaultViewerUrls.get(id);if(old)URL.revokeObjectURL(old.url);
-  vaultViewerUrls.set(id,{url:URL.createObjectURL(data.blob),blob:data.blob});
-  vaultViewerStreams.delete(id);renderViewer();
- }catch(error){
-  if(error?.name==='AbortError')return;
-  state.error=true;
-  if(vaultStreamIsCurrent(id,state)){vaultStreamStatus(id,t('vault.mediaFailed'));const host=$('#viewerBody');host.classList.remove('viewer-media-loading');host.classList.add('viewer-media-error')}
- }
-}
+function startVaultUploadJob(job){return window.ShNASVault?ShNASVault.startVaultUploadJob(job):loadUIFeature('vault').then(()=>ShNASVault.startVaultUploadJob(job)).catch(error=>toast(error.message,true));}
 function renderVaultDecrypting(x,host){
  const id=x.vault_item_id,state=vaultViewerStreams.get(id),total=Math.max(0,Number(x.size)||0),done=Math.max(0,Math.min(total,Number(state?.doneBytes)||0));
  if(state?.error){host.classList.add('viewer-media-error');host.classList.remove('viewer-media-loading');host.innerHTML=`<p class="viewer-text-status error">${esc(t('vault.mediaFailed'))}</p>`;return}
@@ -2121,345 +396,10 @@ function renderVaultDecrypting(x,host){
  host.style.backgroundImage='';
  host.innerHTML=`<div class="vault-video-buffering"><strong>${esc(t('vault.filePreparing'))}</strong><progress data-vault-stream-progress="${esc(id)}" max="${Math.max(1,total)}" value="${done}"></progress><small data-vault-stream-status="${esc(id)}">${esc(done?t('vault.fileBuffering',done,total):t('vault.filePreparing'))}</small></div>`;
 }
-function vaultBytesContain(bytes,needle){
- const source=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),target=needle instanceof Uint8Array?needle:new Uint8Array(needle);
- if(!target.length||target.length>source.length)return false;
- outer:for(let index=0;index<=source.length-target.length;index++){for(let offset=0;offset<target.length;offset++)if(source[index+offset]!==target[offset])continue outer;return true}
- return false;
-}
-function vaultLikelyMseStream(mime,bytes){
- const base=String(mime||'').toLowerCase().split(';',1)[0];
- // MSE does not accept an arbitrary ordinary MP4/MOV file. It needs an
- // initialization segment and media segments; these signatures let us avoid
- // feeding a normal moov/mdat file into SourceBuffer and then falling back
- // only after a long, silent failure.
- if(base==='video/mp4')return vaultBytesContain(bytes,[0x6d,0x6f,0x6f,0x66]);
- if(base==='video/webm')return vaultBytesContain(bytes,[0x1f,0x43,0xb6,0x75]);
- return false;
-}
-// Secure-folder video used to be fully downloaded and decrypted before playback,
-// because MediaSource rejects a plain (non-fragmented) MP4. The service worker can
-// instead answer Range requests for a virtual URL by decrypting only the chunks a
-// span covers, so the element streams and seeks like any ordinary file. The chunk
-// layout is deterministic (chunk_size plaintext + 28 bytes of nonce/tag), which is
-// what makes a plaintext offset map onto an exact ciphertext offset.
-const VAULT_SW_STREAM_MIN_BYTES=6*1024*1024;
 let vaultSwStreamToken=0;
-function vaultSwController(){
- const controller=navigator.serviceWorker?.controller;
- return controller&&controller.state==='activated'?controller:navigator.serviceWorker?.controller||null;
-}
-// A freshly loaded document is not controlled by the worker yet: registration is
-// asynchronous, and a page that loaded before the first worker activated stays
-// uncontrolled until it claims the client. Treating that instant as "no worker"
-// made every secure-folder video on a cold load fall back to downloading and
-// decrypting the whole file before frame one, which is exactly the symptom of a
-// large video appearing to buffer forever. Waiting briefly for the controller
-// keeps the streaming path available instead.
-const VAULT_SW_CONTROLLER_WAIT_MS=3000;
-let vaultSwControllerWait=null;
-function vaultSwControllerReady(){
- const existing=vaultSwController();
- if(existing)return Promise.resolve(existing);
- if(!('serviceWorker'in navigator))return Promise.resolve(null);
- if(vaultSwControllerWait)return vaultSwControllerWait;
- vaultSwControllerWait=new Promise(resolve=>{
-  let settled=false;
-  const finish=()=>{if(settled)return;settled=true;cleanup();resolve(vaultSwController())};
-  const cleanup=()=>{clearTimeout(timer);navigator.serviceWorker.removeEventListener('controllerchange',finish)};
-  const timer=setTimeout(finish,VAULT_SW_CONTROLLER_WAIT_MS);
-  navigator.serviceWorker.addEventListener('controllerchange',finish);
-  // `ready` resolves once a worker owns the scope; the controller usually appears
-  // with it, and the timeout covers the case where it does not.
-  navigator.serviceWorker.ready.then(()=>{if(vaultSwController())finish()}).catch(()=>{});
- }).finally(()=>{vaultSwControllerWait=null});
- return vaultSwControllerWait;
-}
-function vaultSwStreamable(item,mime){
- const size=Number(item?.plaintext_size)||0,chunkSize=Number(item?.chunk_size)||0,chunkCount=Number(item?.chunk_count)||0;
- if(!size||!chunkSize||!chunkCount)return false;
- if(size<VAULT_SW_STREAM_MIN_BYTES)return false;
- if(Math.ceil(size/chunkSize)!==chunkCount)return false;
- const base=String(mime||'').toLowerCase().split(';',1)[0];
- return base.startsWith('video/')||base.startsWith('audio/');
-}
-// Layout and type say whether an item *can* stream; the worker only decides
-// whether it can right now. Keeping the two apart lets the caller await the
-// controller instead of silently choosing the whole-file path.
-async function vaultSwStreamReady(item,mime){
- if(!vaultSwStreamable(item,mime))return false;
- return !!await vaultSwControllerReady();
-}
-function vaultSwStreamClose(token){
- if(!token)return;
- try{vaultSwController()?.postMessage({type:'vault-stream-close',token})}catch{}
-}
-async function vaultSwStreamOpen(item,meta,key,mime,{signal}={}){
- const controller=vaultSwController();if(!controller)throw Error('vault-stream-unavailable');
- if(signal?.aborted)throw new DOMException('Aborted','AbortError');
- const wrapped=typeof meta.file_key==='string'&&meta.file_key
-  ?await crypto.subtle.importKey('raw',await vaultDecrypt(key,b64Bytes(meta.file_key),'filekey:'+item.id),{name:'AES-GCM',length:256},false,['decrypt']):key;
- if(signal?.aborted)throw new DOMException('Aborted','AbortError');
- // A per-document counter collides when two tabs open the same vault item.
- const token='v'+crypto.randomUUID();
- await new Promise((resolve,reject)=>{
-  let settled=false,timer=0;
-  const cleanup=()=>{clearTimeout(timer);navigator.serviceWorker.removeEventListener('message',onMessage);signal?.removeEventListener('abort',abort)};
-  const finish=error=>{if(settled)return;settled=true;cleanup();if(error){try{controller.postMessage({type:'vault-stream-close',token})}catch{}reject(error)}else resolve()};
-  const abort=()=>finish(new DOMException('Aborted','AbortError'));
-  const onMessage=event=>{if(event.source&&event.source!==controller)return;if(event.data?.type==='vault-stream-ready'&&event.data.token===token)finish()};
-  navigator.serviceWorker.addEventListener('message',onMessage);signal?.addEventListener('abort',abort,{once:true});
-  timer=setTimeout(()=>finish(Error('vault-stream-timeout')),4000);
-  try{controller.postMessage({type:'vault-stream-open',token,id:item.id,key:wrapped,chunkSize:Number(item.chunk_size),chunkCount:Number(item.chunk_count),plaintextSize:Number(item.plaintext_size),mime})}catch(error){finish(error)}
- });
- return {token,url:'/__shnas_vault_stream__/'+encodeURIComponent(token)};
-}
-async function streamVaultRange(item,meta,{recoveryCount=0,resume=null}={}){
- const id=item.id,existing=vaultViewerStreams.get(id);stopVaultViewerStream(existing);
- const mime=vaultMimeType(meta.name,meta.type),state={id,key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:false,reader:null,media:null,swStream:true};
- vaultViewerStreams.set(id,state);
- try{
-  const opened=await vaultSwStreamOpen(item,meta,state.key,mime,{signal:state.controller.signal});
-  if(!vaultStreamIsCurrent(id,state)){vaultSwStreamClose(opened.token);return true}
-  state.swToken=opened.token;
-  const old=vaultViewerUrls.get(id);if(old)releaseVaultViewerUrl(old);
-  vaultViewerUrls.set(id,{url:opened.url,swToken:opened.token,range:true,recoveryCount,resume});
-  vaultViewerStreams.delete(id);renderViewer();return true;
- }catch(error){
-  if(vaultViewerStreams.get(id)===state)vaultViewerStreams.delete(id);
-  if(error?.name==='AbortError'||state.controller.signal.aborted)return true;
-  return false;
- }
-}
-async function recoverVaultRangePlayer(x,host,player,record){
- const key=vaultKey;
- const current=()=>!!key&&vaultKey===key&&vaultViewerEntry?.vault_item_id===x.vault_item_id&&vaultViewerUrls.get(x.vault_item_id)===record&&host.contains(player.media);
- if(!current()||record.recovering)return;
- const fail=()=>{if(current()){host.classList.add('viewer-media-error');player.fail(t('vault.mediaFailed'))}};
- if((record.recoveryCount||0)>=1){fail();return}
- record.recovering=true;player.status(t('vault.videoPreparing'),'',0,0);
- const item=vaultMeta?.items?.find(value=>value.id===x.vault_item_id),meta=item&&vaultNames.get(item.id);
- if(!item||!meta){fail();return}
- const resume={time:Math.max(0,player.media.currentTime||0),playing:!!record.playing,muted:player.media.muted,volume:player.media.volume,rate:player.media.playbackRate};
- try{
-  const ready=await vaultSwStreamReady(item,vaultMimeType(meta.name,meta.type));if(!current())return;
-  if(ready&&await streamVaultRange(item,meta,{recoveryCount:1,resume}))return;
- }catch{}
- fail();
-}
-async function streamVaultVideo(item,meta){
- const id=item.id,existing=vaultViewerStreams.get(id);existing?.controller.abort();const state={id,key:vaultKey,controller:new AbortController(),doneBytes:0,cipherBytes:0,fallback:false,reader:null,media:null,mediaSource:null};state.onCipherProgress=(done,total)=>{if(vaultStreamIsCurrent(id,state))vaultStreamStatus(id,t('vault.videoBuffering',done,total),done,total)};vaultViewerStreams.set(id,state);const activeKey=state.key;
- try{
-  const mime=vaultMimeType(meta.name,meta.type),response=await request(`/api/v2/vault/items/${encodeURIComponent(id)}`,{signal:state.controller.signal}),fileKey=await vaultItemKey(item,meta,activeKey),chunks=vaultReadEncryptedChunks(response,item,fileKey,state),first=await chunks.next();
-  if(first.done){await vaultVideoBlobFallback(item,meta,state);return}
-  if(!(typeof MediaSource!=='undefined'&&typeof MediaSource.isTypeSupported==='function'&&MediaSource.isTypeSupported(mime)&&vaultLikelyMseStream(mime,first.value))){
-   await vaultVideoBlobFallback(item,meta,state,{response,fileKey,chunkStream:chunks,firstChunk:first.value});return
-  }
-  const mediaSource=new MediaSource();state.mediaSource=mediaSource;const url=URL.createObjectURL(mediaSource);state.url=url;const old=vaultViewerUrls.get(id);if(old)URL.revokeObjectURL(old.url);vaultViewerUrls.set(id,{url,mediaSource});if(vaultStreamIsCurrent(id,state))renderViewer();await vaultMediaSourceOpen(mediaSource,state.controller.signal);if(!vaultStreamIsCurrent(id,state))return;
-  const sourceBuffer=mediaSource.addSourceBuffer(mime);state.sourceBuffer=sourceBuffer;await vaultAppendBuffer(sourceBuffer,first.value,state.controller.signal);vaultStreamStatus(id,t('vault.videoBuffering',state.doneBytes,Number(item.plaintext_size)||0),state.doneBytes,Number(item.plaintext_size)||0);for await(const decrypted of chunks){if(!vaultStreamIsCurrent(id,state))return;await vaultWaitForBufferRoom(state,sourceBuffer,state.controller.signal);await vaultAppendBuffer(sourceBuffer,decrypted,state.controller.signal);vaultStreamStatus(id,t('vault.videoBuffering',state.doneBytes,Number(item.plaintext_size)||0),state.doneBytes,Number(item.plaintext_size)||0)}
-  if(mediaSource.readyState==='open')mediaSource.endOfStream();if(!vaultStreamIsCurrent(id,state))return;state.complete=true;vaultStreamStatus(id,t('vault.videoReady'),Number(item.plaintext_size)||0,Number(item.plaintext_size)||0);
- }catch(error){
-  if(error?.name==='AbortError'||state.controller.signal.aborted)return;if(vaultStreamIsCurrent(id,state)){const old=vaultViewerUrls.get(id);if(old)URL.revokeObjectURL(old.url);vaultViewerUrls.delete(id);renderViewer();await vaultVideoBlobFallback(item,meta,state)}
- }
-}
-const VAULT_EXTRACT_MAX_ENTRIES=20000,VAULT_EXTRACT_MAX_BYTES=20*1024**3,VAULT_EXTRACT_MAX_RATIO=200;
-function vaultZipSafeName(raw){
- const value=String(raw||'').replace(/\\/g,'/');
- if(!value||value.startsWith('/')||/^[A-Za-z]:/.test(value))throw Error('invalid-archive-member');
- const parts=value.split('/').filter(Boolean);
- if(!parts.length||parts.some(part=>part==='..'||part.startsWith('.')))throw Error('invalid-archive-member');
- return parts.join('/');
-}
-function vaultZipText(bytes){return vaultDecoder.decode(bytes)}
-async function readVaultZipEntries(blob){
- const tailLength=Math.min(blob.size,65557),tail=new Uint8Array(await blob.slice(blob.size-tailLength).arrayBuffer());let end=-1;
- for(let index=tail.length-22;index>=0;index--)if(new DataView(tail.buffer,index,4).getUint32(0,true)===0x06054b50){end=index;break}
- if(end<0)throw Error('invalid-archive');
- const footer=new DataView(tail.buffer,end),disk=footer.getUint16(4,true),centralDisk=footer.getUint16(6,true),entriesDisk=footer.getUint16(8,true),entriesTotal=footer.getUint16(10,true),centralSize=footer.getUint32(12,true),centralOffset=footer.getUint32(16,true);
- if(disk!==0||centralDisk!==0||entriesDisk!==entriesTotal||entriesTotal===0xffff||centralSize===0xffffffff||centralOffset===0xffffffff)throw Error('unsupported-archive');
- if(centralOffset+centralSize>blob.size)throw Error('invalid-archive');
- const central=new Uint8Array(await blob.slice(centralOffset,centralOffset+centralSize).arrayBuffer()),entries=[];let offset=0,totalBytes=0,compressedBytes=0;
- for(let index=0;index<entriesTotal;index++){
-  if(offset+46>central.length||new DataView(central.buffer,offset,4).getUint32(0,true)!==0x02014b50)throw Error('invalid-archive');
-  const view=new DataView(central.buffer,offset),flags=view.getUint16(8,true),method=view.getUint16(10,true),compressedSize=view.getUint32(20,true),size=view.getUint32(24,true),nameLength=view.getUint16(28,true),extraLength=view.getUint16(30,true),commentLength=view.getUint16(32,true),localOffset=view.getUint32(42,true),endOffset=offset+46+nameLength+extraLength+commentLength;
-  if(endOffset>central.length||compressedSize===0xffffffff||size===0xffffffff||localOffset===0xffffffff)throw Error('unsupported-archive');
-  const rawName=central.subarray(offset+46,offset+46+nameLength),decodedName=vaultZipText(rawName),directory=decodedName.endsWith('/')||decodedName.endsWith('\\'),name=vaultZipSafeName(decodedName);
-  if(flags&1)throw Error('archive-encrypted');
-  if(method!==0&&method!==8)throw Error('unsupported-archive');
-  if(!directory){totalBytes+=size;compressedBytes+=compressedSize;entries.push({name,method,compressedSize,size,localOffset})}
-  offset=endOffset;
-  if(entries.length>VAULT_EXTRACT_MAX_ENTRIES||totalBytes>VAULT_EXTRACT_MAX_BYTES)throw Error(entries.length>VAULT_EXTRACT_MAX_ENTRIES?'archive-too-many-entries':'archive-too-large');
- }
- if(compressedBytes&&totalBytes>64*1024*1024&&totalBytes/compressedBytes>VAULT_EXTRACT_MAX_RATIO)throw Error('archive-ratio-suspicious');
- return {entries,totalBytes};
-}
-async function readVaultZipEntry(blob,entry){
- const headerBytes=new Uint8Array(await blob.slice(entry.localOffset,entry.localOffset+30).arrayBuffer());
- if(headerBytes.length!==30||new DataView(headerBytes.buffer).getUint32(0,true)!==0x04034b50)throw Error('invalid-archive');
- const header=new DataView(headerBytes.buffer),nameLength=header.getUint16(26,true),extraLength=header.getUint16(28,true),dataStart=entry.localOffset+30+nameLength+extraLength;
- if(dataStart+entry.compressedSize>blob.size)throw Error('invalid-archive');
- const compressed=blob.slice(dataStart,dataStart+entry.compressedSize);
- if(entry.method===0){if(compressed.size!==entry.size)throw Error('archive-member-size-mismatch');return compressed}
- if(typeof DecompressionStream!=='function')throw Error('vault-extract-unsupported-browser');
- const stream=compressed.stream().pipeThrough(new DecompressionStream('deflate-raw')),plain=await new Response(stream).blob();
- if(plain.size!==entry.size)throw Error('archive-member-size-mismatch');
- return plain;
-}
-function vaultArchiveError(error){
- const code=String(error?.message||'invalid-archive');if(code==='vault-locked')return t('vault.lockedToast');
- const key=code==='vault-extract-unsupported-browser'?'vault.extractUnsupported':'error.'+code,result=t(key);
- return result===key?t('error.invalid-archive'):result;
-}
-async function extractVaultArchive(item,entry){
- if(!item||!vaultKey)return;
- closeRowMenu();toast(t('extract.running'));
- try{
-  const activeKey=vaultKey,meta=vaultNames.get(item.id)||await vaultItemMetadata(item);if(vaultKey!==activeKey)throw Error('vault-locked');
-  const archive=(await readVaultPlainFile(item,meta)).blob,parsed=await readVaultZipEntries(archive);
-  if(!parsed.entries.length){toast(t('preview.archiveEmpty'),true);return}
-  const archiveBase=(meta.name||entry.name||'archive').split(/[\\/]/).pop().replace(/\.zip$/i,'')||'archive',files=[];
-  for(const zipEntry of parsed.entries){
-   if(vaultKey!==activeKey)throw Error('vault-locked');
-   const content=await readVaultZipEntry(archive,zipEntry),relative=`${archiveBase}/${zipEntry.name}`,parts=relative.split('/'),file=new File([content],parts[parts.length-1],{type:vaultMimeType(relative,'')});
-   Object.defineProperty(file,'vaultName',{value:relative,configurable:true});files.push(file);
-  }
-  await uploadVaultFiles(files);toast(t('extract.done',files.length));await refreshVault();
- }catch(error){toast(vaultArchiveError(error),true)}
-}
-async function vaultStreamThumbnail(item,meta,key,signal){
- const mime=vaultMimeType(meta.name,meta.type);if(!mime.startsWith('video/')||signal?.aborted)return null;
- let opened=null,video=null;
- try{
-  const fileKey=await vaultItemKey(item,meta,key);
-  opened=await vaultSwStreamOpen(item,meta,key,mime,{signal});
-  if(signal?.aborted)return null;
-  video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;video.src=opened.url;
-  await vaultThumbnailFrame(video,signal);
-  if(signal?.aborted)return null;
-  const width=video.videoWidth,height=video.videoHeight;if(!width||!height)return null;
-  const scale=Math.min(1,VAULT_THUMB_EDGE/width,VAULT_THUMB_EDGE/height),canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
-  const context=canvas.getContext('2d',{alpha:false});if(!context)return null;
-  context.drawImage(video,0,0,canvas.width,canvas.height);
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));return blob?{blob,fileKey}:null;
- }catch{return null}
- finally{if(video){try{video.pause();video.removeAttribute('src');video.load()}catch{}}if(opened)vaultSwStreamClose(opened.token)}
-}
-function backfillVaultThumbnail(item,meta,{repair=false}={}){
- const vaultId=item?.vault_id||vaultMeta?.id,size=Math.max(0,Number(item?.plaintext_size)||0);
- if(!vaultId||!vaultKey||(!repair&&item.thumbnail)||!vaultThumbnailCanRetry(item,meta)||vaultUploadPending(vaultId)||vaultPlaybackBusy())return Promise.resolve(false);
- const existing=vaultThumbnailBackfills.get(item.id);if(existing&&!existing.controller.signal.aborted)return existing.promise;
- const activeKey=vaultKey,prior=vaultThumbnailRetries.get(item.id),attempt={key:activeKey,count:prior?.key===activeKey?prior.count+1:1,nextAt:0};
- vaultThumbnailRetries.set(item.id,attempt);
- const controller=new AbortController(),entry={vaultId,controller,promise:null};
- const current=()=>!controller.signal.aborted&&vaultKey===activeKey&&vaultMeta?.id===vaultId;
- entry.promise=(async()=>{try{
-  const mime=vaultMimeType(meta.name,meta.type),streamable=await vaultSwStreamReady(item,mime);
-  if(!current())return false;
-  if(size>VAULT_THUMBNAIL_BACKFILL_MAX&&!streamable)return false;
-  // The durable claim is not a permanent failure flag. Old interrupted claims
-  // may retry three times per unlock, only while their row is visible.
-  if(!repair&&!item.thumbnail_attempted)await claimVaultThumbnail(item,controller.signal);
-  if(!current())return false;
-  let fileKey,thumbnail;
-  if(streamable&&mime.startsWith('video/')){
-   const framed=await vaultStreamThumbnail(item,meta,activeKey,controller.signal);
-   if(!framed)return false;fileKey=framed.fileKey;thumbnail=framed.blob;
-  }else{
-   const data=await readVaultPlainFile(item,meta,activeKey,{signal:controller.signal});if(!current())return false;
-   fileKey=data.fileKey;
-   thumbnail=await createVaultThumbnail(new File([data.blob],meta.name||'secure-file',{type:mime}),{signal:controller.signal});
-  }
-  if(!thumbnail||!current()||vaultUploadPending(vaultId))return false;
-  const payload=await vaultEncrypt(fileKey,new Uint8Array(await thumbnail.arrayBuffer()),`thumb:${item.id}`);
-  if(!current())return false;
-  await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}/thumbnail`,{method:'PUT',body:payload,signal:controller.signal,headers:{'Content-Type':'application/octet-stream'}});
-  if(!current())return false;
-  item.thumbnail=true;item.thumbnail_attempted=true;
-  const url=URL.createObjectURL(thumbnail),old=vaultThumbnailUrls.get(item.id);if(old)URL.revokeObjectURL(old);
-  vaultThumbnailUrls.set(item.id,url);vaultThumbnailRepairCandidates.delete(item.id);mountVaultThumbnail(item.id,url);return true;
- }catch{return false}finally{
-  if(vaultThumbnailRetries.get(item.id)===attempt){if(controller.signal.aborted)attempt.count=Math.max(0,attempt.count-1);attempt.nextAt=Date.now()+(controller.signal.aborted?250:attempt.count*5000)}
-  if(vaultThumbnailBackfills.get(item.id)===entry)vaultThumbnailBackfills.delete(item.id);
- }})();
- vaultThumbnailBackfills.set(item.id,entry);return entry.promise;
-}
-async function downloadVaultItem(item,{key=vaultKey,silent=false}={}){
- if(!item||!key)return false;
- try{
-  const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key);await shnasSaveFile(data.blob,meta.name||'secure-file');await new Promise(resolve=>setTimeout(resolve,350));return true;
- }catch(error){if(!silent)toast(error.message,true);return false}
-}
-function requestVaultKey(folder){
- return new Promise(resolve=>{
-  if(!folder){resolve(null);return}
-  modal(`<h2 id="modalTitle">${esc(t('vault.unlock'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultOperationUnlockForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultOperationUnlockStatus" class="error" role="alert"></p><div class="modal-actions"><button type="button" id="vaultOperationUnlockCancel">${esc(t('action.cancel'))}</button><button class="lime" type="submit">${esc(t('vault.unlockAction'))}</button></div></form>`);
-  const dialog=$('#modal'),form=$('#vaultOperationUnlockForm'),status=$('#vaultOperationUnlockStatus'),input=form?.elements.passphrase;let settled=false;
-  const finish=value=>{if(settled)return;settled=true;dialog.removeEventListener('close',onClose);if(dialog.open)dialog.close();resolve(value)};
-  const onClose=()=>finish(null);dialog.addEventListener('close',onClose);$('#vaultOperationUnlockCancel').onclick=()=>finish(null);
-  form.onsubmit=async event=>{event.preventDefault();const submit=form.querySelector('button[type="submit"]');submit.disabled=true;try{finish(await unlockVaultKey(folder,input.value))}catch{status.textContent=t('vault.wrongPassphrase');submit.disabled=false;input.select()}};
-  input.focus();
- });
-}
-function vaultArchiveOutputName(raw,fallback='secure-file'){
- const parts=String(raw||'').replace(/\\/g,'/').split('/').filter(part=>part&&part!=='.'&&part!=='..');
- return parts.length?parts.join('/'):fallback;
-}
-let vaultCrcTable=null;
-function vaultCrc32(bytes){
- if(!vaultCrcTable){vaultCrcTable=new Uint32Array(256);for(let index=0;index<256;index++){let value=index;for(let bit=0;bit<8;bit++)value=value&1?0xedb88320^(value>>>1):value>>>1;vaultCrcTable[index]=value>>>0}}
- let crc=0xffffffff;for(const byte of bytes)crc=vaultCrcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;
-}
-function vaultZipHeader(central,nameLength,crc,size,offset=0){
- const bytes=new Uint8Array(central?46:30),view=new DataView(bytes.buffer);view.setUint32(0,central?0x02014b50:0x04034b50,true);
- if(central){view.setUint16(4,20,true);view.setUint16(6,20,true);view.setUint16(8,0x800,true);view.setUint16(10,0,true);view.setUint32(16,crc,true);view.setUint32(20,size,true);view.setUint32(24,size,true);view.setUint16(28,nameLength,true);view.setUint32(42,offset,true)}
- else{view.setUint16(4,20,true);view.setUint16(6,0x800,true);view.setUint16(8,0,true);view.setUint32(14,crc,true);view.setUint32(18,size,true);view.setUint32(22,size,true);view.setUint16(26,nameLength,true)}
- return bytes;
-}
-async function createVaultStoredZip(entries){
- const local=[],central=[];let offset=0;
- for(const entry of entries){const name=vaultEncoder.encode(entry.name),bytes=new Uint8Array(await entry.blob.arrayBuffer()),size=bytes.byteLength;if(size>0xffffffff||offset>0xffffffff)throw Error('vault-download-too-large');const crc=vaultCrc32(bytes);local.push(vaultZipHeader(false,name.length,crc,size),name,bytes);central.push(vaultZipHeader(true,name.length,crc,size,offset),name);offset+=30+name.length+size}
- const centralSize=central.reduce((sum,part)=>sum+part.byteLength,0);if(offset>0xffffffff||centralSize>0xffffffff)throw Error('vault-download-too-large');const footer=new Uint8Array(22),view=new DataView(footer.buffer);view.setUint32(0,0x06054b50,true);view.setUint16(8,entries.length,true);view.setUint16(10,entries.length,true);view.setUint32(12,centralSize,true);view.setUint32(16,offset,true);return new Blob([...local,...central,footer],{type:'application/zip'});
-}
-const VAULT_DOWNLOAD_ARCHIVE_MAX=1024*1024*1024;
-async function downloadVaultFolder(folder,key=vaultKey){
- if(!folder||!key)return false;
- const activeKey=key,entries=[],used=new Map();let total=0;
- try{
-  for(const item of folder.items||[]){
-   if(key!==activeKey)throw Error('vault-locked');
-   const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key);total+=data.blob.size;
-   if(total>VAULT_DOWNLOAD_ARCHIVE_MAX)throw Error('vault-download-too-large');
-   const base=vaultArchiveOutputName(meta.name,`secure-${item.id}`),count=used.get(base)||0;used.set(base,count+1);const dot=base.lastIndexOf('.'),name=count?`${dot>0?base.slice(0,dot):base} (${count})${dot>0?base.slice(dot):''}`:base;entries.push({name,blob:data.blob});
-  }
-  if(!entries.length)return false;
-  await shnasSaveFile(await createVaultStoredZip(entries),`${vaultArchiveOutputName(folder.name,'secure-folder')}.zip`);return true;
- }catch(error){if(error.message==='vault-download-too-large')toast(t('vault.downloadFolderTooLarge'),true);else toast(error.message,true);return false}
-}
-async function deleteVaultItem(item){
- if(!item||!vaultKey||!await confirmAction(t('vault.confirmDelete',vaultNames.get(item.id)?.name||t('label.unknown'))))return;
- const row=$$('.vault-file-row').find(node=>node.dataset.vaultId===item.id),button=row?.querySelector('[data-vault-delete]');
- if(row){row.dataset.state='deleting';row.setAttribute('aria-busy','true')}
- if(button){button.disabled=true;button.textContent=t('vault.deleting')}
- setVaultStatus(t('vault.deleting'));
- try{
-  await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE'});
-  vaultNames.delete(item.id);
-  const thumbnailUrl=vaultThumbnailUrls.get(item.id);if(thumbnailUrl)URL.revokeObjectURL(thumbnailUrl);vaultThumbnailUrls.delete(item.id);vaultThumbnailLoads.delete(item.id);
-  if(vaultMeta?.items)vaultMeta.items=vaultMeta.items.filter(value=>value.id!==item.id);
-  selected.delete(vaultItemPath(item.vault_id||vaultMeta?.id,item.id));
-  const listEntry=items.find(value=>value.encrypted_vault_item&&value.vault_item_id===item.id);
-  if(listEntry)applyLocalDelete(listEntry);else if($('#modal').open&&vaultKey)renderVaultModal();
-  toast(t('vault.itemDeleted'));
-  void refreshVault().catch(()=>{});
-  void loadQuota();
- }catch(error){
-  if(row){delete row.dataset.state;row.removeAttribute('aria-busy')}
-  if(button){button.disabled=false;button.textContent=t('vault.delete')}
-  setVaultStatus(error.message,true);toast(error.message,true)
- }
-}
-function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';cancelVaultBrowse();cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+async function requestVaultKey(...args){return dispatchUI('vault','ShNASVault','requestVaultKey',args);}
+async function downloadVaultFolder(...args){return dispatchUI('vault','ShNASVault','downloadVaultFolder',args);}
+function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)window.ShNASVault?.cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
@@ -2567,9 +507,7 @@ function applyAccountLocale(){
  if(me?.guest)return;
  const stored=me?.profile?.locale||'';
  if(!stored||localePreference||!LOCALES.includes(stored))return;
- locale=stored;
- applyLocale();
- document.dispatchEvent(new CustomEvent('shnas:locale'));
+ useLocale(stored).catch(()=>{});
 }
 function setTip(target,key){const el=typeof target==='string'?$(target):target;if(!el)return;el.dataset.tipKey=key;el.dataset.tip=t(key);el.setAttribute('aria-label',t(key))}
 function syncSort(){
@@ -2586,7 +524,7 @@ function bindListHeader(){
  const master=$('#selectAll');
  if(master)master.onchange=async()=>{
   const checked=master.checked;if(checked&&fileListCursor)await loadAllFilePages();
-  if(checked&&vaultBrowseCompletion){completeVaultBrowse();try{await vaultBrowseCompletion}catch{}}
+  if(checked&&vaultBrowseCompletion){ShNASVault.completeVaultBrowse();try{await vaultBrowseCompletion}catch{}}
   const rows=fileRenderRows.length?fileRenderRows:sortedItems();selected.clear();
   if(checked)for(const item of rows)selected.add(item.path);
   for(const row of $$('.file-row'))row.querySelector('input').checked=checked;
@@ -2665,30 +603,12 @@ const OFFLINE_API_TTL_MS=5*60*1000;
 const OFFLINE_API_MAX_BYTES=2*1024*1024;
 let offlineDbPromise=null;
 let vaultNames=new Map();
-let vaultThumbnailUrls=new Map();
-let vaultThumbnailLoads=new Map();
-let vaultThumbnailRepairCandidates=new Set(),vaultThumbnailRepairAttempted=new Set();
 let vaultThumbnailObserver=null,vaultThumbnailObserverGeneration=0;
-const VAULT_THUMBNAIL_FETCH_PARALLEL=8,VAULT_THUMBNAIL_BACKFILL_PARALLEL=2,VAULT_THUMBNAIL_BACKFILL_MAX=64*1024*1024;
-let vaultThumbnailBackfills=new Map();
 let vaultViewerUrls=new Map();
 let vaultViewerStreams=new Map();
-let vaultGalleryUrls=new Map();
 let vaultGalleryVirtualState=null,vaultGalleryVirtualToken=0;
 let vaultArchiveState=null;
 let vaultViewerEntry=null;
-function stopVaultViewerStream(stream){if(!stream)return;stream.controller?.abort();if(stream.swToken)vaultSwStreamClose(stream.swToken);try{const cancelled=stream.reader?.cancel?.();cancelled?.catch?.(()=>{})}catch{}}
-function releaseVaultViewerUrl(entry){if(!entry)return;if(entry.swToken){vaultSwStreamClose(entry.swToken);return}URL.revokeObjectURL(entry.url)}
-function clearVaultViewerUrls(){for(const stream of vaultViewerStreams.values())stopVaultViewerStream(stream);vaultViewerStreams.clear();for(const entry of vaultViewerUrls.values())releaseVaultViewerUrl(entry);vaultViewerUrls.clear();vaultViewerEntry=null}
-function cancelVaultViewerStreamsExcept(keep=''){for(const [id,entry] of vaultViewerUrls){if(id!==keep){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}for(const [id,state] of vaultViewerStreams){if(id===keep)continue;stopVaultViewerStream(state);vaultViewerStreams.delete(id);const entry=vaultViewerUrls.get(id);if(entry){releaseVaultViewerUrl(entry);vaultViewerUrls.delete(id)}}}
-function clearVaultGalleryVirtualizer(){
- const state=vaultGalleryVirtualState;
- if(state?.frame){clearTimeout(state.frame);state.frame=0}
- if(state?.scrollHandler){window.removeEventListener('scroll',state.scrollHandler);$('#mainContent')?.removeEventListener('scroll',state.scrollHandler);window.removeEventListener('resize',state.scrollHandler);window.visualViewport?.removeEventListener('scroll',state.scrollHandler)}
- if(state?.visibilityHandler)document.removeEventListener('visibilitychange',state.visibilityHandler);
- vaultGalleryVirtualState=null;vaultGalleryVirtualToken++;
-}
-function clearVaultGalleryUrls(){clearVaultGalleryVirtualizer();for(const url of vaultGalleryUrls.values())URL.revokeObjectURL(url);vaultGalleryUrls.clear()}
 function offlineDb(){
  if(!('indexedDB' in window))return Promise.resolve(null);
  if(offlineDbPromise)return offlineDbPromise;
@@ -2758,7 +678,7 @@ function clearPrincipalState(clearCsrf=true){
  window.ShNASUX?.reset();
  resetDirectUploadState();
  uploadBatchSpeedStates.clear();
- cancelVaultBrowse();cancelVaultThumbnailBackfills();offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;clearVaultMetadataMemory();vaultPageStates.clear();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
+ window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills();offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;clearVaultMetadataMemory();vaultPageStates.clear();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  try{window.__shnasClearNativeUploadDismissals?.()}catch{}
@@ -3039,7 +959,7 @@ function crumbs(){
   let html=`<button data-vault-path="__home">Home</button><span>/</span><button data-vault-path="">${esc(label)}</button>`;
   parts.forEach((part,index)=>{const target=parts.slice(0,index+1).join('/');html+=`<span>/</span><button data-vault-path="${esc(target)}">${esc(part)}</button>`});
   $('#crumbs').innerHTML=html;
-  $$('[data-vault-path]').forEach(button=>{const target=button.dataset.vaultPath;button.onclick=()=>{if(target==='__home')return leaveVaultBrowse(false);path=vaultFolderPath(vaultId,target);syncRoute(true);loadFiles()};if(target==='__home')return;button.addEventListener('dragover',event=>{if(!isVaultInternalDrag(event)||!canDropVaultInto(target))return;event.preventDefault();event.dataTransfer.dropEffect='move';button.classList.add('drop-target')});button.addEventListener('dragleave',()=>button.classList.remove('drop-target'));button.addEventListener('drop',event=>{restoreVaultDraggedPaths(event);if(!isVaultInternalDrag(event)||!canDropVaultInto(target))return;event.preventDefault();button.classList.remove('drop-target');void moveVaultDragged(target)})});
+  $$('[data-vault-path]').forEach(button=>{const target=button.dataset.vaultPath;button.onclick=()=>{if(target==='__home')return leaveVaultBrowse(false);path=vaultFolderPath(vaultId,target);syncRoute(true);loadFiles()};if(target==='__home')return;button.addEventListener('dragover',event=>{if(!isVaultInternalDrag(event)||!window.ShNASVault?.canDropVaultInto(target))return;event.preventDefault();event.dataTransfer.dropEffect='move';button.classList.add('drop-target')});button.addEventListener('dragleave',()=>button.classList.remove('drop-target'));button.addEventListener('drop',event=>{window.ShNASVault?.restoreVaultDraggedPaths(event);if(!isVaultInternalDrag(event)||!window.ShNASVault?.canDropVaultInto(target))return;event.preventDefault();button.classList.remove('drop-target');void ShNASVault.moveVaultDragged(target)})});
   return;
  }
  const p=path?path.split('/'):[];const crumbFolder=teamFolders.find(f=>'team:'+f.id===scope);const rootLabel=crumbFolder?crumbFolder.name:(scope==='home'?'Home':'Shared');$('#crumbs').innerHTML=`<button data-path="">${esc(rootLabel)}</button>`+p.map((x,i)=>`<span>/</span><button data-path="${esc(p.slice(0,i+1).join('/'))}">${esc(x)}</button>`).join('');$$('#crumbs button').forEach(b=>{b.onclick=()=>{path=b.dataset.path;syncRoute(true);loadFiles()};b.addEventListener('dragover',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();event.dataTransfer.dropEffect='move';b.classList.add('drop-target')});b.addEventListener('dragleave',()=>b.classList.remove('drop-target'));b.addEventListener('drop',event=>{if(!isInternalDrag(event)||!canDropInto(b.dataset.path))return;event.preventDefault();b.classList.remove('drop-target');moveDragged(b.dataset.path)})})}
@@ -3203,10 +1123,10 @@ function bindFileRows(nodes){
    }
   };
   checkbox.onchange=event=>{event.target.checked?selected.add(x.path):selected.delete(x.path);lastPicked=x.path;syncSelectionUi()};
-  row.querySelector('.file-name').onclick=()=>{if(x.encrypted_vault)return openVaultFolder(x);if(secureFolder){path=x.path;syncRoute(true);return loadFiles()}if(secureItem)return openVaultListItem(x);return openItem(x)};
+  row.querySelector('.file-name').onclick=()=>{if(x.encrypted_vault)return openVaultFolder(x);if(secureFolder){path=x.path;syncRoute(true);return loadFiles()}if(secureItem)return ShNASVault.openVaultListItem(x);return openItem(x)};
   row.querySelector('.more').onclick=event=>actions(x,event.currentTarget);
   shnasItemMenu.set(row,x);
-  if(secureItem||secureFolder)bindVaultRowDrag(row,x);else if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
+  if(secureItem||secureFolder)window.ShNASVault?.bindVaultRowDrag(row,x);else if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
  }
 }
 function clearFileRenderObserver(){
@@ -3222,78 +1142,6 @@ function clearFileVirtualizer(){
 function secureFileVirtualMode(){
  return !!vaultBrowsePath()&&!gallery&&!grid&&fileRenderRows.length>VAULT_EAGER_RENDER_LIMIT&&(fileRenderRows.some(row=>row.encrypted_vault_item||row.encrypted_vault_folder)||secureBrowseScanPending());
 }
-function secureFileRowHeight(){
- const measured=$('#fileList>.file-row')?.getBoundingClientRect().height;if(measured&&measured>=44)return Math.ceil(measured);
- const root=document.documentElement,mobile=matchMedia('(max-width:768px)').matches,density=root.dataset.density||'cozy';
- return mobile?({compact:48,cozy:60,roomy:80}[density]||60):({compact:48,cozy:62,roomy:96}[density]||62);
-}
-function secureFileVirtualWindow(token,force=false){
- if(document.body.classList.contains('viewer-open'))return;
- if(token!==fileRenderToken||!secureFileVirtualMode())return;
- const host=$('#fileList');if(!host)return;
- host.classList.add('file-list-virtual');
- const total=fileRenderRows.length,rowHeight=secureFileRowHeight(),metrics=window.ShNASBrowsePosition.metrics(host);
- const {viewportHeight,viewportTop}=metrics,overscan=Math.max(6,Math.ceil(viewportHeight/rowHeight));
- let start=Math.max(0,Math.floor(viewportTop/rowHeight)-overscan),end=Math.min(total,Math.ceil((viewportTop+viewportHeight)/rowHeight)+overscan);
- if(total&&!end)end=Math.min(total,Math.max(1,start+1));
- const sameRange=fileVirtualToken===token&&fileVirtualRange.start===start&&fileVirtualRange.end===end&&fileVirtualRange.total===total;
- if(!force&&sameRange)return;
- if(draggedVaultPaths.length)return;
- // Rows already on screen are reused by path. A secure folder republishes its
- // listing while encrypted names are still being decrypted, and a freshly
- // discovered item sorts into the middle of the list, so comparing positions
- // was not enough: a plain rebuild threw away rows the user was already
- // reading and dropped the thumbnails decrypted for them. Matching on row
- // identity keeps every surviving row, and its picture, untouched.
- const spacers=host.querySelectorAll(':scope>.file-virtual-spacer');
- const wanted=fileRenderRows.slice(start,end);
- if(fileVirtualToken===token&&spacers.length===2){
-  const existing=new Map();
-  for(const node of host.querySelectorAll(':scope>.file-row'))if(!existing.has(node.dataset.path))existing.set(node.dataset.path,node);
-  const missing=wanted.filter(row=>!existing.has(row.path));
-  let fresh=[];
-  if(missing.length){
-   const template=document.createElement('template');template.innerHTML=missing.map(fileRowHtml).join('');
-   fresh=[...template.content.querySelectorAll('.file-row')];
-   for(const node of fresh)existing.set(node.dataset.path,node);
-  }
-  const ordered=wanted.map(row=>existing.get(row.path));
-  if(ordered.every(Boolean)){
-   clearFileRenderObserver();host.querySelector('.file-render-sentinel')?.remove();
-   spacers[0].style.height=`${start*rowHeight}px`;
-   spacers[1].style.height=`${Math.max(0,total-end)*rowHeight}px`;
-   host.replaceChildren(spacers[0],...ordered,spacers[1]);
-   fileVirtualRange={start,end,total};fileRenderCount=total;
-   if(fresh.length){bindFileRows(fresh);loadThumbnails()}
-   syncSelectionUi();remountVaultThumbnails();loadVaultListThumbnails();
-   armFileRenderSentinel(token);
-   return;
-  }
- }
- clearFileRenderObserver();host.querySelector('.file-render-sentinel')?.remove();
- const fragment=document.createDocumentFragment(),top=document.createElement('div'),bottom=document.createElement('div');
- top.className='file-virtual-spacer';top.setAttribute('aria-hidden','true');top.style.height=`${start*rowHeight}px`;
- bottom.className='file-virtual-spacer';bottom.setAttribute('aria-hidden','true');bottom.style.height=`${Math.max(0,total-end)*rowHeight}px`;
- fragment.append(top);
- if(wanted.length){const template=document.createElement('template');template.innerHTML=wanted.map(fileRowHtml).join('');fragment.append(template.content)}
- fragment.append(bottom);host.replaceChildren(fragment);
- fileVirtualRange={start,end,total};fileVirtualToken=token;fileRenderCount=total;
- const nodes=[...host.querySelectorAll('.file-row')];bindFileRows(nodes);syncSelectionUi();remountVaultThumbnails();loadThumbnails();loadVaultListThumbnails();
- armFileRenderSentinel(token);
- if(!fileVirtualScrollHandler){
-  const schedule=()=>{
-   if(fileVirtualScrollFrame||fileVirtualToken!==token)return;
-   // A backgrounded Android WebView may throttle requestAnimationFrame until
-   // the page is visible again. A short timer must still release the scroll
-   // range so the next visible frame cannot remain stuck on the old window.
-   fileVirtualScrollFrame=setTimeout(()=>{fileVirtualScrollFrame=0;secureFileVirtualWindow(token)},16);
-  };
-  fileVirtualScrollHandler=schedule;fileVirtualToken=token;
-  window.addEventListener('scroll',schedule,{passive:true});$('#mainContent')?.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule,{passive:true});window.visualViewport?.addEventListener('scroll',schedule,{passive:true});
-  const wake=()=>{if(document.visibilityState!=='visible')return;if(fileVirtualScrollFrame){clearTimeout(fileVirtualScrollFrame);fileVirtualScrollFrame=0}secureFileVirtualWindow(token,true)};
-  fileVirtualVisibilityHandler=wake;document.addEventListener('visibilitychange',wake);
- }
-}
 function armFileRenderSentinel(token){
  const secureMore=secureBrowseScanPending();
  if(token!==fileRenderToken||fileRenderObserver||fileRenderScrollHandler||(!fileListCursor&&fileRenderCount>=fileRenderRows.length&&!secureMore))return;
@@ -3305,7 +1153,7 @@ function armFileRenderSentinel(token){
   if(token!==fileRenderToken)return;
   if(fileRenderCount<fileRenderRows.length)appendFileRenderBatch(token);
   else if(fileListCursor){await loadNextFilePage(token,false);if(token===fileRenderToken)appendFileRenderBatch(token)}
-  else if(secureBrowseScanPending())requestVaultBrowseMore();
+  else if(secureBrowseScanPending())window.ShNASVault?.requestVaultBrowseMore();
  };
  if(typeof IntersectionObserver==='function'){
   fileRenderObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))void append()},{rootMargin:(fileRenderRows.some(row=>row.encrypted_vault_item||row.encrypted_vault_folder)?'96px 0px':'1200px 0px')});
@@ -3319,14 +1167,14 @@ function armFileRenderSentinel(token){
 }
 function appendFileRenderBatch(token){
  if(token!==fileRenderToken)return;
- if(secureFileVirtualMode()){fileRenderCount=fileRenderRows.length;secureFileVirtualWindow(token,true);return}
+ if(secureFileVirtualMode()){fileRenderCount=fileRenderRows.length;ShNASVault.secureFileVirtualWindow(token,true);return}
  const host=$('#fileList');if(!host)return;
  clearFileRenderObserver();host.querySelector('.file-render-sentinel')?.remove();
  const batch=fileRenderRows.slice(fileRenderCount,fileRenderCount+fileRenderBatchSize());
  if(batch.length){
   const template=document.createElement('template');template.innerHTML=batch.map(fileRowHtml).join('');
   const nodes=[...template.content.querySelectorAll('.file-row')];host.append(template.content);fileRenderCount+=batch.length;bindFileRows(nodes);
-  syncSelectionUi();remountVaultThumbnails();loadThumbnails();loadVaultListThumbnails();
+  syncSelectionUi();window.ShNASVault?.remountVaultThumbnails();loadThumbnails();window.ShNASVault?.loadVaultListThumbnails();
  }
  armFileRenderSentinel(token);
 }
@@ -3342,7 +1190,7 @@ function renderFiles(){
  if(draggedVaultPaths.length&&vaultKey&&vaultDragBrowsePath===path){vaultDragRenderPending=true;return}
  const signature=listSignature(),incremental=signature===renderedListSignature&&secureFileVirtualMode();
  renderedListSignature=signature;
- clearVaultGalleryVirtualizer();
+ window.ShNASVault?.clearVaultGalleryVirtualizer();
  ensureVaultHomeButton();crumbs();applyScopeAccess();
  if(incremental)clearFileRenderObserver();
  else{
@@ -3419,178 +1267,9 @@ async function loadGallery(){
  catch(error){if(generation===sessionGeneration&&gallery){$('#listError').textContent=t('gallery.loadFailed',error.message);$('#listError').classList.remove('hidden');}}
 }
 
-function vaultGalleryMetrics(host){
- const style=getComputedStyle(host),paddingLeft=Number.parseFloat(style.paddingLeft)||0,paddingRight=Number.parseFloat(style.paddingRight)||0;
- const width=Math.max(1,host.clientWidth-paddingLeft-paddingRight),gap=Math.max(0,Number.parseFloat(style.columnGap||style.gap)||6),narrow=matchMedia('(max-width:600px)').matches;
- const columns=narrow&&width>=240?2:Math.max(1,Math.floor((width+gap)/(240+gap))),cardWidth=Math.max(1,(width-gap*(columns-1))/columns),cardHeight=Math.ceil(cardWidth);
- return {width,gap,columns,cardWidth,cardHeight,rowHeight:cardHeight+gap,paddingTop:Number.parseFloat(style.paddingTop)||0};
-}
-function vaultGalleryCardHtml(entry){
- if(entry.encrypted_vault_folder)return `<button class="media-card media-folder" data-folder-path="${esc(entry.path)}" aria-label="${esc(t('item.open',entry.name))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder"></use></svg><span>${esc(entry.name)}</span></button>`;
- return `<button class="media-card" draggable="true" data-vault-gallery="${esc(entry.vault_item_id)}" aria-label="${esc(t('item.open',entry.name))}"><span class="media-loading" data-vault-gallery-thumb="${esc(entry.vault_item_id)}" role="status" aria-label="${esc(t('gallery.preparing'))}"></span></button>`;
-}
-function renderVaultGalleryWindow(state,force=false){
- if(document.body.classList.contains('viewer-open'))return;
- const host=$('#fileList');if(!host||vaultGalleryVirtualState!==state||!gallery||draggedVaultPaths.length)return;
- const total=state.rows.length;if(!total){host.replaceChildren();if(secureBrowseScanPending())requestVaultBrowseMore();return}
- const metrics=vaultGalleryMetrics(host),totalRows=Math.ceil(total/metrics.columns),viewport=window.ShNASBrowsePosition.metrics(host);
- const viewportTop=Math.max(0,viewport.viewportTop-metrics.paddingTop),viewportHeight=viewport.viewportHeight;
- const overscan=Math.max(2,Math.ceil(viewportHeight/metrics.rowHeight)+2),startRow=Math.max(0,Math.floor(viewportTop/metrics.rowHeight)-overscan),endRow=Math.min(totalRows,Math.ceil((viewportTop+viewportHeight)/metrics.rowHeight)+overscan);
- const start=Math.min(total,startRow*metrics.columns),end=Math.min(total,Math.max(start+1,endRow*metrics.columns));
- const same=!force&&state.range?.start===start&&state.range?.end===end&&state.range?.total===total&&state.range?.columns===metrics.columns&&state.range?.width===metrics.width;
- if(same)return;
- const track=document.createElement('div');track.className='media-gallery-track';track.style.height=`${Math.max(0,totalRows*metrics.rowHeight-metrics.gap)}px`;
- const fragment=document.createDocumentFragment(),template=document.createElement('template');template.innerHTML=state.rows.slice(start,end).map(vaultGalleryCardHtml).join('');
- const cards=[...template.content.querySelectorAll('.media-card')];cards.forEach((card,index)=>{
-  const absolute=start+index,row=Math.floor(absolute/metrics.columns),column=absolute%metrics.columns;
-  card.style.left=`${Math.round(column*(metrics.cardWidth+metrics.gap))}px`;card.style.top=`${Math.round(row*metrics.rowHeight)}px`;card.style.width=`${Math.floor(metrics.cardWidth)}px`;card.style.height=`${metrics.cardHeight}px`;
-  const entry=state.rows[absolute];card.onclick=()=>openItem(entry);shnasItemMenu.set(card,entry);bindVaultRowDrag(card,entry);fragment.append(card);
- });
- track.append(fragment);host.classList.add('media-gallery-virtual');host.replaceChildren(track);
- // Every card in the window was just built from markup, so any thumbnail this
- // session already decrypted has to be put back. Without this the new nodes
- // keep their "preparing" placeholder forever, because the observer below
- // treats a cached item as done and never schedules it again.
- remountVaultThumbnails();
- state.range={start,end,total,columns:metrics.columns,width:metrics.width};
- const jobs=state.rows.slice(start,end).map(entry=>({entry,item:state.itemMap.get(entry.vault_item_id),meta:vaultNames.get(entry.vault_item_id)})).filter(value=>value.item&&value.meta&&
-  (value.item.thumbnail||vaultThumbnailCanRetry(value.item,value.meta)));
- observeVaultThumbnailJobs(jobs.map(value=>({item:value.item,meta:value.meta})),{root:null,allowBackfill:!vaultUploadPending(state.activeVaultId),activeKey:state.activeKey,activeVaultId:state.activeVaultId,onLoaded:job=>{
-  if(sessionGeneration!==state.generation||vaultKey!==state.activeKey||!gallery)return;
-  const hostNode=[...host.querySelectorAll('[data-vault-gallery-thumb]')].find(node=>node.dataset.vaultGalleryThumb===job.item.id);
-  if(!hostNode)return;
-  if(!job.loaded&&hostNode.tagName!=='IMG'){hostNode.className='media-error';hostNode.textContent=t('gallery.previewFailed')}
- }});
- if(end>=total&&secureBrowseScanPending())requestVaultBrowseMore();
- if(!state.scrollHandler){
-  const schedule=()=>{if(state.frame||vaultGalleryVirtualState!==state)return;state.frame=setTimeout(()=>{state.frame=0;renderVaultGalleryWindow(state)},16)};
-  state.scrollHandler=schedule;window.addEventListener('scroll',schedule,{passive:true});$('#mainContent')?.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule,{passive:true});window.visualViewport?.addEventListener('scroll',schedule,{passive:true});
-  const wake=()=>{if(document.visibilityState!=='visible'||vaultGalleryVirtualState!==state)return;if(state.frame){clearTimeout(state.frame);state.frame=0}renderVaultGalleryWindow(state,true)};
-  state.visibilityHandler=wake;document.addEventListener('visibilitychange',wake);
- }
-}
-async function loadVaultGallery(){
- // The same folders and order as the list, like the gallery of ordinary folders.
- const generation=sessionGeneration,activeKey=vaultKey,rows=sortedItems().filter(entry=>entry.encrypted_vault_folder||entry.encrypted_vault_item&&['image','video'].includes(mediaKind(entry)));
- clearFileRenderObserver();clearFileVirtualizer();fileThumbnailObserver?.disconnect();fileThumbnailObserver=null;mediaGalleryObserver?.disconnect();mediaGalleryObserver=null;
- clearVaultGalleryUrls();$('#count').textContent=t('gallery.count',rows.filter(entry=>!entry.encrypted_vault_folder).length);$('#empty').classList.toggle('hidden',!!items.length||secureBrowseScanPending());$('#fileList').className='file-list media-gallery';
- const state={generation,activeKey,activeVaultId:vaultMeta?.id||'',rows,itemMap:new Map((vaultMeta?.items||[]).map(item=>[item.id,item])),range:null,scrollHandler:null,visibilityHandler:null,frame:0};vaultGalleryVirtualState=state;renderVaultGalleryWindow(state,true);
-}
+async function loadVaultGallery(...args){return dispatchUI('vault','ShNASVault','loadVaultGallery',args);}
 const serverLoadGallery=loadGallery;
 loadGallery=function(){return vaultBrowsePath()?loadVaultGallery():serverLoadGallery()};
-async function vaultBrowseItems(folder,subpath='',onRows=null,onProgress=null){
- cancelVaultBrowse();
- const activeKey=vaultKey;
- // The encrypted metadata index can be large. Let the first viewport scan run
- // immediately and restore the cache in parallel; restored names are reused by
- // the workers below as soon as they become available.
- const cacheRestore=vaultMetadataRestorePending;
- if(cacheRestore&&!vaultMetadataCacheRecords.size){
-  // A short warm-up avoids decrypting the same first-page names individually
-  // when a local encrypted index is already available, while still guaranteeing
-  // that a slow/large cache can never block the first viewport indefinitely.
-  await Promise.race([cacheRestore,new Promise(resolve=>setTimeout(resolve,50))]);
- }
- if(vaultKey!==activeKey)return [];
- const activeVaultId=folder?.id,prefix=vaultLogicalPath(subpath),prefixParts=prefix?prefix.split('/'):[],directories=new Map(),rows=[];
- const source=[],sourceIds=new Set();let sourceCursor=0,scanned=0,lastProgress=0,lastProgressAt=0,lastEmit=0,pendingEmit=0,hasEmitted=false,pageLoad=null;
- const rowHeight=matchMedia('(max-width:768px)').matches?62:54;
- const firstPaintTarget=Math.max(8,Math.min(16,Math.ceil((window.innerHeight||720)/rowHeight)+2));
- const browseBatchSize=()=>Math.max(16,Math.min(64,Math.ceil((window.innerHeight||720)/rowHeight)+8));
- const firstPaintScanLimit=firstPaintTarget+8,firstPaintAt=performance.now();
- // Resolve the complete encrypted index after unlock. The previous viewport
- // gate resumed only when a bottom sentinel became visible, so the list grew
- // underneath an active scroll and appeared to jump back. A bounded worker pool
- // still limits crypto work, but scrolling is no longer a data-loading trigger.
- let paused=false,cancelled=false,gatePromise=null,gateResolve=null,pauseAt=Number.POSITIVE_INFINITY;
- const demand={activeVaultId,subpath,paused:false,requestMore:()=>{
-  if(cancelled||!paused)return false;
-  pauseAt=Math.max(firstPaintTarget,directRowCount()+browseBatchSize());paused=false;demand.paused=false;
-  const resolve=gateResolve;gateResolve=null;gatePromise=null;resolve?.();return true;
- },complete:()=>{
-  if(cancelled)return false;
-  pauseAt=Number.POSITIVE_INFINITY;
-  if(paused){paused=false;demand.paused=false;const resolve=gateResolve;gateResolve=null;gatePromise=null;resolve?.()}
-  return true;
- },cancel:()=>{
-  cancelled=true;paused=false;demand.paused=false;
-  const resolve=gateResolve;gateResolve=null;gatePromise=null;resolve?.();
- }};
- vaultBrowseDemand=demand;
- const addSourceItems=items=>{for(const item of items||[]){if(!item?.id||sourceIds.has(item.id))continue;sourceIds.add(item.id);source.push(item)}};
- addSourceItems(folder?.items||[]);
- const pageState=vaultPageStates.get(activeVaultId);let nextCursor=pageState?.nextCursor||'';const totalItems=Math.max(Number(folder?.item_count)||0,source.length);
- const loadNextPage=async()=>{
-  if(!nextCursor)return false;
-  if(!pageLoad){const cursor=nextCursor;pageLoad=(async()=>{const page=await fetchVaultListingPage(activeVaultId,cursor,VAULT_PAGE_LIMIT);if(vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return false;addSourceItems(page.folder.items);nextCursor=String(page.data.next_cursor||'');const state=vaultPageStates.get(activeVaultId);if(state){state.nextCursor=nextCursor;state.total=Number(page.data.item_count)||state.total;state.loaded=source.length}folder.items=source.slice();folder.item_count=Number(page.data.item_count)||folder.item_count;return source.length>0})().finally(()=>{pageLoad=null})}
-  return pageLoad;
- };
- let scannedTotal=Math.max(totalItems,source.length);
- const directRowCount=()=>directories.size+rows.length;
- const pauseScan=()=>{
-  if(paused||cancelled)return;
-  paused=true;demand.paused=true;gatePromise=new Promise(resolve=>{gateResolve=resolve});
-  // Persist the metadata already decrypted for the first viewport. The cache
-  // is itself encrypted with the vault key, so a later visit can reuse this
-  // work without exposing filenames to localStorage. A partial record is
-  // deliberately allowed; the server page fingerprint still decides whether
-  // each cached item is usable.
-  scheduleVaultMetadataCacheSave(folder,activeKey,false);
-  emit(true);
- };
- const waitForDemand=async()=>{
-  while(paused&&!cancelled){const pending=gatePromise;if(pending)await pending;else await Promise.resolve()}
- };
- const reportProgress=(force=false)=>{if(!onProgress)return;const now=performance.now();if(!force&&scanned<scannedTotal&&scanned-lastProgress<24&&now-lastProgressAt<100)return;lastProgress=scanned;lastProgressAt=now;onProgress(scanned,scannedTotal)};
- const snapshot=()=>[...directories.values(),...rows];
- const emit=(force=false)=>{
-  if(!onRows||!pendingEmit&&!force)return;
-  const now=performance.now();
-  // Metadata is encrypted, so the browser must inspect items to discover the
-  // current folder. Stop after a viewport-sized batch instead of eagerly
-  // decrypting every page; the file-list sentinel resumes this scan on demand.
-  if(!force&&!hasEmitted&&(pendingEmit<firstPaintTarget&&scanned<firstPaintScanLimit&&now-firstPaintAt<150))return;
-  if(!force&&hasEmitted&&pendingEmit<96&&now-lastEmit<120)return;
-  pendingEmit=0;lastEmit=now;hasEmitted=true;onRows(snapshot());
- };
- const add=(item,meta)=>{
-  const logical=vaultLogicalPath(meta?.name||t('label.unknown')),parts=logical?logical.split('/'):[],modified=vaultTimestamp(meta?.modified||item.modified||item.created),samePrefix=prefixParts.every((part,index)=>parts[index]===part);
-  if(!samePrefix||parts.length<=prefixParts.length)return;
-  const rest=parts.slice(prefixParts.length);
-  if(rest.length>1){
-   const name=rest[0],key=[...prefixParts,name].join('/'),current=directories.get(key);
-   directories.set(key,{name,path:vaultFolderPath(folder.id,key),directory:true,size:0,modified:Math.max(current?.modified||0,modified),entries:(current?.entries||0)+1,encrypted_vault_folder:true,vault_id:folder.id});
-  }else rows.push({name:parts[parts.length-1]||t('label.unknown'),path:vaultItemPath(folder.id,item.id),directory:false,
-   size:Number(item.plaintext_size)||0,modified,
-   revision:`vault-item-${item.id}-${modified}`,type:vaultMimeType(meta?.name||'',meta?.type||''),tags:meta?.tags||[],favorite:!!meta?.favorite,
-   encrypted_vault_item:true,vault_id:folder.id,vault_item_id:item.id,thumbnail:!!item.thumbnail});
-  pendingEmit++;emit();if(!paused&&directRowCount()>=pauseAt)pauseScan();
- };
- const worker=async()=>{
-  for(;;){
-   await waitForDemand();
-   if(cancelled||vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return;
-   if(sourceCursor>=source.length){const loaded=await loadNextPage();if(!loaded)return;scannedTotal=Math.max(scannedTotal,Number(folder.item_count)||source.length);if(sourceCursor>=source.length)continue}
-   const item=source[sourceCursor++];if(!item)continue;
-   scanned++;reportProgress();
-   if(cancelled||vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return;
-   let meta=vaultNames.get(item.id)||null;
-   if(!meta){const cached=vaultMetadataCacheRecords.get(item.id);if(cached?.fingerprint===vaultMetadataItemFingerprint(item)){meta=cached.value;vaultNames.set(item.id,meta)}}
-   if(!meta){try{meta=await vaultItemMetadata(item);if(typeof meta.name==='string')vaultNames.set(item.id,meta)}catch{}}
-   add(item,meta);
-  }
- };
- const metadataParallel=matchMedia('(max-width:768px)').matches?6:12;
- try{
-  await Promise.all(Array.from({length:Math.min(metadataParallel,Math.max(1,source.length))},()=>worker()));
-  reportProgress(true);
-  if(cancelled||vaultKey!==activeKey||vaultFolderId()!==activeVaultId)return [];
-  emit(true);
-  cancelVaultMetadataCacheSaves(activeVaultId);
-  void persistVaultMetadataCache(folder,activeKey,!nextCursor).catch(()=>{});
-  return snapshot();
- }finally{if(vaultBrowseDemand===demand)vaultBrowseDemand=null}
-}
 async function loadNextFilePage(token,render=true){
  if(!fileListCursor||fileListPageLoading||!fileListContext||token!==fileRenderToken)return;
  const context=fileListContext,cursor=fileListCursor;fileListPageLoading=true;
@@ -3616,7 +1295,7 @@ async function loadFiles(){
  invalidateSearch();clearSearchSurface();
  if(gallery&&!vaultBrowsePath())return loadGallery();
  window.ShNASGallery?.reset();
- const generation=sessionGeneration,request=++listGeneration;cancelVaultBrowse();listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;
+ const generation=sessionGeneration,request=++listGeneration;window.ShNASVault?.cancelVaultBrowse();listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;
  const uxLoad=requestedScope==='home'&&vaultFolderId(requestedPath)?null:window.ShNASUX?.beginLoading($('#fileList'));
  syncVaultBrowseProgress(0,0,'','',false);
  fileListCursor='';fileListTotal=0;fileListFolders=0;fileListPaged=false;fileListPageLoading=false;fileListContext=null;fileListSyntheticCount=0;
@@ -3632,9 +1311,9 @@ async function loadFiles(){
    const folder=vaultFolders.find(value=>value.id===requestedVaultId);if(!folder)throw Error(t('error.vault-not-found'));
    vaultMeta=folder;items=[];$('#fileList').replaceChildren();$('#listHeader').hidden=true;$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#count').textContent=t('files.loading');
    const secureSubpath=vaultFolderSubpath(requestedPath);syncVaultBrowseProgress(0,Math.max(Number(folder.item_count)||0,folder.items?.length||0),requestedVaultId,secureSubpath);
-   scheduleVaultMetadataCacheRestore(folder,vaultKey);
+   ShNASVault.scheduleVaultMetadataCacheRestore(folder,vaultKey);
    const publishVaultProgress=(done,total)=>{if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;syncVaultBrowseProgress(done,total,requestedVaultId,secureSubpath)};
-   const browsePromise=vaultBrowseItems(folder,secureSubpath,null,publishVaultProgress);vaultBrowseCompletion=browsePromise;try{items=await browsePromise}finally{if(vaultBrowseCompletion===browsePromise)vaultBrowseCompletion=null}if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
+   const browsePromise=ShNASVault.vaultBrowseItems(folder,secureSubpath,null,publishVaultProgress);vaultBrowseCompletion=browsePromise;try{items=await browsePromise}finally{if(vaultBrowseCompletion===browsePromise)vaultBrowseCompletion=null}if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;
    syncVaultBrowseProgress(0,0,'','',false);
    if(gallery)loadVaultGallery();else renderFiles();$('#listError').classList.add('hidden');return;
   }
@@ -3776,72 +1455,10 @@ function inlineViewable(x){
         !!convertedKind(x);
 }
 function securePptxViewable(x){return !!x?.encrypted_vault_item&&/\.pptx$/i.test(x.name||'')}
-async function openVaultArchiveViewer(item,entry,meta,archiveBlob=null){
- try{
-  const archive=archiveBlob||((await readVaultPlainFile(item,meta)).blob),parsed=await readVaultZipEntries(archive);vaultArchiveState={item,entry,archive,entries:parsed.entries};
-  modal(`<h2 id="modalTitle">${esc(meta.name)}</h2><p class="muted">${esc(t('preview.archiveCount',parsed.entries.length))}</p><div id="vaultArchiveEntries" class="archive-preview"></div><div class="modal-actions"><button id="vaultArchiveDownload" class="lime" type="button">${esc(t('menu.download'))}</button></div>`);
-  const list=$('#vaultArchiveEntries');list.innerHTML=parsed.entries.map((zipEntry,index)=>`<button type="button" class="archive-entry" data-vault-archive-member="${index}"><span class="type ${zipEntry.name.endsWith('/')?'folder':(mediaKind({name:zipEntry.name,type:vaultMimeType(zipEntry.name,'')})||'file')}" aria-hidden="true">${fileIconSvg(zipEntry.name.endsWith('/')?'folder':'file')}</span><b>${esc(zipEntry.name)}</b><small>${esc(fmt(zipEntry.size))}</small></button>`).join('')||`<p class="empty-inline">${esc(t('preview.archiveEmpty'))}</p>`;
-  $('#vaultArchiveDownload').onclick=()=>downloadVaultItem(item);
-  for(const button of $$('[data-vault-archive-member]'))button.onclick=async()=>{
-   const index=Number(button.dataset.vaultArchiveMember),zipEntry=vaultArchiveState?.entries?.[index];if(!zipEntry)return;
-   try{
-    const content=await readVaultZipEntry(vaultArchiveState.archive,zipEntry);if(/\.zip$/i.test(zipEntry.name)){await openVaultArchiveViewer(item,{...entry,name:zipEntry.name},normalizeVaultMetadata({...meta,name:zipEntry.name},item),content);return}const syntheticId=`${item.id}-archive-${index}`,old=vaultViewerUrls.get(syntheticId);if(old)releaseVaultViewerUrl(old);vaultViewerUrls.set(syntheticId,{url:URL.createObjectURL(content),blob:content});
-    openViewer({name:zipEntry.name,path:`${entry.path}::archive::${index}`,directory:false,size:zipEntry.size,modified:entry.modified||0,type:vaultMimeType(zipEntry.name,''),encrypted_vault_item:true,encrypted_vault_archive_member:true,vault_id:entry.vault_id,vault_item_id:syntheticId});
-   }catch(error){toast(vaultArchiveError(error),true)}
-  };
- }catch(error){toast(vaultArchiveError(error),true)}
-}
 let vaultViewerOpenSequence=0;
-async function openVaultListItem(entry){
- const opening=++vaultViewerOpenSequence,activeKey=vaultKey;
- const stillOpening=()=>opening===vaultViewerOpenSequence&&activeKey===vaultKey;
- const item=vaultMeta?.items?.find(value=>value.id===entry?.vault_item_id);
- if(!item||!vaultKey)return;
- try{
-  cancelVaultViewerStreamsExcept(item.id);
-  const meta=vaultNames.get(item.id)||await vaultItemMetadata(item,activeKey);
-  if(!stillOpening())return;
-  if(typeof meta.name==='string')vaultNames.set(item.id,meta);
-  const previewEntry={...entry,name:meta.name||entry.name,type:vaultMimeType(meta.name||entry.name,meta.type||entry.type),size:Number(item.plaintext_size)||entry.size};
-  if(/\.zip$/i.test(previewEntry.name)){await openVaultArchiveViewer(item,previewEntry,meta);return}
-  if(mediaKind(previewEntry)){
-   // Open the viewer before decrypting. Videos stream progressively; images and
-   // audio still need a complete plaintext Blob for browser decoding, but the
-   // user sees the decryption progress immediately instead of a silent wait.
-   vaultViewerEntry=previewEntry;openViewer(previewEntry);
-   if(vaultPlaybackBusy()){cancelVaultThumbnailBackfills(vaultMeta.id);vaultUploadThumbnailActive?.controller?.abort()}
-   const previewKind=mediaKind(previewEntry);
-   if(previewKind==='video'||previewKind==='audio'){
-    // Range streaming is the fast path; a browser without an active worker, or an
-    // item whose layout does not match, still gets the previous behaviour.
-    const ready=await vaultSwStreamReady(item,previewEntry.type);
-    if(!stillOpening()||$('#viewer').classList.contains('hidden')||vaultViewerEntry?.vault_item_id!==item.id)return;
-    if(ready&&await streamVaultRange(item,meta))return;
-    if(!stillOpening())return;
-    if(previewKind==='video')streamVaultVideo(item,meta);else streamVaultMedia(item,meta);
-   }
-   else streamVaultMedia(item,meta);
-   return;
-  }
-  // Documents without a browser-safe preview are still available, but opening
-  // the row must never silently trigger a download.
-  if(!mediaKind(previewEntry)&&!pdfViewable(previewEntry)&&!textViewable(previewEntry)&&!securePptxViewable(previewEntry)){
-   modal(`<h2 id="modalTitle">${esc(previewEntry.name)}</h2><p class="muted">${esc(t('vault.previewUnavailable'))}</p><div class="modal-actions"><button id="vaultDownloadOnly" class="lime" type="button">${esc(t('vault.download'))}</button></div>`);
-   $('#vaultDownloadOnly').onclick=()=>downloadVaultItem(item);
-   return;
-  }
-  // Documents use the same immediate-viewer path as media. The document
-  // renderer still needs a complete plaintext Blob, but the user gets a
-  // visible decrypting state instead of a silent wait while a large PDF or
-  // presentation is being assembled.
-  vaultViewerEntry=previewEntry;
-  openViewer(previewEntry);
-  streamVaultMedia(item,meta);
- }catch(error){toast(error.message,true)}
-}
 function openItem(x){
  if(x.encrypted_vault){openVaultFolder(x);return}
- if(x.encrypted_vault_item){openVaultListItem(x);return}
+ if(x.encrypted_vault_item){ShNASVault.openVaultListItem(x);return}
  if(x.directory){path=x.path;syncRoute(true);loadFiles();return}
  // An archive opens in the viewer and is browsed there, so a single file can be
  // taken out of it without unpacking anything into storage.
@@ -3988,42 +1605,6 @@ function renderDirectMedia(x,host){
  player.media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('preview.videoFailed'))},{once:true});
 }
 let vaultPptxSession=null,vaultPptxLibraryPromise=null,vaultPptxToken=0;
-function releaseVaultPptx(){
- vaultPptxToken++;
- const session=vaultPptxSession;vaultPptxSession=null;
- try{session?.preview?.destroy()}catch{}
-}
-function vaultPptxLibrary(){
- if(window.pptxPreview?.init)return Promise.resolve(window.pptxPreview);
- if(vaultPptxLibraryPromise)return vaultPptxLibraryPromise;
- vaultPptxLibraryPromise=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='/assets/vendor/pptx-preview/pptx-preview.umd.js?v=1';script.async=true;
-  script.onload=()=>window.pptxPreview?.init?resolve(window.pptxPreview):reject(Error('pptx-preview-unavailable'));
-  script.onerror=()=>reject(Error('pptx-preview-unavailable'));document.head.append(script);
- }).catch(error=>{vaultPptxLibraryPromise=null;throw error});
- return vaultPptxLibraryPromise;
-}
-async function loadVaultPptxPreview(x,host){
- releaseVaultPptx();
- const token=++vaultPptxToken,generation=sessionGeneration;
- host.classList.add('viewer-pptx-stage');
- host.innerHTML=`<p class="viewer-text-status muted">${esc(t('preview.loadingText'))}</p>`;
- try{
-  const library=await vaultPptxLibrary(),cached=vaultViewerUrls.get(x.vault_item_id);
-  if(!cached?.blob)throw Error(t('preview.cannotRender'));
-  const bytes=await cached.blob.arrayBuffer();
-  if(token!==vaultPptxToken||generation!==sessionGeneration)return;
-  const wrapper=document.createElement('div');wrapper.className='pptx-preview-host';host.replaceChildren(wrapper);
-  const width=Math.max(280,Math.min(1100,host.clientWidth-28)),height=Math.max(220,Math.round(width*9/16));
-  const preview=library.init(wrapper,{width,height,mode:'list'});
-  await preview.preview(bytes);
-  if(token!==vaultPptxToken||generation!==sessionGeneration){try{preview.destroy()}catch{};return}
-  vaultPptxSession={entry:x,preview,host};
- }catch(error){
-  if(token!==vaultPptxToken||generation!==sessionGeneration)return;
-  host.innerHTML=`<p class="viewer-text-status error">${esc(error.message||t('preview.cannotRender'))}</p>`;
- }
-}
 function viewerDetails(x){
  // A member's location is the archive it sits in, not a storage folder.
  const where=x.encrypted_vault_item
@@ -4078,71 +1659,6 @@ function scopeLabelText(){
  const folder=teamFolders.find(f=>'team:'+f.id===scope);
  return folder?folder.name:scopeName(scope);
 }
-function renderVaultMedia(x,host){
- const url=previewUrl(x),kind=mediaKind(x),stream=x.encrypted_vault_item?vaultViewerStreams.get(x.vault_item_id):null;
- host.classList.add('viewer-media-stage');
- host.classList.remove('viewer-media-error');
- if(!url||!kind){
-  releaseViewerPlayer();
-  if(x.encrypted_vault_item&&kind){
-   const state=vaultViewerStreams.get(x.vault_item_id),video=kind==='video';
-   if(state?.error){host.classList.add('viewer-media-error');host.classList.remove('viewer-media-loading');host.innerHTML=`<p class="viewer-text-status error">${esc(t('vault.mediaFailed'))}</p>`;return}
-   const preparing=video?t('vault.videoPreparing'):t('vault.filePreparing');
-   const buffering=video?(state?.doneBytes?t('vault.videoBuffering',state.doneBytes,Number(x.size)||0):preparing):(state?.doneBytes?t('vault.fileBuffering',state.doneBytes,Number(x.size)||0):preparing);
-   const thumbnail=vaultThumbnailUrls.get(x.vault_item_id)||'';host.style.backgroundImage=thumbnail?`url("${thumbnail}")`:'';host.classList.add('viewer-media-loading');host.innerHTML=`<div class="vault-video-buffering"><strong>${esc(preparing)}</strong><progress data-vault-stream-progress="${esc(x.vault_item_id)}" max="${Math.max(1,Number(x.size)||1)}" value="${Math.max(0,Number(state?.doneBytes)||0)}"></progress><small data-vault-stream-status="${esc(x.vault_item_id)}">${esc(buffering)}</small></div>`;return;
-  }
-  host.innerHTML=`<p class="viewer-text-status error">${esc(t('preview.cannotRender'))}</p>`;return
- }
- if(kind==='image'){
-  releaseViewerPlayer();
-  if(viewerImage?.image.getAttribute('src')===url&&viewerImage.viewport.isConnected){mountViewerImage(host,viewerImage.image);return}
-  const media=new Image();
-  media.alt=x.name;
-  media.className='viewer-image';
-  host.classList.add('viewer-media-loading');
-  const ready=()=>{if(!host.isConnected||!host.contains(media))return;host.classList.remove('viewer-media-loading','viewer-media-error')};
-  const failed=()=>{if(!host.isConnected||!host.contains(media))return;host.classList.remove('viewer-media-loading');host.classList.add('viewer-media-error')};
-  media.addEventListener('load',ready,{once:true});
-  media.addEventListener('error',failed,{once:true});
-  media.src=url;
-  host.style.backgroundImage='';
-  host.replaceChildren(media);
-  mountViewerImage(host,media);
-  if(media.complete&&media.naturalWidth)ready();
-  return;
- }
- // A range-backed stream behaves like an ordinary file, so the player can seek it
- // and no progress overlay is needed. A blob or MediaSource stream still reports.
- const ranged=!!vaultViewerUrls.get(x.vault_item_id)?.swToken;
- host.style.backgroundImage='';
- host.classList.remove('viewer-media-loading');
- const poster=kind==='video'?vaultThumbnailUrls.get(x.vault_item_id)||'':'';
- const player=mountViewerPlayer(host,kind,url,x,{preload:(ranged||stream)?'auto':'metadata',poster});
- if(kind==='audio')host.classList.remove('viewer-media-stage');
- if(stream){
-  stream.media=player.media;
-  player.status(t('vault.videoPreparing'),'',Math.max(0,stream.doneBytes||0),Math.max(1,Number(x.size)||1));
-  // The overlay describes decryption, not playback, so it retires as soon as the
-  // element has enough data to play.
-  player.media.addEventListener('canplay',()=>player.clearStatus(),{once:true});
- }else if(ranged){
-  const record=vaultViewerUrls.get(x.vault_item_id),media=player.media;
-  if(media.readyState<2)player.status(t(kind==='video'?'vault.videoPreparing':'vault.filePreparing'),'',0,0);else player.clearStatus();
-  if(!record.bound){
-   record.bound=true;
-   const ready=()=>{if(host.contains(media)&&media.readyState>=2)player.clearStatus()};
-   media.addEventListener('loadeddata',ready);media.addEventListener('canplay',ready);
-   media.addEventListener('play',()=>{record.playing=true});media.addEventListener('pause',()=>{record.playing=false});
-   if(record.resume){
-    const resume=record.resume;record.resume=null;
-    const restore=()=>{if(!host.contains(media))return;media.muted=resume.muted;media.volume=resume.volume;media.playbackRate=resume.rate;if(resume.time>0)media.currentTime=Number.isFinite(media.duration)?Math.min(resume.time,Math.max(0,media.duration-.05)):resume.time;if(resume.playing)media.play().catch(()=>{})};
-    if(media.readyState>=1)restore();else media.addEventListener('loadedmetadata',restore,{once:true});
-   }
-   media.addEventListener('error',()=>{void recoverVaultRangePlayer(x,host,player,record)},{once:true});
-  }
- }else player.clearStatus();
- if(!ranged)player.media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('vault.mediaFailed'))},{once:true});
-}
 function renderViewer(){
  if(mediaGalleryViewer&&!mediaGalleryViewerCurrent()){closeViewer();return;}
  window.ShNASMediaFocus?.beforeRender();
@@ -4164,21 +1680,21 @@ function renderViewer(){
  // player: it would keep decoding audio behind a details panel.
  const playableNow=viewerTab==='preview'&&['video','audio'].includes(mediaKind(x)||'')&&!!previewUrl(x);
  if(!playableNow){releaseViewerPlayer();$('#viewer').classList.remove('viewer-player-active')}
- if(viewerTab==='details'||!securePptxViewable(x))releaseVaultPptx();
+ if(viewerTab==='details'||!securePptxViewable(x))window.ShNASVault?.releaseVaultPptx();
  const secureDocumentPending=viewerTab==='preview'&&x.encrypted_vault_item&&!mediaKind(x)&&!vaultViewerUrls.has(x.vault_item_id)&&
   (pdfViewable(x)||textViewable(x)||securePptxViewable(x));
  if(viewerTab==='comments'){
-  releasePdf();releaseHwpPreview();releaseVaultPptx();host.style.backgroundImage='';loadViewerComments(x,host);
+  releasePdf();releaseHwpPreview();window.ShNASVault?.releaseVaultPptx();host.style.backgroundImage='';loadViewerComments(x,host);
  }else if(secureDocumentPending){
   releasePdf();
   releaseHwpPreview();
-  releaseVaultPptx();
+  window.ShNASVault?.releaseVaultPptx();
   renderVaultDecrypting(x,host);
  }else if(viewerTab!=='details'&&x.encrypted_vault_item&&mediaKind(x)){
   releasePdf();
   releaseHwpPreview();
   host.style.backgroundImage='';
-  renderVaultMedia(x,host);
+  ShNASVault.renderVaultMedia(x,host);
  }else if(viewerTab!=='details'&&directImageViewable(x)){
   releasePdf();
   releaseHwpPreview();
@@ -4214,7 +1730,7 @@ function renderViewer(){
   releasePdf();
   releaseHwpPreview();
   host.style.backgroundImage='';
-  if(vaultPptxSession?.entry?.path!==x.path||!host.querySelector('.pptx-preview-host'))loadVaultPptxPreview(x,host);
+  if(vaultPptxSession?.entry?.path!==x.path||!host.querySelector('.pptx-preview-host'))ShNASVault.loadVaultPptxPreview(x,host);
  }else if(viewerTab!=='details'&&['video','audio'].includes(mediaKind(x)||'')){
   releasePdf();
   releaseHwpPreview();
@@ -4711,7 +2227,7 @@ async function stepViewer(delta){
  const {rows,index}=viewerNeighbours();
  const next=rows[index+delta];
  if(!next)return;
- if(next.encrypted_vault_item){await openVaultListItem(next);return}
+ if(next.encrypted_vault_item){await ShNASVault.openVaultListItem(next);return}
  if(viewerMember)viewerMember=next;
  viewerPath=next.path;
  renderViewer();
@@ -4804,7 +2320,7 @@ function viewerFile(){
 function openViewerActions(anchor){const entry=viewerFile();if(entry){showViewerChrome();actions(entry,anchor)}}
 async function deleteViewerFile(){
  const entry=viewerFile();if(!entry||scopeAccess()==='read')return;
- if(entry.encrypted_vault_item)await deleteVaultItem(vaultMeta?.items?.find(item=>item.id===entry.vault_item_id));
+ if(entry.encrypted_vault_item)await ShNASVault.deleteVaultItem(vaultMeta?.items?.find(item=>item.id===entry.vault_item_id));
  else await deleteFileEntry(entry);
 }
 window.ShNASViewerActions={open:openViewerActions,remove:deleteViewerFile,file:viewerFile,writable:()=>scopeAccess()!=='read'};
@@ -4815,7 +2331,7 @@ function viewerFollow(gonePath){
  return()=>{
   if(!viewerOpen()||viewerPath!==gonePath)return;
   if(!next){closeViewer();return}
-  if(next.encrypted_vault_item){void openVaultListItem(next);return}
+  if(next.encrypted_vault_item){void ShNASVault.openVaultListItem(next);return}
   viewerTab='preview';viewerPath=next.path;renderViewer();
  };
 }
@@ -4827,7 +2343,7 @@ function closeViewer(){
  releaseViewerImage();
  vaultViewerOpenSequence++;viewerCommentsToken++;
  // Resume deferred thumbnail jobs after the synchronous close/lock has settled.
- Promise.resolve().then(()=>{if(vaultKey&&!vaultPlaybackBusy()){vaultThumbnailSession?.pump();startVaultUploadThumbnailDrain()}});
+ Promise.resolve().then(()=>{if(vaultKey&&!vaultPlaybackBusy()){vaultThumbnailSession?.pump();window.ShNASVault?.startVaultUploadThumbnailDrain()}});
  // A member returns to the archive listing it was opened from; only then does the
  // second close leave the viewer entirely.
  if(viewerMember&&viewerReturn?.container){
@@ -4850,7 +2366,7 @@ function closeViewer(){
  viewerMember=null;viewerReturn=null;
  releasePdf();
  releaseHwpPreview();
- releaseVaultPptx();
+ window.ShNASVault?.releaseVaultPptx();
  releaseViewerPlayer();
  if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});
  else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();
@@ -4864,8 +2380,8 @@ function closeViewer(){
  viewerCache.clear();
  archiveLevelRows=[];
  const secureItemId=vaultViewerEntry?.vault_item_id||vaultItemIdFromPath(viewerPath),stream=vaultViewerStreams.get(secureItemId),secureViewer=vaultViewerUrls.get(secureItemId);
- if(stream){stopVaultViewerStream(stream);vaultViewerStreams.delete(secureItemId)}
- if(secureViewer){releaseVaultViewerUrl(secureViewer);vaultViewerUrls.delete(secureItemId)}
+ if(stream){window.ShNASVault?.stopVaultViewerStream(stream);vaultViewerStreams.delete(secureItemId)}
+ if(secureViewer){window.ShNASVault?.releaseVaultViewerUrl(secureViewer);vaultViewerUrls.delete(secureItemId)}
  vaultViewerEntry=null;
  viewerPath='';
  const restore=viewerReturnFocus;viewerReturnFocus=null;
@@ -4937,7 +2453,7 @@ $('#viewerDownload').onclick=()=>{
   const x=(mediaGalleryViewerCurrent()?mediaGalleryViewer.rows:items).find(item=>item.path===viewerPath);
   if(x?.encrypted_vault_item){
    const item=vaultMeta?.items?.find(value=>value.id===x.vault_item_id);
-   if(item)downloadVaultItem(item);
+   if(item)ShNASVault.downloadVaultItem(item);
    return;
   }
   if(x)location.href=previewUrl(x,'download');
@@ -5074,53 +2590,6 @@ function isInternalDrag(event){
 function isVaultInternalDrag(event){
  return draggedVaultPaths.length>0||[...(event.dataTransfer?.types||[])].includes('application/x-shnas-vault-entries');
 }
-function restoreVaultDraggedPaths(event){
- if(draggedVaultPaths.length)return;
- try{const values=JSON.parse(event.dataTransfer?.getData('application/x-shnas-vault-entries')||'[]');if(Array.isArray(values))draggedVaultPaths=values.filter(value=>typeof value==='string')}
- catch{}
-}
-function vaultDraggedEntries(){
- return draggedVaultPaths.map(value=>items.find(item=>item.path===value)).filter(entry=>entry&&(entry.encrypted_vault_item||entry.encrypted_vault_folder));
-}
-function bindVaultRowDrag(row,entry){
- row.addEventListener('dragstart',event=>{
-  const candidates=selected.has(entry.path)?[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean):[entry];
-  if(!candidates.length||candidates.some(value=>!(value.encrypted_vault_item||value.encrypted_vault_folder)||value.vault_id!==entry.vault_id)){event.preventDefault();return}
-  draggedVaultPaths=candidates.map(value=>value.path);vaultDragBrowsePath=path;
-  event.dataTransfer.effectAllowed='move';
-  event.dataTransfer.setData('application/x-shnas-vault-entries',JSON.stringify(draggedVaultPaths));
-  event.dataTransfer.setData('text/plain',entry.name);
-  row.classList.add('dragging');
- });
- row.addEventListener('dragend',()=>{row.classList.remove('dragging');clearDropTargets();draggedVaultPaths=[];if(vaultDragRenderPending){vaultDragRenderPending=false;renderFiles()}else if(gallery&&vaultGalleryVirtualState)renderVaultGalleryWindow(vaultGalleryVirtualState,true);else if(secureFileVirtualMode())secureFileVirtualWindow(fileRenderToken,true)});
- if(!entry.encrypted_vault_folder)return;
- const destination=vaultFolderSubpath(entry.path);
- row.addEventListener('dragover',event=>{
-  if(!isVaultInternalDrag(event)||!canDropVaultInto(destination))return;
-  event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='move';row.classList.add('drop-target');
- });
- row.addEventListener('dragleave',()=>row.classList.remove('drop-target'));
- row.addEventListener('drop',event=>{
-  restoreVaultDraggedPaths(event);if(!isVaultInternalDrag(event)||!canDropVaultInto(destination))return;
-  event.preventDefault();event.stopPropagation();row.classList.remove('drop-target');void moveVaultDragged(destination);
- });
-}
-function canDropVaultInto(destination){
- const clean=vaultLogicalPath(destination),entries=vaultDraggedEntries();if(!entries.length||!vaultMeta||entries.some(entry=>entry.vault_id!==vaultMeta.id))return false;
- let changed=false;
- for(const entry of entries){
-  if(entry.encrypted_vault_folder){const source=vaultLogicalPath(vaultFolderSubpath(entry.path));if(!source||clean===source||clean.startsWith(source+'/'))return false;if(vaultJoinMovePath(clean,source)!==source)changed=true;continue}
-  const meta=vaultNames.get(entry.vault_item_id),name=vaultLogicalPath(meta?.name||'');if(!name){changed=true;continue}const slash=name.lastIndexOf('/'),parent=slash<0?'':name.slice(0,slash);if(parent!==clean)changed=true;
- }
- return changed;
-}
-async function moveVaultDragged(destination){
- const paths=[...draggedVaultPaths];draggedVaultPaths=[];if(!paths.length)return;
- const entries=paths.map(value=>items.find(item=>item.path===value)).filter(entry=>entry&&(entry.encrypted_vault_item||entry.encrypted_vault_folder));if(!entries.length)return;
- try{await moveVaultEntriesWithinFolder(entries,destination);selected.clear();syncSelectionUi()}
- catch(error){toast(error.message,true)}
- finally{clearDropTargets()}
-}
 // Pick a destination from the folder tree instead of typing a path by hand.
 function folderPicker(mode,paths){
  if(!paths.length)return;
@@ -5214,28 +2683,9 @@ function applyLocalRename(entry,name){
  current.name=name;
  renderFiles();
 }
-function vaultSubfolderItemIds(entry){
- const prefix=vaultLogicalPath(vaultFolderSubpath(entry?.path||''));
- return (vaultMeta?.items||[]).filter(item=>{
-  const name=vaultLogicalPath(vaultNames.get(item.id)?.name||'');
-  return name===prefix||name.startsWith(prefix+'/');
- }).map(item=>item.id);
-}
-function applyLocalVaultSubfolderDelete(entry,deletedIds=[]){
- const ids=new Set(deletedIds),prefix=vaultLogicalPath(vaultFolderSubpath(entry?.path||''));
- if(vaultMeta?.items)vaultMeta.items=vaultMeta.items.filter(item=>!ids.has(item.id));
- for(const id of ids){vaultNames.delete(id);selected.delete(vaultItemPath(entry.vault_id,id))}
- const remaining=vaultSubfolderItemIds(entry).length>0;
- items=items.filter(item=>{
-  if(item.encrypted_vault_item&&ids.has(item.vault_item_id))return false;
-  return !(item.encrypted_vault_folder&&item.path===entry.path&&!remaining);
- });
- selected.delete(entry.path);
- renderFiles();
-}
 function applyLocalDelete(entry){
  if(!entry)return;
- if(entry.encrypted_vault_folder){applyLocalVaultSubfolderDelete(entry,vaultSubfolderItemIds(entry));return}
+ if(entry.encrypted_vault_folder){ShNASVault.applyLocalVaultSubfolderDelete(entry,ShNASVault.vaultSubfolderItemIds(entry));return}
  if(entry.encrypted_vault_item){
   const itemId=entry.vault_item_id;
   if(vaultMeta?.items)vaultMeta.items=vaultMeta.items.filter(item=>item.id!==itemId);
@@ -5262,7 +2712,7 @@ applyLocalDelete=function(entry){
   if(vaultMeta?.items)vaultMeta.items=vaultMeta.items.filter(item=>item.id!==entry.vault_item_id);
   vaultNames.delete(entry.vault_item_id);selected.delete(entry.path);items=items.filter(item=>item.path!==entry.path);
   vaultGalleryVirtualState.rows=vaultGalleryVirtualState.rows.filter(item=>item.path!==entry.path);
-  if(viewerOpen())viewerListStale=true;else renderVaultGalleryWindow(vaultGalleryVirtualState,true);
+  if(viewerOpen())viewerListStale=true;else ShNASVault.renderVaultGalleryWindow(vaultGalleryVirtualState,true);
  }else if(gallery&&!entry.encrypted_vault_item&&window.ShNASGallery?.remove(entry.path))selected.delete(entry.path);
  else baseApplyLocalDelete(entry);
  const left=rows?rows.findIndex(item=>item.path===entry.path):-1;if(left>=0)rows.splice(left,1);
@@ -5374,39 +2824,8 @@ function rowMenu(html,anchor){
  return menu;
 }
 let activeActionFile=null;
-async function renameVaultFolder(entry,name){
- try{await post(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}/rename`,{v:1,name});closeRowMenu();toast(t('vault.renamed'));await loadVaultSummary({summary:true});loadFiles()}
- catch(error){toast(error.message,true)}
-}
-async function deleteVaultFolder(entry){
- if(!await confirmAction(t('vault.confirmFolderDelete',entry.name)))return;
- closeRowMenu();
- const folder=vaultFolders.find(value=>value.id===entry.vault_id);
- if(!await verifyVaultPassphrase(folder)){toast(t('vault.deletePasswordCancelled'),true);return}
- try{
-  await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE'});
-  applyLocalDelete(entry);
-  const active=vaultSessionId===entry.vault_id;
-  if(active){vaultKey=null;vaultMeta=null;vaultSessionId='';clearVaultMetadataMemory();vaultPageStates.delete(entry.vault_id);path='';syncRoute(true);}
-  toast(t('vault.deleted'));await loadVaultSummary({summary:true});await loadFiles();await loadQuota();
- }
- catch(error){toast(error.message,true)}
-}
-async function deleteVaultSubfolder(entry){
- if(!entry?.encrypted_vault_folder||!vaultKey||!vaultMeta)return;
- const ids=new Set(vaultSubfolderItemIds(entry)),itemsToDelete=(vaultMeta.items||[]).filter(item=>ids.has(item.id));
- if(!itemsToDelete.length){applyLocalVaultSubfolderDelete(entry,[]);toast(t('vault.empty'));return}
- if(!await confirmAction(t('vault.confirmSubfolderDelete',entry.name,itemsToDelete.length)))return;
- closeRowMenu();toast(t('vault.deleting'));
- let failed=0,deleted=[];
- for(const item of itemsToDelete){
-  try{await request(`/api/v2/vault/items/${encodeURIComponent(item.id)}`,{method:'DELETE'});deleted.push(item.id)}
-  catch{failed++}
- }
- applyLocalVaultSubfolderDelete(entry,deleted);
- await refreshVault();await loadQuota();
- toast(failed?t('toast.partial',itemsToDelete.length-failed,failed):t('vault.subfolderDeleted',itemsToDelete.length),!!failed);
-}
+async function renameVaultFolder(...args){return dispatchUI('vault','ShNASVault','renameVaultFolder',args);}
+async function deleteVaultFolder(...args){return dispatchUI('vault','ShNASVault','deleteVaultFolder',args);}
 function actions(x,anchor){
  activeActionFile=x;
  if(x.encrypted_vault_item){
@@ -5414,15 +2833,15 @@ function actions(x,anchor){
   const known=vaultNames.get(item?.id)||{tags:x.tags||[],favorite:!!x.favorite};
   const extract=/\.zip$/i.test(x.name||'')?`<button id="extract">${esc(t('menu.extract'))}</button>`:'';
   rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="rename">${esc(t('menu.rename'))}</button><button id="move">${esc(t('menu.move'))}</button><button id="copy">${esc(t('menu.copy'))}</button><button id="details">${esc(t('viewer.details'))}</button><button id="metadata">${esc(t(known.favorite?'menu.favoriteOff':'menu.favoriteOn'))}</button><button id="tags">${esc(t('menu.tags'))}</button><button id="download">${esc(t('menu.download'))}</button>${extract}<button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);
-  $('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,value=>renameVaultItem(x,value));
-  $('#move').onclick=()=>vaultTargetPicker('move',[x]);
-  $('#copy').onclick=()=>vaultTargetPicker('copy',[x]);
+  $('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,value=>ShNASVault.renameVaultItem(x,value));
+  $('#move').onclick=()=>ShNASVault.vaultTargetPicker('move',[x]);
+  $('#copy').onclick=()=>ShNASVault.vaultTargetPicker('copy',[x]);
   $('#details').onclick=()=>{closeRowMenu();showDetails(x)};
-  $('#metadata').onclick=()=>saveVaultItemLabels(x,known.tags||[],!known.favorite).catch(error=>toast(error.message,true));
-  $('#tags').onclick=()=>promptForm(t('prompt.tags'),(known.tags||[]).join(', '),value=>saveVaultItemLabels(x,value.split(',').map(tag=>tag.trim()).filter(Boolean),!!known.favorite));
-  $('#download').onclick=()=>downloadVaultItem(item);
-  if($('#extract'))$('#extract').onclick=()=>extractVaultArchive(item,x);
-  $('#delete').onclick=()=>deleteVaultItem(item);
+  $('#metadata').onclick=()=>ShNASVault.saveVaultItemLabels(x,known.tags||[],!known.favorite).catch(error=>toast(error.message,true));
+  $('#tags').onclick=()=>promptForm(t('prompt.tags'),(known.tags||[]).join(', '),value=>ShNASVault.saveVaultItemLabels(x,value.split(',').map(tag=>tag.trim()).filter(Boolean),!!known.favorite));
+  $('#download').onclick=()=>ShNASVault.downloadVaultItem(item);
+  if($('#extract'))$('#extract').onclick=()=>ShNASVault.extractVaultArchive(item,x);
+  $('#delete').onclick=()=>ShNASVault.deleteVaultItem(item);
   return;
  }
  if(x.encrypted_vault){
@@ -5435,9 +2854,9 @@ function actions(x,anchor){
  if(x.encrypted_vault_folder){
   rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items"><button id="open">${esc(t('action.open'))}</button><button id="move">${esc(t('menu.move'))}</button><button id="details">${esc(t('viewer.details'))}</button><button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);
   $('#open').onclick=()=>{closeRowMenu();path=x.path;syncRoute(true);loadFiles()};
-  $('#move').onclick=()=>vaultTargetPicker('move',[x]);
+  $('#move').onclick=()=>ShNASVault.vaultTargetPicker('move',[x]);
   $('#details').onclick=()=>{closeRowMenu();showDetails(x)};
-  $('#delete').onclick=()=>deleteVaultSubfolder(x);
+  $('#delete').onclick=()=>ShNASVault.deleteVaultSubfolder(x);
   return;
  }
   rowMenu(`<p class="row-menu-title">${esc(x.name)}</p><div class="row-menu-items">${window.ShNASPhotoLibrary.active()?`<button id="showFolder">${esc(t('menu.showFolder'))}</button>${scopeAccess()==='read'?'':`<button id="albumAdd">${esc(t('menu.albumAdd'))}</button>`}`:''}<button id="rename">${esc(t('menu.rename'))}</button><button id="move">${esc(t('menu.move'))}</button><button id="copy">${esc(t('menu.copy'))}</button><button id="details">${esc(t('viewer.details'))}</button>${x.directory?`<button id="download">${esc(t('menu.download'))}</button><button id="request">${esc(t('menu.fileRequest'))}</button>`:`<button id="metadata">${esc(t(x.favorite?'menu.favoriteOff':'menu.favoriteOn'))}</button><button id="tags">${esc(t('menu.tags'))}</button><button id="versions">${esc(t('menu.versions'))}</button><button id="share">${esc(t('menu.share'))}</button><button id="download">${esc(t('menu.download'))}</button>${officeEditable(x)?`<button id="office">${esc(t('menu.edit'))}</button>`:''}${/\.zip$/i.test(x.name)?`<button id="extract">${esc(t('menu.extract'))}</button>`:''}`}<button id="delete" class="danger">${esc(t('menu.trash'))}</button></div>`,anchor);if($('#showFolder'))$('#showFolder').onclick=()=>{closeRowMenu();window.ShNASPhotoLibrary.folderOf(x.path)};if($('#albumAdd'))$('#albumAdd').onclick=()=>{closeRowMenu();ShNASPhotoAlbums.addTo([x.path],()=>loadFiles()).catch(error=>toast(error.message,true))};$('#rename').onclick=()=>promptForm(t('menu.rename'),x.name,async v=>{const password=await guestFilePasswordFor(x.path);if(me?.guest&&!password)return;await renameFile(x,v,guestFileRequestHeaders(password))});$('#details').onclick=()=>{closeRowMenu();showDetails(x)};if($('#request'))$('#request').onclick=()=>shareForm(x,true);$('#move').onclick=()=>folderPicker('move',[x.path]);$('#copy').onclick=()=>folderPicker('copy',[x.path]);if($('#metadata'))$('#metadata').onclick=()=>saveMetadata(x,x.tags||[],!x.favorite);if($('#tags'))$('#tags').onclick=()=>promptForm(t('prompt.tags'),(x.tags||[]).join(', '),v=>saveMetadata(x,v.split(',').map(tag=>tag.trim()).filter(Boolean),!!x.favorite));if($('#download'))$('#download').onclick=async()=>{closeRowMenu();try{if(x.directory){toast(t('download.preparingFolder'));await downloadArchive([x.path],x.name)}else await startFileDownload(scope,x.path,x.name)}catch(e){toast(e.message,true)}};if($('#office'))$('#office').onclick=()=>openOffice(x);if($('#versions'))$('#versions').onclick=()=>versionHistory(x);if($('#share'))$('#share').onclick=()=>shareForm(x);if($('#extract'))$('#extract').onclick=async()=>{closeRowMenu();toast(t('extract.running'));try{const d=await post('/api/v2/files/extract',{v:1,scope,path:x.path});toast(t('extract.done',d.entries));void loadFiles();void loadQuota()}catch(e){toast(e.message,true)}};$('#delete').onclick=()=>deleteFileEntry(x,$('#delete'))}
@@ -5767,11 +3186,11 @@ async function cancelUpload(index){
  }
  u.canceling=true;u.terminal=false;u.controller?.abort();u.status='cleanup';u.error='';u.speedBps=0;u.speedUpdatedAt=0;renderUploads();
  if(!await deleteBrowserUploadRemote(u)){
-  u.canceling=false;u.terminal=false;u.status='failed';u.error=t('upload.err.cleanupPending');saveQueue();renderUploads();syncVaultUploadProgress();return false;
+  u.canceling=false;u.terminal=false;u.status='failed';u.error=t('upload.err.cleanupPending');saveQueue();renderUploads();window.ShNASVault?.syncVaultUploadProgress();return false;
  }
  u.canceling=false;u.terminal=true;forgetUpload(u);
  const position=uploads.indexOf(u);if(position>=0)uploads.splice(position,1);
- renderUploads();pumpUploads();loadQuota();syncVaultUploadProgress();
+ renderUploads();pumpUploads();loadQuota();window.ShNASVault?.syncVaultUploadProgress();
  return true;
 }
 async function clearFailedUploads(){
@@ -5902,19 +3321,8 @@ function refreshUploadMetrics(){
  }
  syncMobileUploadStatus(metrics);syncUploadMetricsTimer();
 }
-function syncVaultMobileProgress(){
- $('#secureUploadProgress')?.classList.add('hidden');
-}
 function syncMobileUploadStatus(){
  $('#mobileUploadStatus')?.classList.add('hidden');
-}
-function syncVaultUploadProgress(){
- const jobs=uploads.filter(u=>u.kind==='vault'),activeJob=jobs.find(u=>['uploading','retrying','verifying'].includes(u.status))||jobs.find(u=>!UPLOAD_SETTLED.has(u.status));
- const total=jobs.length,completed=jobs.filter(u=>u.status==='done').length,current=activeJob?.percent||0,metrics=uploadQueueMetrics(jobs,'vault');
- vaultUploadProgress={active:!!activeJob,total,completed,current,currentName:activeJob?.name||''};
- $('#vaultUploadProgress')?.classList.add('hidden');
- $('#secureUploadProgress')?.classList.add('hidden');
- syncMobileUploadStatus();
 }
 function setUploadPanelExpanded(expanded){
  const panel=$('#uploadPanel'),toggle=$('#uploadPanelToggle'),summaryButton=$('#uploadPanelSummaryButton');
@@ -5966,7 +3374,7 @@ function renderUploads(){
  for(const button of $$('[data-retry],[data-check],[data-resume]'))button.onclick=()=>{const index=+(button.dataset.retry??button.dataset.check??button.dataset.resume),u=uploads[index];if(!u)return;if(u.nativeId){try{if(!ShNASAndroid.resumeUpload(String(u.nativeId)))throw Error(t('upload.err.network'));u.status='queued';u.error='';renderUploads()}catch(error){toast(error.message,true)}return}if(u.kind==='vault'||u.completionPending||!u.file)startUploadEntry(u);else{u.paused=false;u.status='queued';u.error='';renderUploads();pumpUploads();}};
  for(const button of $$('[data-cancel]'))button.onclick=()=>cancelUpload(+button.dataset.cancel);
  requestAnimationFrame(()=>{const height=uploads.length?Math.ceil(panel.getBoundingClientRect().height):0;document.documentElement.style.setProperty('--upload-panel-height',height+'px')});
- refreshUploadMetrics();syncVaultUploadProgress();saveQueue();syncUploadFailedShortcut();
+ refreshUploadMetrics();window.ShNASVault?.syncVaultUploadProgress();saveQueue();syncUploadFailedShortcut();
 }
 function bindUploadPanel(){
  const panel=$('#uploadPanel'),toggle=$('#uploadPanelToggle'),summaryButton=$('#uploadPanelSummaryButton'),resumeAll=$('#uploadPanelResumeAll'),clearFailed=$('#uploadPanelClearFailed'),shortcut=$('#uploadFailedShortcut');
@@ -6001,7 +3409,6 @@ function captureUploadIntent(forceVault=false){
 function uploadContextCurrent(context){
  return !!me&&!!context&&context.generation===sessionGeneration&&context.ownerId===me.id;
 }
-function vaultUploadContext(folder,key){return {kind:'vault',folder,key,generation:sessionGeneration,ownerId:me?.id||''}}
 function vaultUploadContextCurrent(context){
  return uploadContextCurrent(context)&&!!context.key&&context.key===vaultKey&&!!context.folder?.id&&context.folder.id===vaultMeta?.id;
 }
@@ -6081,7 +3488,7 @@ async function uploadSelectedFiles(files,forceVault=false,intent=null){
  if(target.kind==='vault'){
   if(!vaultUploadContextCurrent(target)){toast(t('vault.wrongPassphrase'),true);return}
   try{
-   await queueVaultUploads(list,target.folder,target.key,target);
+   await ShNASVault.queueVaultUploads(list,target.folder,target.key,target);
    if(vaultUploadContextCurrent(target)&&vaultBrowsePath()&&target.folder.id===vaultFolderId())loadFiles();
   }catch(error){if(vaultUploadContextCurrent(target))toast(error.message||t('upload.duplicateFailed'),true)}
   return;
@@ -6091,7 +3498,6 @@ async function uploadSelectedFiles(files,forceVault=false,intent=null){
 }
 async function readDirectoryFiles(directory,prefix='',files=[]){for await(const entry of directory.values()){const relative=prefix+entry.name;if(entry.kind==='directory'){await readDirectoryFiles(entry,relative+'/',files);continue}if(entry.kind!=='file')continue;let file=await entry.getFile();try{Object.defineProperty(file,'webkitRelativePath',{value:relative,configurable:true})}catch{try{const copy=new File([file],file.name,{type:file.type,lastModified:file.lastModified});Object.defineProperty(copy,'webkitRelativePath',{value:relative,configurable:true});file=copy}catch{}}files.push(file)}return files}
 async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput',intent=captureUploadIntent(forceVault);closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);armUploadInput($(fallback),forceVault,intent)?.click();return}markUploadPicker();try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault,intent)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}finally{finishUploadPicker()}}
-function secureFileUpload(e){const intent=takeUploadIntent(e.target,true),files=[...e.target.files];e.target.value='';uploadSelectedFiles(files,true,intent)}
 const folderUploadLabel=$('#folderInput')?.closest('label');
 folderUploadLabel?.addEventListener('click',event=>{if(event.target instanceof HTMLInputElement)return;event.preventDefault();event.stopPropagation();openFolderUploadChooser()});
 // Without the original file we can still finish an upload the server already holds.
@@ -6286,7 +3692,7 @@ function pumpUploads(){
   if(u.kind==='vault'){if(vaultActive>=VAULT_UPLOAD_FILE_CONCURRENCY)continue;vaultActive++;active+=cost;startVaultUploadJob(u)}else{active+=cost;startUpload(u)}
  }
  if(!normalUploadQueueBusy()&&uploadBatchRefreshPending)scheduleUploadBatchRefresh(true);
- if(!vaultUploadQueueBusy()){if(vaultBatchRefreshFolders.size)scheduleVaultBatchRefresh('',true);startVaultUploadThumbnailDrain()}
+ if(!vaultUploadQueueBusy()){if(vaultBatchRefreshFolders.size)window.ShNASVault?.scheduleVaultBatchRefresh('',true);window.ShNASVault?.startVaultUploadThumbnailDrain()}
 }
 function resumeUploadsAfterOnline(){
  for(const u of uploads){
@@ -6884,7 +4290,7 @@ $('#downloadSelected').onclick=async()=>{
    for(const entry of secureFiles){
     if(downloadContext.generation!==sessionGeneration||downloadContext.owner!==me?.id)return;
     const folder=vaultFolders.find(value=>value.id===entry.vault_id),item=folder?.items?.find(value=>value.id===entry.vault_item_id),key=folder?.id===vaultMeta?.id?vaultKey:await requestVaultKey(folder);
-    if(item&&key)await downloadVaultItem(item,{key});
+    if(item&&key)await ShNASVault.downloadVaultItem(item,{key});
    }
   }
   if(downloadContext.generation!==sessionGeneration||downloadContext.owner!==me?.id)return;
@@ -7200,7 +4606,7 @@ setPage=function(page){if(me?.guest&&page!=='files')page='files';shnasSetPage(pa
 document.addEventListener('shnas:locale',()=>{syncSort();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();});applyLocale();renderPolicyHint('#signupPolicyHint');syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));initOidcLogin();initLdapLogin();boot();
 function clearTotpHandoff(){if(!totpHandoffActive||$('#modal').open)return;totpHandoffActive=false;const enrollmentId=totpEnrollmentId;totpEnrollmentId='';const secret=$('#totpSecret');if(secret)secret.value='';$('#modalBody').replaceChildren();if(enrollmentId)post('/api/v2/security/totp/cancel',{enrollment_id:enrollmentId}).catch(()=>{}).then(()=>{if(!$('#settingsPage').classList.contains('hidden'))loadSecurity()})}
 $('#modal').addEventListener('close',clearTotpHandoff);
-$('#modal').addEventListener('close',()=>{if(vaultDialogSession){clearVaultModalRender();vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
+$('#modal').addEventListener('close',()=>{if(vaultDialogSession){window.ShNASVault?.clearVaultModalRender();vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 // A service-worker update must never reload the page behind an active upload.
 // The new worker can take control immediately; the current document continues
 // with its in-memory vault key and upload controllers, and the new shell is
@@ -7235,8 +4641,8 @@ $('#deleteSelected').onclick=async()=>{
     await request(`/api/v2/vault/${encodeURIComponent(entry.vault_id)}`,{method:'DELETE',sessionGeneration:generation});applyLocalDelete(entry);
     if(vaultSessionId===entry.vault_id){vaultKey=null;vaultMeta=null;vaultSessionId='';clearVaultMetadataMemory();vaultPageStates.delete(entry.vault_id);path='';syncRoute(true)}
    }else if(entry.encrypted_vault_folder){
-    const ids=vaultSubfolderItemIds(entry),deleted=[];for(const id of ids){try{await request(`/api/v2/vault/items/${encodeURIComponent(id)}`,{method:'DELETE',sessionGeneration:generation});deleted.push(id)}catch(error){failed.push(`${p}: ${error.message}`)}}
-    applyLocalVaultSubfolderDelete(entry,deleted);
+    const ids=ShNASVault.vaultSubfolderItemIds(entry),deleted=[];for(const id of ids){try{await request(`/api/v2/vault/items/${encodeURIComponent(id)}`,{method:'DELETE',sessionGeneration:generation});deleted.push(id)}catch(error){failed.push(`${p}: ${error.message}`)}}
+    ShNASVault.applyLocalVaultSubfolderDelete(entry,deleted);
    }else{
     await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(p)}`,{method:'DELETE',sessionGeneration:generation});applyLocalDelete(entry);
    }
@@ -7244,7 +4650,7 @@ $('#deleteSelected').onclick=async()=>{
  }
  if(generation===sessionGeneration){selected.clear();toast(failed.length?t('toast.partial',targets.length-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);await loadVaultSummary({summary:true});await loadFiles();await loadQuota()}
 };
- $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureEntries=entries.filter(entry=>entry.encrypted_vault_item||entry.encrypted_vault_folder);if(entries.some(entry=>entry.encrypted_vault)||secureEntries.length&&secureEntries.length!==entries.length)return toast(t('vault.moveUnavailable'),true);if(secureEntries.length)return vaultTargetPicker('move',secureEntries);folderPicker('move',[...selected])};
+ $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureEntries=entries.filter(entry=>entry.encrypted_vault_item||entry.encrypted_vault_folder);if(entries.some(entry=>entry.encrypted_vault)||secureEntries.length&&secureEntries.length!==entries.length)return toast(t('vault.moveUnavailable'),true);if(secureEntries.length)return ShNASVault.vaultTargetPicker('move',secureEntries);folderPicker('move',[...selected])};
 function userState(state){return ['active','disabled','password_change_required'].includes(state)?t('user.state.'+state):state}
 function userActions(u){const self=u.id===me?.id;modal(`<h2 id="modalTitle">${esc(u.username)}</h2><form id="quotaForm" class="form"><label>${esc(t('admin.quotaBytes'))}<input name="quota" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(quotaBytesToGb(u.quota_bytes))}" required></label><p class="muted">${esc(t('admin.quotaGbHint'))}</p><p id="quotaError" class="error" role="alert"></p><button class="lime" type="submit">${esc(t('admin.saveQuota'))}</button></form>${self?'':`<form id="stateForm" class="form"><label>${esc(t('admin.state'))}<select name="state"><option value="active">${esc(t('user.state.active'))}</option><option value="disabled">${esc(t('user.state.disabled'))}</option></select></label><button>${esc(t('admin.changeState'))}</button></form><button id="retire" class="danger">${esc(t('admin.retire'))}</button><button id="purge" class="danger">${esc(t('admin.purge'))}</button>`}<p class="muted">${esc(t('admin.userId'))}: <code>${esc(u.id)}</code></p>`);$('#quotaForm').onsubmit=async e=>{e.preventDefault();const bytes=quotaGbToBytes(e.target.quota.value),error=$('#quotaError'),submit=e.currentTarget.querySelector('button[type="submit"]');if(!bytes){error.textContent=t('admin.quotaInvalid');return}error.textContent='';submit.disabled=true;try{await post(`/api/v2/admin/users/${u.id}/quota`,{quota_bytes:bytes});loadUsers();toast(t('admin.quotaSaved'))}catch(err){error.textContent=err.message}finally{submit.disabled=false}};if(!self){$('#stateForm').state.value=['active','disabled'].includes(u.state)?u.state:'disabled';$('#stateForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/state`,{state:e.target.state.value});$('#modal').close();loadUsers();toast(t('admin.stateChanged'))}catch(err){toast(err.message,true)}};$('#retire').onclick=async()=>{if(await confirmAction(t('admin.confirmRetire')))try{await request(`/api/v2/admin/users/${u.id}`,{method:'DELETE'});$('#modal').close();loadUsers()}catch(e){toast(e.message,true)}}}
  if($('#purge'))$('#purge').onclick=()=>{modal(`<h2 id="modalTitle">${esc(t('admin.purge'))}</h2>`+`<p>${esc(t('admin.purgeWarning',u.username))}</p>`+`<form id="purgeForm" class="form"><label>${esc(t('admin.purgeConfirm'))}`+`<input name="confirm" autocomplete="off" required></label>`+`<button class="danger" type="submit">${esc(t('admin.purge'))}</button>`+`<p id="purgeError" class="error" role="alert"></p></form>`);$('#purgeForm').onsubmit=async event=>{event.preventDefault();if(event.currentTarget.confirm.value.trim()!==u.username){$('#purgeError').textContent=t('admin.purgeMismatch');return}try{await request('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/purge',{method:'DELETE'});$('#modal').close();toast(t('admin.purged'));loadUsers();loadGroups();loadFolders()}catch(error){$('#purgeError').textContent=error.message}};};
@@ -7332,17 +4738,7 @@ function exitSearch(){
  if(gallery&&!vaultBrowsePath()&&window.ShNASGallery?.rows.length){window.ShNASGallery.setSearching(false);return;}
  renderFiles();
 }
-function loadVaultSearch(params={},kind='search'){
- invalidateSearch();$('#searchIndexReport')?.remove();
- const status=$('#searchStatus');searchActive=true;$('#fileList').classList.add('hidden');$('#empty').classList.add('hidden');$('#searchResults').classList.remove('hidden');$('#searchEmpty').classList.add('hidden');
- const term=String(params.q||'').trim().toLocaleLowerCase(locale==='ko'?'ko-KR':'en-US'),tag=String(params.tag||'').trim(),favorite=!!params.favorite;
- let rows=items.filter(entry=>entry.encrypted_vault_item&&(!term||`${entry.name} ${(entry.tags||[]).join(' ')}`.toLocaleLowerCase(locale==='ko'?'ko-KR':'en-US').includes(term))&&(!tag||(entry.tags||[]).includes(tag))&&(!favorite||entry.favorite));
- if(kind==='recent')rows=rows.slice().sort((a,b)=>(Number(b.modified)||0)-(Number(a.modified)||0));
- if(kind==='favorites')rows=rows.filter(entry=>entry.favorite);
- rowList('#searchResults',rows,entry=>`<article class="lifecycle-row search-result-row"><span class="search-result-icon type ${kindKey(entry)}" aria-hidden="true">${fileIconSvg(kindKey(entry)==='other'?'file':kindKey(entry))}</span><div><b>${esc(entry.name||t('label.noName'))}</b><small>${esc((entry.tags||[]).join(', ')||t('label.noPath'))} · ${esc(fmt(entry.size||0))}</small></div><button data-search-vault="${esc(entry.vault_item_id)}">${esc(t('action.open'))}</button></article>`);
- $('#searchEmpty').classList.toggle('hidden',!!rows.length);status.textContent=rows.length?t('search.resultCount',rows.length):t('search.emptyTitle');
- for(const button of $$('[data-search-vault]'))button.onclick=()=>{const entry=rows.find(value=>value.vault_item_id===button.dataset.searchVault);if(entry)openVaultListItem(entry)};
-}
+async function loadVaultSearch(...args){return dispatchUI('vault','ShNASVault','loadVaultSearch',args);}
 async function loadSearch(params={}){
  if(vaultBrowsePath()){loadVaultSearch(params);return;}
  invalidateSearch();const sequence=searchSequence,generation=sessionGeneration,owner=me?.id,requestedScope=scope,requestedPath=path,controller=searchAbort=new AbortController();
@@ -7384,21 +4780,7 @@ async function loadMetadataView(kind){
  try{const d=await json(endpoints[kind],{signal:controller.signal,sessionGeneration:generation});if(!alive())return;const rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));items=rows;fileListPaged=false;fileListCursor='';path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`;}}
  catch(error){if(alive()&&error.name!=='AbortError')toast(error.message,true);}
 }
-// Duplicate finder: the scan is server-side because hashing in the browser would
-// mean downloading every candidate first.
-async function showVaultDuplicates(){
- modal(`<h2 id="modalTitle">${esc(t('dup.title'))}</h2><p id="dupStatus" class="muted" role="status">${esc(t('dup.scanning'))}</p><div id="dupList" class="lifecycle-list"></div>`);
- try{
-  const groups=new Map();
-  for(const entry of items.filter(value=>value.encrypted_vault_item)){
-   const item=vaultMeta?.items?.find(value=>value.id===entry.vault_item_id),meta=vaultNames.get(item?.id);if(!item||!meta)continue;
-   const data=await readVaultPlainFile(item,meta),digest=bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',await data.blob.arrayBuffer())));if(!groups.has(digest))groups.set(digest,[]);groups.get(digest).push({entry,item,meta});
-  }
-  const duplicateGroups=[...groups.values()].filter(group=>group.length>1),status=$('#dupStatus');if(status)status.textContent=duplicateGroups.length?t('dup.summary',duplicateGroups.length,fmt(duplicateGroups.reduce((sum,group)=>sum+(group.length-1)*(group[0].entry.size||0),0))):t('dup.none');
-  $('#dupList').innerHTML=duplicateGroups.map((group,index)=>`<article class="lifecycle-row"><div><b>${esc(group[0].entry.name)}</b><small>${esc(t('dup.copies',group.length))} · ${esc(fmt(group[0].entry.size||0))}</small><small class="muted">${group.map(value=>esc(value.entry.name)).join(' · ')}</small></div><button class="quiet danger" data-vault-dup-group="${index}">${esc(t('dup.keepOldest'))}</button></article>`).join('');
-  $$('[data-vault-dup-group]').forEach(button=>button.onclick=async()=>{const group=duplicateGroups[Number(button.dataset.vaultDupGroup)];if(!group||!await confirmAction(t('dup.confirm',group.length-1)))return;button.disabled=true;for(const value of group.slice().sort((a,b)=>(a.item.created||0)-(b.item.created||0)).slice(1)){try{await request(`/api/v2/vault/items/${encodeURIComponent(value.item.id)}`,{method:'DELETE'});vaultNames.delete(value.item.id)}catch(error){toast(error.message,true);break}}await refreshVault();loadFiles();showVaultDuplicates()});
- }catch(error){const status=$('#dupStatus');if(status)status.textContent=error.message}
-}
+async function showVaultDuplicates(...args){return dispatchUI('vault','ShNASVault','showVaultDuplicates',args);}
 async function showDuplicates(){
  if(vaultBrowsePath()){await showVaultDuplicates();return}
  modal(`<h2 id="modalTitle">${esc(t('dup.title'))}</h2><p id="dupStatus" class="muted" role="status">${esc(t('dup.scanning'))}</p><div id="dupList" class="lifecycle-list"></div>`);
@@ -7663,7 +5045,7 @@ $('#notificationSettings').onclick=async()=>{if(!capabilities.notifications)retu
 async function loadDashboard(...args){return dispatchAdminUI('loadDashboard',args);}
 async function loadAudit(...args){return dispatchAdminUI('loadAudit',args);}$('#exportAudit').onclick=()=>{location.href='/api/v2/audit.csv?limit=100'};
 // Calendar and contacts live in pim-r266.js. Both stay hidden until the server reports the
-// opt-in capability. The texts index.html shows before that file arrives are in STRINGS above.
+// opt-in capability. The texts index.html shows before that file arrives are in strings-*.js.
 function pimGuest(){return !!me?.guest}
 function syncPimNavigation(){
  const calendarOn=!!capabilities.calendar&&!pimGuest(),contactsOn=!!capabilities.contacts&&!pimGuest();
@@ -7684,64 +5066,6 @@ if(new URLSearchParams(location.search).has('google_calendar'))loadUIFeature('pi
 // virus scanner are apps: an operator installs one, points it at a sidecar and
 // grants only the capabilities that app declared. Nothing here loads code into
 // the browser or the server; it only records where a sidecar lives.
-Object.assign(STRINGS.ko,{
- 'apps.title':'앱·연동','apps.subtitle':'기본 파일 기능은 앱 없이 동작합니다. 문서 편집, 미리보기, 백신처럼 부가 기능만 앱으로 추가하세요.',
- 'apps.install':'설치','apps.update':'엔드포인트 변경','apps.uninstall':'제거','apps.enable':'사용','apps.disable':'중지',
- 'apps.endpoint':'사이드카 주소 (host:port)','apps.endpointHint':'어플라이언스 내부 주소만 허용합니다. 예: shnas-clamav:3310',
- 'apps.state.available':'설치 가능','apps.state.installed':'사용 중','apps.state.disabled':'중지됨','apps.state.failed':'오류',
- 'apps.kind.editor':'문서 편집','apps.kind.scanner':'보안 검사','apps.kind.viewer':'미리보기','apps.kind.integration':'연동',
- 'apps.health.unknown':'상태 미확인','apps.health.ok':'정상','apps.health.degraded':'불안정','apps.health.down':'응답 없음',
- 'apps.capabilities':'권한','apps.installed':'앱을 설치했습니다.','apps.uninstalled':'앱을 제거했습니다.','apps.stateChanged':'앱 상태를 변경했습니다.',
- 'apps.confirmUninstall':name=>name+' 앱을 제거할까요? 설정이 삭제되며 관련 기능이 꺼집니다.',
- 'apps.summary.clamav':'올린 파일과 저장된 파일에서 악성 코드를 찾아 격리합니다.','apps.summary.onlyoffice':'Word, Excel, PowerPoint 문서를 여럿이 함께 편집합니다.','apps.summary.rhwp':'한글 문서(HWP, HWPX)를 미리 보고 변환합니다.','apps.summary.google-calendar':'Google 캘린더와 shNAS 캘린더의 일정을 맞춥니다.','apps.cap.scan.files':'파일 검사','apps.cap.quarantine.write':'격리 저장','apps.cap.documents.preview':'문서 미리보기','apps.cap.documents.edit':'문서 편집','apps.cap.documents.convert':'문서 변환','apps.cap.search.enrich':'검색 보강','apps.cap.calendar.google.sync':'Google 캘린더 동기화','apps.coreIntegration':'내장 연동 · 별도 사이드카 불필요',
- 'av.title':'백신 검사','av.subtitle':'파일을 검사하고 감염 증거를 별도 보관합니다. 검사가 끝나지 않았거나 감염된 파일은 공개 공유와 게스트 다운로드에서 차단됩니다.',
- 'av.disabled':'백신 검사가 연결되지 않았습니다. 관리의 기능·앱 탭에서 ClamAV를 연결하세요.',
- 'av.engine':'검사 엔진','av.queued':'대기 중','av.scanned':'검사 완료','av.infected':'감염 탐지','av.quarantined':'격리됨',
- 'av.rescan':'전체 재검사','av.rescanScope':'대상 네임스페이스','av.rescanQueued':n=>n+'개 항목을 검사 대기열에 넣었습니다.',
- 'av.none':'감염된 파일이 없습니다.','av.signature':'시그니처',
- 'error.app-not-found':'해당 앱을 찾을 수 없습니다.','error.invalid-app-endpoint':'사이드카 주소가 올바르지 않습니다. 내부 host:port 형식만 허용합니다.',
- 'error.app-not-installed':'설치되지 않은 앱입니다.','error.app-grant-required':'권한을 최소 한 개 이상 허용해야 합니다.',
- 'error.antivirus-unavailable':'백신 엔진에 연결할 수 없습니다.',
- 'error.antivirus-scan-pending':'보안 검사가 대기 중입니다. 잠시 후 다시 시도하세요.',
- 'error.antivirus-source-changed':'파일이 변경되어 다시 검사하고 있습니다. 잠시 후 다시 시도하세요.',
- 'error.antivirus-scan-unavailable':'보안 검사를 완료할 수 없어 공개 전송을 보류했습니다. 관리자에게 검사 엔진 상태를 확인해 달라고 요청하세요.',
- 'error.antivirus-infected':'악성코드가 탐지되어 공개 전송이 차단되었습니다.',
- 'error.antivirus-upload-too-large':'이 파일은 보안 검사의 크기 제한을 초과하여 공개 전송할 수 없습니다.',
- 'error.antivirus-upload-unsupported':'이 파일 형식은 보안 검사를 완료할 수 없어 공개 전송할 수 없습니다.',
- 'error.public-upload-filesystem-unsupported':'이 저장 위치는 검사된 파일을 안전하게 게시하는 방식을 지원하지 않습니다.',
- 'error.public-upload-destination-changed':'업로드 대상 폴더가 변경되었습니다. 폴더를 다시 선택해 시도하세요.',
- 'error.resource-budget-busy':'다른 파일을 처리하고 있습니다. 잠시 후 다시 시도하세요.',
- 'error.scheduler-interactive-busy':'다른 파일을 처리하고 있습니다. 잠시 후 다시 시도하세요.'
-});
-Object.assign(STRINGS.en,{
- 'apps.title':'Apps & integrations','apps.subtitle':'Core file features work with no apps installed. Add apps only for extras such as document editing, preview and virus scanning.',
- 'apps.install':'Install','apps.update':'Change endpoint','apps.uninstall':'Remove','apps.enable':'Enable','apps.disable':'Disable',
- 'apps.endpoint':'Sidecar address (host:port)','apps.endpointHint':'Only appliance-internal addresses are accepted, for example shnas-clamav:3310.',
- 'apps.state.available':'Available','apps.state.installed':'Active','apps.state.disabled':'Disabled','apps.state.failed':'Failed',
- 'apps.kind.editor':'Document editing','apps.kind.scanner':'Security scanning','apps.kind.viewer':'Preview','apps.kind.integration':'Integration',
- 'apps.health.unknown':'Not checked','apps.health.ok':'Healthy','apps.health.degraded':'Degraded','apps.health.down':'Unreachable',
- 'apps.capabilities':'Permissions','apps.installed':'App installed.','apps.uninstalled':'App removed.','apps.stateChanged':'App state changed.',
- 'apps.confirmUninstall':name=>'Remove '+name+'? Its settings are deleted and the features it provides turn off.',
- 'apps.summary.clamav':'Finds malware in uploaded and stored files and quarantines it.','apps.summary.onlyoffice':'Edit Word, Excel and PowerPoint documents together.','apps.summary.rhwp':'Preview and convert Hangul documents (HWP, HWPX).','apps.summary.google-calendar':'Keeps Google Calendar and the shNAS calendar in step.','apps.cap.scan.files':'Scan files','apps.cap.quarantine.write':'Write quarantine','apps.cap.documents.preview':'Preview documents','apps.cap.documents.edit':'Edit documents','apps.cap.documents.convert':'Convert documents','apps.cap.search.enrich':'Enrich search','apps.cap.calendar.google.sync':'Sync Google Calendar','apps.coreIntegration':'Built-in integration · no sidecar required',
- 'av.title':'Virus scanning','av.subtitle':'Scans files and retains separate evidence of detections. Public sharing and guest downloads require a completed clean scan.',
- 'av.disabled':'No virus scanner is connected. Connect ClamAV in the Features & apps tab.',
- 'av.engine':'Engine','av.queued':'Queued','av.scanned':'Scanned','av.infected':'Detections','av.quarantined':'Quarantined',
- 'av.rescan':'Rescan everything','av.rescanScope':'Target namespace','av.rescanQueued':n=>'Queued '+n+' items for scanning.',
- 'av.none':'No infected files.','av.signature':'Signature',
- 'error.app-not-found':'That app does not exist.','error.invalid-app-endpoint':'That sidecar address is not valid. Use an internal host:port.',
- 'error.app-not-installed':'That app is not installed.','error.app-grant-required':'Grant at least one permission.',
- 'error.antivirus-unavailable':'The scanning engine is unreachable.',
- 'error.antivirus-scan-pending':'A security scan is pending. Please try again shortly.',
- 'error.antivirus-source-changed':'The file changed and needs another scan. Please try again shortly.',
- 'error.antivirus-scan-unavailable':'Public transfer is on hold because the security scan could not finish. Ask your administrator to check the scanner.',
- 'error.antivirus-infected':'Public transfer was blocked because malware was detected.',
- 'error.antivirus-upload-too-large':'This file exceeds the security scanner size limit and cannot be transferred publicly.',
- 'error.antivirus-upload-unsupported':'This file cannot be scanned and cannot be transferred publicly.',
- 'error.public-upload-filesystem-unsupported':'This storage location cannot safely publish a scanned file.',
- 'error.public-upload-destination-changed':'The destination folder changed. Select the folder again and retry.',
- 'error.resource-budget-busy':'Other files are being processed. Please try again shortly.',
- 'error.scheduler-interactive-busy':'Other files are being processed. Please try again shortly.'
-});
 
 function ensureAppsSection(){
  if($('#appsSection'))return true;
@@ -7784,18 +5108,6 @@ function capabilityChips(list){
  return '<div class="app-caps">'+list.map(cap=>'<span class="app-cap">'+esc(t('apps.cap.'+cap)||cap)+'</span>').join('')+'</div>';
 }
 
-Object.assign(STRINGS.ko,{
- 'apps.grants':'허용할 기능','apps.grantsHint':'필요한 기능만 선택하세요. 업데이트할 때 기존 선택을 유지합니다.',
- 'apps.grantRequired':'허용할 기능을 하나 이상 선택하세요.',
- 'apps.review':(version,added,removed,endpoint)=>`앱 v${version}의 변경 내용을 확인하세요.\n대상: ${endpoint||'내장 연동'}\n적용 후 상태: 활성화\n\n추가 권한: ${added||'없음'}\n제거 권한: ${removed||'없음'}\n\n이 설정을 적용할까요?`,
- 'error.app-plan-changed':'다른 곳에서 앱 설정이 변경됐습니다. 새로고침 후 다시 검토하세요.'
-});
-Object.assign(STRINGS.en,{
- 'apps.grants':'Allowed capabilities','apps.grantsHint':'Select only what is needed. Updates preserve your existing selection.',
- 'apps.grantRequired':'Select at least one capability.',
- 'apps.review':(version,added,removed,endpoint)=>`Review app v${version}.\nTarget: ${endpoint||'Core integration'}\nState after applying: Enabled\n\nAdded permissions: ${added||'None'}\nRemoved permissions: ${removed||'None'}\n\nApply these settings?`,
- 'error.app-plan-changed':'App settings changed elsewhere. Refresh and review the new plan.'
-});
 function appPermissionControls(app){
  const selected=new Set(app.installed&&Array.isArray(app.granted)?app.granted:[]);
  const caps=Array.isArray(app.capabilities)?app.capabilities:[];
@@ -7808,22 +5120,6 @@ async function loadAntivirus(...args){return dispatchAdminUI('loadAntivirus',arg
 
 // Media player strings. The player is first-party, so its controls need labels in
 // both languages rather than relying on the browser's own localised chrome.
-Object.assign(STRINGS.ko,{
- 'player.play':'재생','player.pause':'일시정지','player.replay':'다시 재생',
- 'player.back10':'10초 뒤로','player.forward10':'10초 앞으로',
- 'player.mute':'음소거','player.unmute':'음소거 해제','player.volume':'볼륨',
- 'player.speed':'재생 속도','player.pip':'화면 속 화면','player.seek':'재생 위치',
- 'player.lockControls':'화면 조작 잠금','player.unlockControls':'화면 조작 잠금 해제',
- 'player.lockRotation':'화면 회전 잠금','player.unlockRotation':'화면 회전 잠금 해제','player.rotationUnavailable':'이 브라우저에서는 전체화면 회전을 잠글 수 없습니다.'
-});
-Object.assign(STRINGS.en,{
- 'player.play':'Play','player.pause':'Pause','player.replay':'Replay',
- 'player.back10':'Back 10 seconds','player.forward10':'Forward 10 seconds',
- 'player.mute':'Mute','player.unmute':'Unmute','player.volume':'Volume',
- 'player.speed':'Playback speed','player.pip':'Picture in picture','player.seek':'Seek',
- 'player.lockControls':'Lock screen controls','player.unlockControls':'Unlock screen controls',
- 'player.lockRotation':'Lock screen rotation','player.unlockRotation':'Unlock screen rotation','player.rotationUnavailable':'This browser cannot lock rotation in full screen.'
-});
 
 // Clear privileged recovery evidence before a logout transition; late responses are account-fenced.
 document.addEventListener('click',event=>{if(event.target.closest?.('#accountSignOut,#logout,[data-action="logout"]')){recoveryLoadGeneration++;document.getElementById('recoveryEvidence')?.remove();}});
