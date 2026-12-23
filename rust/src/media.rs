@@ -1,4 +1,5 @@
 use crate::{
+    albums,
     auth::{self, SessionUser},
     config::Config,
     content_identity, db, files, paths, perf, render_process,
@@ -84,12 +85,15 @@ pub fn index(config: &Config, user: &SessionUser, scope: &str, root: &Path, sour
     index_with_metadata(config, user, scope, root, source, None, None, "")
 }
 /// The id of a new row. A renamed photo keeps the id it was given under its first name, so that
-/// one may be taken when another photo comes to the old name.
+/// one may be taken when another photo comes to the old name. A photo in the trash keeps its id too.
 pub fn new_asset_id(conn: &Connection, owner: &str, scope: &str, relative: &str) -> Result<String> {
     let of = |text: String| hex::encode(Sha256::digest(text.as_bytes()));
     let id = of(format!("{owner}\0{scope}\0{relative}"));
-    let taken: bool =
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=?)", params![id], |r| r.get(0))?;
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=?1) OR EXISTS(SELECT 1 FROM trash_media_assets WHERE id=?1)",
+        params![id],
+        |r| r.get(0),
+    )?;
     Ok(if taken { of(uuid::Uuid::new_v4().to_string()) } else { id })
 }
 pub fn index_with_metadata(
@@ -264,6 +268,7 @@ pub fn gallery(
     limit: i64,
     cursor: &str,
     before: Option<i64>,
+    album: &str,
 ) -> Result<(Vec<Value>, Option<String>)> {
     require(config)?;
     let root = auth::scope_root(config, user, scope)?;
@@ -279,19 +284,22 @@ pub fn gallery(
         format!("{}/", files::rel(&paths::user_path(&root, path)?, &root)?)
     };
     let everyone = scope != "home" && !user.guest;
-    const IN_FOLDER: &str = "scope=?2 AND (owner_id=?1 OR ?7) AND substr(path,1,length(?3))=?3";
+    if !album.is_empty() {
+        albums::require_in(&conn, user, scope, album)?;
+    }
+    const IN_FOLDER: &str = "scope=?2 AND (owner_id=?1 OR ?7) AND substr(path,1,length(?3))=?3 AND (?8='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?8))";
     let (created, id) = if cursor.is_empty() {
         (before.unwrap_or(i64::MAX), String::new())
     } else {
         conn.query_row(
             &format!("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE {IN_FOLDER} AND id=?4"),
-            params![user.id, scope, folder, cursor, "", 0, everyone],
+            params![user.id, scope, folder, cursor, "", 0, everyone, album],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
         .context("invalid-cursor")?
     };
-    let rows=conn.prepare(&format!("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE {IN_FOLDER} AND (COALESCE(captured_at,created)<?4 OR (COALESCE(captured_at,created)=?4 AND id<?5)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?6"))?.query_map(params![user.id,scope,folder,created,id,limit+1,everyone],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rows=conn.prepare(&format!("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE {IN_FOLDER} AND (COALESCE(captured_at,created)<?4 OR (COALESCE(captured_at,created)=?4 AND id<?5)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?6"))?.query_map(params![user.id,scope,folder,created,id,limit+1,everyone,album],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let more = rows.len() as i64 > limit;
     let rows = rows.into_iter().take(limit as usize).collect::<Vec<_>>();
     // Legacy rows may predate namespace reservation. Do not expose their
@@ -894,10 +902,10 @@ mod authorization_tests {
         assert_eq!(derivative_artifact(&config, &current, &id).unwrap_err().to_string(), "reserved-path");
         assert_eq!(fs::read(artifact).unwrap(), b"private cached derivative");
         db::open(&config.db).unwrap().execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime) SELECT 'legacy-reserved',owner_id,scope,'.uploads/photo.jpg',kind,size,modified,created+1,content_sha256,captured_at,mime FROM media_assets WHERE id=?",params![asset_id]).unwrap();
-        let (hidden, next) = gallery(&config, &current, "home", "", 1, "", None).unwrap();
+        let (hidden, next) = gallery(&config, &current, "home", "", 1, "", None, "").unwrap();
         assert!(hidden.is_empty());
         assert_eq!(next.as_deref(), Some("legacy-reserved"));
-        let (visible, next) = gallery(&config, &current, "home", "", 1, next.as_deref().unwrap(), None).unwrap();
+        let (visible, next) = gallery(&config, &current, "home", "", 1, next.as_deref().unwrap(), None, "").unwrap();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0]["id"], asset_id);
         assert!(next.is_none());
@@ -933,7 +941,7 @@ mod gallery_tests {
         let ann = load_user(&config, "ann").unwrap();
         let bob = load_user(&config, "bob").unwrap();
         let ids = |user: &SessionUser, scope: &str, path: &str| {
-            gallery(&config, user, scope, path, 50, "", None)
+            gallery(&config, user, scope, path, 50, "", None, "")
                 .unwrap()
                 .0
                 .iter()
@@ -946,13 +954,13 @@ mod gallery_tests {
         assert_eq!(ids(&ann, "shared", ""), ["s2", "s1"]);
         assert_eq!(ids(&bob, "shared", "trip"), ["s1"]);
         // Pages of a folder follow on from each other, and never from a file outside it.
-        let (first, next) = gallery(&config, &ann, "home", "trip%", 1, "", None).unwrap();
+        let (first, next) = gallery(&config, &ann, "home", "trip%", 1, "", None, "").unwrap();
         assert_eq!(first[0]["id"], "a4");
-        let (second, end) = gallery(&config, &ann, "home", "trip%", 1, next.as_deref().unwrap(), None).unwrap();
+        let (second, end) = gallery(&config, &ann, "home", "trip%", 1, next.as_deref().unwrap(), None, "").unwrap();
         assert_eq!(second[0]["id"], "a2");
         assert!(end.is_none());
-        assert!(gallery(&config, &ann, "home", "trip%", 1, "a1", None).is_err());
-        assert!(gallery(&config, &ann, "home", "../bob", 1, "", None).is_err());
+        assert!(gallery(&config, &ann, "home", "trip%", 1, "a1", None, "").is_err());
+        assert!(gallery(&config, &ann, "home", "../bob", 1, "", None, "").is_err());
         assert!(asset(&config, &bob, "s1").is_ok());
         assert_eq!(asset(&config, &bob, "a1").unwrap_err().to_string(), "not-found");
     }

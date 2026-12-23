@@ -5054,6 +5054,9 @@ pub fn delete(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<
             for table in ["file_catalog", "catalog_directories", "catalog_state", "content_identities", "core_events"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE namespace=?"), params![backup_scope])?;
             }
+            for table in ["media_assets", "albums"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE scope=?"), params![backup_scope])?;
+            }
             tx.execute("DELETE FROM folder_grants WHERE folder_id=?", params![id])?;
             tx.execute("DELETE FROM team_folders WHERE id=?", params![id])?;
             crate::mutations::forget_quota_ledger(&tx, &format!("team:{id}"))?;

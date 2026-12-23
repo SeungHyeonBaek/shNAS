@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 89;
+pub const SCHEMA_VERSION: i64 = 90;
 pub const FEATURE_NAMES: [&str; 10] = [
     "backup",
     "restore",
@@ -1472,6 +1472,17 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Albums. A photo in the trash loses its row and gets it back with the same id, so `asset_id` does not
+/// point at the row by a foreign key: the photo is in its albums again when it is restored. Leaving the
+/// trash without a restore is what takes it out of them, whichever way the trash was emptied.
+fn migrate_89_to_90(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch("CREATE TABLE albums(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,scope TEXT NOT NULL,name TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL);CREATE INDEX albums_scope_idx ON albums(scope,owner_id);CREATE TABLE album_photos(album_id TEXT NOT NULL REFERENCES albums(id) ON DELETE CASCADE,asset_id TEXT NOT NULL,added INTEGER NOT NULL,PRIMARY KEY(album_id,asset_id)) WITHOUT ROWID;CREATE INDEX album_photos_asset_idx ON album_photos(asset_id);CREATE INDEX trash_media_assets_id_idx ON trash_media_assets(id);CREATE TRIGGER album_photos_purged AFTER DELETE ON trash_media_assets WHEN NOT EXISTS(SELECT 1 FROM media_assets WHERE id=OLD.id) BEGIN DELETE FROM album_photos WHERE asset_id=OLD.id; END;")?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(90,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// The photo library knows which files it has read the date of, and finds photos by path and by date.
 fn migrate_88_to_89(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1604,6 +1615,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             86 => migrate_86_to_87(conn)?,
             87 => migrate_87_to_88(conn)?,
             88 => migrate_88_to_89(conn)?,
+            89 => migrate_89_to_90(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

@@ -1864,6 +1864,15 @@ fn restore_success(config: &Config, id: &str, owner: &str, detail: &str) -> Resu
     conn.execute("UPDATE restore_requests SET state='succeeded',detail=?,finished=?,updated=?,owner=NULL,finalized=1 WHERE id=? AND owner=?",params![detail,finished,finished,id,owner])?;
     Ok(Some("succeeded".into()))
 }
+fn restore_failed(config: &Config, id: &str, owner: &str, detail: &str) -> Result<Option<String>> {
+    let finished = auth::now();
+    let conn = db::open(&config.db)?;
+    conn.execute(
+        "UPDATE restore_requests SET state='failed',detail=?,finished=?,updated=?,owner=NULL WHERE id=? AND owner=?",
+        params![detail.chars().take(512).collect::<String>(), finished, finished, id, owner],
+    )?;
+    Ok(Some("failed".into()))
+}
 fn restore_commit_visible(prior_detail: &str, recovery: &str) -> bool {
     prior_detail.starts_with("committed") && matches!(recovery, "completed" | "none")
         || prior_detail.starts_with("restore-intent") && recovery == "completed"
@@ -1958,10 +1967,7 @@ async fn restore_once(config: &Config, owner: &str, guard: &mut maintenance::Gua
         return restore_pending(config, &id, owner, format!("committed; unexpected-recovery-state:{recovery}"));
     }
     if recovery == "completed" {
-        let finished = auth::now();
-        let conn = db::open(&config.db)?;
-        conn.execute("UPDATE restore_requests SET state='failed',detail='restore-recovery-unowned',finished=?,updated=?,owner=NULL WHERE id=? AND owner=?",params![finished,finished,id,owner])?;
-        return Ok(Some("failed".into()));
+        return restore_failed(config, &id, owner, "restore-recovery-unowned");
     }
     if mode == "restore" {
         let conn = db::open(&config.db)?;
@@ -1984,12 +1990,7 @@ async fn restore_once(config: &Config, owner: &str, guard: &mut maintenance::Gua
     )
     .await;
     match restored {
-        Ok(value) if mode == "verify" && value == "verified" => {
-            let finished = auth::now();
-            let conn = db::open(&config.db)?;
-            conn.execute("UPDATE restore_requests SET state='succeeded',detail='verified',finished=?,updated=?,owner=NULL,finalized=1 WHERE id=? AND owner=?",params![finished,finished,id,owner])?;
-            Ok(Some("succeeded".into()))
-        }
+        Ok(value) if mode == "verify" && value == "verified" => restore_success(config, &id, owner, "verified"),
         Ok(value) if mode == "restore" && value == "committed" => {
             let conn = db::open(&config.db)?;
             conn.execute(
@@ -2016,18 +2017,8 @@ async fn restore_once(config: &Config, owner: &str, guard: &mut maintenance::Gua
                 Err(error) => restore_pending(config, &id, owner, format!("committed; finalize-pending:{error}")),
             }
         }
-        Ok(other) => {
-            let finished = auth::now();
-            let conn = db::open(&config.db)?;
-            conn.execute("UPDATE restore_requests SET state='failed',detail=?,finished=?,updated=?,owner=NULL WHERE id=? AND owner=?",params![format!("unexpected-restore-state:{other}"),finished,finished,id,owner])?;
-            Ok(Some("failed".into()))
-        }
-        Err(error) => {
-            let finished = auth::now();
-            let conn = db::open(&config.db)?;
-            conn.execute("UPDATE restore_requests SET state='failed',detail=?,finished=?,updated=?,owner=NULL WHERE id=? AND owner=?",params![error.to_string().chars().take(512).collect::<String>(),finished,finished,id,owner])?;
-            Ok(Some("failed".into()))
-        }
+        Ok(other) => restore_failed(config, &id, owner, &format!("unexpected-restore-state:{other}")),
+        Err(error) => restore_failed(config, &id, owner, &error.to_string()),
     }
 }
 

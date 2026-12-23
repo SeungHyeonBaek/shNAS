@@ -1113,6 +1113,7 @@ pub fn delete_shared_permanently(config: &Config, user: &SessionUser, root: &Pat
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
     let pattern = format!("{original}/%");
+    tx.execute("DELETE FROM album_photos WHERE asset_id IN (SELECT id FROM media_assets WHERE scope='shared' AND (path=? OR path LIKE ?))",params![original,pattern])?;
     for table in ["file_metadata", "media_assets"] {
         let sql = format!("DELETE FROM {table} WHERE scope='shared' AND (path=? OR path LIKE ?)");
         tx.execute(&sql, params![original, pattern])?;
