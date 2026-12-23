@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A fresh clone must be installable: setup fills every secret and every image can be obtained."""
-import json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest
+import hmac, json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -134,8 +134,17 @@ class SetupTests(unittest.TestCase):
         (data / '.shnas-rclone/rclone.conf').write_text('[drive]\ntype = drive\ntoken = abc\n')
         with sqlite3.connect(data / '.shnas.db') as db:
             db.execute('CREATE TABLE backup_schedules(target,scope,deleted,last_run)')
-            db.executemany('INSERT INTO backup_schedules VALUES(?,?,?,?)', [('rclone://old/a', 'system', 0, 5), ("rclone://drive/my nas", 'system', 0, 9), ('rclone://gone/x', 'system', 1, 99), ('rclone://part/x', 'home', 0, 99)])
+            db.executemany('INSERT INTO backup_schedules VALUES(?,?,?,?)', [('rclone://old/a', 'system', 0, 5), ('rclone://c-0123456789/nas', 'system', 0, 7), ("rclone://drive/my nas", 'system', 0, 9), ('rclone://gone/x', 'system', 1, 99), ('rclone://part/x', 'home', 0, 99)])
+        # A location connected in the web page keeps its sign-in in files of its own.
+        connected = data / '.shnas-rclone/connections'
+        connected.mkdir(mode=0o700)
+        parts = {'c-0123456789.json': '{"name":"c-0123456789","updated":77}', 'c-0123456789-89abcdef.hosts': 'nas ssh-ed25519 AAAA\n'}
+        for name, text in {**parts, '.c-0123456789.x.staged': 'half', 'notes.txt': 'x'}.items():
+            (connected / name).write_text(text)
         file = Path(self.tmp.name) / 'nas.kit'
+        self.assertIn('the sign-in for rclone://c-0123456789/nas is missing', self.kit('save', file).stderr)
+        parts['c-0123456789.conf'] = '[c-0123456789]\ntype = sftp\npass = abc-web\n'
+        (connected / 'c-0123456789.conf').write_text(parts['c-0123456789.conf'])
         self.assertNotEqual(self.kit('save', file, password='short').returncode, 0)
         self.assertFalse(file.exists())
         done = self.kit('save', file)
@@ -143,12 +152,14 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(file.stat().st_mode & 0o777, 0o600)
         note = data / '.shnas-recovery-kit.json'
         self.assertEqual(note.stat().st_mode & 0o777, 0o644)
-        self.assertEqual(len(json.loads(note.read_text())['locations']), 2)
+        signed = json.loads(note.read_text())['locations']
+        self.assertEqual(len(signed), 3)
+        self.assertIn(hmac.new(old['NAS_SECRET'].encode(), b'shnas/recovery-kit/v2\0rclone://c-0123456789/nas\x0077', 'sha256').hexdigest(), signed)
         self.assertNotIn('rclone', note.read_text())
         self.assertEqual([p.name for p in data.glob('.shnas-recovery-kit.*')], [note.name])
         secrets = [old[name].strip("'") for name in ('NAS_SECRET', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRING', 'NAS_TOTP_KEYRING')]
         for text in (file.read_text(), note.read_text(), done.stdout + done.stderr):
-            for value in secrets + ['token = abc']:
+            for value in secrets + ['token = abc', 'abc-web']:
                 self.assertNotIn(value, text)
         self.assertNotEqual(self.kit('save', file).returncode, 0, 'a kit is never overwritten')
         self.assertEqual(self.kit('check', file).returncode, 0)
@@ -172,6 +183,9 @@ class SetupTests(unittest.TestCase):
         self.assertNotEqual(new['NAS_OFFICE_JWT_SECRET'], old['NAS_OFFICE_JWT_SECRET'])
         self.assertEqual(new['NAS_WEB_PORT'], '9000')
         self.assertIn('token = abc', (data / '.shnas-rclone/rclone.conf').read_text())
+        self.assertEqual({path.name: path.read_text() for path in connected.iterdir()}, parts)
+        self.assertEqual({path.stat().st_mode & 0o777 for path in connected.iterdir()}, {0o600})
+        self.assertEqual(connected.stat().st_mode & 0o777, 0o700)
         self.assertIn("recover restore 'rclone://drive/my nas'\n", done.stdout)
         self.assertLess(done.stdout.index('recover restore'), done.stdout.index('compose up -d'))
         self.assertNotIn('password:', done.stdout)
