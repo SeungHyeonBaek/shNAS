@@ -128,11 +128,13 @@ def main():
     drive = '/api/v2/me/network-drive'
 
     def smb(password, command):
+        # smbclient reports a refused connection on stderr.
         return subprocess.run(['docker', 'run', '--rm', '--network', 'host', 'e2e-smbclient', 'smbclient', '-m', 'SMB3', f'//127.0.0.1/{user}',
-                               '-U', f'{user}%{password}', '-c', command], capture_output=True, text=True, timeout=60).stdout
+                               '-U', f'{user}%{password}', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60).stdout
 
     subprocess.run(['docker', 'build', '-q', '-t', 'e2e-smbclient', '-'], input='FROM alpine:3.24\nRUN apk add --no-cache samba-client\n', text=True, capture_output=True, check=True)
-    check('no network drive before it is turned on', 'NT_STATUS_CONNECTION_REFUSED' in smb('x', 'ls'))
+    seen = smb('x', 'ls')
+    check('no network drive before it is turned on', 'NT_STATUS_CONNECTION_REFUSED' in seen, seen)
     status, body = boss.request('POST', '/api/v2/admin/features', {'name': 'network_drive', 'enabled': True})
     check('the network drive is turned on', status == 200, (status, body))
     time.sleep(31 - time.time() % 30)  # a code works once
