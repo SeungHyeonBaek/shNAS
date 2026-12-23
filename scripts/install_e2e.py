@@ -71,6 +71,8 @@ def main():
     # Not printed through run(): it shows the first password.
     done = subprocess.run(['./install.sh', '--yes'], cwd=nas, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     shown = done.stdout
+    if done.returncode:
+        print('listening:', run('sudo', 'ss', '-Hltnp'), sep='\n')
     assert done.returncode == 0, re.sub(r'(password +)\S+', r'\1***', shown)[-4000:]
     home = re.search(r'^  (https://[\d.]+)$', shown, re.M)[1]
     print(f'     installed in {time.monotonic() - started:.0f} s', flush=True)
