@@ -5,6 +5,7 @@ WORKDIR /src
 # still pass --build-arg SHNAS_CARGO_PROFILE=release for an immediate rollback/A-B baseline.
 ARG SHNAS_CARGO_PROFILE=release-optimized
 COPY rust/Cargo.toml rust/Cargo.lock* ./
+COPY rust/.cargo/config.toml ./.cargo/config.toml
 RUN mkdir src \
  && printf 'fn main() {}\n' > src/main.rs \
  && cargo build --locked --profile "$SHNAS_CARGO_PROFILE" \

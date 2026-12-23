@@ -11,6 +11,8 @@ docker build -t shnas-rust:local .
 
 Rust 1.99.1을 기준으로 합니다.
 
+ARM 서버에서 성능을 잴 때는 `cd rust`를 한 뒤 빌드하세요. AES 가속 설정이 `rust/.cargo/config.toml`에 있고, cargo는 현재 폴더를 기준으로 이 파일을 찾습니다. Docker 이미지에는 항상 적용됩니다. `RUSTFLAGS` 환경 변수를 쓰면 이 설정이 무시됩니다.
+
 ## 테스트
 
 ```sh
