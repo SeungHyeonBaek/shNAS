@@ -74,6 +74,7 @@ mod apps;
 mod antivirus;
 mod audit_chain;
 mod ransomware;
+mod recover;
 
 use anyhow::{bail, Result};
 
@@ -122,6 +123,7 @@ async fn run() -> Result<()> {
             println!("{}",serde_json::to_string_pretty(&result)?);
             Ok(())
         },
+        "recover" => recover::run_cli(args.collect()).await,
         "recovery-check" => {
             let config=config::Config::load()?;
             println!("{}",serde_json::to_string_pretty(&lifecycle::status(&config))?);

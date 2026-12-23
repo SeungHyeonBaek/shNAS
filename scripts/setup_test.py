@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A fresh clone must be installable: setup fills every secret and every image can be obtained."""
-import json, os, shutil, subprocess, sys, tempfile, unittest
+import json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -11,7 +11,7 @@ class SetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'scripts/setup.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'scripts/setup.py', 'scripts/recovery_kit.py'):
             shutil.copy(REPO / name, self.repo / name)
 
     def tearDown(self):
@@ -122,6 +122,54 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(setup.free_network(str(routes)), '10.231.76')
         routes.write_text(head + 'br0 004CE70A 00000000 1 0 0 0 00FEFFFF 0 0 0\n')  # 10.231.76.0/23
         self.assertEqual(setup.free_network(str(routes)), '10.231.78')
+
+    def kit(self, *args, password='correct horse battery'):
+        secret = Path(self.tmp.name) / 'password'
+        secret.write_text(password + '\n')
+        return subprocess.run([sys.executable, 'scripts/recovery_kit.py', *map(str, args), '--password-file', str(secret)], cwd=self.repo, capture_output=True, text=True)
+
+    def test_a_recovery_kit_sets_up_a_new_server_with_the_old_keys(self):
+        self.assertEqual(self.run_setup('--user', 'ann').returncode, 0)
+        old, data = self.settings(), self.repo / 'data'
+        (data / '.shnas-rclone/rclone.conf').write_text('[drive]\ntype = drive\ntoken = abc\n')
+        with sqlite3.connect(data / '.shnas.db') as db:
+            db.execute('CREATE TABLE backup_schedules(target,scope,deleted,last_run)')
+            db.executemany('INSERT INTO backup_schedules VALUES(?,?,?,?)', [('rclone://old/a', 'system', 0, 5), ("rclone://drive/my nas", 'system', 0, 9), ('rclone://gone/x', 'system', 1, 99), ('rclone://part/x', 'home', 0, 99)])
+        file = Path(self.tmp.name) / 'nas.kit'
+        self.assertNotEqual(self.kit('save', file, password='short').returncode, 0)
+        self.assertFalse(file.exists())
+        done = self.kit('save', file)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        secrets = [old[name].strip("'") for name in ('NAS_SECRET', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRING', 'NAS_TOTP_KEYRING')]
+        for text in (file.read_text(), done.stdout + done.stderr):
+            for value in secrets + ['token = abc']:
+                self.assertNotIn(value, text)
+        self.assertNotEqual(self.kit('save', file).returncode, 0, 'a kit is never overwritten')
+        self.assertEqual(self.kit('check', file).returncode, 0)
+        self.assertIn('wrong password', self.kit('check', file, password='another password').stderr)
+        changed = json.loads(file.read_text())
+        changed['data'] = changed['data'][:40] + ('A' if changed['data'][40] != 'A' else 'B') + changed['data'][41:]
+        damaged = Path(self.tmp.name) / 'damaged.kit'
+        damaged.write_text(json.dumps(changed))
+        self.assertIn('damaged', self.kit('check', damaged).stderr)
+
+        # Another machine: nothing is left but the kit.
+        shutil.rmtree(data)
+        (self.repo / '.env').unlink()
+        secret = str(Path(self.tmp.name) / 'password')
+        self.kit('check', file)
+        done = self.run_setup('--recover', str(file), '--password-file', secret, '--port', '9000')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        new = self.settings()
+        for name in ('NAS_SECRET', 'NAS_TOTP_KEYRING', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRING', 'NAS_USER'):
+            self.assertEqual(new[name], old[name], name)
+        self.assertNotEqual(new['NAS_OFFICE_JWT_SECRET'], old['NAS_OFFICE_JWT_SECRET'])
+        self.assertEqual(new['NAS_WEB_PORT'], '9000')
+        self.assertIn('token = abc', (data / '.shnas-rclone/rclone.conf').read_text())
+        self.assertIn("recover restore 'rclone://drive/my nas'\n", done.stdout)
+        self.assertLess(done.stdout.index('recover restore'), done.stdout.index('compose up -d'))
+        self.assertNotIn('password:', done.stdout)
 
     @unittest.skipUnless(shutil.which('docker'), 'docker is required')
     def test_every_default_service_image_is_built_or_pinned_to_a_registry(self):

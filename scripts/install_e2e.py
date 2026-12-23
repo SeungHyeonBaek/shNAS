@@ -2,7 +2,8 @@
 """What a new owner does, on a clean machine, with nothing replaced by a stand-in:
 
 install as the README says, sign in, turn on two-step sign-in, store a file, install the host
-services, press the update button, and get the old version back when the new one is broken.
+services, press the update button, get the old version back when the new one is broken, and
+bring everything back on an empty server after the first one is lost.
 
 It starts real `shnas-*` containers and installs system services. It therefore runs only on a
 throwaway GitHub-hosted runner without any container, and there is no option to change that.
@@ -194,6 +195,69 @@ def main():
     check('a broken version is undone by itself', (seen['current'], (seen['error'] or {}).get('code')) == (second, 'rolled-back') and 'second version' in page(), seen)
     check('with the file and the sign-in intact', intact())
     check('every service runs again', set(services().values()) == {'running'}, services())
+
+    # A disk of its own, as if one had been plugged in. shNAS refuses the disk its data is on.
+    disk = base / 'usb.img'
+    run('truncate', '-s', '2G', str(disk))
+    run('mkfs.ext4', '-q', str(disk))
+    run('sudo', 'mkdir', '-p', '/mnt/usb')
+    run('sudo', 'mount', '-o', 'loop', str(disk), '/mnt/usb')
+    status, body = boss.request('GET', '/api/v2/admin/backup-targets')
+    found = [item for item in body.get('targets', []) if 'usb' in str(item.get('name'))]
+    check('a disk that is plugged in is offered for backups', status == 200 and found and found[0]['ready'], (status, body))
+    target = found[0]['target']
+    status, team = boss.request('POST', '/api/v2/folders', {'v': 1, 'name': 'Family'})
+    assert status in (200, 201), (status, team)
+    team = 'team:' + (team.get('folder') or team)['id']
+    status, body = boss.request('PUT', f'/api/v2/files/upload?scope={team}&path=&name=team.bin', data=photo)
+    assert status == 201, (status, body)
+    plan = []
+    for scope in ('system', 'vaults', 'shared', 'home', team):
+        status, body = boss.request('POST', '/api/v2/admin/backups', {'v': 1, 'scope': scope, 'target': target, 'interval_seconds': 86400, 'keep_count': 3})
+        assert status == 201, (scope, status, body)
+        plan.append(body['id'])
+    for schedule in plan:
+        status, body = boss.request('POST', '/api/v2/admin/backups/run', {'v': 1, 'id': schedule})
+        assert status in (200, 202), (status, body)
+    states = {}
+    for _ in range(100):
+        status, body = boss.request('GET', '/api/v2/admin/backups')
+        states = {item['scope']: item['last_state'] for item in body.get('schedules', [])} if status == 200 else states
+        if states and all(state in ('succeeded', 'failed') for state in states.values()):
+            break
+        time.sleep(3)
+    check('the whole NAS is saved to the disk', len(states) == 5 and set(states.values()) == {'succeeded'}, states)
+
+    secret, kit = base / 'kit-password', base / 'nas.kit'
+    secret.write_text('a password only for this test')
+    run('sudo', 'python3', 'scripts/recovery_kit.py', 'save', str(kit), '--password-file', str(secret), cwd=nas)
+
+    # The server is lost: the containers, the settings with the keys and every file.
+    run('docker', 'compose', 'down', '-v', cwd=nas)
+    run('sudo', 'rm', '-rf', str(nas))
+    other = base / 'other'
+    run('git', 'clone', '-q', str(upstream), str(other))
+    run('git', 'checkout', '-q', second, cwd=other)
+    shown = run('python3', 'scripts/setup.py', '--recover', str(kit), '--password-file', str(secret), cwd=other)
+    steps = [line.strip() for line in shown.splitlines() if re.match(r'  (sudo chown|docker compose) ', line)]
+    check('setup shows the way back', [step for step in steps if 'recover restore' in step] and steps[-1] == 'docker compose up -d', shown)
+    for step in steps:
+        print(run('sh', '-c', step, cwd=other)[-1500:], flush=True)
+    for _ in range(120):
+        if ready():
+            break
+        time.sleep(1)
+    check('the recovered NAS opens', ready())
+    boss = Client(URL)
+    time.sleep(31)  # a code of the two-step sign-in works only once
+    status, body = boss.request('POST', '/api/v2/login', {'username': user, 'password': mine, 'totp_code': code(enrollment['secret'])})
+    check('the old password and two-step sign-in work there', status == 200, (status, (body or {}).get('error')))
+    boss.csrf = body['csrf']
+    check('with the file as it was', intact())
+    with boss.opener.open(f'{URL}/api/v2/files/download?scope={team}&path=team.bin', timeout=30) as reply:
+        check('and the file in the team folder', reply.read() == photo)
+    status, body = boss.request('PUT', '/api/v2/files/upload?scope=home&path=&name=new.bin', data=b'new')
+    check('new files can be stored', status == 201, (status, body))
     print(json.dumps({'passed': True, 'count': len(CHECKS)}))
 
 

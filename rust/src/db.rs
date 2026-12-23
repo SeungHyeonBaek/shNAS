@@ -1343,6 +1343,12 @@ fn migrate_74_to_75(conn: &mut Connection) -> Result<()> {
     tx.commit()?;Ok(())
 }
 
+/// Refuses a database this version cannot open, before anything is built on it.
+pub fn require_known_schema(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |r| r.get(0))?;
+    if !(BASE_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&version) { bail!("unsupported-schema-version:{version}; expected:{SCHEMA_VERSION}") }
+    Ok(())
+}
 fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
     let exists: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schema_migrations'", [], |r| r.get(0))?;
     if exists == 0 { return Ok(()); }

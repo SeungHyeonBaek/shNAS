@@ -9,7 +9,13 @@ use std::{collections::{BTreeMap,BTreeSet,HashSet},ffi::CString,fs,io::{self,Rea
 use walkdir::WalkDir;
 
 fn audit(conn:&Connection,user:&str,action:&str,path:&str,detail:Value)->Result<()>{conn.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,?,?,?)",params![user,action,path,serde_json::to_string(&detail).unwrap_or_default(),auth::now()])?;Ok(())}
-fn root(config:&Config)->Result<PathBuf>{let p=config.root.join(".snapshots");if p.exists()&&(p.symlink_metadata()?.file_type().is_symlink()||!p.is_dir()){bail!("snapshot-storage-invalid")};fs::create_dir_all(&p)?;fs::set_permissions(&p,fs::Permissions::from_mode(0o770))?;Ok(p)}
+fn root(config:&Config)->Result<PathBuf>{let p=config.root.join(".snapshots");if p.exists()&&(p.symlink_metadata()?.file_type().is_symlink()||!p.is_dir()){bail!("snapshot-storage-invalid")};shared_directory(&p,&config.root,0o770)?;Ok(p)}
+/// The maintenance service runs as root and may need a folder before the web service does. It then
+/// belongs to the owner of the folder around it, or the web service could not start any more.
+fn shared_directory(path:&Path,parent:&Path,mode:u32)->Result<()>{
+    fs::create_dir_all(path)?;if unsafe{libc::geteuid()}==0{inherit_owner(path,&fs::metadata(parent)?)?}
+    fs::set_permissions(path,fs::Permissions::from_mode(mode))?;Ok(())
+}
 fn valid_label(label:&str)->Result<()> {if label.is_empty()||label.len()>80||label.contains('/')||label.contains('\\')||label.chars().any(|c|(c as u32)<32){bail!("invalid-snapshot-label")};Ok(())}
 const SNAPSHOT_MANIFEST:&str=".shnas-snapshot.json";
 const SNAPSHOT_MANIFEST_DIR:&str=".manifests";
@@ -376,8 +382,8 @@ const SNAPSHOT_PATH_RESTORE_JOURNAL_VERSION:u8=1;
 struct SnapshotRestoreJournal{version:u8,id:String,owner_id:String,scope:String,snapshot_id:String,staged:String,old:String,rollback_id:String,desired:Vec<String>,created:i64}
 #[derive(Clone,Debug,Deserialize,Serialize)]
 struct SnapshotPathRestoreJournal{version:u8,id:String,owner_id:String,scope:String,snapshot_id:String,path:String,staged:String,had_target:bool,before_fingerprint:Option<String>,rollback_version_id:Option<String>,rollback_snapshot_id:Option<String>,created:i64}
-fn restore_journal_root(config:&Config)->Result<PathBuf>{let path=root(config)?.join(".restore-journals");fs::create_dir_all(&path)?;fs::set_permissions(&path,fs::Permissions::from_mode(0o770))?;Ok(path)}
-fn path_restore_journal_root(config:&Config)->Result<PathBuf>{let path=root(config)?.join(".path-restore-journals");fs::create_dir_all(&path)?;fs::set_permissions(&path,fs::Permissions::from_mode(0o770))?;Ok(path)}
+fn restore_journal_root(config:&Config)->Result<PathBuf>{let parent=root(config)?;let path=parent.join(".restore-journals");shared_directory(&path,&parent,0o770)?;Ok(path)}
+fn path_restore_journal_root(config:&Config)->Result<PathBuf>{let parent=root(config)?;let path=parent.join(".path-restore-journals");shared_directory(&path,&parent,0o770)?;Ok(path)}
 static RESTORE_SCOPE_LOCKS:OnceLock<Mutex<HashSet<String>>>=OnceLock::new();
 static RESTORE_SNAPSHOT_LOCKS:OnceLock<Mutex<HashSet<String>>>=OnceLock::new();
 struct RestoreScopeGuard{key:String,snapshot:String}
@@ -1238,6 +1244,14 @@ mod backup_catalog_tests{
         let(_temporary,config,_user,target)=setup();let conn=db::open(&config.db).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('admin-2','phase3-admin2','admin','x',0,'active',1)",[]).unwrap();conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES('user-3','phase3-user3','user','x',0,'active',1)",[]).unwrap();drop(conn);fs::create_dir_all(config.root.join("homes/user-3")).unwrap();fs::write(config.root.join("homes/user-3/data.txt"),b"other-home").unwrap();let admin=load_user(&config,"admin-2").unwrap();
         let home=backup_create(&config,&admin,"home:user-3",&target,3600,2).expect("admin schedules another user home");assert_eq!(home["scope"],"home");assert_eq!(home["source_owner_id"],"user-3");let home_id=home["id"].as_str().unwrap();backup_run_now(&config,&admin,home_id).unwrap();let base=auth::now();let due=due_backups(&config,base+1).unwrap().into_iter().find(|item|item.id==home_id).unwrap();assert_eq!(due.source_owner_id,"user-3");assert_eq!(backup_scope_root(&config,&due.source_owner_id,&due.scope).unwrap(),config.root.join("homes/user-3"));let run=claim_backup_run(&config,&due,"worker",base+1,300).unwrap().unwrap();assert_eq!(run.due.source_owner_id,"user-3");finish_backup_run(&config,&run,"failed","synthetic",None,None,None,base+2).unwrap();
         let team=backup_create(&config,&admin,"team:team-1",&target,3600,2).expect("secondary admin schedules team without folder grant");assert_eq!(team["scope"],"team:team-1");assert_eq!(team["source_owner_id"],"admin-2");assert_eq!(backup_scope_root(&config,"admin-2","team:team-1").unwrap(),config.root.join("teams/team-storage"));
+    }
+
+    #[test]
+    fn folders_made_by_the_root_service_belong_to_the_data_owner(){
+        if unsafe{libc::geteuid()}!=0{return}
+        let(_temporary,config,_admin,_target)=setup();let _=fs::remove_dir_all(config.root.join(".snapshots"));let raw=CString::new(config.root.as_os_str().as_bytes()).unwrap();assert_eq!(unsafe{libc::chown(raw.as_ptr(),1000,1000)},0);
+        restore_journal_root(&config).unwrap();path_restore_journal_root(&config).unwrap();
+        for name in ["",".restore-journals",".path-restore-journals"]{let meta=fs::metadata(config.root.join(".snapshots").join(name)).unwrap();assert_eq!((meta.uid(),meta.gid(),meta.mode()&0o777),(1000,1000,0o770),"{name}");}
     }
 
     #[test]

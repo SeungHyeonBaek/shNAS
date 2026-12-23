@@ -3,7 +3,7 @@
 
 Never touches an existing .env. The first administrator's password is printed once.
 """
-import argparse, base64, ipaddress, json, os, re, secrets, sys
+import argparse, base64, ipaddress, json, os, re, secrets, shlex, sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,10 +31,16 @@ def render(template, values):
     return text
 
 
-def prepare(root):
+def prepare(root, connections=''):
     """Create the data root owned by the service account; return False if that needs root."""
-    for path in (root, root / '.shnas-rclone'):
+    paths = [root, root / '.shnas-rclone']
+    for path in paths:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if connections:
+        paths.append(paths[-1] / 'rclone.conf')
+        with os.fdopen(os.open(paths[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
+            file.write(connections)
+    for path in paths:
         if path.stat().st_uid != APP_ID:
             try:
                 os.chown(path, APP_ID, APP_ID)
@@ -94,6 +100,8 @@ def main():
     p.add_argument('--self-signed', action='store_true', help='with --url: home-network name, no public certificate')
     p.add_argument('--app-domain', help='with --url: App Center apps open at <app>.APP_DOMAIN (default: apps.<your address>)')
     p.add_argument('--office-url', help='address browsers use to reach the Office editor (default: under --url)')
+    p.add_argument('--recover', type=Path, metavar='KIT', help='bring a lost NAS back: the file made by scripts/recovery_kit.py')
+    p.add_argument('--password-file', help='with --recover: read the password of the kit from this file')
     a = p.parse_args()
     env = REPO / '.env'
     if env.exists() or env.is_symlink():
@@ -114,6 +122,13 @@ def main():
     root, password, kek = a.data_root.resolve(), secrets.token_urlsafe(18), key()
     if root.exists() and any(entry.name != '.shnas-rclone' for entry in root.iterdir()):
         raise SystemExit(f'{root} is not empty; choose another --data-root')
+    connections = root / '.shnas-rclone' / 'rclone.conf'
+    kit = {'settings': {}, 'rclone': '', 'locations': []}
+    if a.recover:
+        import recovery_kit
+        if connections.exists():
+            raise SystemExit(f'{connections} already exists; choose an empty --data-root')
+        kit = recovery_kit.unlock(a.recover.read_text(), recovery_kit.ask(a.password_file))
     text = render((REPO / '.env.example').read_text(), {
         'COMPOSE_FILE': ':'.join(files), 'NAS_PUBLIC_ORIGIN': origin, 'NAS_NETWORK_PREFIX': net,
         'NAS_TRUSTED_PROXIES': f'127.0.0.1,::1,{net}.1,{net}.129' + f',{net}.2' * https,
@@ -127,16 +142,28 @@ def main():
         'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host else 'http://127.0.0.1:56533'), 'NAS_SMB_PASSWORD': secrets.token_urlsafe(18),
         'NAS_TOTP_KEYRING': "'" + json.dumps({'1': key()}) + "'", 'NAS_BACKUP_KEK': kek,
         'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}, separators=(',', ':')).encode()).decode(),
+        **kit['settings'],
     })
-    owned = prepare(root)
+    owned = prepare(root, kit['rclone'])
     with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
         file.write(text)
-    print(f'Wrote {env}. Back it up: without it, encrypted backups and 2FA cannot be recovered.')
-    print(f'\n  user:     {a.user}\n  password: {password}\n')
+    print(f'Wrote {env}.')
+    if not a.recover:
+        print('Once backups are on, run "sudo python3 scripts/recovery_kit.py save my-nas.kit" and keep the file elsewhere:\nwithout it, nobody can open the backups if this server is lost.')
+    if a.recover:
+        print('\nThe accounts and passwords of the old NAS come back with it.\n')
+    else:
+        print(f'\n  user:     {a.user}\n  password: {password}\n')
     print('Next:')
     if not owned:
         print(f'  sudo chown -R {APP_ID}:{APP_ID} {root}')
-    print(f'  docker compose build web\n  docker compose up -d\n  open {origin or f"http://127.0.0.1:{a.port}"}')
+    print('  docker compose build web')
+    if a.recover:
+        location = shlex.quote(kit['locations'][0]) if kit['locations'] else 'BACKUP_LOCATION'
+        print(f'  docker compose run --rm --no-deps maintenance-controller shnas recover restore {location}')
+        for other in kit['locations'][1:]:
+            print(f'    (there is also a backup at {other})')
+    print(f'  docker compose up -d\n  open {origin or f"http://127.0.0.1:{a.port}"}')
     print('\nOptional, after the first start: disk health, RAID pools, alerts, updates and the App Center\n  sudo python3 scripts/install_host_services.py')
     if https and not a.self_signed:
         print(f'\n{host} must point to this machine, with ports 80 and 443 open, before the last step.')

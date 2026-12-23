@@ -29,7 +29,15 @@ docker compose build web      # 서버 빌드. 처음에는 오래 걸립니다
 docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작업을 모두 시작합니다
 ```
 
-`.env`에는 백업과 2단계 인증을 푸는 키가 들어 있으니 따로 보관하세요. 설치가 끝나면 **관리 → 백업 예약 → 백업 위치**에서 외장 디스크, 다른 NAS, S3 호환 저장소, Google Drive를 연결하세요.
+설치가 끝나면 **관리 → 백업 예약 → 백업 위치**에서 외장 디스크, 다른 NAS, S3 호환 저장소, Google Drive를 연결하세요.
+
+백업을 켠 다음에는 **복구 파일**을 만들어 이 서버가 아닌 곳에 보관하세요. 백업은 암호화되어 있어서, 서버가 고장 났을 때 이 파일이 없으면 열 수 없습니다.
+
+```sh
+sudo python3 scripts/recovery_kit.py save my-nas.kit
+```
+
+서버를 잃었을 때는 새 서버에서 `python3 scripts/setup.py --recover my-nas.kit`을 실행하고 화면에 나오는 명령을 따라 하면 계정과 파일이 돌아옵니다. 자세한 내용은 [복구 안내](docs/wiki/Recovery.md#새-서버에-되살리기)에 있습니다.
 
 웹 UI는 `http://127.0.0.1:8080`에서 열립니다.
 
