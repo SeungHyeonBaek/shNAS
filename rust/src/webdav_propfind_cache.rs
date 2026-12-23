@@ -4,15 +4,14 @@ use once_cell::sync::Lazy;
 use std::{
     collections::HashMap,
     ffi::CString,
-    fs,
-    io,
+    fs, io,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc::{sync_channel, SyncSender, TrySendError},
         Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{SyncSender, TrySendError, sync_channel},
     },
     thread,
     time::Duration,
@@ -28,16 +27,20 @@ static ENABLED: Lazy<bool> = Lazy::new(|| {
 });
 static MAX_BYTES: Lazy<usize> = Lazy::new(|| {
     std::env::var("NAS_DAV_PROPFIND_CACHE_BYTES")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(64 * 1024 * 1024usize)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(64 * 1024 * 1024usize)
         .clamp(1024 * 1024, 512 * 1024 * 1024)
 });
 static MAX_ENTRIES: Lazy<usize> = Lazy::new(|| {
-    std::env::var("NAS_DAV_PROPFIND_CACHE_ENTRIES")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(32usize).clamp(1, 64)
+    std::env::var("NAS_DAV_PROPFIND_CACHE_ENTRIES").ok().and_then(|v| v.parse().ok()).unwrap_or(32usize).clamp(1, 64)
 });
 static MAX_WATCHES: Lazy<usize> = Lazy::new(|| {
     std::env::var("NAS_DAV_PROPFIND_CACHE_WATCHES")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(32_768usize).clamp(1024, 131_072)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(32_768usize)
+        .clamp(1024, 131_072)
 });
 static WATCHES: AtomicUsize = AtomicUsize::new(0);
 
@@ -65,10 +68,7 @@ const STRUCTURAL_DIR_MASK: u32 = libc::IN_CREATE
     | libc::IN_MOVE_SELF
     | libc::IN_IGNORED
     | libc::IN_Q_OVERFLOW;
-const STRUCTURAL_FILE_MASK: u32 = libc::IN_DELETE_SELF
-    | libc::IN_MOVE_SELF
-    | libc::IN_IGNORED
-    | libc::IN_Q_OVERFLOW;
+const STRUCTURAL_FILE_MASK: u32 = libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED | libc::IN_Q_OVERFLOW;
 const CONTENT_MASK: u32 = libc::IN_MODIFY | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,7 +141,9 @@ struct WatchSet {
 
 impl Drop for WatchSet {
     fn drop(&mut self) {
-        if self.count != 0 { WATCHES.fetch_sub(self.count, Ordering::AcqRel); }
+        if self.count != 0 {
+            WATCHES.fetch_sub(self.count, Ordering::AcqRel);
+        }
     }
 }
 
@@ -157,7 +159,9 @@ struct State {
 }
 
 impl State {
-    fn new() -> Self { Self { entries: HashMap::new(), bytes: 0 } }
+    fn new() -> Self {
+        Self { entries: HashMap::new(), bytes: 0 }
+    }
 
     fn clear(&mut self) {
         self.entries.clear();
@@ -176,13 +180,17 @@ static ARMING: Lazy<DashSet<Key>> = Lazy::new(DashSet::new);
 
 struct ArmingGuard(Key);
 impl Drop for ArmingGuard {
-    fn drop(&mut self) { ARMING.remove(&self.0); }
+    fn drop(&mut self) {
+        ARMING.remove(&self.0);
+    }
 }
 
 fn try_reserve_watch() -> bool {
     let mut current = WATCHES.load(Ordering::Relaxed);
     loop {
-        if current >= *MAX_WATCHES { return false }
+        if current >= *MAX_WATCHES {
+            return false;
+        }
         match WATCHES.compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Relaxed) {
             Ok(_) => return true,
             Err(next) => current = next,
@@ -191,29 +199,37 @@ fn try_reserve_watch() -> bool {
 }
 
 fn reserve_watch() -> bool {
-    if try_reserve_watch() { return true }
+    if try_reserve_watch() {
+        return true;
+    }
     // Stay within a process-local watch budget. Never block a request waiting for cache state.
-    if let Ok(mut state) = STATE.try_lock() { state.clear(); }
+    if let Ok(mut state) = STATE.try_lock() {
+        state.clear();
+    }
     try_reserve_watch()
 }
 
 impl WatchSet {
     fn new() -> Option<Self> {
         let raw = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-        if raw < 0 { return None }
+        if raw < 0 {
+            return None;
+        }
         Some(Self { fd: unsafe { OwnedFd::from_raw_fd(raw) }, count: 0, dir_wd: -1 })
     }
 
     fn add(&mut self, path: &Path, mask: u32) -> Option<i32> {
-        if !reserve_watch() { return None }
+        if !reserve_watch() {
+            return None;
+        }
         let Ok(raw) = CString::new(path.as_os_str().as_bytes()) else {
             WATCHES.fetch_sub(1, Ordering::AcqRel);
-            return None
+            return None;
         };
         let wd = unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), raw.as_ptr(), mask) };
         if wd < 0 {
             WATCHES.fetch_sub(1, Ordering::AcqRel);
-            return None
+            return None;
         }
         self.count = self.count.saturating_add(1);
         Some(wd)
@@ -225,32 +241,38 @@ impl WatchSet {
         true
     }
 
-    fn add_file(&mut self, path: &Path) -> bool { self.add(path, FILE_MASK).is_some() }
+    fn add_file(&mut self, path: &Path) -> bool {
+        self.add(path, FILE_MASK).is_some()
+    }
 
     fn status(&mut self) -> WatchStatus {
         let mut words = [0u64; 8192];
         let mut status = WatchStatus::Clean;
         loop {
-            let rc = unsafe {
-                libc::read(
-                    self.fd.as_raw_fd(),
-                    words.as_mut_ptr().cast(),
-                    std::mem::size_of_val(&words),
-                )
-            };
+            let rc =
+                unsafe { libc::read(self.fd.as_raw_fd(), words.as_mut_ptr().cast(), std::mem::size_of_val(&words)) };
             if rc < 0 {
                 let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::WouldBlock { return status }
-                if error.kind() == io::ErrorKind::Interrupted { continue }
-                return WatchStatus::StructuralDirty
+                if error.kind() == io::ErrorKind::WouldBlock {
+                    return status;
+                }
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return WatchStatus::StructuralDirty;
             }
-            if rc == 0 { return WatchStatus::StructuralDirty }
+            if rc == 0 {
+                return WatchStatus::StructuralDirty;
+            }
             let bytes = unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), rc as usize) };
             let mut offset = 0usize;
             while offset + std::mem::size_of::<libc::inotify_event>() <= bytes.len() {
-                let event = unsafe { std::ptr::read_unaligned(bytes.as_ptr().add(offset).cast::<libc::inotify_event>()) };
+                let event =
+                    unsafe { std::ptr::read_unaligned(bytes.as_ptr().add(offset).cast::<libc::inotify_event>()) };
                 let total = std::mem::size_of::<libc::inotify_event>().saturating_add(event.len as usize);
-                if total == 0 || offset.saturating_add(total) > bytes.len() { return WatchStatus::StructuralDirty }
+                if total == 0 || offset.saturating_add(total) > bytes.len() {
+                    return WatchStatus::StructuralDirty;
+                }
                 let event_status = if event.mask & libc::IN_Q_OVERFLOW != 0 {
                     WatchStatus::StructuralDirty
                 } else if event.wd == self.dir_wd {
@@ -286,17 +308,25 @@ pub struct Builder {
 
 impl Builder {
     pub fn prepare_files(&mut self, count: usize) {
-        if !self.reuse { self.deferred = count >= ASYNC_ARM_THRESHOLD; }
+        if !self.reuse {
+            self.deferred = count >= ASYNC_ARM_THRESHOLD;
+        }
     }
 
     pub fn watch_file_path(&mut self, path: &Path) -> bool {
-        if self.reuse || self.deferred { return true }
+        if self.reuse || self.deferred {
+            return true;
+        }
         self.watch.as_mut().is_some_and(|watch| watch.add_file(path))
     }
 
     pub fn record_file(&mut self, path: PathBuf, metadata: &fs::Metadata) -> bool {
-        if self.reuse || !self.deferred { return true }
-        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.nlink() != 1 { return false }
+        if self.reuse || !self.deferred {
+            return true;
+        }
+        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.nlink() != 1 {
+            return false;
+        }
         self.files.push(FileStamp::new(path, metadata));
         true
     }
@@ -309,7 +339,9 @@ impl Builder {
                 // appears before this point, the metadata comparison catches it; if it appears
                 // after the watch is armed, IN_ATTRIB catches it. The final status drain closes
                 // the remaining race before cache publication.
-                if !watch.add_file(&file.path) || !file.unchanged() { return None }
+                if !watch.add_file(&file.path) || !file.unchanged() {
+                    return None;
+                }
             }
         }
         if watch.status() == WatchStatus::Clean { Some(watch) } else { None }
@@ -317,36 +349,54 @@ impl Builder {
 }
 
 pub fn lookup(key: &Key) -> Option<Bytes> {
-    if !*ENABLED || key.2 != 1 { return None }
+    if !*ENABLED || key.2 != 1 {
+        return None;
+    }
     let Ok(mut state) = STATE.try_lock() else { return None };
     let status = {
         let entry = state.entries.get_mut(key)?;
-        if entry.dirty { return None }
+        if entry.dirty {
+            return None;
+        }
         let status = entry.watch.status();
-        if status == WatchStatus::Clean { return Some(entry.document.clone()) }
+        if status == WatchStatus::Clean {
+            return Some(entry.document.clone());
+        }
         status
     };
     match status {
         WatchStatus::Clean => unreachable!(),
         WatchStatus::ContentDirty => {
-            if let Some(entry) = state.entries.get_mut(key) { entry.dirty = true; }
+            if let Some(entry) = state.entries.get_mut(key) {
+                entry.dirty = true;
+            }
         }
-        WatchStatus::StructuralDirty => { state.remove(key); }
+        WatchStatus::StructuralDirty => {
+            state.remove(key);
+        }
     }
     None
 }
 
 fn fresh_builder(path: &Path, depth: u8) -> Option<Builder> {
-    if !*ENABLED || depth != 1 { return None }
+    if !*ENABLED || depth != 1 {
+        return None;
+    }
     let mut watch = WatchSet::new()?;
-    if !watch.add_directory(path) { return None }
+    if !watch.add_directory(path) {
+        return None;
+    }
     Some(Builder { watch: Some(watch), reuse: false, files: Vec::new(), deferred: false })
 }
 
-pub fn begin(path: &Path, depth: u8) -> Option<Builder> { fresh_builder(path, depth) }
+pub fn begin(path: &Path, depth: u8) -> Option<Builder> {
+    fresh_builder(path, depth)
+}
 
 pub fn begin_for_key(key: &Key, path: &Path, depth: u8) -> Option<Builder> {
-    if !*ENABLED || depth != 1 { return None }
+    if !*ENABLED || depth != 1 {
+        return None;
+    }
 
     // A file-only mutation keeps the exact directory membership and already-armed inode watches.
     // Reuse them; a structural event always discards the cache entry and rebuilds the watch set.
@@ -355,7 +405,7 @@ pub fn begin_for_key(key: &Key, path: &Path, depth: u8) -> Option<Builder> {
         if reusable {
             if let Some(mut entry) = state.remove(key) {
                 if entry.watch.status() != WatchStatus::StructuralDirty {
-                    return Some(Builder { watch: Some(entry.watch), reuse: true, files: Vec::new(), deferred: false })
+                    return Some(Builder { watch: Some(entry.watch), reuse: true, files: Vec::new(), deferred: false });
                 }
             }
         }
@@ -373,7 +423,11 @@ static ARM_DELAY: Lazy<Duration> = Lazy::new(|| {
     Duration::from_millis(milliseconds)
 });
 
-struct ArmJob { key: Key, builder: Builder, value: Bytes }
+struct ArmJob {
+    key: Key,
+    builder: Builder,
+    value: Bytes,
+}
 
 fn finish_store(key: Key, builder: Builder, value: Bytes, background: bool) {
     // Background jobs own their marker until every exit path has finished. Keeping marker
@@ -385,7 +439,9 @@ fn finish_store(key: Key, builder: Builder, value: Bytes, background: bool) {
     let Some(mut state) = state_lock else { return };
     // Recheck after acquiring state. Any mutation racing watch installation or publication
     // prevents a stale document from becoming visible.
-    if watch.status() != WatchStatus::Clean { return }
+    if watch.status() != WatchStatus::Clean {
+        return;
+    }
     state.remove(&key);
     if state.entries.len() >= *MAX_ENTRIES || state.bytes.saturating_add(value.len()) > *MAX_BYTES {
         state.clear();
@@ -397,7 +453,7 @@ fn finish_store(key: Key, builder: Builder, value: Bytes, background: bool) {
 fn try_send_arm(sender: &SyncSender<ArmJob>, job: ArmJob) {
     let key = job.key.clone();
     match sender.try_send(job) {
-        Ok(()) => {},
+        Ok(()) => {}
         Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
             // The job was not accepted, so no background guard can own cleanup.
             ARMING.remove(&key);
@@ -409,7 +465,9 @@ static ARM_QUEUE: Lazy<SyncSender<ArmJob>> = Lazy::new(|| {
     let (sender, receiver) = sync_channel::<ArmJob>(ARM_QUEUE_DEPTH);
     let _ = thread::Builder::new().name("shnas-dav-cache-arm".into()).spawn(move || {
         while let Ok(job) = receiver.recv() {
-            if !ARM_DELAY.is_zero() { thread::sleep(*ARM_DELAY); }
+            if !ARM_DELAY.is_zero() {
+                thread::sleep(*ARM_DELAY);
+            }
             finish_store(job.key, job.builder, job.value, true);
         }
     });
@@ -417,14 +475,21 @@ static ARM_QUEUE: Lazy<SyncSender<ArmJob>> = Lazy::new(|| {
 });
 
 pub fn store_if_unchanged(key: Key, builder: Builder, value: Bytes, cacheable: bool) {
-    if !*ENABLED || !cacheable || key.2 != 1 || value.len() > *MAX_BYTES { return }
+    if !*ENABLED || !cacheable || key.2 != 1 || value.len() > *MAX_BYTES {
+        return;
+    }
     // Small directories and content-only rebuilds stay synchronous. Large first populations
     // return the response immediately and arm expensive per-file watches on one bounded worker.
     let background = !builder.reuse && builder.deferred;
-    if !background { finish_store(key, builder, value, false); return }
+    if !background {
+        finish_store(key, builder, value, false);
+        return;
+    }
     {
         let Ok(state) = STATE.try_lock() else { return };
-        if state.entries.contains_key(&key) || !ARMING.insert(key.clone()) { return }
+        if state.entries.contains_key(&key) || !ARMING.insert(key.clone()) {
+            return;
+        }
     }
     let job = ArmJob { key, builder, value };
     try_send_arm(&ARM_QUEUE, job);
@@ -438,7 +503,9 @@ mod tests {
     fn eventually_status(watch: &mut WatchSet, expected: WatchStatus) -> bool {
         for _ in 0..100 {
             let status = watch.status();
-            if status == expected || status == WatchStatus::StructuralDirty { return status == expected }
+            if status == expected || status == WatchStatus::StructuralDirty {
+                return status == expected;
+            }
             thread::sleep(Duration::from_millis(2));
         }
         false
@@ -480,7 +547,9 @@ mod tests {
 
     #[test]
     fn background_finish_success_releases_marker() {
-        if let Ok(mut state) = STATE.try_lock() { state.clear(); }
+        if let Ok(mut state) = STATE.try_lock() {
+            state.clear();
+        }
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
         let path = root.join("a.txt");
@@ -584,7 +653,9 @@ mod tests {
 
     #[test]
     fn content_dirty_entry_reuses_watch_set() {
-        if let Ok(mut state) = STATE.try_lock() { state.clear(); }
+        if let Ok(mut state) = STATE.try_lock() {
+            state.clear();
+        }
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
         let path = root.join("a.txt");
@@ -597,7 +668,9 @@ mod tests {
         assert_eq!(lookup(&key), Some(Bytes::from_static(b"old")));
         fs::write(&path, b"changed").unwrap();
         for _ in 0..100 {
-            if lookup(&key).is_none() { break }
+            if lookup(&key).is_none() {
+                break;
+            }
             thread::sleep(Duration::from_millis(2));
         }
         let builder = begin_for_key(&key, root, 1).unwrap();
@@ -606,7 +679,9 @@ mod tests {
 
     #[test]
     fn structural_dirty_entry_rebuilds_watch_set() {
-        if let Ok(mut state) = STATE.try_lock() { state.clear(); }
+        if let Ok(mut state) = STATE.try_lock() {
+            state.clear();
+        }
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
         let path = root.join("a.txt");
@@ -617,7 +692,9 @@ mod tests {
         store_if_unchanged(key.clone(), builder, Bytes::from_static(b"old"), true);
         fs::write(root.join("new.txt"), b"new").unwrap();
         for _ in 0..100 {
-            if lookup(&key).is_none() { break }
+            if lookup(&key).is_none() {
+                break;
+            }
             thread::sleep(Duration::from_millis(2));
         }
         let builder = begin_for_key(&key, root, 1).unwrap();

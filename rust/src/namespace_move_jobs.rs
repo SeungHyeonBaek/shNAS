@@ -47,15 +47,10 @@ impl Request {
         if let Some(id) = &self.move_id {
             checked_id(id)?;
         }
-        if self
-            .target_id
-            .as_deref()
-            .is_some_and(|value| !safe_id(value))
-        {
+        if self.target_id.as_deref().is_some_and(|value| !safe_id(value)) {
             bail!("namespace-move-target-invalid");
         }
-        let new_copy =
-            self.operation == Operation::Copy && self.target_id.is_some() && self.move_id.is_none();
+        let new_copy = self.operation == Operation::Copy && self.target_id.is_some() && self.move_id.is_none();
         if !new_copy && (self.target_id.is_some() || self.move_id.is_none()) {
             bail!("namespace-move-request-options-invalid");
         }
@@ -133,12 +128,8 @@ fn observation(conn: &Connection, namespace: &str, target_id: &str) -> Result<Ob
     {
         bail!("namespace-move-observation-invalid");
     }
-    let binding: MoveBinding =
-        serde_json::from_str(&contract).context("namespace-move-observation-invalid")?;
-    if binding.namespace != namespace
-        || binding.target_id != target_id
-        || binding.generation != generation
-    {
+    let binding: MoveBinding = serde_json::from_str(&contract).context("namespace-move-observation-invalid")?;
+    if binding.namespace != namespace || binding.target_id != target_id || binding.generation != generation {
         bail!("namespace-move-observation-invalid");
     }
     checked_relative(&source_relative)?;
@@ -146,25 +137,15 @@ fn observation(conn: &Connection, namespace: &str, target_id: &str) -> Result<Ob
     let source = if source == "{}" {
         None
     } else {
-        Some(
-            serde_json::from_str::<TargetIdentity>(&source)
-                .context("namespace-move-observation-invalid")?,
-        )
+        Some(serde_json::from_str::<TargetIdentity>(&source).context("namespace-move-observation-invalid")?)
     };
     let target = if target == "{}" {
         None
     } else {
-        Some(
-            serde_json::from_str::<TargetIdentity>(&target)
-                .context("namespace-move-observation-invalid")?,
-        )
+        Some(serde_json::from_str::<TargetIdentity>(&target).context("namespace-move-observation-invalid")?)
     };
-    if source
-        .as_ref()
-        .is_some_and(|value| !binding.source.matches(value))
-        || target
-            .as_ref()
-            .is_some_and(|value| !binding.target.matches(value))
+    if source.as_ref().is_some_and(|value| !binding.source.matches(value))
+        || target.as_ref().is_some_and(|value| !binding.target.matches(value))
     {
         bail!("namespace-move-observation-invalid");
     }
@@ -258,9 +239,7 @@ fn move_record(conn: &Connection, id: &str) -> Result<Move> {
         || source_generation.checked_add(1) != Some(target_generation)
         || !valid_digest(&policy_sha256)
         || manifest_sha256.as_deref().is_some_and(|v| !valid_digest(v))
-        || verification_mac
-            .as_deref()
-            .is_some_and(|v| !valid_digest(v))
+        || verification_mac.as_deref().is_some_and(|v| !valid_digest(v))
     {
         bail!("namespace-move-record-invalid");
     }
@@ -272,10 +251,7 @@ fn move_record(conn: &Connection, id: &str) -> Result<Move> {
     let binding: MoveBinding = serde_json::from_str(&binding)?;
     let source: TargetIdentity = serde_json::from_str(&source)?;
     let target: TargetIdentity = serde_json::from_str(&target)?;
-    if binding.namespace != namespace
-        || !binding.source.matches(&source)
-        || !binding.target.matches(&target)
-    {
+    if binding.namespace != namespace || !binding.source.matches(&source) || !binding.target.matches(&target) {
         bail!("namespace-move-record-invalid");
     }
     Ok(Move {
@@ -316,12 +292,7 @@ fn require_admin(conn: &Connection, user: &auth::SessionUser) -> Result<()> {
     }
     Ok(())
 }
-fn scope_namespace(
-    conn: &Connection,
-    config: &Config,
-    user: &auth::SessionUser,
-    scope: &str,
-) -> Result<String> {
+fn scope_namespace(conn: &Connection, config: &Config, user: &auth::SessionUser, scope: &str) -> Result<String> {
     require_admin(conn, user)?;
     // Recovery of this move must remain accessible to a current administrator
     // while its own write barrier or activation fence is installed.
@@ -342,22 +313,12 @@ fn no_pending_writes(conn: &Connection, namespace: &str) -> Result<()> {
 fn phase_allowed(operation: Operation, phase: &str) -> bool {
     match operation {
         Operation::Copy => matches!(phase, "planned" | "copying" | "copied"),
-        Operation::Quiesce => matches!(
-            phase,
-            "copied" | "quiescing" | "frozen" | "verifying" | "verified"
-        ),
+        Operation::Quiesce => matches!(phase, "copied" | "quiescing" | "frozen" | "verifying" | "verified"),
         Operation::Commit => phase == "verified",
         Operation::Activate => phase == "committing",
         Operation::Cancel => matches!(
             phase,
-            "planned"
-                | "copying"
-                | "copied"
-                | "quiescing"
-                | "frozen"
-                | "verifying"
-                | "verified"
-                | "failed"
+            "planned" | "copying" | "copied" | "quiescing" | "frozen" | "verifying" | "verified" | "failed"
         ),
     }
 }
@@ -386,8 +347,7 @@ fn record_matches_prepared(row: &Move, value: &Prepared) -> Result<()> {
 }
 fn assert_location_phase(conn: &Connection, config: &Config, value: &Prepared) -> Result<()> {
     if value.request.operation == Operation::Activate {
-        let mapped =
-            location(conn, config, &value.namespace)?.context("namespace-move-location-missing")?;
+        let mapped = location(conn, config, &value.namespace)?.context("namespace-move-location-missing")?;
         if mapped.state != "activating"
             || mapped.move_id != value.move_id
             || mapped.generation != value.source_generation + 1
@@ -403,10 +363,7 @@ fn assert_location_phase(conn: &Connection, config: &Config, value: &Prepared) -
             }
             (mapped.generation, mapped.relative_root)
         } else {
-            (
-                0,
-                relative_root(config, &default_root(conn, config, &value.namespace)?)?,
-            )
+            (0, relative_root(config, &default_root(conn, config, &value.namespace)?)?)
         };
         if generation != value.source_generation || relative != value.source_relative {
             bail!("namespace-move-location-generation-changed");
@@ -416,8 +373,7 @@ fn assert_location_phase(conn: &Connection, config: &Config, value: &Prepared) -
 }
 
 pub fn prepare(config: &Config, user: &auth::SessionUser, body: &Value) -> Result<Value> {
-    let request: Request =
-        serde_json::from_value(body.clone()).context("namespace-move-request-invalid")?;
+    let request: Request = serde_json::from_value(body.clone()).context("namespace-move-request-invalid")?;
     request.validate()?;
     let conn = db::open_readonly(&config.db)?;
     let namespace = scope_namespace(&conn, config, user, &request.scope)?;
@@ -430,7 +386,16 @@ pub fn prepare(config: &Config, user: &auth::SessionUser, body: &Value) -> Resul
         if row.namespace != namespace || !phase_allowed(request.operation, &row.phase) {
             bail!("namespace-move-phase-invalid");
         }
-        if row.job_id.as_deref().is_some_and(|id|conn.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state IN ('queued','running'))",params![id],|r|r.get::<_,bool>(0)).unwrap_or(true)){bail!("namespace-move-job-busy");}
+        if row.job_id.as_deref().is_some_and(|id| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state IN ('queued','running'))",
+                params![id],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap_or(true)
+        }) {
+            bail!("namespace-move-job-busy");
+        }
         // A retained move can be reviewed after a restart even when its old
         // empty-target preflight has expired. The host independently reads
         // the protected policy and live native identities before execution.
@@ -457,14 +422,8 @@ pub fn prepare(config: &Config, user: &auth::SessionUser, body: &Value) -> Resul
             expires: now + REVIEW_TTL,
         }
     } else {
-        let observed = observation(
-            &conn,
-            &namespace,
-            request
-                .target_id
-                .as_deref()
-                .context("namespace-move-target-required")?,
-        )?;
+        let observed =
+            observation(&conn, &namespace, request.target_id.as_deref().context("namespace-move-target-required")?)?;
         fresh_observation(&observed)?;
         if observed.state != "ready" || observed.source.is_none() || observed.target.is_none() {
             bail!("namespace-move-target-unavailable");
@@ -541,7 +500,16 @@ fn validate_prepared(
         if !phase_allowed(value.request.operation, &row.phase) {
             bail!("namespace-move-phase-invalid");
         }
-        if row.job_id.as_deref().is_some_and(|id|conn.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state IN ('queued','running'))",params![id],|r|r.get::<_,bool>(0)).unwrap_or(true)){bail!("namespace-move-job-busy");}
+        if row.job_id.as_deref().is_some_and(|id| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND state IN ('queued','running'))",
+                params![id],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap_or(true)
+        }) {
+            bail!("namespace-move-job-busy");
+        }
         Ok(Some(row))
     } else {
         fresh_observation(&observed)?;
@@ -558,20 +526,20 @@ fn validate_prepared(
             bail!("namespace-move-target-unavailable");
         }
         no_pending_writes(conn, &value.namespace)?;
-        if conn.query_row("SELECT EXISTS(SELECT 1 FROM namespace_moves WHERE namespace=? AND phase NOT IN ('committed','cancelled'))",params![value.namespace],|r|r.get::<_,bool>(0))?{bail!("namespace-move-already-active");}
+        if conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM namespace_moves WHERE namespace=? AND phase NOT IN ('committed','cancelled'))",
+            params![value.namespace],
+            |r| r.get::<_, bool>(0),
+        )? {
+            bail!("namespace-move-already-active");
+        }
         Ok(None)
     }
 }
 
-pub fn enqueue(
-    config: &Config,
-    user: &auth::SessionUser,
-    body: &Value,
-    token: &str,
-) -> Result<Value> {
+pub fn enqueue(config: &Config, user: &auth::SessionUser, body: &Value, token: &str) -> Result<Value> {
     crate::lifecycle::require_writable(config)?;
-    let value: Prepared =
-        serde_json::from_value(body.clone()).context("namespace-move-review-invalid")?;
+    let value: Prepared = serde_json::from_value(body.clone()).context("namespace-move-review-invalid")?;
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let previous = validate_prepared(&tx, config, user, &value)?;
@@ -584,16 +552,10 @@ pub fn enqueue(
         bail!("namespace-move-queue-full");
     }
     let target = value.target()?;
-    let approval =
-        security_stepup::consume_queued(&tx, config, user, "native-storage", &target, token)?;
+    let approval = security_stepup::consume_queued(&tx, config, user, "native-storage", &target, token)?;
     let id = security::random_token(20);
     let now = auth::now();
-    let payload = Payload {
-        v: 1,
-        namespace: value.namespace.clone(),
-        prepared: value.clone(),
-        approval,
-    };
+    let payload = Payload { v: 1, namespace: value.namespace.clone(), prepared: value.clone(), approval };
     tx.execute("INSERT INTO core_jobs(id,kind,dedupe_key,submitter_id,payload,state,max_attempts,created,updated) VALUES(?,?,?,?,?,'queued',1,?,?)",params![id,KIND,target,user.id,serde_json::to_string(&payload)?,now,now])?;
     if previous.is_none() {
         let observed = observation(&tx, &value.namespace, &value.binding.target_id)?;
@@ -619,7 +581,10 @@ fn move_status(value: &Move) -> Value {
 pub fn status(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<Value> {
     let conn = db::open_readonly(&config.db)?;
     let namespace = scope_namespace(&conn, config, user, scope)?;
-    let ids=conn.prepare("SELECT target_id FROM namespace_move_targets WHERE namespace=? ORDER BY target_id LIMIT 256")?.query_map(params![namespace],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids = conn
+        .prepare("SELECT target_id FROM namespace_move_targets WHERE namespace=? ORDER BY target_id LIMIT 256")?
+        .query_map(params![namespace], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut targets = Vec::new();
     for id in ids {
         let value = observation(&conn, &namespace, &id)?;
@@ -627,9 +592,7 @@ pub fn status(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<
         targets.push(json!({"target_id":id,"state":if fresh{&value.state}else{"unavailable"},"reason":if fresh{value.reason.as_str()}else{"namespace-move-observation-stale"},"observed":value.observed,"source_relative":value.source_relative,"target_relative":value.target_relative,"preflight":value.preflight}));
     }
     let ids = conn
-        .prepare(
-            "SELECT id FROM namespace_moves WHERE namespace=? ORDER BY created DESC,id LIMIT 100",
-        )?
+        .prepare("SELECT id FROM namespace_moves WHERE namespace=? ORDER BY created DESC,id LIMIT 100")?
         .query_map(params![namespace], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut moves = Vec::new();
@@ -660,10 +623,7 @@ pub fn job_status(config: &Config, user: &auth::SessionUser, id: &str) -> Result
 pub async fn run_cli(args: Vec<String>) -> Result<()> {
     let action = args.first().map(String::as_str).unwrap_or("help");
     if args.len() != 1
-        || !matches!(
-            action,
-            "validate-policy" | "observe" | "refresh-locations" | "work-once" | "worker"
-        )
+        || !matches!(action, "validate-policy" | "observe" | "refresh-locations" | "work-once" | "worker")
     {
         bail!("namespace-move-command: validate-policy | observe | refresh-locations | work-once | worker");
     }
@@ -689,17 +649,10 @@ pub async fn run_cli(args: Vec<String>) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
-    let owner = format!(
-        "namespace-move-{}-{}",
-        std::process::id(),
-        security::random_token(8)
-    );
+    let owner = format!("namespace-move-{}-{}", std::process::id(), security::random_token(8));
     if action == "work-once" {
         engine::recover_expired(&config)?;
-        println!(
-            "{}",
-            json!({"v":1,"worked":engine::run_one(&config,&owner).await?})
-        );
+        println!("{}", json!({"v":1,"worked":engine::run_one(&config,&owner).await?}));
         return Ok(());
     }
     let mut recovered = 0;

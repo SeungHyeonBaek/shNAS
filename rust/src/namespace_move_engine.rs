@@ -21,11 +21,8 @@ fn fresh_user(config: &Config, payload: &Payload) -> Result<auth::SessionUser> {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         "cookie",
-        axum::http::HeaderValue::from_str(&format!(
-            "nas_session={}",
-            payload.approval.binding.session_id
-        ))
-        .context("namespace-move-approval-invalid")?,
+        axum::http::HeaderValue::from_str(&format!("nas_session={}", payload.approval.binding.session_id))
+            .context("namespace-move-approval-invalid")?,
     );
     let user = auth::authenticate(config, &headers, false, true, "/api/v2/admin/storage/moves")
         .map_err(|_| anyhow::anyhow!("namespace-move-session-invalid"))?;
@@ -42,13 +39,7 @@ fn authorize(conn: &Connection, config: &Config, payload: &Payload, fresh: bool)
     }
     security_stepup::check_binding(conn, &user, &payload.approval.binding)?;
     if fresh {
-        security_stepup::check_queued(
-            conn,
-            config,
-            &payload.approval,
-            "native-storage",
-            &payload.prepared.target()?,
-        )?;
+        security_stepup::check_queued(conn, config, &payload.approval, "native-storage", &payload.prepared.target()?)?;
     }
     crate::lifecycle::require_writable(config)?;
     Ok(())
@@ -63,21 +54,15 @@ fn job_owned(conn: &Connection, job: &jobs::Job, owner: &str, submitter: &str) -
 fn current_policy(config: &Config, payload: &Payload) -> Result<()> {
     let loaded = load_policy(config)?;
     if loaded.sha256 != payload.prepared.policy_sha256
-        || !loaded
-            .policy
-            .bindings
-            .iter()
-            .any(|binding| binding == &payload.prepared.binding)
+        || !loaded.policy.bindings.iter().any(|binding| binding == &payload.prepared.binding)
     {
         bail!("namespace-move-root-policy-changed");
     }
     if payload.namespace == "shared" {
         bail!("namespace-move-smb-remap-unimplemented");
     }
-    if relative_root(config, &payload.prepared.binding.source.path)?
-        != payload.prepared.source_relative
-        || relative_root(config, &payload.prepared.binding.target.path)?
-            != payload.prepared.target_relative
+    if relative_root(config, &payload.prepared.binding.source.path)? != payload.prepared.source_relative
+        || relative_root(config, &payload.prepared.binding.target.path)? != payload.prepared.target_relative
     {
         bail!("namespace-move-host-root-changed");
     }
@@ -131,11 +116,7 @@ impl Execution<'_> {
         {
             bail!("namespace-move-mounted-identity-changed");
         }
-        if native::checked_directory(&self.source.path)?
-            .metadata()?
-            .uid()
-            != 0
-        {
+        if native::checked_directory(&self.source.path)?.metadata()?.uid() != 0 {
             bail!("namespace-move-source-root-owner-required");
         }
         Ok(())
@@ -161,11 +142,7 @@ impl Execution<'_> {
         if !native::read_only(&self.source)? {
             bail!("namespace-move-source-not-frozen");
         }
-        if native::checked_directory(&self.source.path)?
-            .metadata()?
-            .uid()
-            != 0
-        {
+        if native::checked_directory(&self.source.path)?.metadata()?.uid() != 0 {
             bail!("namespace-move-kernel-guard-unverified");
         }
         Ok(())
@@ -173,35 +150,21 @@ impl Execution<'_> {
 }
 
 fn signed_guard(config: &Config, row: &Move, mut guard: Value) -> Result<Value> {
-    guard
-        .as_object_mut()
-        .context("namespace-move-kernel-guard-invalid")?
-        .remove("seal");
+    guard.as_object_mut().context("namespace-move-kernel-guard-invalid")?.remove("seal");
     let mut bytes = b"shnas/namespace-move-kernel-guard/v1\0".to_vec();
-    bytes.extend(serde_json::to_vec(&(
-        &row.id,
-        &row.namespace,
-        &row.binding,
-        &row.policy_sha256,
-        &guard,
-    ))?);
+    bytes.extend(serde_json::to_vec(&(&row.id, &row.namespace, &row.binding, &row.policy_sha256, &guard))?);
     let seal = hex::encode(security::hmac_sha256(config.secret.as_ref(), &bytes));
     guard["seal"] = json!(seal);
     Ok(guard)
 }
 fn check_guard(config: &Config, row: &Move, guard: &Value) -> Result<()> {
-    let observed = guard["seal"]
-        .as_str()
-        .context("namespace-move-kernel-guard-unsealed")?;
+    let observed = guard["seal"].as_str().context("namespace-move-kernel-guard-unsealed")?;
     let expected = signed_guard(config, row, guard.clone())?;
     if !valid_digest(observed)
         || !bool::from(
-            observed.as_bytes().ct_eq(
-                expected["seal"]
-                    .as_str()
-                    .context("namespace-move-kernel-guard-invalid")?
-                    .as_bytes(),
-            ),
+            observed
+                .as_bytes()
+                .ct_eq(expected["seal"].as_str().context("namespace-move-kernel-guard-invalid")?.as_bytes()),
         )
     {
         bail!("namespace-move-kernel-guard-authentication-failed");
@@ -212,10 +175,7 @@ fn verified_guard(config: &Config, row: &Move, kernel: &str) -> Result<()> {
     if !row.source_frozen {
         bail!("namespace-move-source-not-frozen");
     }
-    let guard = row
-        .guard
-        .as_ref()
-        .context("namespace-move-kernel-guard-unverified")?;
+    let guard = row.guard.as_ref().context("namespace-move-kernel-guard-unverified")?;
     check_guard(config, row, guard)?;
     if guard["existing_fd_denied"] != true
         || guard["existing_dirty_shared_mapping_denied"] != true
@@ -238,12 +198,7 @@ struct Checkpoints<'a, 'b> {
 }
 impl<'a, 'b> Checkpoints<'a, 'b> {
     fn new(execution: &'a Execution<'b>) -> Result<Self> {
-        Ok(Self {
-            execution,
-            conn: db::open(&execution.config.db)?,
-            pending: Vec::new(),
-            last_flush: Instant::now(),
-        })
+        Ok(Self { execution, conn: db::open(&execution.config.db)?, pending: Vec::new(), last_flush: Instant::now() })
     }
     fn entry(&mut self, value: &tree::Entry) -> Result<Option<String>> {
         if value.kind == tree::Kind::File && value.sha256.is_none() {
@@ -265,9 +220,7 @@ impl<'a, 'b> Checkpoints<'a, 'b> {
             return Ok(());
         }
         self.execution.tick()?;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.execution.owned(&tx, false)?;
         for entry in &self.pending {
             tx.execute("INSERT INTO namespace_move_entries(move_id,relative_path,kind,source_fingerprint,metadata_json,content_sha256,bytes,phase,updated) VALUES(?,?,?,?,?,?,?,'copied',?) ON CONFLICT(move_id,relative_path) DO UPDATE SET kind=excluded.kind,source_fingerprint=excluded.source_fingerprint,target_fingerprint=NULL,metadata_json=excluded.metadata_json,content_sha256=excluded.content_sha256,bytes=excluded.bytes,phase='copied',updated=excluded.updated",params![self.execution.payload.prepared.move_id,entry.path,entry.kind.name(),serde_json::to_string(&entry.fingerprint)?,serde_json::to_string(entry)?,entry.sha256,sql_number(if matches!(entry.kind,tree::Kind::File|tree::Kind::Hardlink){entry.fingerprint.len}else{0})?,auth::now()])?;
@@ -287,13 +240,7 @@ fn copy(execution: &Execution<'_>) -> Result<Value> {
     let source = tree::Root::open(&execution.source.path, execution.source.backend)?;
     let target = tree::Root::open(&execution.target.path, execution.target.backend)?;
     let binding = &execution.payload.prepared.binding;
-    let manifest = tree::scan(
-        &source,
-        binding.max_entries,
-        binding.max_bytes,
-        false,
-        &mut || execution.tick(),
-    )?;
+    let manifest = tree::scan(&source, binding.max_entries, binding.max_bytes, false, &mut || execution.tick())?;
     let mut checkpoints = Checkpoints::new(execution)?;
     let copied = tree::copy_tree(
         &source,
@@ -347,19 +294,14 @@ fn freeze(execution: &Execution<'_>) -> Result<()> {
             )
             .optional()?;
         if existing.is_some_and(|(id, generation)| {
-            id != execution.payload.prepared.move_id
-                || generation != execution.payload.prepared.source_generation
+            id != execution.payload.prepared.move_id || generation != execution.payload.prepared.source_generation
         }) {
             bail!("namespace-move-another-write-barrier");
         }
         tx.execute("INSERT INTO namespace_write_barriers(namespace,move_id,source_generation,created) VALUES(?,?,?,?) ON CONFLICT(namespace) DO NOTHING",params![execution.payload.namespace,execution.payload.prepared.move_id,execution.payload.prepared.source_generation,auth::now()])?;
         tx.execute(
             "UPDATE namespace_moves SET phase='quiescing',kernel_guard_json=?,updated=? WHERE id=?",
-            params![
-                intent.to_string(),
-                auth::now(),
-                execution.payload.prepared.move_id
-            ],
+            params![intent.to_string(), auth::now(), execution.payload.prepared.move_id],
         )?;
         tx.commit()?;
     }
@@ -383,21 +325,13 @@ fn freeze(execution: &Execution<'_>) -> Result<()> {
     execution.owned(&tx, false)?;
     tx.execute(
         "UPDATE namespace_moves SET kernel_guard_json=?,updated=? WHERE id=? AND source_frozen=1",
-        params![
-            guard.to_string(),
-            auth::now(),
-            execution.payload.prepared.move_id
-        ],
+        params![guard.to_string(), auth::now(), execution.payload.prepared.move_id],
     )?;
     tx.commit()?;
     Ok(())
 }
 
-fn verification_mac(
-    config: &Config,
-    row: &Move,
-    entries: &[(tree::Entry, tree::Fingerprint)],
-) -> Result<String> {
+fn verification_mac(config: &Config, row: &Move, entries: &[(tree::Entry, tree::Fingerprint)]) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"shnas/namespace-move-verification/v1\0");
     hash.update(serde_json::to_vec(&(
@@ -420,16 +354,9 @@ fn verification_mac(
         hash.update((raw.len() as u64).to_le_bytes());
         hash.update(raw);
     }
-    Ok(hex::encode(security::hmac_sha256(
-        config.secret.as_ref(),
-        &hash.finalize(),
-    )))
+    Ok(hex::encode(security::hmac_sha256(config.secret.as_ref(), &hash.finalize())))
 }
-fn persist_verified(
-    execution: &Execution<'_>,
-    source: &tree::Manifest,
-    target: &tree::Manifest,
-) -> Result<()> {
+fn persist_verified(execution: &Execution<'_>, source: &tree::Manifest, target: &tree::Manifest) -> Result<()> {
     if source.digest()? != target.digest()? || source.entries.len() != target.entries.len() {
         bail!("namespace-move-copy-verification-failed");
     }
@@ -455,11 +382,11 @@ fn persist_verified(
     {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         execution.owned(&tx, false)?;
-        tx.execute("UPDATE namespace_moves SET verification_mac=NULL,manifest_sha256=NULL WHERE id=? AND phase='verifying'",params![row.id])?;
         tx.execute(
-            "DELETE FROM namespace_move_entries WHERE move_id=?",
+            "UPDATE namespace_moves SET verification_mac=NULL,manifest_sha256=NULL WHERE id=? AND phase='verifying'",
             params![row.id],
         )?;
+        tx.execute("DELETE FROM namespace_move_entries WHERE move_id=?", params![row.id])?;
         tx.commit()?;
     }
     // Store a bounded batch per transaction; an otherwise valid large tree
@@ -499,13 +426,7 @@ fn quiesce(execution: &Execution<'_>) -> Result<Value> {
     let binding = &execution.payload.prepared.binding;
     let source = tree::Root::open(&execution.source.path, execution.source.backend)?;
     let target = tree::Root::open(&execution.target.path, execution.target.backend)?;
-    let plan = tree::scan(
-        &source,
-        binding.max_entries,
-        binding.max_bytes,
-        false,
-        &mut || execution.tick(),
-    )?;
+    let plan = tree::scan(&source, binding.max_entries, binding.max_bytes, false, &mut || execution.tick())?;
     let mut checkpoints = Checkpoints::new(execution)?;
     tree::copy_tree(
         &source,
@@ -518,28 +439,16 @@ fn quiesce(execution: &Execution<'_>) -> Result<Value> {
     )?;
     checkpoints.flush()?;
     drop(checkpoints);
-    let proof = tree::verify_trees(
-        &source,
-        &target,
-        binding.max_entries,
-        binding.max_bytes,
-        &mut || execution.tick(),
-    )?;
+    let proof = tree::verify_trees(&source, &target, binding.max_entries, binding.max_bytes, &mut || execution.tick())?;
     // Capture target metadata after hashing while it is still inaccessible to
     // unprivileged processes. Source hashes remain authoritative.
-    let mut target_proof = tree::scan(
-        &target,
-        binding.max_entries,
-        binding.max_bytes,
-        false,
-        &mut || execution.tick(),
-    )?;
+    let mut target_proof =
+        tree::scan(&target, binding.max_entries, binding.max_bytes, false, &mut || execution.tick())?;
     if proof.entries.len() != target_proof.entries.len() {
         bail!("namespace-move-copy-verification-failed");
     }
     for (a, b) in proof.entries.iter().zip(&mut target_proof.entries) {
-        if a.path != b.path || a.kind != b.kind || a.attributes != b.attributes || a.link != b.link
-        {
+        if a.path != b.path || a.kind != b.kind || a.attributes != b.attributes || a.link != b.link {
             bail!("namespace-move-copy-verification-failed");
         }
         b.sha256 = a.sha256.clone();
@@ -552,15 +461,9 @@ fn quiesce(execution: &Execution<'_>) -> Result<Value> {
     )
 }
 
-fn verified_entries(
-    conn: &Connection,
-    row: &Move,
-) -> Result<Vec<(tree::Entry, tree::Fingerprint)>> {
-    let count: i64 = conn.query_row(
-        "SELECT count(*) FROM namespace_move_entries WHERE move_id=?",
-        params![row.id],
-        |r| r.get(0),
-    )?;
+fn verified_entries(conn: &Connection, row: &Move) -> Result<Vec<(tree::Entry, tree::Fingerprint)>> {
+    let count: i64 =
+        conn.query_row("SELECT count(*) FROM namespace_move_entries WHERE move_id=?", params![row.id], |r| r.get(0))?;
     if count < 1 || count as usize > row.binding.max_entries {
         bail!("namespace-move-verification-record-invalid");
     }
@@ -612,34 +515,19 @@ fn authenticated_entries(
         bail!("namespace-move-verification-record-invalid");
     }
     let entries = verified_entries(conn, row)?;
-    let expected = row
-        .verification_mac
-        .as_deref()
-        .context("namespace-move-verification-unsealed")?;
-    if !bool::from(
-        expected
-            .as_bytes()
-            .ct_eq(verification_mac(config, row, &entries)?.as_bytes()),
-    ) {
+    let expected = row.verification_mac.as_deref().context("namespace-move-verification-unsealed")?;
+    if !bool::from(expected.as_bytes().ct_eq(verification_mac(config, row, &entries)?.as_bytes())) {
         bail!("namespace-move-verification-authentication-failed");
     }
     let mut files = 0u64;
     let mut bytes = 0u64;
     for (entry, _) in &entries {
         if matches!(entry.kind, tree::Kind::File | tree::Kind::Hardlink) {
-            files = files
-                .checked_add(1)
-                .context("namespace-move-size-overflow")?;
-            bytes = bytes
-                .checked_add(entry.fingerprint.len)
-                .context("namespace-move-size-overflow")?;
+            files = files.checked_add(1).context("namespace-move-size-overflow")?;
+            bytes = bytes.checked_add(entry.fingerprint.len).context("namespace-move-size-overflow")?;
         }
     }
-    let manifest = tree::Manifest {
-        entries: entries.iter().map(|(entry, _)| entry.clone()).collect(),
-        files,
-        bytes,
-    };
+    let manifest = tree::Manifest { entries: entries.iter().map(|(entry, _)| entry.clone()).collect(), files, bytes };
     if row.files != files
         || row.bytes != bytes
         || bytes > row.binding.max_bytes
@@ -661,30 +549,17 @@ fn verify_still_current(execution: &Execution<'_>, allow_exposed: bool) -> Resul
     }
     let source = tree::Root::open(&execution.source.path, execution.source.backend)?;
     let target = tree::Root::open(&execution.target.path, execution.target.backend)?;
-    let mut current_source = tree::scan(
-        &source,
-        row.binding.max_entries,
-        row.binding.max_bytes,
-        false,
-        &mut || execution.tick(),
-    )?;
-    let mut current_target = tree::scan(
-        &target,
-        row.binding.max_entries,
-        row.binding.max_bytes,
-        false,
-        &mut || execution.tick(),
-    )?;
+    let mut current_source =
+        tree::scan(&source, row.binding.max_entries, row.binding.max_bytes, false, &mut || execution.tick())?;
+    let mut current_target =
+        tree::scan(&target, row.binding.max_entries, row.binding.max_bytes, false, &mut || execution.tick())?;
     current_source.entries.sort_by(|a, b| a.path.cmp(&b.path));
     current_target.entries.sort_by(|a, b| a.path.cmp(&b.path));
-    if current_source.entries.len() != entries.len()
-        || current_target.entries.len() != entries.len()
-    {
+    if current_source.entries.len() != entries.len() || current_target.entries.len() != entries.len() {
         bail!("namespace-move-verified-tree-changed");
     }
-    for ((expected, target_fp), (a, b)) in entries
-        .iter()
-        .zip(current_source.entries.iter().zip(&current_target.entries))
+    for ((expected, target_fp), (a, b)) in
+        entries.iter().zip(current_source.entries.iter().zip(&current_target.entries))
     {
         if expected.path != a.path
             || expected.path != b.path
@@ -741,11 +616,7 @@ fn commit(execution: &Execution<'_>) -> Result<Value> {
         )?;
         tx.execute(
             "UPDATE namespace_moves SET phase='committing',retained_until=?,updated=? WHERE id=?",
-            params![
-                auth::now() + row.binding.retention_seconds,
-                auth::now(),
-                row.id
-            ],
+            params![auth::now() + row.binding.retention_seconds, auth::now(), row.id],
         )?;
         tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'storage.move.location-published',?,?,?)",params![execution.payload.prepared.user_id,row.namespace,json!({"move_id":row.id,"source_generation":row.source_generation,"target_generation":row.target_generation,"state":"activating","source_readonly":true}).to_string(),auth::now()])?;
         tx.commit()?;
@@ -772,8 +643,7 @@ fn activate(execution: &Execution<'_>, recovery: bool) -> Result<Value> {
     {
         let conn = db::open_readonly(&execution.config.db)?;
         execution.owned(&conn, true)?;
-        let mapped = location(&conn, execution.config, &row.namespace)?
-            .context("namespace-move-location-missing")?;
+        let mapped = location(&conn, execution.config, &row.namespace)?.context("namespace-move-location-missing")?;
         if mapped.state != "activating"
             || mapped.move_id != row.id
             || mapped.relative_root != row.target_relative
@@ -793,8 +663,7 @@ fn activate(execution: &Execution<'_>, recovery: bool) -> Result<Value> {
     let mut conn = db::open(&execution.config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     execution.owned(&tx, true)?;
-    let mut mapped = location(&tx, execution.config, &row.namespace)?
-        .context("namespace-move-location-missing")?;
+    let mut mapped = location(&tx, execution.config, &row.namespace)?.context("namespace-move-location-missing")?;
     if mapped.state != "activating"
         || mapped.move_id != row.id
         || mapped.generation != row.target_generation
@@ -805,18 +674,21 @@ fn activate(execution: &Execution<'_>, recovery: bool) -> Result<Value> {
     mapped.state = "active".into();
     mapped.updated = auth::now();
     write_location(&tx, execution.config, &mapped)?;
-    tx.execute("UPDATE namespace_moves SET phase='committed',committed=?,updated=? WHERE id=? AND phase='committing'",params![auth::now(),auth::now(),row.id])?;
-    if tx.execute("DELETE FROM namespace_write_barriers WHERE namespace=? AND move_id=? AND source_generation=?",params![row.namespace,row.id,row.source_generation])?!=1{bail!("namespace-move-write-barrier-lost");}
+    tx.execute(
+        "UPDATE namespace_moves SET phase='committed',committed=?,updated=? WHERE id=? AND phase='committing'",
+        params![auth::now(), auth::now(), row.id],
+    )?;
+    if tx.execute(
+        "DELETE FROM namespace_write_barriers WHERE namespace=? AND move_id=? AND source_generation=?",
+        params![row.namespace, row.id, row.source_generation],
+    )? != 1
+    {
+        bail!("namespace-move-write-barrier-lost");
+    }
     tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'storage.move.completed',?,?,?)",params![execution.payload.prepared.user_id,row.namespace,json!({"move_id":row.id,"generation":row.target_generation,"manifest_sha256":row.manifest_sha256,"source_retained_until":row.retained_until,"source_readonly":true}).to_string(),auth::now()])?;
     // Existing content IDs and ACLs stay in their namespace. Refresh only the
     // physical observations after the atomic root switch.
-    jobs::enqueue_in(
-        &tx,
-        "catalog.reconcile",
-        Some(&row.namespace),
-        &json!({"namespace":row.namespace}),
-        3,
-    )?;
+    jobs::enqueue_in(&tx, "catalog.reconcile", Some(&row.namespace), &json!({"namespace":row.namespace}), 3)?;
     tx.commit()?;
     jobs::wake(execution.config);
     Ok(
@@ -835,21 +707,10 @@ fn cancel(execution: &Execution<'_>) -> Result<Value> {
         assert_location_phase(&conn, execution.config, &execution.payload.prepared)?;
     }
     if native::read_only(&execution.source)? {
-        if !row.source_frozen
-            && !row
-                .guard
-                .as_ref()
-                .is_some_and(|guard| guard["attempted"] == true)
-        {
+        if !row.source_frozen && !row.guard.as_ref().is_some_and(|guard| guard["attempted"] == true) {
             bail!("namespace-move-preexisting-readonly-cancel-refused");
         }
-        check_guard(
-            execution.config,
-            &row,
-            row.guard
-                .as_ref()
-                .context("namespace-move-kernel-guard-unsealed")?,
-        )?;
+        check_guard(execution.config, &row, row.guard.as_ref().context("namespace-move-kernel-guard-unsealed")?)?;
         // Freshly approved cancellation is the only rollback before mapping
         // publication. It preserves every source and staged target entry.
         native::set_read_only(&execution.source, false)?;
@@ -861,7 +722,10 @@ fn cancel(execution: &Execution<'_>) -> Result<Value> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     execution.owned(&tx, true)?;
     assert_location_phase(&tx, execution.config, &execution.payload.prepared)?;
-    tx.execute("DELETE FROM namespace_write_barriers WHERE namespace=? AND move_id=? AND source_generation=?",params![row.namespace,row.id,row.source_generation])?;
+    tx.execute(
+        "DELETE FROM namespace_write_barriers WHERE namespace=? AND move_id=? AND source_generation=?",
+        params![row.namespace, row.id, row.source_generation],
+    )?;
     tx.execute(
         "UPDATE namespace_moves SET phase='cancelled',source_frozen=0,updated=? WHERE id=?",
         params![auth::now(), row.id],
@@ -873,8 +737,7 @@ fn cancel(execution: &Execution<'_>) -> Result<Value> {
 }
 
 fn execute(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
-    let payload: Payload =
-        serde_json::from_value(job.payload.clone()).context("namespace-move-job-invalid")?;
+    let payload: Payload = serde_json::from_value(job.payload.clone()).context("namespace-move-job-invalid")?;
     payload.prepared.request.validate()?;
     checked_id(&payload.prepared.move_id)?;
     if payload.v != 1
@@ -920,11 +783,9 @@ fn execute(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
         if changed != 1 {
             bail!("namespace-move-job-busy");
         }
-        let fence = tx.query_row(
-            "SELECT lease_generation FROM namespace_moves WHERE id=?",
-            params![row.id],
-            |r| r.get::<_, i64>(0),
-        )?;
+        let fence = tx.query_row("SELECT lease_generation FROM namespace_moves WHERE id=?", params![row.id], |r| {
+            r.get::<_, i64>(0)
+        })?;
         tx.commit()?;
         fence
     };
@@ -953,7 +814,10 @@ fn execute(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     execution.owned(&tx, false)?;
-    tx.execute("UPDATE namespace_moves SET lease_owner=NULL,lease_until=NULL,last_error='',updated=? WHERE id=?",params![auth::now(),payload.prepared.move_id])?;
+    tx.execute(
+        "UPDATE namespace_moves SET lease_owner=NULL,lease_until=NULL,last_error='',updated=? WHERE id=?",
+        params![auth::now(), payload.prepared.move_id],
+    )?;
     if tx.execute("UPDATE core_jobs SET state='succeeded',result=?,last_error=NULL,owner=NULL,lease_expires=0,retry_at=0,updated=? WHERE id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>?",params![result.to_string(),auth::now(),job.id,owner,job.fence,auth::now()])?!=1{bail!("namespace-move-job-lease-lost");}
     tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'storage.move.stage-completed',?,?,?)",params![payload.prepared.user_id,payload.namespace,json!({"job_id":job.id,"move_id":payload.prepared.move_id,"operation":payload.prepared.request.operation,"result":result}).to_string(),auth::now()])?;
     tx.commit()?;
@@ -974,8 +838,7 @@ pub(super) async fn run_one(config: &Config, owner: &str) -> Result<bool> {
     if !ready {
         return Ok(false);
     }
-    let Some(permit) = crate::scheduler::try_work(config, KIND, Duration::from_millis(250)).await?
-    else {
+    let Some(permit) = crate::scheduler::try_work(config, KIND, Duration::from_millis(250)).await? else {
         return Ok(false);
     };
     let Some(job) = jobs::claim(config, KIND, owner, JOB_LEASE)? else {
@@ -1002,7 +865,10 @@ pub(super) async fn run_one(config: &Config, owner: &str) -> Result<bool> {
         if jobs::fail(config, &job, owner, &code)? != "lost" {
             let mut conn = db::open(&config.db)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute("UPDATE namespace_moves SET lease_owner=NULL,lease_until=NULL,last_error=?,updated=? WHERE job_id=?",params![code,auth::now(),job.id])?;
+            tx.execute(
+                "UPDATE namespace_moves SET lease_owner=NULL,lease_until=NULL,last_error=?,updated=? WHERE job_id=?",
+                params![code, auth::now(), job.id],
+            )?;
             tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) SELECT submitter_id,'storage.move.failed',json_extract(payload,'$.namespace'),?,? FROM core_jobs WHERE id=?",params![json!({"job_id":job.id,"error":code,"source_deleted":false,"automatic_rollback":false}).to_string(),auth::now(),job.id])?;
             tx.commit()?;
         }

@@ -14,19 +14,22 @@ fn fixture() -> (tempfile::TempDir, Config, PathBuf) {
 }
 
 fn identity(config: &Config, namespace: &str, path: &str) -> (String, i64, bool) {
-    db::open_readonly(&config.db).unwrap().query_row(
-        "SELECT file_id,content_version,deleted FROM file_catalog WHERE namespace=? AND path=?",
-        params![namespace, path],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    ).unwrap()
+    db::open_readonly(&config.db)
+        .unwrap()
+        .query_row(
+            "SELECT file_id,content_version,deleted FROM file_catalog WHERE namespace=? AND path=?",
+            params![namespace, path],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap()
 }
 
 fn refresh(config: &Config, root: &Path) {
     // Force observation even on filesystems with coarse directory timestamps.
-    db::open(&config.db).unwrap().execute(
-        "UPDATE catalog_directories SET last_scan=0 WHERE namespace='home:rename-one' AND path='.'",
-        [],
-    ).unwrap();
+    db::open(&config.db)
+        .unwrap()
+        .execute("UPDATE catalog_directories SET last_scan=0 WHERE namespace='home:rename-one' AND path='.'", [])
+        .unwrap();
     refresh_directory(config, "home:rename-one", root, root).unwrap();
 }
 
@@ -112,10 +115,9 @@ fn legacy_identity_does_not_cross_user_or_shared_namespace() {
         let (_temporary, config, root) = fixture();
         fs::write(root.join("same.bin"), b"legacy source").unwrap();
         seed_legacy(&config, &root);
-        for (namespace, other_root) in [
-            ("home:rename-two", config.root.join("homes/rename-two")),
-            ("shared", config.root.join("shared")),
-        ] {
+        for (namespace, other_root) in
+            [("home:rename-two", config.root.join("homes/rename-two")), ("shared", config.root.join("shared"))]
+        {
             fs::create_dir_all(&other_root).unwrap();
             fs::write(other_root.join("same.bin"), b"different principal").unwrap();
             observe(&config, namespace, &other_root, full);

@@ -1,16 +1,10 @@
 use anyhow::{Context, Result, anyhow, bail};
-use base64::{
-    Engine as _,
-    engine::general_purpose::URL_SAFE_NO_PAD as B64URL,
-};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64URL};
 use chrono::Local;
 use futures_util::StreamExt;
 use reqwest::{
     Client, Method, Response,
-    header::{
-        ACCEPT, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH,
-        SET_COOKIE,
-    },
+    header::{ACCEPT, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH, SET_COOKIE},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -31,16 +25,16 @@ use url::Url;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
-#[path = "sync_client_v2.rs"]
-mod scoped_v2;
-#[path = "sync_client_history.rs"]
-mod retained_history;
+#[path = "sync_client_legacy.rs"]
+mod legacy_migration;
 #[path = "sync_client_deletion.rs"]
 mod local_deletion;
 #[path = "sync_client_binding.rs"]
 mod principal_binding;
-#[path = "sync_client_legacy.rs"]
-mod legacy_migration;
+#[path = "sync_client_history.rs"]
+mod retained_history;
+#[path = "sync_client_v2.rs"]
+mod scoped_v2;
 
 const STATE_DIR_NAME: &str = ".shnas-sync-state";
 const IDENTITY_NAME: &str = "identity.json";
@@ -187,8 +181,12 @@ struct PairIdentity {
     device_id: Option<String>,
 }
 
-#[derive(Clone,Debug)]
-pub struct CredentialTarget{pub account:String,pub server:String,pub local_root:PathBuf}
+#[derive(Clone, Debug)]
+pub struct CredentialTarget {
+    pub account: String,
+    pub server: String,
+    pub local_root: PathBuf,
+}
 
 fn normalize_remote_path(value: &str) -> Result<String> {
     let normalized = value.replace('\\', "/");
@@ -221,9 +219,7 @@ fn valid_env_name(value: &str) -> bool {
     if b.is_empty() || b.len() > 128 || !(b[0].is_ascii_alphabetic() || b[0] == b'_') {
         return false;
     }
-    b[1..]
-        .iter()
-        .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+    b[1..].iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
 fn required_secret_env(name: &str, label: &str) -> Result<String> {
     match env::var(name) {
@@ -280,17 +276,11 @@ fn windows_component_compatible(component: &str) -> bool {
     {
         return false;
     }
-    if component.chars().any(|c| {
-        (c as u32) < 32 || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-    }) {
+    if component.chars().any(|c| (c as u32) < 32 || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')) {
         return false;
     }
-    let base = component
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .trim_end_matches(|c| c == ' ' || c == '.')
-        .to_ascii_uppercase();
+    let base =
+        component.split('.').next().unwrap_or("").trim_end_matches(|c| c == ' ' || c == '.').to_ascii_uppercase();
     if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
         return false;
     }
@@ -335,10 +325,7 @@ fn validate_remote_paths_for_client(remote: &BTreeMap<String, RemoteInfo>) -> Re
     Ok(())
 }
 fn now_epoch() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
 }
 fn clean_error(error: &anyhow::Error) -> String {
     let mut s = error.to_string();
@@ -354,10 +341,7 @@ fn retryable_error(error: &anyhow::Error) -> bool {
         if api.status == 409 && matches!(api.code.as_str(), "sync-revision-conflict" | "sync-local-file-changed") {
             return true;
         }
-        return matches!(
-            api.status,
-            408 | 425 | 429 | 499 | 500 | 502 | 503 | 504 | 520..=524
-        );
+        return matches!(api.status, 408 | 425 | 429 | 499 | 500 | 502 | 503 | 504 | 520..=524);
     }
     let s = error.to_string().to_ascii_lowercase();
     s.contains("network error")
@@ -368,11 +352,7 @@ fn retryable_error(error: &anyhow::Error) -> bool {
         || s.contains("sync-local-file-changed")
 }
 fn bandwidth_bytes_per_second(kbps: u64) -> u64 {
-    if kbps == 0 {
-        0
-    } else {
-        kbps.saturating_mul(1000).saturating_div(8).max(1)
-    }
+    if kbps == 0 { 0 } else { kbps.saturating_mul(1000).saturating_div(8).max(1) }
 }
 async fn throttle_transfer(limit: u64, start: Instant, bytes: u64) {
     if limit == 0 {
@@ -419,10 +399,7 @@ fn validate_state_file_meta(meta: &fs::Metadata, max: u64) -> Result<()> {
     }
     #[cfg(unix)]
     {
-        if meta.nlink() != 1
-            || meta.uid() != unsafe { libc::geteuid() }
-            || meta.mode() & 0o777 != 0o600
-        {
+        if meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o777 != 0o600 {
             bail!("invalid sync state file")
         }
     }
@@ -456,9 +433,7 @@ fn read_state(path: &Path, max: u64) -> Result<Option<Vec<u8>>> {
         bail!("invalid sync state file")
     };
     let mut bytes = Vec::new();
-    (&mut file)
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)?;
+    (&mut file).take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
         bail!("invalid sync state file")
     }
@@ -533,9 +508,7 @@ fn write_state(path: &Path, bytes: &[u8], max: u64, prefix: &str) -> Result<()> 
     let parent = path.parent().context("invalid sync state file")?;
     validate_state_dir(parent)?;
     let _ = state_path_meta(path, max)?;
-    let mut t = tempfile::Builder::new()
-        .prefix(prefix)
-        .tempfile_in(parent)?;
+    let mut t = tempfile::Builder::new().prefix(prefix).tempfile_in(parent)?;
     #[cfg(unix)]
     fs::set_permissions(t.path(), fs::Permissions::from_mode(0o600))?;
     t.write_all(bytes)?;
@@ -556,40 +529,25 @@ fn pair_server(server: &str) -> Result<String> {
     Ok(value)
 }
 fn valid_device_id(value: &str) -> bool {
-    (20..=128).contains(&value.len())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (20..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 fn save_pair_identity(path: &Path, identity: &PairIdentity) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(identity)?;
     bytes.push(b'\n');
     write_state(path, &bytes, MAX_IDENTITY_BYTES, ".identity.")
 }
-fn ensure_pair_identity(
-    path: &Path,
-    server: &str,
-    scope: &str,
-    remote_root: &str,
-) -> Result<PairIdentity> {
+fn ensure_pair_identity(path: &Path, server: &str, scope: &str, remote_root: &str) -> Result<PairIdentity> {
     let server = pair_server(server)?;
     if let Some(bytes) = read_state(path, MAX_IDENTITY_BYTES)? {
-        let mut identity: PairIdentity =
-            serde_json::from_slice(&bytes).context("invalid sync folder identity")?;
+        let mut identity: PairIdentity = serde_json::from_slice(&bytes).context("invalid sync folder identity")?;
         if identity.kind != IDENTITY_KIND
             || !matches!(identity.version, 1 | IDENTITY_VERSION)
             || Uuid::parse_str(&identity.pair_id).is_err()
-            || identity
-                .device_id
-                .as_deref()
-                .is_some_and(|v| !valid_device_id(v))
+            || identity.device_id.as_deref().is_some_and(|v| !valid_device_id(v))
         {
             bail!("invalid sync folder identity")
         }
-        if identity.server != server
-            || identity.scope != scope
-            || identity.remote_root != remote_root
-        {
+        if identity.server != server || identity.scope != scope || identity.remote_root != remote_root {
             bail!("sync-folder-pair-mismatch")
         }
         if identity.version != IDENTITY_VERSION {
@@ -611,25 +569,28 @@ fn ensure_pair_identity(
     Ok(identity)
 }
 
-pub fn credential_target(local:&Path,server:&str,scope:&str,remote_root:&str)->Result<CredentialTarget>{
-    let local_root=local.canonicalize().with_context(||format!("local folder does not exist: {}",local.display()))?;if !local_root.is_dir(){bail!("local folder does not exist: {}",local.display())}
-    let scope=if scope.starts_with("team:"){scope.to_owned()}else{normalize_remote_path(scope)?};let remote_root=normalize_remote_path(remote_root)?;let state_dir=ensure_state_dir(&local_root)?;let _folder_lock=lock_sync_folder(&state_dir)?;let identity=ensure_pair_identity(&state_dir.join(IDENTITY_NAME),server,&scope,&remote_root)?;let mut material=b"shnas-sync-keyring-account/v1\0".to_vec();material.extend_from_slice(identity.pair_id.as_bytes());let account=B64URL.encode(Sha256::digest(&material));Ok(CredentialTarget{account,server:identity.server,local_root})
+pub fn credential_target(local: &Path, server: &str, scope: &str, remote_root: &str) -> Result<CredentialTarget> {
+    let local_root =
+        local.canonicalize().with_context(|| format!("local folder does not exist: {}", local.display()))?;
+    if !local_root.is_dir() {
+        bail!("local folder does not exist: {}", local.display())
+    }
+    let scope = if scope.starts_with("team:") { scope.to_owned() } else { normalize_remote_path(scope)? };
+    let remote_root = normalize_remote_path(remote_root)?;
+    let state_dir = ensure_state_dir(&local_root)?;
+    let _folder_lock = lock_sync_folder(&state_dir)?;
+    let identity = ensure_pair_identity(&state_dir.join(IDENTITY_NAME), server, &scope, &remote_root)?;
+    let mut material = b"shnas-sync-keyring-account/v1\0".to_vec();
+    material.extend_from_slice(identity.pair_id.as_bytes());
+    let account = B64URL.encode(Sha256::digest(&material));
+    Ok(CredentialTarget { account, server: identity.server, local_root })
 }
-fn load_retry(
-    path: &Path,
-    server: &str,
-    scope: &str,
-    remote_root: &str,
-) -> Result<Option<RetryState>> {
+fn load_retry(path: &Path, server: &str, scope: &str, remote_root: &str) -> Result<Option<RetryState>> {
     let Some(bytes) = read_state(path, MAX_QUEUE_BYTES)? else {
         return Ok(None);
     };
     let state: RetryState = serde_json::from_slice(&bytes).context("invalid sync retry queue")?;
-    if state.version != 1
-        || state.server != server
-        || state.scope != scope
-        || state.remote_root != remote_root
-    {
+    if state.version != 1 || state.server != server || state.scope != scope || state.remote_root != remote_root {
         return Ok(None);
     }
     Ok(Some(state))
@@ -654,8 +615,7 @@ fn load_upload_state(path: &Path) -> Result<Option<UploadResumeState>> {
     let Some(bytes) = read_state(path, MAX_UPLOAD_STATE_BYTES)? else {
         return Ok(None);
     };
-    let state: UploadResumeState =
-        serde_json::from_slice(&bytes).context("invalid sync upload state")?;
+    let state: UploadResumeState = serde_json::from_slice(&bytes).context("invalid sync upload state")?;
     if state.version != 1
         || state.upload_id.is_empty()
         || state.upload_id.len() > 128
@@ -682,21 +642,9 @@ fn clear_upload_state(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn upload_idempotency_key(
-    pair_id: &str,
-    server: &str,
-    remote_name: &str,
-    local: LocalInfo,
-) -> String {
+fn upload_idempotency_key(pair_id: &str, server: &str, remote_name: &str, local: LocalInfo) -> String {
     let mut h = Sha256::new();
-    for value in [
-        pair_id,
-        server,
-        "home",
-        remote_name,
-        &local.size.to_string(),
-        &local.mtime_ns.to_string(),
-    ] {
+    for value in [pair_id, server, "home", remote_name, &local.size.to_string(), &local.mtime_ns.to_string()] {
         h.update((value.len() as u64).to_be_bytes());
         h.update(value.as_bytes());
     }
@@ -733,16 +681,11 @@ fn clear_paused(path: &Path) -> Result<()> {
 fn sync_status_value(root: &Path, state_dir: &Path) -> Result<Value> {
     let pause_path = state_dir.join(PAUSE_NAME);
     let identity = match read_state(&state_dir.join(IDENTITY_NAME), MAX_IDENTITY_BYTES)? {
-        Some(bytes) => Some(
-            serde_json::from_slice::<PairIdentity>(&bytes)
-                .context("invalid sync folder identity")?,
-        ),
+        Some(bytes) => Some(serde_json::from_slice::<PairIdentity>(&bytes).context("invalid sync folder identity")?),
         None => None,
     };
     let retry = match read_state(&state_dir.join(QUEUE_NAME), MAX_QUEUE_BYTES)? {
-        Some(bytes) => {
-            Some(serde_json::from_slice::<RetryState>(&bytes).context("invalid sync retry queue")?)
-        }
+        Some(bytes) => Some(serde_json::from_slice::<RetryState>(&bytes).context("invalid sync retry queue")?),
         None => None,
     };
     let mut conflicts = Vec::new();
@@ -752,8 +695,7 @@ fn sync_status_value(root: &Path, state_dir: &Path) -> Result<Value> {
         .filter_entry(|entry| !(entry.depth() == 1 && entry.file_name() == STATE_DIR_NAME))
     {
         let entry = entry?;
-        if entry.file_type().is_file() && entry.file_name().to_string_lossy().contains(".conflict-")
-        {
+        if entry.file_type().is_file() && entry.file_name().to_string_lossy().contains(".conflict-") {
             if conflicts.len() < 20 {
                 conflicts.push(local_relative(root, entry.path())?);
             }
@@ -778,17 +720,9 @@ fn local_relative(root: &Path, path: &Path) -> Result<String> {
 }
 
 fn conflict_path(path: &Path, stamp: Option<&str>) -> PathBuf {
-    let stamp = stamp
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| Local::now().format("%Y%m%d-%H%M%S").to_string());
-    let stem = path
-        .file_stem()
-        .map(|v| v.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let suffix = path
-        .extension()
-        .map(|v| format!(".{}", v.to_string_lossy()))
-        .unwrap_or_default();
+    let stamp = stamp.map(ToOwned::to_owned).unwrap_or_else(|| Local::now().format("%Y%m%d-%H%M%S").to_string());
+    let stem = path.file_stem().map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
+    let suffix = path.extension().map(|v| format!(".{}", v.to_string_lossy())).unwrap_or_default();
     let mut index = 1usize;
     loop {
         let marker = if index == 1 {
@@ -808,8 +742,8 @@ fn load_manifest(path: &Path) -> Result<BTreeMap<String, FileRecord>> {
     let Some(bytes) = read_state(path, MAX_MANIFEST_BYTES)? else {
         return Ok(BTreeMap::new());
     };
-    let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| anyhow!("cannot read {}: {error}", path.display()))?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|error| anyhow!("cannot read {}: {error}", path.display()))?;
     if value.get("version").and_then(Value::as_i64) != Some(MANIFEST_VERSION) {
         bail!("unsupported sync manifest: {}", path.display());
     }
@@ -849,13 +783,7 @@ fn load_cursor(path: &Path, server: &str, scope: &str, remote_root: &str) -> Res
     }
     Ok(v.get("cursor").and_then(Value::as_i64).unwrap_or(0).max(0))
 }
-fn save_cursor(
-    path: &Path,
-    server: &str,
-    scope: &str,
-    remote_root: &str,
-    cursor: i64,
-) -> Result<()> {
+fn save_cursor(path: &Path, server: &str, scope: &str, remote_root: &str, cursor: i64) -> Result<()> {
     let mut bytes = serde_json::to_vec(
         &json!({"version":CURSOR_VERSION,"server":server,"scope":scope,"remote_root":remote_root,"cursor":cursor.max(0)}),
     )?;
@@ -864,9 +792,7 @@ fn save_cursor(
 }
 
 fn local_files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
-    let root = root
-        .canonicalize()
-        .with_context(|| format!("local folder does not exist: {}", root.display()))?;
+    let root = root.canonicalize().with_context(|| format!("local folder does not exist: {}", root.display()))?;
     if !root.is_dir() {
         bail!("local folder does not exist: {}", root.display());
     }
@@ -880,10 +806,7 @@ fn local_files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
         if entry.depth() == 0 || entry.file_type().is_symlink() || !entry.file_type().is_file() {
             continue;
         }
-        result.insert(
-            local_relative(&root, entry.path())?,
-            entry.path().to_path_buf(),
-        );
+        result.insert(local_relative(&root, entry.path())?, entry.path().to_path_buf());
     }
     Ok(result)
 }
@@ -891,10 +814,7 @@ fn local_files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
 fn local_state(path: &Path) -> Result<LocalInfo> {
     let stat = fs::metadata(path)?;
     let modified = stat.modified()?;
-    let ns = modified
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| anyhow!("invalid local mtime"))?
-        .as_nanos();
+    let ns = modified.duration_since(std::time::UNIX_EPOCH).map_err(|_| anyhow!("invalid local mtime"))?.as_nanos();
     let mtime_ns = i64::try_from(ns).map_err(|_| anyhow!("invalid local mtime"))?;
     let size = i64::try_from(stat.len()).map_err(|_| anyhow!("local file too large"))?;
     Ok(LocalInfo { size, mtime_ns })
@@ -915,9 +835,7 @@ fn append_url_path(base: &str, path: &str) -> Result<Url> {
     url.set_query(None);
     url.set_fragment(None);
     {
-        let mut segments = url
-            .path_segments_mut()
-            .map_err(|_| anyhow!("--server must be an http(s) URL"))?;
+        let mut segments = url.path_segments_mut().map_err(|_| anyhow!("--server must be an http(s) URL"))?;
         segments.pop_if_empty();
         for part in path.split('/').filter(|part| !part.is_empty()) {
             segments.push(part);
@@ -983,8 +901,7 @@ impl ShnasClient {
 
     fn bind_persisted_device(&mut self, device: Option<&str>) {
         if let Some(value) = device.filter(|v| valid_device_id(v)) {
-            self.cookies
-                .insert("nas_device_id".into(), value.to_owned());
+            self.cookies.insert("nas_device_id".into(), value.to_owned());
         }
     }
     fn bind_pair_upload_state(&mut self, pair_id: &str, path: PathBuf) {
@@ -995,9 +912,7 @@ impl ShnasClient {
         self.cookies
             .iter()
             .find(|(name, value)| {
-                name.as_str() != "nas_device_id"
-                    && name.starts_with("nas_device_")
-                    && valid_device_id(value)
+                name.as_str() != "nas_device_id" && name.starts_with("nas_device_") && valid_device_id(value)
             })
             .map(|(_, value)| value.clone())
     }
@@ -1014,13 +929,8 @@ impl ShnasClient {
     }
 
     fn cookie_header(&self) -> Option<String> {
-        (!self.cookies.is_empty()).then(|| {
-            self.cookies
-                .iter()
-                .map(|(key, value)| format!("{key}={value}"))
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
+        (!self.cookies.is_empty())
+            .then(|| self.cookies.iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>().join("; "))
     }
 
     fn absorb_cookies(&mut self, response: &Response) {
@@ -1060,22 +970,13 @@ impl ShnasClient {
         if let Some(cookie) = self.cookie_header() {
             request = request.header(COOKIE, cookie);
         }
-        if matches!(
-            method,
-            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-        ) && path.starts_with("/api/")
-        {
+        if matches!(method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) && path.starts_with("/api/") {
             request = request.header("X-CSRF-Token", &self.csrf);
         }
         if let Some(payload) = payload {
-            request = request
-                .header(CONTENT_TYPE, "application/json")
-                .json(payload);
+            request = request.header(CONTENT_TYPE, "application/json").json(payload);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| anyhow!("network error: {error}"))?;
+        let response = request.send().await.map_err(|error| anyhow!("network error: {error}"))?;
         self.absorb_cookies(&response);
         if !response.status().is_success() {
             return Err(Self::decode_error(response).await.into());
@@ -1095,41 +996,25 @@ impl ShnasClient {
         let body: Value = match serde_json::from_slice(&payload) {
             Ok(value) => value,
             Err(_) => {
-                let message =
-                    String::from_utf8_lossy(&payload[..payload.len().min(200)]).into_owned();
-                return ApiError {
-                    status,
-                    code: "http-error".into(),
-                    message,
-                };
+                let message = String::from_utf8_lossy(&payload[..payload.len().min(200)]).into_owned();
+                return ApiError { status, code: "http-error".into(), message };
             }
         };
         let error = body.get("error").unwrap_or(&body);
         if let Some(object) = error.as_object() {
-            let code = object
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or("http-error")
-                .to_owned();
+            let code = object.get("code").and_then(Value::as_str).unwrap_or("http-error").to_owned();
             let message = object
                 .get("message")
                 .and_then(Value::as_str)
                 .or_else(|| object.get("code").and_then(Value::as_str))
                 .unwrap_or("http-error")
                 .to_owned();
-            ApiError {
-                status,
-                code,
-                message,
-            }
+            ApiError { status, code, message }
         } else {
             ApiError {
                 status,
                 code: "http-error".into(),
-                message: error
-                    .as_str()
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| error.to_string()),
+                message: error.as_str().map(ToOwned::to_owned).unwrap_or_else(|| error.to_string()),
             }
         }
     }
@@ -1141,16 +1026,11 @@ impl ShnasClient {
         payload: Option<&Value>,
         query: &[(&str, &str)],
     ) -> Result<Value> {
-        let body = self
-            .api_response(method, path, payload, query)
-            .await?
-            .bytes()
-            .await?;
+        let body = self.api_response(method, path, payload, query).await?.bytes().await?;
         if body.is_empty() {
             return Ok(json!({}));
         }
-        serde_json::from_slice(&body)
-            .map_err(|_| anyhow!("server returned invalid JSON for {path}"))
+        serde_json::from_slice(&body).map_err(|_| anyhow!("server returned invalid JSON for {path}"))
     }
 
     async fn login(&mut self, totp: &str) -> Result<()> {
@@ -1158,29 +1038,20 @@ impl ShnasClient {
         if !totp.is_empty() {
             body["totp_code"] = Value::String(totp.to_owned());
         }
-        let value = self
-            .api_json(Method::POST, "/api/v2/login", Some(&body), &[])
-            .await?;
-        self.csrf = value
-            .get("csrf")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let value = self.api_json(Method::POST, "/api/v2/login", Some(&body), &[]).await?;
+        self.csrf = value.get("csrf").and_then(Value::as_str).unwrap_or("").to_owned();
         if self.csrf.is_empty() {
             bail!("login response did not contain a CSRF token");
         }
         Ok(())
     }
-
 }
 
 fn api_status(error: &anyhow::Error) -> Option<u16> {
     error.downcast_ref::<ApiError>().map(|error| error.status)
 }
 fn api_code(error: &anyhow::Error) -> Option<&str> {
-    error
-        .downcast_ref::<ApiError>()
-        .map(|error| error.code.as_str())
+    error.downcast_ref::<ApiError>().map(|error| error.code.as_str())
 }
 
 fn relative_change_path(path: &str, remote_root: &str) -> Option<String> {
@@ -1193,16 +1064,9 @@ fn relative_change_path(path: &str, remote_root: &str) -> Option<String> {
     let prefix = format!("{remote_root}/");
     path.strip_prefix(&prefix).map(ToOwned::to_owned)
 }
-fn apply_sync_changes(
-    remote: &mut BTreeMap<String, RemoteInfo>,
-    changes: &[SyncChange],
-    remote_root: &str,
-) {
+fn apply_sync_changes(remote: &mut BTreeMap<String, RemoteInfo>, changes: &[SyncChange], remote_root: &str) {
     for c in changes {
-        let old_rel = c
-            .old_path
-            .as_deref()
-            .and_then(|p| relative_change_path(p, remote_root));
+        let old_rel = c.old_path.as_deref().and_then(|p| relative_change_path(p, remote_root));
         let new_rel = relative_change_path(&c.path, remote_root);
         if c.kind == "rename" {
             if let Some(old) = old_rel.as_deref() {
@@ -1292,19 +1156,10 @@ async fn run_sync(
     scoped_v2::run(client, root, scope, direction, delete, dry_run, remote_root, includes, ignores).await
 }
 
-fn option_value(
-    args: &[String],
-    index: &mut usize,
-    raw: &str,
-    name: &str,
-) -> Result<Option<String>> {
+fn option_value(args: &[String], index: &mut usize, raw: &str, name: &str) -> Result<Option<String>> {
     if raw == name {
         *index += 1;
-        return args
-            .get(*index)
-            .cloned()
-            .map(Some)
-            .ok_or_else(|| anyhow!("argument {name}: expected one argument"));
+        return args.get(*index).cloned().map(Some).ok_or_else(|| anyhow!("argument {name}: expected one argument"));
     }
     if let Some(value) = raw.strip_prefix(&format!("{name}=")) {
         return Ok(Some(value.to_owned()));
@@ -1333,13 +1188,9 @@ fn parse_args(args: Vec<String>) -> Result<Option<SyncArgs>> {
     let mut parsed = SyncArgs {
         server: env::var("SHNAS_SERVER").unwrap_or_default(),
         username: env::var("SHNAS_USERNAME").unwrap_or_default(),
-        password_env: env::var("SHNAS_PASSWORD_ENV")
-            .ok()
-            .filter(|v| !v.is_empty()),
+        password_env: env::var("SHNAS_PASSWORD_ENV").ok().filter(|v| !v.is_empty()),
         totp_env: env::var("SHNAS_TOTP_ENV").ok().filter(|v| !v.is_empty()),
-        token_env: env::var("SHNAS_SYNC_TOKEN_ENV")
-            .ok()
-            .filter(|v| !v.is_empty()),
+        token_env: env::var("SHNAS_SYNC_TOKEN_ENV").ok().filter(|v| !v.is_empty()),
         scope: "home".into(),
         remote_path: String::new(),
         local: PathBuf::new(),
@@ -1406,9 +1257,7 @@ fn parse_args(args: Vec<String>) -> Result<Option<SyncArgs>> {
         } else if let Some(value) = option_value(&args, &mut index, raw, "--interval")? {
             parsed.interval = value.parse().map_err(|_| anyhow!("invalid --interval"))?;
         } else if let Some(value) = option_value(&args, &mut index, raw, "--bandwidth-kbps")? {
-            parsed.bandwidth_kbps = value
-                .parse()
-                .map_err(|_| anyhow!("invalid --bandwidth-kbps"))?;
+            parsed.bandwidth_kbps = value.parse().map_err(|_| anyhow!("invalid --bandwidth-kbps"))?;
         } else {
             match raw.as_str() {
                 "--delete" => parsed.delete = true,
@@ -1461,14 +1310,12 @@ fn prompt(label: &str) -> Result<String> {
     Ok(value.trim().to_owned())
 }
 
-async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()> {
+async fn run_inner(args: Vec<String>, injected_token: Option<String>) -> Result<()> {
     let Some(mut args) = parse_args(args)? else {
         return Ok(());
     };
-    let local_root = args
-        .local
-        .canonicalize()
-        .with_context(|| format!("local folder does not exist: {}", args.local.display()))?;
+    let local_root =
+        args.local.canonicalize().with_context(|| format!("local folder does not exist: {}", args.local.display()))?;
     if !local_root.is_dir() {
         bail!("local folder does not exist: {}", args.local.display())
     }
@@ -1485,10 +1332,7 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
         return Ok(());
     }
     if args.status {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&sync_status_value(&local_root, &state_dir)?)?
-        );
+        println!("{}", serde_json::to_string_pretty(&sync_status_value(&local_root, &state_dir)?)?);
         return Ok(());
     }
     // Own the folder across authentication, identity writes, retry queues and
@@ -1502,7 +1346,9 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
         }
         tokio::time::sleep(Duration::from_secs(args.interval.min(5).max(1))).await;
     }
-    let bearer_token = if let Some(token)=injected_token{Some(token)}else if let Some(name) = args.token_env.as_deref() {
+    let bearer_token = if let Some(token) = injected_token {
+        Some(token)
+    } else if let Some(name) = args.token_env.as_deref() {
         Some(required_secret_env(name, "sync token")?)
     } else {
         match env::var("SHNAS_SYNC_TOKEN") {
@@ -1525,9 +1371,8 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
     } else if let Some(name) = args.password_env.as_deref() {
         required_secret_env(name, "password")?
     } else {
-        required_secret_env("SHNAS_PASSWORD", "password").context(
-            "set SHNAS_SYNC_TOKEN, SHNAS_PASSWORD, or use a secret environment reference",
-        )?
+        required_secret_env("SHNAS_PASSWORD", "password")
+            .context("set SHNAS_SYNC_TOKEN, SHNAS_PASSWORD, or use a secret environment reference")?
     };
     let totp = if bearer_token.is_some() {
         String::new()
@@ -1540,24 +1385,26 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
             Err(env::VarError::NotUnicode(_)) => bail!("SHNAS_TOTP is not valid Unicode"),
         }
     };
-    let scope = if args.scope.starts_with("team:") {
-        args.scope.clone()
-    } else {
-        normalize_remote_path(&args.scope)?
-    };
-    if bearer_token.as_ref().is_some_and(|token|token.starts_with("st1.")) && scope != "home" {
-        bail!("legacy st1 sync tokens are limited to --scope home; create a scoped st2 credential for another namespace")
+    let scope = if args.scope.starts_with("team:") { args.scope.clone() } else { normalize_remote_path(&args.scope)? };
+    if bearer_token.as_ref().is_some_and(|token| token.starts_with("st1.")) && scope != "home" {
+        bail!(
+            "legacy st1 sync tokens are limited to --scope home; create a scoped st2 credential for another namespace"
+        )
     }
-    if bearer_token.is_some() && !(matches!(scope.as_str(),"home"|"shared") || scope.strip_prefix("team:").is_some_and(|id|(1..=64).contains(&id.len()) && id.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-')))) {
+    if bearer_token.is_some()
+        && !(matches!(scope.as_str(), "home" | "shared")
+            || scope.strip_prefix("team:").is_some_and(|id| {
+                (1..=64).contains(&id.len())
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            }))
+    {
         bail!("sync tokens require exactly one --scope home, shared, or team:<id>")
     }
     let remote_root = normalize_remote_path(&args.remote_path)?;
     let identity_path = state_dir.join(IDENTITY_NAME);
     let mut identity = ensure_pair_identity(&identity_path, &args.server, &scope, &remote_root)?;
     let queue_path = state_dir.join(QUEUE_NAME);
-    let mut attempts = load_retry(&queue_path, &args.server, &scope, &remote_root)?
-        .map(|v| v.attempts)
-        .unwrap_or(0);
+    let mut attempts = load_retry(&queue_path, &args.server, &scope, &remote_root)?.map(|v| v.attempts).unwrap_or(0);
     loop {
         if load_paused(&pause_path)? {
             if args.interval == 0 || args.once {
@@ -1619,11 +1466,7 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
                 attempts = attempts.saturating_add(1).min(1000);
                 let retryable = retryable_error(&error);
                 let shift = attempts.min(6);
-                let delay = if retryable {
-                    (5u64.saturating_mul(1u64 << shift)).min(300)
-                } else {
-                    0
-                };
+                let delay = if retryable { (5u64.saturating_mul(1u64 << shift)).min(300) } else { 0 };
                 let state = RetryState {
                     version: 1,
                     server: args.server.clone(),
@@ -1651,20 +1494,29 @@ async fn run_inner(args: Vec<String>,injected_token:Option<String>) -> Result<()
 }
 
 pub async fn run(args: Vec<String>) -> Result<()> {
-    run_inner(args,None).await
+    run_inner(args, None).await
 }
 
-pub async fn run_with_token(args:Vec<String>,token:Option<String>)->Result<()>{run_inner(args,token).await}
+pub async fn run_with_token(args: Vec<String>, token: Option<String>) -> Result<()> {
+    run_inner(args, token).await
+}
 
-pub fn credential_target_from_args(args:Vec<String>)->Result<Option<CredentialTarget>>{
-    let Some(parsed)=parse_args(args)? else{return Ok(None)};
-    if parsed.pause||parsed.resume||parsed.status||parsed.server.is_empty(){return Ok(None)};
+pub fn credential_target_from_args(args: Vec<String>) -> Result<Option<CredentialTarget>> {
+    let Some(parsed) = parse_args(args)? else { return Ok(None) };
+    if parsed.pause || parsed.resume || parsed.status || parsed.server.is_empty() {
+        return Ok(None);
+    };
     // An explicit environment credential is authoritative. Do not open an OS
     // vault first, or a missing vault can prevent supported headless operation
     // and a saved token can silently override the requested credential.
-    if parsed.token_env.is_some()||parsed.password_env.is_some()
-        ||env::var_os("SHNAS_SYNC_TOKEN").is_some()||env::var_os("SHNAS_PASSWORD").is_some(){return Ok(None)}
-    credential_target(&parsed.local,&parsed.server,&parsed.scope,&parsed.remote_path).map(Some)
+    if parsed.token_env.is_some()
+        || parsed.password_env.is_some()
+        || env::var_os("SHNAS_SYNC_TOKEN").is_some()
+        || env::var_os("SHNAS_PASSWORD").is_some()
+    {
+        return Ok(None);
+    }
+    credential_target(&parsed.local, &parsed.server, &parsed.scope, &parsed.remote_path).map(Some)
 }
 
 #[cfg(test)]
@@ -1744,13 +1596,8 @@ mod state_file_tests {
         }
         let dir = ensure_state_dir(root).unwrap();
         let queue = dir.join(QUEUE_NAME);
-        let mut f = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&queue)
-            .unwrap();
-        f.write_all(&vec![b'x'; MAX_QUEUE_BYTES as usize + 1])
-            .unwrap();
+        let mut f = File::options().write(true).create_new(true).open(&queue).unwrap();
+        f.write_all(&vec![b'x'; MAX_QUEUE_BYTES as usize + 1]).unwrap();
         drop(f);
         #[cfg(unix)]
         fs::set_permissions(&queue, fs::Permissions::from_mode(0o600)).unwrap();
@@ -1783,19 +1630,10 @@ mod state_file_tests {
         let t = tempfile::tempdir().unwrap();
         let dir = ensure_state_dir(t.path()).unwrap();
         let path = dir.join(UPLOAD_STATE_NAME);
-        let local = LocalInfo {
-            size: 8 * 1024 * 1024,
-            mtime_ns: 123456789,
-        };
+        let local = LocalInfo { size: 8 * 1024 * 1024, mtime_ns: 123456789 };
         let key = upload_idempotency_key("pair-1", "https://nas.example", "docs/a.bin", local);
-        assert_eq!(
-            key,
-            upload_idempotency_key("pair-1", "https://nas.example", "docs/a.bin", local)
-        );
-        assert_ne!(
-            key,
-            upload_idempotency_key("pair-1", "https://nas.example", "docs/b.bin", local)
-        );
+        assert_eq!(key, upload_idempotency_key("pair-1", "https://nas.example", "docs/a.bin", local));
+        assert_ne!(key, upload_idempotency_key("pair-1", "https://nas.example", "docs/b.bin", local));
         let state = UploadResumeState {
             version: 1,
             server: "https://nas.example".into(),
@@ -1823,10 +1661,7 @@ mod state_file_tests {
         let temporary = tempfile::tempdir().unwrap();
         let directory = ensure_state_dir(temporary.path()).unwrap();
         let first = lock_sync_folder(&directory).unwrap();
-        assert!(lock_sync_folder(&directory)
-            .unwrap_err()
-            .to_string()
-            .contains("sync-folder-already-running"));
+        assert!(lock_sync_folder(&directory).unwrap_err().to_string().contains("sync-folder-already-running"));
         drop(first);
         let second = lock_sync_folder(&directory).unwrap();
         drop(second);
@@ -1858,8 +1693,7 @@ mod state_file_tests {
         let dir = ensure_state_dir(t.path()).unwrap();
         let path = dir.join(IDENTITY_NAME);
         let first = ensure_pair_identity(&path, "https://nas.example/", "home", "docs").unwrap();
-        let mut second =
-            ensure_pair_identity(&path, "https://nas.example", "home", "docs").unwrap();
+        let mut second = ensure_pair_identity(&path, "https://nas.example", "home", "docs").unwrap();
         assert_eq!(first, second);
         assert_eq!(first.kind, IDENTITY_KIND);
         assert!(Uuid::parse_str(&first.pair_id).is_ok());
@@ -1871,21 +1705,15 @@ mod state_file_tests {
         assert_eq!(persisted.device_id.as_deref(), Some(device.as_str()));
         assert_eq!(persisted.pair_id, first.pair_id);
         assert_eq!(
-            ensure_pair_identity(&path, "https://other.example", "home", "docs")
-                .unwrap_err()
-                .to_string(),
+            ensure_pair_identity(&path, "https://other.example", "home", "docs").unwrap_err().to_string(),
             "sync-folder-pair-mismatch"
         );
         assert_eq!(
-            ensure_pair_identity(&path, "https://nas.example", "home", "other")
-                .unwrap_err()
-                .to_string(),
+            ensure_pair_identity(&path, "https://nas.example", "home", "other").unwrap_err().to_string(),
             "sync-folder-pair-mismatch"
         );
         assert_eq!(
-            ensure_pair_identity(&path, "https://nas.example", "team:1", "docs")
-                .unwrap_err()
-                .to_string(),
+            ensure_pair_identity(&path, "https://nas.example", "team:1", "docs").unwrap_err().to_string(),
             "sync-folder-pair-mismatch"
         );
         #[cfg(unix)]
@@ -1898,59 +1726,50 @@ mod state_file_tests {
         let bad = tempfile::tempdir().unwrap();
         let bad_dir = ensure_state_dir(bad.path()).unwrap();
         let bad_path = bad_dir.join(IDENTITY_NAME);
-        let mut bad_identity =
-            ensure_pair_identity(&bad_path, "https://nas.example", "home", "").unwrap();
+        let mut bad_identity = ensure_pair_identity(&bad_path, "https://nas.example", "home", "").unwrap();
         bad_identity.device_id = Some("bad device id".into());
         save_pair_identity(&bad_path, &bad_identity).unwrap();
         assert_eq!(
-            ensure_pair_identity(&bad_path, "https://nas.example", "home", "")
-                .unwrap_err()
-                .to_string(),
+            ensure_pair_identity(&bad_path, "https://nas.example", "home", "").unwrap_err().to_string(),
             "invalid sync folder identity"
         );
     }
     #[test]
     fn v1_folder_identity_upgrades_without_rotating_the_credential_account() {
-        let root=tempfile::tempdir().unwrap();let directory=ensure_state_dir(root.path()).unwrap();let path=directory.join(IDENTITY_NAME);
-        let mut old=ensure_pair_identity(&path,"https://nas.example","home","").unwrap();old.version=1;old.device_id=Some("d".repeat(24));save_pair_identity(&path,&old).unwrap();
-        let pair=old.pair_id.clone();let first=credential_target(root.path(),"https://nas.example","home","").unwrap();
-        let upgraded=ensure_pair_identity(&path,"https://nas.example","home","").unwrap();
-        assert_eq!(upgraded.version,2);assert_eq!(upgraded.pair_id,pair);assert_eq!(upgraded.device_id,old.device_id);
-        assert_eq!(first.account,credential_target(root.path(),"https://nas.example","home","").unwrap().account);
-        let raw:Value=serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();assert_ne!(raw["version"],1,"the old client's exact version check must reject this migrated identity");
-        let mut expected=b"shnas-sync-keyring-account/v1\0".to_vec();expected.extend_from_slice(pair.as_bytes());assert_eq!(first.account,B64URL.encode(Sha256::digest(expected)));
+        let root = tempfile::tempdir().unwrap();
+        let directory = ensure_state_dir(root.path()).unwrap();
+        let path = directory.join(IDENTITY_NAME);
+        let mut old = ensure_pair_identity(&path, "https://nas.example", "home", "").unwrap();
+        old.version = 1;
+        old.device_id = Some("d".repeat(24));
+        save_pair_identity(&path, &old).unwrap();
+        let pair = old.pair_id.clone();
+        let first = credential_target(root.path(), "https://nas.example", "home", "").unwrap();
+        let upgraded = ensure_pair_identity(&path, "https://nas.example", "home", "").unwrap();
+        assert_eq!(upgraded.version, 2);
+        assert_eq!(upgraded.pair_id, pair);
+        assert_eq!(upgraded.device_id, old.device_id);
+        assert_eq!(first.account, credential_target(root.path(), "https://nas.example", "home", "").unwrap().account);
+        let raw: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_ne!(raw["version"], 1, "the old client's exact version check must reject this migrated identity");
+        let mut expected = b"shnas-sync-keyring-account/v1\0".to_vec();
+        expected.extend_from_slice(pair.as_bytes());
+        assert_eq!(first.account, B64URL.encode(Sha256::digest(expected)));
     }
 
     #[test]
     fn persisted_device_cookie_is_reused_and_server_device_is_learned() {
         let device = "device-trust-id-1234567890";
-        let mut client = ShnasClient::new(
-            "https://nas.example",
-            "user".into(),
-            "password".into(),
-            None,
-            false,
-            0,
-        )
-        .unwrap();
+        let mut client =
+            ShnasClient::new("https://nas.example", "user".into(), "password".into(), None, false, 0).unwrap();
         client.bind_persisted_device(Some(device));
-        assert_eq!(
-            client.cookies.get("nas_device_id").map(String::as_str),
-            Some(device)
-        );
-        client.cookies.insert(
-            "nas_device_0123456789abcdef0123456789abcdef".into(),
-            "server-device-id-0987654321".into(),
-        );
-        assert_eq!(
-            client.learned_device_id().as_deref(),
-            Some("server-device-id-0987654321")
-        );
+        assert_eq!(client.cookies.get("nas_device_id").map(String::as_str), Some(device));
+        client
+            .cookies
+            .insert("nas_device_0123456789abcdef0123456789abcdef".into(), "server-device-id-0987654321".into());
+        assert_eq!(client.learned_device_id().as_deref(), Some("server-device-id-0987654321"));
         client.bind_persisted_device(Some("bad device id"));
-        assert_eq!(
-            client.cookies.get("nas_device_id").map(String::as_str),
-            Some(device)
-        );
+        assert_eq!(client.cookies.get("nas_device_id").map(String::as_str), Some(device));
     }
 }
 
@@ -1958,47 +1777,19 @@ mod state_file_tests {
 mod credential_args_tests {
     use super::*;
     fn base(extra: &[&str]) -> Vec<String> {
-        let mut v = vec![
-            "--server".into(),
-            "https://nas.example".into(),
-            "--local".into(),
-            "/tmp".into(),
-        ];
+        let mut v = vec!["--server".into(), "https://nas.example".into(), "--local".into(), "/tmp".into()];
         v.extend(extra.iter().map(|s| s.to_string()));
         v
     }
     #[test]
     fn plaintext_secret_argv_is_rejected() {
         assert!(
-            parse_args(base(&["--password", "secret"]))
-                .unwrap_err()
-                .to_string()
-                .contains("--password is forbidden")
+            parse_args(base(&["--password", "secret"])).unwrap_err().to_string().contains("--password is forbidden")
         );
-        assert!(
-            parse_args(base(&["--password=secret"]))
-                .unwrap_err()
-                .to_string()
-                .contains("--password is forbidden")
-        );
-        assert!(
-            parse_args(base(&["--totp", "123456"]))
-                .unwrap_err()
-                .to_string()
-                .contains("--totp is forbidden")
-        );
-        assert!(
-            parse_args(base(&["--token", "st1.secret"]))
-                .unwrap_err()
-                .to_string()
-                .contains("--token is forbidden")
-        );
-        assert!(
-            parse_args(base(&["--token=st1.secret"]))
-                .unwrap_err()
-                .to_string()
-                .contains("--token is forbidden")
-        );
+        assert!(parse_args(base(&["--password=secret"])).unwrap_err().to_string().contains("--password is forbidden"));
+        assert!(parse_args(base(&["--totp", "123456"])).unwrap_err().to_string().contains("--totp is forbidden"));
+        assert!(parse_args(base(&["--token", "st1.secret"])).unwrap_err().to_string().contains("--token is forbidden"));
+        assert!(parse_args(base(&["--token=st1.secret"])).unwrap_err().to_string().contains("--token is forbidden"));
     }
     #[test]
     fn secret_env_references_are_validated() {
@@ -2021,9 +1812,7 @@ mod credential_args_tests {
     }
     #[test]
     fn bandwidth_limit_argument_uses_kilobits_per_second() {
-        let parsed = parse_args(base(&["--bandwidth-kbps", "800"]))
-            .unwrap()
-            .unwrap();
+        let parsed = parse_args(base(&["--bandwidth-kbps", "800"])).unwrap().unwrap();
         assert_eq!(parsed.bandwidth_kbps, 800);
         assert_eq!(bandwidth_bytes_per_second(parsed.bandwidth_kbps), 100_000);
         assert_eq!(bandwidth_bytes_per_second(0), 0);
@@ -2031,28 +1820,14 @@ mod credential_args_tests {
     }
     #[test]
     fn local_control_flags_do_not_require_server_or_credentials() {
-        let paused = parse_args(vec!["--local".into(), "/tmp".into(), "--pause".into()])
-            .unwrap()
-            .unwrap();
+        let paused = parse_args(vec!["--local".into(), "/tmp".into(), "--pause".into()]).unwrap().unwrap();
         assert!(paused.pause);
         assert!(paused.server.is_empty());
-        let resumed = parse_args(vec!["--local".into(), "/tmp".into(), "--resume".into()])
-            .unwrap()
-            .unwrap();
+        let resumed = parse_args(vec!["--local".into(), "/tmp".into(), "--resume".into()]).unwrap().unwrap();
         assert!(resumed.resume);
-        let status = parse_args(vec!["--local".into(), "/tmp".into(), "--status".into()])
-            .unwrap()
-            .unwrap();
+        let status = parse_args(vec!["--local".into(), "/tmp".into(), "--status".into()]).unwrap().unwrap();
         assert!(status.status);
-        assert!(
-            parse_args(vec![
-                "--local".into(),
-                "/tmp".into(),
-                "--pause".into(),
-                "--resume".into()
-            ])
-            .is_err()
-        );
+        assert!(parse_args(vec!["--local".into(), "/tmp".into(), "--pause".into(), "--resume".into()]).is_err());
     }
 }
 
@@ -2061,40 +1836,20 @@ mod path_compatibility_tests {
     use super::*;
     #[test]
     fn windows_name_rules_are_fail_closed() {
-        for path in [
-            "CON",
-            "con.txt",
-            "dir/NUL.log",
-            "LPT9.doc",
-            "bad:name.txt",
-            "trailing.",
-            "trailing ",
-            "bad?.txt",
-        ] {
-            assert!(
-                validate_windows_path_set([path]).is_err(),
-                "must reject {path}"
-            );
+        for path in ["CON", "con.txt", "dir/NUL.log", "LPT9.doc", "bad:name.txt", "trailing.", "trailing ", "bad?.txt"]
+        {
+            assert!(validate_windows_path_set([path]).is_err(), "must reject {path}");
         }
-        assert!(
-            validate_windows_path_set([".env", "normal.txt", "dir/COM10.txt", "auxiliary.txt"])
-                .is_ok()
-        );
+        assert!(validate_windows_path_set([".env", "normal.txt", "dir/COM10.txt", "auxiliary.txt"]).is_ok());
         assert_eq!(
-            validate_windows_path_set(["A/file.txt", "a/FILE.txt"])
-                .unwrap_err()
-                .to_string(),
+            validate_windows_path_set(["A/file.txt", "a/FILE.txt"]).unwrap_err().to_string(),
             "sync-windows-case-collision"
         );
     }
     #[test]
     fn client_state_directory_is_reserved_from_remote_content() {
-        assert!(client_state_path_collision(
-            ".shnas-sync-state/manifest.json"
-        ));
-        assert!(!client_state_path_collision(
-            "folder/.shnas-sync-state/user.txt"
-        ));
+        assert!(client_state_path_collision(".shnas-sync-state/manifest.json"));
+        assert!(!client_state_path_collision("folder/.shnas-sync-state/user.txt"));
     }
 }
 
@@ -2118,29 +1873,15 @@ mod retry_and_rename_tests {
             last_error: "network error: offline".into(),
         };
         save_retry(&queue, &state).unwrap();
-        let loaded = load_retry(&queue, "https://nas.example", "home", "docs")
-            .unwrap()
-            .unwrap();
+        let loaded = load_retry(&queue, "https://nas.example", "home", "docs").unwrap().unwrap();
         assert_eq!(loaded.attempts, 3);
         assert!(loaded.retryable);
-        assert!(
-            load_retry(&queue, "https://other.example", "home", "docs")
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            load_retry(&queue, "https://nas.example", "home", "other")
-                .unwrap()
-                .is_none()
-        );
+        assert!(load_retry(&queue, "https://other.example", "home", "docs").unwrap().is_none());
+        assert!(load_retry(&queue, "https://nas.example", "home", "other").unwrap().is_none());
         assert!(retryable_error(&anyhow!("network error: connection reset")));
         assert!(!retryable_error(&anyhow!("sync-revision-conflict")));
         clear_retry(&queue).unwrap();
-        assert!(
-            load_retry(&queue, "https://nas.example", "home", "docs")
-                .unwrap()
-                .is_none()
-        );
+        assert!(load_retry(&queue, "https://nas.example", "home", "docs").unwrap().is_none());
     }
 
     #[test]
@@ -2187,11 +1928,7 @@ mod retry_and_rename_tests {
 
         previous.insert(
             "other.txt".into(),
-            FileRecord {
-                remote_file_id: Some("other-id".into()),
-                remote_revision: Some(9),
-                ..record
-            },
+            FileRecord { remote_file_id: Some("other-id".into()), remote_revision: Some(9), ..record },
         );
         remote.insert(
             "other.txt".into(),
@@ -2203,10 +1940,6 @@ mod retry_and_rename_tests {
                 etag: Some("etag2".into()),
             },
         );
-        assert!(
-            detect_local_renames(&previous, &local, &remote)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(detect_local_renames(&previous, &local, &remote).unwrap().is_empty());
     }
 }

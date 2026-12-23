@@ -40,7 +40,10 @@ fn file_identity(file: &File, _metadata: &fs::Metadata) -> Result<Identity> {
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
     #[derive(Default)]
-    struct FileTime { low: u32, high: u32 }
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
     #[repr(C)]
     #[derive(Default)]
     struct ByHandleFileInformation {
@@ -57,10 +60,7 @@ fn file_identity(file: &File, _metadata: &fs::Metadata) -> Result<Identity> {
     }
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetFileInformationByHandle(
-            handle: *mut std::ffi::c_void,
-            information: *mut ByHandleFileInformation,
-        ) -> i32;
+        fn GetFileInformationByHandle(handle: *mut std::ffi::c_void, information: *mut ByHandleFileInformation) -> i32;
     }
     let mut information = ByHandleFileInformation::default();
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut information) } == 0 {
@@ -68,8 +68,7 @@ fn file_identity(file: &File, _metadata: &fs::Metadata) -> Result<Identity> {
     }
     Ok(Identity {
         device: u64::from(information.volume_serial_number),
-        inode: (u64::from(information.file_index_high) << 32)
-            | u64::from(information.file_index_low),
+        inode: (u64::from(information.file_index_high) << 32) | u64::from(information.file_index_low),
     })
 }
 
@@ -132,14 +131,14 @@ fn original_path(relative: &str) -> Result<()> {
 fn timestamp_ns(time: SystemTime) -> Result<i64> {
     match time.duration_since(UNIX_EPOCH) {
         Ok(duration) => Ok(i64::try_from(duration.as_nanos())?),
-        Err(error) => i64::try_from(error.duration().as_nanos())?
-            .checked_neg().context("invalid retained local timestamp"),
+        Err(error) => {
+            i64::try_from(error.duration().as_nanos())?.checked_neg().context("invalid retained local timestamp")
+        }
     }
 }
 
 fn valid_id(id: &str) -> bool {
-    id.len() == 32
-        && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn history_directory(state_dir: &Path, create: bool) -> Result<Option<PathBuf>> {
@@ -157,7 +156,7 @@ fn history_directory(state_dir: &Path, create: bool) -> Result<Option<PathBuf>> 
             }
             match builder.create(&directory) {
                 Ok(()) => fsync_state_dir(state_dir)?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {},
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error.into()),
             }
             validate_state_dir(&directory)?;
@@ -206,8 +205,9 @@ fn inventory(directory: &Path) -> Result<Inventory> {
         }
         // Atomic journal replacement can leave an unpublished tempfile if the
         // process dies. It consumes capacity and is never deleted automatically.
-        if name.strip_prefix(".retain.").is_some_and(|suffix|
-            suffix.len() == 6 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        if name
+            .strip_prefix(".retain.")
+            .is_some_and(|suffix| suffix.len() == 6 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         {
             state_path_meta(&entry.path(), MAX_RECORD_BYTES)?
                 .context("retained local temporary journal disappeared")?;
@@ -219,9 +219,7 @@ fn inventory(directory: &Path) -> Result<Inventory> {
         } else {
             bail!("invalid retained local entry");
         }
-        if journals.len().saturating_add(temporary_records) > MAX_ENTRIES
-            || data.len() > MAX_ENTRIES
-        {
+        if journals.len().saturating_add(temporary_records) > MAX_ENTRIES || data.len() > MAX_ENTRIES {
             bail!("retained local history capacity exceeded");
         }
     }
@@ -232,8 +230,7 @@ fn inventory(directory: &Path) -> Result<Inventory> {
     for id in journals {
         let bytes = read_state(&directory.join(format!("{id}.json")), MAX_RECORD_BYTES)?
             .context("retained local journal disappeared")?;
-        let record: Record = serde_json::from_slice(&bytes)
-            .context("invalid retained local journal")?;
+        let record: Record = serde_json::from_slice(&bytes).context("invalid retained local journal")?;
         validate_record(&record, &id)?;
         let available = data.contains(&id);
         if available {
@@ -251,8 +248,7 @@ fn inventory(directory: &Path) -> Result<Inventory> {
 fn save_record(directory: &Path, record: &Record) -> Result<()> {
     let mut bytes = serde_json::to_vec(record)?;
     bytes.push(b'\n');
-    write_state(&directory.join(format!("{}.json", record.id)), &bytes,
-        MAX_RECORD_BYTES, ".retain.")
+    write_state(&directory.join(format!("{}.json", record.id)), &bytes, MAX_RECORD_BYTES, ".retain.")
 }
 
 /// Retain the actual source inode before its old name can be removed. The
@@ -292,14 +288,16 @@ fn retain_with_hooks(
     };
     #[cfg(unix)]
     {
-        record.observed_ctime_ns = Some(metadata.ctime().checked_mul(1_000_000_000)
-            .and_then(|value| value.checked_add(metadata.ctime_nsec()))
-            .context("invalid retained local ctime")?);
+        record.observed_ctime_ns = Some(
+            metadata
+                .ctime()
+                .checked_mul(1_000_000_000)
+                .and_then(|value| value.checked_add(metadata.ctime_nsec()))
+                .context("invalid retained local ctime")?,
+        );
     }
     let retained = directory.join(format!("{id}.data"));
-    if fs::symlink_metadata(&retained).is_ok()
-        || fs::symlink_metadata(directory.join(format!("{id}.json"))).is_ok()
-    {
+    if fs::symlink_metadata(&retained).is_ok() || fs::symlink_metadata(directory.join(format!("{id}.json"))).is_ok() {
         bail!("retained local identifier collision");
     }
     // A valid prepared journal always reaches disk before its data link. A
@@ -332,17 +330,22 @@ pub(super) fn status(state_dir: &Path) -> Result<Value> {
     };
     let Inventory { entries, temporary_records } = inventory(&directory)?;
     let count = entries.len();
-    let entries = entries.into_iter().map(|entry| json!({
-        "original_path":entry.record.original_path,
-        "retained_file":entry.record.retained_file,
-        "created":entry.record.created,
-        "observed_size":entry.record.observed_size,
-        "observed_mtime_ns":entry.record.observed_mtime_ns,
-        "observed_ctime_ns":entry.record.observed_ctime_ns,
-        "mutable":true,
-        "state":entry.record.state,
-        "available":entry.available,
-    })).collect::<Vec<_>>();
+    let entries = entries
+        .into_iter()
+        .map(|entry| {
+            json!({
+                "original_path":entry.record.original_path,
+                "retained_file":entry.record.retained_file,
+                "created":entry.record.created,
+                "observed_size":entry.record.observed_size,
+                "observed_mtime_ns":entry.record.observed_mtime_ns,
+                "observed_ctime_ns":entry.record.observed_ctime_ns,
+                "mutable":true,
+                "state":entry.record.state,
+                "available":entry.available,
+            })
+        })
+        .collect::<Vec<_>>();
     Ok(json!({"v":1,"count":count,"maximum":MAX_ENTRIES,
         "temporary_records":temporary_records,"entries":entries}))
 }
@@ -388,11 +391,18 @@ mod tests {
         let source = root.path().join("note.txt");
         let displaced = root.path().join("original.txt");
         fs::write(&source, b"ORIGINAL").unwrap();
-        let error = retain_with_hooks(&state_dir, "note.txt", &source, || {
-            fs::rename(&source, &displaced)?;
-            fs::write(&source, b"REPLACEMENT")?;
-            Ok(())
-        }, || Ok(())).unwrap_err();
+        let error = retain_with_hooks(
+            &state_dir,
+            "note.txt",
+            &source,
+            || {
+                fs::rename(&source, &displaced)?;
+                fs::write(&source, b"REPLACEMENT")?;
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("identity changed"));
         assert_eq!(fs::read(&displaced).unwrap(), b"ORIGINAL");
         assert_eq!(fs::read(&source).unwrap(), b"REPLACEMENT");
@@ -408,16 +418,24 @@ mod tests {
         let state_dir = ensure_state_dir(root.path()).unwrap();
         let source = root.path().join("note.txt");
         fs::write(&source, b"ORIGINAL").unwrap();
-        let error = retain_with_hooks(&state_dir, "note.txt", &source, || Ok(()), || {
-            let directory = state_dir.join(DIRECTORY);
-            let retained = fs::read_dir(&directory)?.filter_map(|entry| entry.ok())
-                .map(|entry| entry.path()).find(|path|
-                    path.extension().and_then(|value| value.to_str()) == Some("data"))
-                .context("test retained path missing")?;
-            fs::remove_file(&retained)?;
-            fs::write(&retained, b"SUBSTITUTED")?;
-            Ok(())
-        }).unwrap_err();
+        let error = retain_with_hooks(
+            &state_dir,
+            "note.txt",
+            &source,
+            || Ok(()),
+            || {
+                let directory = state_dir.join(DIRECTORY);
+                let retained = fs::read_dir(&directory)?
+                    .filter_map(|entry| entry.ok())
+                    .map(|entry| entry.path())
+                    .find(|path| path.extension().and_then(|value| value.to_str()) == Some("data"))
+                    .context("test retained path missing")?;
+                fs::remove_file(&retained)?;
+                fs::write(&retained, b"SUBSTITUTED")?;
+                Ok(())
+            },
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("identity changed"));
         assert_eq!(fs::read(&source).unwrap(), b"ORIGINAL");
         assert!(status(&state_dir).is_err());
@@ -456,8 +474,7 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), b"KEEP");
         let report = status(&state_dir).unwrap();
         assert_eq!(report["count"], MAX_ENTRIES);
-        assert!(report["entries"].as_array().unwrap().iter()
-            .all(|entry| entry["available"] == false));
+        assert!(report["entries"].as_array().unwrap().iter().all(|entry| entry["available"] == false));
     }
 
     #[cfg(unix)]

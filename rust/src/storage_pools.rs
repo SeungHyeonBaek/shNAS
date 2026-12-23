@@ -6,7 +6,7 @@
 //! Keeping the decision logic here as pure functions means the dangerous part
 //! (device selection) is unit-testable without root.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// A candidate block device as reported by the host agent inventory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,14 @@ pub struct Device {
 /// legitimately useful for scratch space, but it reports no redundancy so the
 /// UI can warn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Level { Raid0, Raid1, Raid5, Raid6, Raid10, Linear }
+pub enum Level {
+    Raid0,
+    Raid1,
+    Raid5,
+    Raid6,
+    Raid10,
+    Linear,
+}
 
 impl Level {
     pub fn parse(value: &str) -> Option<Self> {
@@ -79,7 +86,9 @@ impl Level {
         }
     }
 
-    pub fn requires_even_members(self) -> bool { matches!(self, Level::Raid10) }
+    pub fn requires_even_members(self) -> bool {
+        matches!(self, Level::Raid10)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,16 +149,16 @@ pub fn capacity(level: Level, sizes: &[u64]) -> Result<Capacity, &'static str> {
 /// not create/reshape a ZFS pool or implement an SHR-style allocator.
 pub fn support_matrix() -> Value {
     json!({"v":1,"capacity_model":"whole-device-estimate-before-overhead","hardware_verified":false,
-        "engines":[
-            {"engine":"mdadm","implemented":true,"create_levels":["raid0","raid1","raid5","raid6","raid10","linear"],
-             "capacity_grow_levels":["raid5","raid6","linear"],"replacement":true,
-             "filesystems":["ext4","xfs","btrfs"],"filesystem_resize":["ext4","xfs","btrfs"],
-             "raid10_layout":"near-2-even-members","mixed_size":{"raid0":"strip-zones","linear":"concatenation","raid1_5_6_10":"smallest-member"},
-             "shr_allocator":false,"rollback_after_reshape":false,"execution_revalidates_devices":true},
-            {"engine":"zfs","implemented":false,"potential_levels":["stripe","mirror","raidz1","raidz2","raidz3"],
-             "create_levels":[],"capacity_grow_levels":[],"replacement":false,
-             "native_existing_dataset_adapter":true,"reason":"zpool-create-and-topology-agent-not-implemented"}
-        ]})
+    "engines":[
+        {"engine":"mdadm","implemented":true,"create_levels":["raid0","raid1","raid5","raid6","raid10","linear"],
+         "capacity_grow_levels":["raid5","raid6","linear"],"replacement":true,
+         "filesystems":["ext4","xfs","btrfs"],"filesystem_resize":["ext4","xfs","btrfs"],
+         "raid10_layout":"near-2-even-members","mixed_size":{"raid0":"strip-zones","linear":"concatenation","raid1_5_6_10":"smallest-member"},
+         "shr_allocator":false,"rollback_after_reshape":false,"execution_revalidates_devices":true},
+        {"engine":"zfs","implemented":false,"potential_levels":["stripe","mirror","raidz1","raidz2","raidz3"],
+         "create_levels":[],"capacity_grow_levels":[],"replacement":false,
+         "native_existing_dataset_adapter":true,"reason":"zpool-create-and-topology-agent-not-implemented"}
+    ]})
 }
 
 /// Rejection reasons. These strings are stable API error codes.
@@ -179,9 +188,13 @@ pub struct Plan {
 /// to a conservative character set rather than escaping later.
 pub fn valid_name(value: &str) -> bool {
     let len = value.chars().count();
-    if len == 0 || len > 32 { return false; }
+    if len == 0 || len > 32 {
+        return false;
+    }
     let first = value.chars().next().unwrap_or('-');
-    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) { return false; }
+    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+        return false;
+    }
     value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
@@ -190,32 +203,43 @@ pub fn valid_name(value: &str) -> bool {
 /// The inventory is what the host agent last reported. Requests naming a device
 /// absent from it are rejected rather than passed through, because a stale UI
 /// must not be able to hand mdadm an arbitrary path.
-pub fn plan_create(
-    name: &str,
-    level: &str,
-    requested: &[String],
-    inventory: &[Device],
-) -> Result<Plan, &'static str> {
-    if !valid_name(name) { return Err(ERR_NAME_INVALID); }
+pub fn plan_create(name: &str, level: &str, requested: &[String], inventory: &[Device]) -> Result<Plan, &'static str> {
+    if !valid_name(name) {
+        return Err(ERR_NAME_INVALID);
+    }
     let level = Level::parse(level).ok_or(ERR_UNKNOWN_LEVEL)?;
 
     let mut seen = std::collections::BTreeSet::new();
     for device in requested {
-        if !seen.insert(device.as_str()) { return Err(ERR_DUPLICATE); }
+        if !seen.insert(device.as_str()) {
+            return Err(ERR_DUPLICATE);
+        }
     }
 
-    if requested.len() < level.min_devices() { return Err(ERR_TOO_FEW); }
-    if level.requires_even_members() && requested.len() % 2 != 0 { return Err(ERR_ODD_MEMBERS); }
+    if requested.len() < level.min_devices() {
+        return Err(ERR_TOO_FEW);
+    }
+    if level.requires_even_members() && requested.len() % 2 != 0 {
+        return Err(ERR_ODD_MEMBERS);
+    }
 
     let mut members = Vec::with_capacity(requested.len());
     for wanted in requested {
         let found = inventory.iter().find(|d| &d.name == wanted).ok_or(ERR_UNKNOWN_DEVICE)?;
         // Order matters: a device can be both system and in_use, and the system
         // reason is the more useful one to report.
-        if found.system { return Err(ERR_SYSTEM_DEVICE); }
-        if found.pool_id.is_some() { return Err(ERR_ALREADY_CLAIMED); }
-        if found.in_use { return Err(ERR_DEVICE_IN_USE); }
-        if found.size_bytes == 0 { return Err(ERR_ZERO_SIZE); }
+        if found.system {
+            return Err(ERR_SYSTEM_DEVICE);
+        }
+        if found.pool_id.is_some() {
+            return Err(ERR_ALREADY_CLAIMED);
+        }
+        if found.in_use {
+            return Err(ERR_DEVICE_IN_USE);
+        }
+        if found.size_bytes == 0 {
+            return Err(ERR_ZERO_SIZE);
+        }
         members.push(found.clone());
     }
 
@@ -231,17 +255,17 @@ pub fn plan_create(
 /// operation to the API without updating the schema has now shipped twice
 /// (attach in schema 66, grow in 67), both times passing every unit test and
 /// failing only in production, so the coupling is made explicit here.
-pub const POOL_OPERATIONS: &[&str] = &[
-    "create", "add-spare", "fail-device", "remove-device", "scrub", "delete",
-    "attach", "detach", "grow",
-];
+pub const POOL_OPERATIONS: &[&str] =
+    &["create", "add-spare", "fail-device", "remove-device", "scrub", "delete", "attach", "detach", "grow"];
 
 /// The operation list rendered as a SQL IN list, for the schema constraint.
 pub fn operation_sql_list() -> String {
     POOL_OPERATIONS.iter().map(|op| format!("'{op}'")).collect::<Vec<_>>().join(",")
 }
 
-pub fn is_pool_operation(value: &str) -> bool { POOL_OPERATIONS.contains(&value) }
+pub fn is_pool_operation(value: &str) -> bool {
+    POOL_OPERATIONS.contains(&value)
+}
 /// Whether a level can absorb a new member and grow the filesystem.
 ///
 /// mdadm reshapes raid1/5/6 and grows linear by concatenation. raid0 reshape
@@ -271,7 +295,9 @@ pub struct GrowPlan {
 impl GrowPlan {
     /// Bytes the operator gains. Reported so the UI can state the outcome
     /// before a reshape that can run for hours starts.
-    pub fn gained(&self) -> u64 { self.after.usable.saturating_sub(self.before.usable) }
+    pub fn gained(&self) -> u64 {
+        self.after.usable.saturating_sub(self.before.usable)
+    }
 
     pub fn to_json(&self) -> Value {
         json!({
@@ -303,32 +329,54 @@ pub fn plan_grow(
     inventory: &[Device],
 ) -> Result<GrowPlan, &'static str> {
     let level = Level::parse(level).ok_or(ERR_UNKNOWN_LEVEL)?;
-    if !can_grow(level) { return Err(ERR_GROW_UNSUPPORTED); }
-    if pool_state != "active" { return Err(ERR_GROW_DEGRADED); }
-    if requested.is_empty() { return Err(ERR_TOO_FEW); }
+    if !can_grow(level) {
+        return Err(ERR_GROW_UNSUPPORTED);
+    }
+    if pool_state != "active" {
+        return Err(ERR_GROW_DEGRADED);
+    }
+    if requested.is_empty() {
+        return Err(ERR_TOO_FEW);
+    }
 
     let mut seen = std::collections::BTreeSet::new();
     for device in requested {
-        if !seen.insert(device.as_str()) { return Err(ERR_DUPLICATE); }
+        if !seen.insert(device.as_str()) {
+            return Err(ERR_DUPLICATE);
+        }
     }
 
     let mut added = Vec::with_capacity(requested.len());
     for wanted in requested {
         let found = inventory.iter().find(|d| &d.name == wanted).ok_or(ERR_UNKNOWN_DEVICE)?;
-        if found.system { return Err(ERR_SYSTEM_DEVICE); }
-        if found.pool_id.is_some() { return Err(ERR_ALREADY_CLAIMED); }
-        if found.in_use { return Err(ERR_DEVICE_IN_USE); }
-        if found.size_bytes == 0 { return Err(ERR_ZERO_SIZE); }
+        if found.system {
+            return Err(ERR_SYSTEM_DEVICE);
+        }
+        if found.pool_id.is_some() {
+            return Err(ERR_ALREADY_CLAIMED);
+        }
+        if found.in_use {
+            return Err(ERR_DEVICE_IN_USE);
+        }
+        if found.size_bytes == 0 {
+            return Err(ERR_ZERO_SIZE);
+        }
         added.push(found.clone());
     }
 
-    if existing_sizes.len() < level.min_devices() || existing_sizes.contains(&0) { return Err(ERR_EXISTING_LAYOUT); }
+    if existing_sizes.len() < level.min_devices() || existing_sizes.contains(&0) {
+        return Err(ERR_EXISTING_LAYOUT);
+    }
     let before = capacity(level, existing_sizes)?;
     let mut sizes = existing_sizes.to_vec();
     sizes.extend(added.iter().map(|d| d.size_bytes));
-    if level.requires_even_members() && sizes.len() % 2 != 0 { return Err(ERR_ODD_MEMBERS); }
+    if level.requires_even_members() && sizes.len() % 2 != 0 {
+        return Err(ERR_ODD_MEMBERS);
+    }
     let after = capacity(level, &sizes)?;
-    if after.usable <= before.usable { return Err(ERR_GROW_NO_GAIN); }
+    if after.usable <= before.usable {
+        return Err(ERR_GROW_NO_GAIN);
+    }
 
     Ok(GrowPlan { level, member_count: sizes.len(), before, after, added })
 }
@@ -379,7 +427,9 @@ impl Health {
 /// false alarm. Measured on a 3-disk raid5: state stayed degraded for roughly a
 /// minute after create, which was long enough to queue an alert.
 pub fn needs_operator_now(health: Health, rebuild: Option<&str>) -> bool {
-    if rebuild.is_some() { return false }
+    if rebuild.is_some() {
+        return false;
+    }
     health.needs_operator()
 }
 /// Classify a pool from its recorded state and member roles.
@@ -390,7 +440,11 @@ pub fn classify_health(state: &str, failed: usize, spares: usize) -> Health {
     match state {
         "failed" => Health::Lost,
         "degraded" => {
-            if spares > 0 { Health::RebuildableFromSpare } else { Health::NeedsDisk }
+            if spares > 0 {
+                Health::RebuildableFromSpare
+            } else {
+                Health::NeedsDisk
+            }
         }
         _ => {
             // An array can report itself active while a member is still marked
@@ -407,18 +461,24 @@ pub fn classify_health(state: &str, failed: usize, spares: usize) -> Health {
 /// A spare only helps a level that can rebuild onto it. Attaching one to raid0
 /// or linear would consume a disk while changing nothing about survivability,
 /// so it is refused with a distinct code the UI can explain.
-pub fn plan_spare(
-    level: &str,
-    device: &str,
-    inventory: &[Device],
-) -> Result<Device, &'static str> {
+pub fn plan_spare(level: &str, device: &str, inventory: &[Device]) -> Result<Device, &'static str> {
     let level = Level::parse(level).ok_or(ERR_UNKNOWN_LEVEL)?;
-    if level.fault_tolerance(level.min_devices()) == 0 { return Err(ERR_SPARE_NOT_REDUNDANT); }
+    if level.fault_tolerance(level.min_devices()) == 0 {
+        return Err(ERR_SPARE_NOT_REDUNDANT);
+    }
     let found = inventory.iter().find(|d| d.name == device).ok_or(ERR_UNKNOWN_DEVICE)?;
-    if found.system { return Err(ERR_SYSTEM_DEVICE); }
-    if found.pool_id.is_some() { return Err(ERR_ALREADY_CLAIMED); }
-    if found.in_use { return Err(ERR_DEVICE_IN_USE); }
-    if found.size_bytes == 0 { return Err(ERR_ZERO_SIZE); }
+    if found.system {
+        return Err(ERR_SYSTEM_DEVICE);
+    }
+    if found.pool_id.is_some() {
+        return Err(ERR_ALREADY_CLAIMED);
+    }
+    if found.in_use {
+        return Err(ERR_DEVICE_IN_USE);
+    }
+    if found.size_bytes == 0 {
+        return Err(ERR_ZERO_SIZE);
+    }
     Ok(found.clone())
 }
 /// Suggest a level for a device count, mirroring how SHR defaults behave:
@@ -431,7 +491,6 @@ pub fn suggest_level(device_count: usize) -> Option<Level> {
         _ => Some(Level::Raid6),
     }
 }
-
 
 /// Where inside the data root a pool may be attached.
 ///
@@ -521,10 +580,14 @@ impl Attach {
     }
 
     /// True when data placed on this pool is actually reachable by the API.
-    pub fn serves_data(self) -> bool { matches!(self, Attach::Visible) }
+    pub fn serves_data(self) -> bool {
+        matches!(self, Attach::Visible)
+    }
 
     /// True when an operator action (container restart) is required.
-    pub fn needs_restart(self) -> bool { matches!(self, Attach::AwaitingRestart) }
+    pub fn needs_restart(self) -> bool {
+        matches!(self, Attach::AwaitingRestart)
+    }
 }
 
 /// Decide whether a pool may be attached right now.
@@ -573,7 +636,7 @@ mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
 
     #[test]
-    fn the_host_agent_allows_exactly_the_declared_operations(){
+    fn the_host_agent_allows_exactly_the_declared_operations() {
         // The agent enforces its own allowlist because it must not trust the
         // database it reads from. That makes the two lists a coupling: an
         // operation the API can queue but the agent refuses would sit pending
@@ -583,20 +646,27 @@ mod tests {
         // mounts the rust crate, so a compile-time include makes the whole suite
         // unbuildable there. When the file is absent the check reports that it
         // could not verify instead of passing silently.
-        let candidates=["../scripts/storage_pool_agent.py","scripts/storage_pool_agent.py"];
-        let Some(source)=candidates.iter().find_map(|p|std::fs::read_to_string(p).ok())else{
+        let candidates = ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py"];
+        let Some(source) = candidates.iter().find_map(|p| std::fs::read_to_string(p).ok()) else {
             eprintln!("agent source not reachable from this working directory; coupling not verified here");
             return;
         };
-        let line=source.lines().find(|l|l.starts_with("ALLOWED_OPERATIONS"))
+        let line = source
+            .lines()
+            .find(|l| l.starts_with("ALLOWED_OPERATIONS"))
             .expect("agent must declare ALLOWED_OPERATIONS");
-        let inside=line.split_once('{').and_then(|(_,rest)|rest.split_once('}')).map(|(v,_)|v)
+        let inside = line
+            .split_once('{')
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .map(|(v, _)| v)
             .expect("ALLOWED_OPERATIONS must be a set literal");
-        let agent:std::collections::BTreeSet<String>=inside.split(',')
-            .map(|part|part.trim().trim_matches('"').to_owned())
-            .filter(|part|!part.is_empty()).collect();
-        let declared:std::collections::BTreeSet<String>=POOL_OPERATIONS.iter().map(|op|(*op).to_owned()).collect();
-        assert_eq!(agent,declared,"agent allowlist and POOL_OPERATIONS disagree");
+        let agent: std::collections::BTreeSet<String> = inside
+            .split(',')
+            .map(|part| part.trim().trim_matches('"').to_owned())
+            .filter(|part| !part.is_empty())
+            .collect();
+        let declared: std::collections::BTreeSet<String> = POOL_OPERATIONS.iter().map(|op| (*op).to_owned()).collect();
+        assert_eq!(agent, declared, "agent allowlist and POOL_OPERATIONS disagree");
     }
 
     #[test]
@@ -619,24 +689,26 @@ mod tests {
         let rest = &source[start..];
         let end = rest[1..].find("\ndef ").map(|i| i + 1).unwrap_or(rest.len());
         let body = &rest[..end];
-        assert!(!body.contains("grow_filesystem("),
-            "op_grow must not extend the filesystem inline; the reshape is still running");
-        assert!(body.contains("pending-reshape"),
-            "op_grow must report the filesystem as pending");
+        assert!(
+            !body.contains("grow_filesystem("),
+            "op_grow must not extend the filesystem inline; the reshape is still running"
+        );
+        assert!(body.contains("pending-reshape"), "op_grow must report the filesystem as pending");
         // And the self-correcting pass has to exist and run in the main loop,
         // otherwise the deferral would simply drop the work.
-        assert!(source.contains("def pending_filesystem_growth("),
-            "a deferred pass must exist to finish the growth");
-        assert!(source.contains("drifted += pending_filesystem_growth(conn)"),
-            "the deferred pass must be wired into the agent loop");
+        assert!(source.contains("def pending_filesystem_growth("), "a deferred pass must exist to finish the growth");
+        assert!(
+            source.contains("drifted += pending_filesystem_growth(conn)"),
+            "the deferred pass must be wired into the agent loop"
+        );
     }
     #[test]
-    fn the_operation_sql_list_quotes_every_entry(){
-        let sql=operation_sql_list();
-        for op in POOL_OPERATIONS{
-            assert!(sql.contains(&format!("'{op}'")),"{op} missing from {sql}");
+    fn the_operation_sql_list_quotes_every_entry() {
+        let sql = operation_sql_list();
+        for op in POOL_OPERATIONS {
+            assert!(sql.contains(&format!("'{op}'")), "{op} missing from {sql}");
         }
-        assert_eq!(sql.matches('\'').count(),POOL_OPERATIONS.len()*2);
+        assert_eq!(sql.matches('\'').count(), POOL_OPERATIONS.len() * 2);
         assert!(is_pool_operation("grow"));
         assert!(!is_pool_operation("rm-rf"));
     }
@@ -644,7 +716,8 @@ mod tests {
     fn growing_a_raid5_reports_the_capacity_it_gains() {
         // Three 100 GiB members give 200 GiB usable; a fourth makes it 300.
         let inventory = vec![dev("/dev/sdd", 100)];
-        let plan = plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory).unwrap();
+        let plan = plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory)
+            .unwrap();
         assert_eq!(plan.member_count, 4);
         assert_eq!(plan.before.usable, 200 * GIB);
         assert_eq!(plan.after.usable, 300 * GIB);
@@ -657,7 +730,8 @@ mod tests {
         // disk to a raid5 of 100 GiB disks is legal but drops usable capacity
         // from 200 GiB to 30 GiB, so hours of reshape would end in less space.
         let inventory = vec![dev("/dev/sdd", 10)];
-        let err = plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory).unwrap_err();
+        let err = plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory)
+            .unwrap_err();
         assert_eq!(err, ERR_GROW_NO_GAIN);
     }
 
@@ -681,7 +755,8 @@ mod tests {
         // A reshape is the longest window where a second failure is fatal, and a
         // degraded array has already spent its redundancy.
         let inventory = vec![dev("/dev/sdd", 100)];
-        let err = plan_grow("raid5", "degraded", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory).unwrap_err();
+        let err = plan_grow("raid5", "degraded", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &inventory)
+            .unwrap_err();
         assert_eq!(err, ERR_GROW_DEGRADED);
     }
 
@@ -713,13 +788,15 @@ mod tests {
         let mut busy = dev("/dev/sdd", 100);
         busy.system = true;
         assert_eq!(
-            plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &[busy]).unwrap_err(),
+            plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sdd"]), &[busy])
+                .unwrap_err(),
             ERR_SYSTEM_DEVICE
         );
         let mut claimed = dev("/dev/sde", 100);
         claimed.pool_id = Some("other".into());
         assert_eq!(
-            plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sde"]), &[claimed]).unwrap_err(),
+            plan_grow("raid5", "active", &[100 * GIB, 100 * GIB, 100 * GIB], &names(&["/dev/sde"]), &[claimed])
+                .unwrap_err(),
             ERR_ALREADY_CLAIMED
         );
         assert_eq!(
@@ -805,8 +882,12 @@ mod tests {
         let sets: [&[u64]; 4] = [&[100, 100], &[100, 200, 300], &[500, 500, 500, 500], &[1, 2, 3, 4, 5, 6]];
         for level in [Level::Raid0, Level::Raid1, Level::Raid5, Level::Raid6, Level::Raid10, Level::Linear] {
             for sizes in sets {
-                if sizes.len() < level.min_devices() { continue; }
-                if level.requires_even_members() && sizes.len() % 2 != 0 { continue; }
+                if sizes.len() < level.min_devices() {
+                    continue;
+                }
+                if level.requires_even_members() && sizes.len() % 2 != 0 {
+                    continue;
+                }
                 let c = capacity(level, sizes).unwrap();
                 assert_eq!(
                     c.usable + c.redundancy + c.wasted,
@@ -908,7 +989,13 @@ mod tests {
 
     #[test]
     fn raid10_rejects_odd_member_count() {
-        let inv = vec![dev("/dev/loop20", 10), dev("/dev/loop21", 10), dev("/dev/loop22", 10), dev("/dev/loop23", 10), dev("/dev/loop24", 10)];
+        let inv = vec![
+            dev("/dev/loop20", 10),
+            dev("/dev/loop21", 10),
+            dev("/dev/loop22", 10),
+            dev("/dev/loop23", 10),
+            dev("/dev/loop24", 10),
+        ];
         let requested = names(&["/dev/loop20", "/dev/loop21", "/dev/loop22", "/dev/loop23", "/dev/loop24"]);
         let err = plan_create("tank", "raid10", &requested, &inv).unwrap_err();
         assert_eq!(err, ERR_ODD_MEMBERS);
@@ -1067,7 +1154,8 @@ mod tests {
     /// checked from this working directory rather than passing silently.
     fn agent_source() -> Option<String> {
         ["../scripts/storage_pool_agent.py", "scripts/storage_pool_agent.py"]
-            .iter().find_map(|p| std::fs::read_to_string(p).ok())
+            .iter()
+            .find_map(|p| std::fs::read_to_string(p).ok())
     }
 
     #[test]
@@ -1086,7 +1174,8 @@ mod tests {
         // Look only at the values actually handed to SQL. Scanning the whole
         // block would match the word in a comment, which is how the first
         // version of this test failed on correct code.
-        let values: Vec<&str> = rest[..end].lines()
+        let values: Vec<&str> = rest[..end]
+            .lines()
             .filter(|line| !line.trim_start().starts_with('#'))
             .filter(|line| line.contains("payload.get"))
             .collect();
@@ -1109,8 +1198,10 @@ mod tests {
         assert!(source.contains("def member_roles("), "agent must read roles from mdstat");
         // The reconcile has to actually run in the periodic cycle, not just exist.
         let start = source.find("def main(").expect("agent must define main");
-        assert!(source[start..].contains("sync_member_roles(conn)"),
-            "sync_member_roles must be called from the periodic cycle");
+        assert!(
+            source[start..].contains("sync_member_roles(conn)"),
+            "sync_member_roles must be called from the periodic cycle"
+        );
         // (S) is how mdstat marks a spare and (F) a failed member; parsing only
         // one of them would silently mislabel the other.
         let start = source.find("def member_roles(").expect("member_roles must exist");
@@ -1126,19 +1217,20 @@ mod tests {
         // earlier version inlined the check in control.rs, so the unit tests could
         // not see it: deleting the suppression left every test passing while newly
         // created pools fired false alarms in production.
-        let candidates=["src/control.rs","../rust/src/control.rs"];
-        let Some(source)=candidates.iter().find_map(|p|std::fs::read_to_string(p).ok())else{
+        let candidates = ["src/control.rs", "../rust/src/control.rs"];
+        let Some(source) = candidates.iter().find_map(|p| std::fs::read_to_string(p).ok()) else {
             eprintln!("control.rs not reachable; snapshot coupling not verified here");
             return;
         };
-        assert!(source.contains("needs_operator_now("),
-            "the storage snapshot must derive needs_operator from the shared rule");
+        assert!(
+            source.contains("needs_operator_now("),
+            "the storage snapshot must derive needs_operator from the shared rule"
+        );
         // And it must not re-derive it from the classification alone, which would
         // reintroduce the false alarm on a resyncing array.
-        let quote='"';
-        let forbidden=format!("needs_operator{}:health.needs_operator()",quote);
-        assert!(!source.contains(&forbidden),
-            "the snapshot must not bypass the rebuild suppression");
+        let quote = '"';
+        let forbidden = format!("needs_operator{}:health.needs_operator()", quote);
+        assert!(!source.contains(&forbidden), "the snapshot must not bypass the rebuild suppression");
     }
     #[test]
     fn a_rebuilding_array_is_not_recorded_as_degraded() {
@@ -1158,16 +1250,15 @@ mod tests {
         let rest = &source[start..];
         let end = rest[1..].find("\ndef ").map(|i| i + 1).unwrap_or(rest.len());
         let body = &rest[..end];
-        assert!(body.contains("rebuilding"),
-            "sync_pool_states must notice an in-flight rebuild");
-        assert!(body.contains("recovery") && body.contains("resync"),
-            "both the initial resync and a recovery must count as in-flight");
+        assert!(body.contains("rebuilding"), "sync_pool_states must notice an in-flight rebuild");
+        assert!(
+            body.contains("recovery") && body.contains("resync"),
+            "both the initial resync and a recovery must count as in-flight"
+        );
         // The guard has to short-circuit before the state is written, otherwise
         // noticing the rebuild changes nothing.
-        let guard = body.find("rebuilding.get(device)")
-            .expect("must gate on the rebuild flag for this array");
+        let guard = body.find("rebuilding.get(device)").expect("must gate on the rebuild flag for this array");
         let write = body.find("wanted = ").expect("must compute the wanted state");
-        assert!(guard < write,
-            "the rebuild guard must run before the state is recomputed");
+        assert!(guard < write, "the rebuild guard must run before the state is recomputed");
     }
 }

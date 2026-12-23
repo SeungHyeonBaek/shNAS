@@ -2,7 +2,7 @@
 //!
 //! It is never guessed from a request: a forged Host header must not be able to choose
 //! where passkeys or sign-in callbacks belong.
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use url::Url;
 
 fn value(name: &str) -> Option<String> {
@@ -12,14 +12,22 @@ fn value(name: &str) -> Option<String> {
 /// An https origin without credentials, path, query or fragment.
 pub fn parse(raw: &str) -> Result<Url> {
     let Ok(url) = Url::parse(raw.trim()) else { bail!("public-origin-invalid") };
-    if url.scheme() != "https" || url.host_str().is_none() || url.path() != "/" || url.query().is_some()
-        || url.fragment().is_some() || !url.username().is_empty() || url.password().is_some() {
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         bail!("public-origin-invalid")
     }
     Ok(url)
 }
 
-pub fn configured() -> Option<String> { value("NAS_PUBLIC_ORIGIN") }
+pub fn configured() -> Option<String> {
+    value("NAS_PUBLIC_ORIGIN")
+}
 
 /// The passkey relying party: `(id, origin)`. The specific settings win over the shared one.
 pub fn passkey() -> Result<(String, String)> {
@@ -36,20 +44,39 @@ fn passkey_from(id: Option<String>, origin: Option<String>, shared: Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn s(v: &str) -> Option<String> { Some(v.into()) }
+    fn s(v: &str) -> Option<String> {
+        Some(v.into())
+    }
 
     #[test]
     fn passkeys_follow_the_owner_address_and_never_fall_back_to_someone_elses() {
         assert_eq!(passkey_from(None, None, None).unwrap_err().to_string(), "passkey-not-configured");
-        assert_eq!(passkey_from(None, None, s("https://nas.example.com")).unwrap(), ("nas.example.com".into(), "https://nas.example.com".into()));
-        assert_eq!(passkey_from(None, None, s("https://nas.example.com:8443")).unwrap(), ("nas.example.com".into(), "https://nas.example.com:8443".into()));
-        assert_eq!(passkey_from(s("example.com"), s("https://a.example.com"), s("https://b.example.com")).unwrap(), ("example.com".into(), "https://a.example.com".into()));
+        assert_eq!(
+            passkey_from(None, None, s("https://nas.example.com")).unwrap(),
+            ("nas.example.com".into(), "https://nas.example.com".into())
+        );
+        assert_eq!(
+            passkey_from(None, None, s("https://nas.example.com:8443")).unwrap(),
+            ("nas.example.com".into(), "https://nas.example.com:8443".into())
+        );
+        assert_eq!(
+            passkey_from(s("example.com"), s("https://a.example.com"), s("https://b.example.com")).unwrap(),
+            ("example.com".into(), "https://a.example.com".into())
+        );
     }
 
     #[test]
     fn only_a_plain_https_origin_is_accepted() {
         assert!(parse("https://nas.example.com/").is_ok());
-        for raw in ["", "nas.example.com", "http://nas.example.com", "https://nas.example.com/files", "https://nas.example.com/?a=1", "https://nas.example.com/#a", "https://user:pw@nas.example.com"] {
+        for raw in [
+            "",
+            "nas.example.com",
+            "http://nas.example.com",
+            "https://nas.example.com/files",
+            "https://nas.example.com/?a=1",
+            "https://nas.example.com/#a",
+            "https://user:pw@nas.example.com",
+        ] {
             assert!(parse(raw).is_err(), "{raw}");
         }
     }
