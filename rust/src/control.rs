@@ -1,6 +1,6 @@
 use crate::{
     auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, mutations, paths, perf,
-    scheduler, security, smb, storage_health, storage_pools,
+    retention, scheduler, security, smb, storage_health, storage_pools,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -218,22 +218,6 @@ fn validate_profile(body: &Value) -> Result<Value> {
     };
     Ok(json!({"display_name":display,"email":email,"timezone":zone,"locale":locale}))
 }
-fn retention_policy(config: &Config) -> Result<Value> {
-    let trash = setting(config, "retention:trash_days", &config.trash_ttl_days.to_string())?
-        .parse::<i64>()
-        .unwrap_or(config.trash_ttl_days)
-        .max(0);
-    let keep = setting(config, "retention:version_keep", &config.version_keep.to_string())?
-        .parse::<i64>()
-        .unwrap_or(config.version_keep)
-        .max(0);
-    let days = setting(config, "retention:version_days", &config.version_ttl_days.to_string())?
-        .parse::<i64>()
-        .unwrap_or(config.version_ttl_days)
-        .max(0);
-    Ok(json!({"trash_days":trash,"version_keep":keep,"version_days":days}))
-}
-
 fn metadata(
     config: &Config,
     user: &auth::SessionUser,
@@ -623,111 +607,10 @@ fn resource_snapshot(config: &Config) -> Result<Value> {
     Ok(value)
 }
 
-fn sessionless_user(config: &Config, id: &str) -> Result<auth::SessionUser> {
+pub fn sessionless_user(config: &Config, id: &str) -> Result<auth::SessionUser> {
     let conn = db::open_readonly(&config.db)?;
     conn.query_row("SELECT id,username,role,state,quota_bytes,must_change_password,session_epoch,guest,created,password_changed,privacy_mode,display_name,email,timezone,locale FROM users WHERE id=?",params![id],|r|Ok(auth::SessionUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,quota_bytes:r.get(4)?,must_change_password:r.get::<_,i64>(5)?!=0,session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:r.get::<_,i64>(10)?!=0,display_name:r.get(11)?,email:r.get(12)?,timezone:r.get(13)?,locale:r.get(14)?,csrf:String::new(),sid:String::new(),restricted:false,device_id:String::new()})).map_err(Into::into)
 }
-fn sweep_retention(config: &Config) -> Result<(usize, usize)> {
-    let policy = retention_policy(config)?;
-    let now = auth::now();
-    let trash_days = policy["trash_days"].as_i64().unwrap_or(0);
-    let version_keep = policy["version_keep"].as_i64().unwrap_or(0);
-    let version_days = policy["version_days"].as_i64().unwrap_or(0);
-    let conn = db::open_readonly(&config.db)?;
-    let trash_rows = {
-        let mut s = conn.prepare("SELECT id,owner_id,scope,path,storage,created FROM trash")?;
-        s.query_map([], |r| {
-            Ok(mutations::TrashRow {
-                id: r.get(0)?,
-                owner_id: r.get(1)?,
-                scope: r.get(2)?,
-                path: r.get(3)?,
-                storage: r.get(4)?,
-                created: r.get(5)?,
-            })
-        })?
-        .filter_map(Result::ok)
-        .collect::<Vec<_>>()
-    };
-    let version_rows = {
-        let mut s=conn.prepare("SELECT id,path,storage,owner_id,scope,created FROM versions WHERE NOT EXISTS (SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) ORDER BY owner_id,scope,path,created DESC,rowid DESC")?;
-        s.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, i64>(5)?,
-            ))
-        })?
-        .filter_map(Result::ok)
-        .collect::<Vec<_>>()
-    };
-    drop(conn);
-    let mut tr = 0;
-    for row in trash_rows {
-        if trash_days == 0 || row.created > now - trash_days * 86400 {
-            continue;
-        };
-        if let Ok(user) = sessionless_user(config, &row.owner_id) {
-            if let Ok(root) = auth::scope_write_root(config, &user, &row.scope) {
-                if mutations::purge_from_trash(config, &user, &row.scope, &root, &row).is_ok() {
-                    tr += 1
-                }
-            }
-        }
-    }
-    let mut vr = 0;
-    let mut seen: HashMap<(String, String, String), i64> = HashMap::new();
-    for (id, path, storage, owner, scope, created) in version_rows {
-        let key = (owner.clone(), scope.clone(), path.clone());
-        let count = seen.entry(key).or_default();
-        *count += 1;
-        let too_many = version_keep > 0 && *count > version_keep;
-        let too_old = version_days > 0 && created <= now - version_days * 86400;
-        if !too_many && !too_old {
-            continue;
-        };
-        if let Ok(user) = sessionless_user(config, &owner) {
-            if purge_expired_version(config, &user, &scope, &id, &storage).unwrap_or(false) {
-                vr += 1
-            }
-        }
-    }
-    Ok((tr, vr))
-}
-
-fn purge_expired_version(
-    config: &Config,
-    user: &auth::SessionUser,
-    scope: &str,
-    id: &str,
-    storage: &str,
-) -> Result<bool> {
-    // Serialize the one-file deletion with a namespace cutover. Root selection
-    // and the sync preservation check belong to the same writer transaction.
-    let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM versions WHERE id=? AND owner_id=? AND scope=? AND storage=? AND NOT EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id))",params![id,user.id,scope,storage],|row|row.get(0))?;
-    if !eligible {
-        return Ok(false);
-    }
-    let root = auth::scope_root_checked(&tx, config, user, scope, true)?;
-    let payload = paths::safe_path(&root, storage)?;
-    match fs::remove_file(payload) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    let removed = tx.execute(
-        "DELETE FROM versions WHERE id=? AND owner_id=? AND scope=? AND storage=?",
-        params![id, user.id, scope, storage],
-    )?;
-    tx.commit()?;
-    Ok(removed == 1)
-}
-
 // Page-level corruption and referential damage are different failures and only the
 // first was reported. A row that points at a deleted owner is invisible to
 // quick_check, yet it keeps quota, trash and journal state alive for an account that
@@ -3015,7 +2898,8 @@ fn security_advisor(config: &Config) -> Result<Value> {
     if password_policy(config)["max_age_days"].as_i64().unwrap_or(0) == 0 {
         add("no-password-expiry", "notice", json!({}))
     };
-    if retention_policy(config)?["trash_days"].as_i64().unwrap_or(0) == 0 {
+    let kept = retention::policy(config)?;
+    if !kept.automatic || kept.trash_days == 0 {
         add("trash-never-purged", "notice", json!({}))
     };
     if stale > 0 {
@@ -3214,7 +3098,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 ))
             }
             "/api/v2/shared/policy" => Ok(auth::v2_ok(
-                json!({"v":1,"ttl_max":config.shared_ttl_max,"ttl_default":config.shared_ttl_default,"guest_access":guest_enabled(config)?}),
+                json!({"v":1,"automatic":retention::policy(config)?.automatic,"ttl_max":config.shared_ttl_max,"ttl_default":if user.guest {config.shared_ttl_default} else {0},"guest_access":guest_enabled(config)?}),
             )),
             "/api/v2/me/activity" => {
                 let limit = query.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(25).clamp(1, 100);
@@ -3420,7 +3304,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
                 };
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let (tn, tb) = conn.query_row("SELECT count(*),COALESCE(SUM(size),0) FROM trash", [], |r| {
                     Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
                 })?;
@@ -3428,7 +3312,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                     Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
                 })?;
                 Ok(auth::v2_ok(
-                    json!({"v":1,"policy":retention_policy(config)?,"trash":{"entries":tn,"bytes":tb},"versions":{"entries":vn,"bytes":vb}}),
+                    json!({"v":1,"policy":retention::policy(config)?.json(),"overdue":retention::preview(config)?,"trash":{"entries":tn,"bytes":tb},"versions":{"entries":vn,"bytes":vb}}),
                 ))
             }
             "/api/v2/admin/groups" => {
@@ -4826,15 +4710,22 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                         set_setting(&conn, &format!("retention:{name}"), &n.to_string())?
                     }
                 }
-                audit_tx(&conn, Some(&user.id), "admin.retention.updated", "", retention_policy(config)?)?;
-                Ok(auth::v2_ok(json!({"v":1,"policy":retention_policy(config)?})))
+                if let Some(value) = body.get("automatic") {
+                    let Some(on) = value.as_bool() else { bail!("invalid-retention-dto") };
+                    set_setting(&conn, "retention:auto", if on { "1" } else { "0" })?
+                }
+                let policy = retention::policy(config)?.json();
+                audit_tx(&conn, Some(&user.id), "admin.retention.updated", "", policy.clone())?;
+                Ok(auth::v2_ok(json!({"v":1,"policy":policy})))
             }
             "/api/v2/admin/retention/run" => {
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
                 };
-                let (t, v) = sweep_retention(config)?;
-                Ok(auth::v2_ok(json!({"v":1,"trash_removed":t,"versions_removed":v})))
+                let done = retention::sweep(config)?;
+                Ok(auth::v2_ok(
+                    json!({"v":1,"trash_removed":done.trash,"versions_removed":done.versions,"shared_removed":done.shared,"failed":done.failed}),
+                ))
             }
             "/api/v2/admin/integrity/repair" => {
                 if user.role != "admin" {

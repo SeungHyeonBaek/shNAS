@@ -163,7 +163,7 @@ NAS_TRUSTED_PROXIES=127.0.0.1,::1,<앞자리>.1,<앞자리>.129,<앞자리>.2
 
 | 변수 | 기본값 | 설명 |
 | --- | --- | --- |
-| `NAS_SHARED_TTL_DEFAULT`, `NAS_SHARED_TTL_MAX` | 1800초, 86400초 | 공유 폴더에 올린 파일이 지워지기까지의 기본·최대 시간. 공유 링크의 기한과는 다름 |
+| `NAS_SHARED_TTL_DEFAULT`, `NAS_SHARED_TTL_MAX` | 1800초, 86400초 | 게스트가 공유 폴더에 올린 파일의 기본 보관 시간과, 누구나 고를 수 있는 최대 시간. 회원의 파일은 고르지 않으면 계속 보관. 공유 링크의 기한과는 다름 |
 | `NAS_SHARE_UNLOCK_TTL` | 1800초(최소 60) | 비밀번호 공유를 연 뒤 유지 시간 |
 | `NAS_SHARE_RATE_LIMIT` | 5 | 공유 비밀번호 실패 허용 횟수 |
 | `NAS_SHARE_RATE_MAX_KEYS` | 10000 | 실패를 기억할 최대 개수 |

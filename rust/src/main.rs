@@ -56,6 +56,7 @@ mod recovery_kit;
 mod render_process;
 mod renderer_sandbox;
 mod resource_limits;
+mod retention;
 mod scheduler;
 mod security;
 #[cfg(test)]

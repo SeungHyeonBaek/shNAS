@@ -26,7 +26,7 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 | `web` | `shnas server` | API, 웹 화면, 공유 링크, 캘린더와 주소록. `127.0.0.1:${NAS_WEB_PORT:-8080}`에만 엽니다 |
 | `webdav` | `shnas webdav` | 파일 WebDAV. `127.0.0.1:${NAS_WEBDAV_PORT:-56535}`에만 엽니다 |
 | `worker` | `shnas notification-worker` | 알림 발송, 네트워크 드라이브의 접근 목록 발행 |
-| `catalog-worker` | `shnas catalog-worker` | 파일 목록 색인, 본문 검색 색인, 사용량 관찰, 백신 검사 |
+| `catalog-worker` | `shnas catalog-worker` | 파일 목록 색인, 본문 검색 색인, 사용량 관찰, 백신 검사, 휴지통과 버전 정리 |
 | `media-worker` | `shnas media-worker` | 사진 색인, 재생용 동영상 만들기 |
 | `archive-dedup-worker` | `shnas archive-dedup-worker` | 대기열로 들어온 압축과 중복 정리. `NAS_ARCHIVE_DEDUP_ENABLED=1`일 때만 일합니다 |
 | `maintenance-controller` | `shnas maintenance` | 백업, 복원, 스냅샷 예약, 감사 기록 봉인, 랜섬웨어 감시 |

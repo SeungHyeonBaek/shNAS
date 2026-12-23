@@ -57,6 +57,7 @@
 | --- | --- |
 | `files.rs` | 목록, 용량 계산 |
 | `mutations.rs` | 이름 바꾸기, 이동, 휴지통, 버전, 할당량 예약 |
+| `retention.rs` | 보관 기간이 지난 휴지통, 버전, Shared 파일 정리 |
 | `uploads.rs`, `uploads_sync.rs` | 이어 올리기, 동기화용 완성 단계 |
 | `archive_jobs.rs`, `documents.rs` | 압축 준비, 압축과 썸네일, 문서 미리보기 |
 | `content_identity.rs` | 파일의 SHA-256을 기억합니다 |

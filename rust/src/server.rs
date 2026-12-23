@@ -1,7 +1,7 @@
 use crate::{
     albums, auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients,
-    ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, scheduler,
-    security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
+    ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, retention,
+    scheduler, security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -677,7 +677,14 @@ async fn files_list(
     // delaying unrelated uploads, notifications, or media requests.
     let config = state.config.clone();
     let result = tokio::task::spawn_blocking(move || {
-        files::list_directory(&config, &user, &scope, &path, &cursor, limit, &sort, ascending, paged)
+        let mut listing =
+            files::list_directory(&config, &user, &scope, &path, &cursor, limit, &sort, ascending, paged)?;
+        if scope == "shared"
+            && let Some(items) = listing["items"].as_array_mut()
+        {
+            retention::add_dates(&config, items)?;
+        }
+        Ok::<_, anyhow::Error>(listing)
     })
     .await;
     match result {

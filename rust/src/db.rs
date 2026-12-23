@@ -1841,6 +1841,8 @@ fn bootstrap_if_empty(config: &Config, conn: &mut Connection) -> Result<()> {
             let _ = fs::remove_dir_all(&stage);
             return Err(error.into());
         }
+        // Nobody has files here yet, so the clean-up may run from the beginning.
+        tx.execute("INSERT OR IGNORE INTO settings(name,value) VALUES('retention:auto','1')", [])?;
         if let Err(error) = fs::rename(&stage, &final_home) {
             let _ = fs::remove_dir_all(&stage);
             return Err(error.into());

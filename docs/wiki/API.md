@@ -273,7 +273,7 @@ flowchart TD
 | `/api/v2/admin/federation/peers[/{domain}]` | GET, POST, DELETE | 믿는 서버 |
 | `/api/v2/admin/features`, `apps/{plan,install,state,uninstall}` | GET와 POST, POST | 기능 켜기 |
 | `/api/v2/admin/security/mfa-policy`, `security-advisor`, `antivirus[/rescan]`, `ransomware[/dismiss,/settings]` | GET, POST | 보안 |
-| `/api/v2/admin/retention[/run]`, `integrity/repair` | GET, POST | 보관 기간, 정리 |
+| `/api/v2/admin/retention[/run]`, `integrity/repair` | GET, POST | 보관 기간, 자동 정리 여부, 지금 정리될 개수, 정리 실행 |
 | `/api/v2/admin/{monitor,observability,system,usage,readiness}` | GET | 상태 |
 | `/api/v2/admin/system-update` | GET, POST | 업데이트 |
 | `/api/v2/admin/disks[/observe]`, `storage/preview`, `storage/pools[/…]` | GET, POST | 디스크와 RAID 풀 |

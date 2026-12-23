@@ -401,6 +401,14 @@ async function loadRetention(){
  if(!form)return;
  try{
   const d=await json('/api/v2/admin/retention');
+  const due=d.overdue,parts=[];
+  if(due.trash)parts.push(t('retention.dueTrash',due.trash));
+  if(due.versions)parts.push(t('retention.dueVersions',due.versions));
+  if(due.shared)parts.push(t('retention.dueShared',due.shared));
+  retentionState={automatic:d.policy.automatic,overdue:parts.join(', ')};
+  $('#retentionDue').textContent=parts.length?t(d.policy.automatic?'retention.dueSoon':'retention.dueOff',parts.join(', ')):t(d.policy.automatic?'retention.dueNone':'retention.off');
+  $('#retentionRun').disabled=!parts.length;
+  form.automatic.checked=d.policy.automatic;
   form.trash_days.value=d.policy.trash_days;
   form.version_keep.value=d.policy.version_keep;
   form.version_days.value=d.policy.version_days;
