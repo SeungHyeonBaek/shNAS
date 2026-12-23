@@ -161,7 +161,7 @@ def main():
         file.write(text)
     print(f'Wrote {env}.')
     if not a.recover:
-        print('Once backups are on, run "sudo python3 scripts/recovery_kit.py save my-nas.kit" and keep the file elsewhere:\nwithout it, nobody can open the backups if this server is lost.')
+        print('Once backups are on, make a recovery kit (Admin > Backup schedules) and keep the file elsewhere:\nwithout it, nobody can open the backups if this server is lost.')
     if a.recover:
         print('\nThe accounts and passwords of the old NAS come back with it.\n')
     else:

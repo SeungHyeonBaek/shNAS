@@ -732,6 +732,7 @@ html[data-theme=dark] .ui-section-nav button[aria-pressed=true]::after,html[data
 .drive-folders b{font-weight:600;overflow-wrap:anywhere}
 .drive-folders small{color:var(--muted);font-size:12.5px}
 .drive-steps{display:grid;gap:8px;margin:14px 0;padding-left:22px}
+.kit-command{padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sunken);border:1px solid var(--line);border-radius:10px;font-size:13px;user-select:all}
 .drive-values{display:grid;gap:8px;margin-bottom:12px}
 .drive-value{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 8px 8px 14px;background:var(--sunken);border:1px solid var(--line);border-radius:10px}
 .drive-value>span{color:var(--muted);font-size:13px}

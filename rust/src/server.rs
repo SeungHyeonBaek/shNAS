@@ -3080,6 +3080,47 @@ async fn backup_targets_list(State(state): State<AppState>, headers: HeaderMap) 
         Err(e) => snapshot_error(e),
     }
 }
+async fn recovery_kit_make(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let user = match require_admin(&state.config, &headers, true, "/api/v2/admin/recovery-kit") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let password = zeroize::Zeroizing::new(field_str(&body, "password", "").to_owned());
+    let made = async {
+        // A typing mistake must not cost the proof of identity.
+        crate::recovery_kit::check_password(&password)?;
+        {
+            let conn = db::open(&state.config.db)?;
+            crate::security_stepup::consume(
+                &conn,
+                &state.config,
+                &user,
+                "recovery-kit",
+                "",
+                field_str(&body, "step_up_token", ""),
+            )?;
+        }
+        crate::recovery_kit::make(&state.config, &user, password).await
+    };
+    match made.await {
+        Ok(kit) => auth::v2_ok(kit),
+        Err(error) => {
+            let code = error.to_string();
+            match code.as_str() {
+                "recovery-kit-password-short" => auth::v2_error(&code, StatusCode::BAD_REQUEST),
+                "recovery-kit-service-unavailable" => auth::v2_error(&code, StatusCode::SERVICE_UNAVAILABLE),
+                "recovery-kit-keys-missing" | "recovery-kit-setting-unusable" | "recovery-kit-connection-missing" => {
+                    auth::v2_error(&code, StatusCode::CONFLICT)
+                }
+                _ if code.contains("step-up") => auth::v2_error(&code, StatusCode::FORBIDDEN),
+                _ => {
+                    eprintln!("recovery kit: {error:#}");
+                    auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR)
+                }
+            }
+        }
+    }
+}
 async fn backup_connection_save(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5140,6 +5181,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/admin/backups/{id}", delete(backup_delete))
         .route("/api/v2/admin/backup-targets", get(backup_targets_list))
         .route("/api/v2/admin/backup-targets/probe", post(backup_target_probe))
+        .route("/api/v2/admin/recovery-kit", post(recovery_kit_make))
         .route("/api/v2/admin/backup-connections", post(backup_connection_save))
         .route("/api/v2/admin/backup-connections/scan", post(backup_connection_scan))
         .route("/api/v2/admin/backup-connections/google/start", post(backup_connection_google_start))

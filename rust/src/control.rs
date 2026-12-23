@@ -2863,37 +2863,9 @@ mod referential_integrity_tests {
     }
 }
 
-/// Whether the recovery kit (scripts/recovery_kit.py) can bring this NAS back from every place
-/// that holds a backup of it. The kit is not on this server; the script leaves a note about it.
-fn recovery_kit_finding(config: &Config, locations: &[String]) -> Option<(&'static str, Value)> {
-    if locations.is_empty() {
-        return None;
-    }
-    let mut text = Vec::new();
-    let note = std::fs::File::open(config.root.join(".shnas-recovery-kit.json"))
-        .ok()
-        .and_then(|file| std::io::Read::read_to_end(&mut std::io::Read::take(file, 64 * 1024), &mut text).ok())
-        .and_then(|_| serde_json::from_slice::<Value>(&text).ok());
-    let Some(note) = note else { return Some(("recovery-kit-missing", json!({}))) };
-    let covered = note["locations"]
-        .as_array()
-        .map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let signed = |location: &String| {
-        hex::encode(security::hmac_sha256(
-            config.secret.as_slice(),
-            &crate::backup_connections::recovery_mark(config, location),
-        ))
-    };
-    let missing = locations.iter().filter(|location| !covered.contains(&signed(location).as_str())).count();
-    (missing > 0).then(|| {
-        ("recovery-kit-outdated", json!({"locations": missing, "created": note["created"].as_i64().unwrap_or(0)}))
-    })
-}
-
 fn security_advisor(config: &Config) -> Result<Value> {
     let now = auth::now();
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let users = {
         let mut s = conn.prepare("SELECT id,username,role,state,guest,password_changed,last_seen FROM users")?;
         s.query_map([], |r| {
@@ -3000,7 +2972,7 @@ fn security_advisor(config: &Config) -> Result<Value> {
         }
     };
     {
-        if let Some((code, detail)) = recovery_kit_finding(config, &whole) {
+        if let Some((code, detail)) = crate::recovery_kit::finding(config, &whole) {
             add(code, "warning", detail)
         }
         // Storage pool health. A degraded array still serves reads, so nothing

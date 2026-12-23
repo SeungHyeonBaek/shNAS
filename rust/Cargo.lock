@@ -2677,6 +2677,7 @@ dependencies = [
  "mime_guess",
  "nix 0.30.1",
  "once_cell",
+ "openssl",
  "p256",
  "pbkdf2",
  "percent-encoding",

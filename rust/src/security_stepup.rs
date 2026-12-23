@@ -118,6 +118,20 @@ pub fn binding(conn: &Connection, user: &auth::SessionUser, purpose: &str, targe
             }
             target.to_owned()
         }
+        "recovery-kit" => {
+            let is_admin: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND state='active' AND guest=0)",
+                params![user.id],
+                |r| r.get(0),
+            )?;
+            if user.role != "admin" || !is_admin {
+                bail!("step-up-forbidden")
+            }
+            if !target.is_empty() && target != user.id {
+                bail!("invalid-step-up-target")
+            }
+            user.id.clone()
+        }
         "admin-totp-reset" => {
             let is_admin: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND state='active' AND guest=0)",

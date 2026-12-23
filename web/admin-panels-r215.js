@@ -406,8 +406,9 @@ async function loadAdvisor(){
   rowList('#advisorList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(t('advisor.code.'+x.code))}</b>`
    +`<small>${esc(t('advisor.severity.'+x.severity))}${advisorDetail(x)}</small>`
    +`<small class="muted">${esc(t('advisor.fix.'+x.code))}</small></div>`
-   +(ADVISOR_TARGETS[x.code]?`<button type="button" class="advisor-fix" data-advisor-target="${esc(ADVISOR_TARGETS[x.code])}">${esc(document.documentElement.lang.startsWith('ko')?'바로 가기':'Go to setting')}</button>`:'')+'</article>');
+   +(x.code.startsWith('recovery-kit-')?`<button type="button" class="advisor-fix" data-advisor-kit>${esc(t('backup.kit'))}</button>`:ADVISOR_TARGETS[x.code]?`<button type="button" class="advisor-fix" data-advisor-target="${esc(ADVISOR_TARGETS[x.code])}">${esc(document.documentElement.lang.startsWith('ko')?'바로 가기':'Go to setting')}</button>`:'')+'</article>');
   for(const button of document.querySelectorAll('#advisorList [data-advisor-target]'))button.addEventListener('click',()=>window.shnasGoToSection?.(button.dataset.advisorTarget));
+  for(const button of document.querySelectorAll('#advisorList [data-advisor-kit]'))button.addEventListener('click',openRecoveryKit);
   $('#advisorClear').classList.toggle('hidden',!!rows.length);
  }catch(e){status.textContent=e.message}
 }
