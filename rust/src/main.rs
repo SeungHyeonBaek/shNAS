@@ -269,7 +269,7 @@ async fn run() -> Result<()> {
             );
             Ok(())
         }
-        "sync" => match sync_client::run(args.collect()).await {
+        "sync" => match sync_client::run_with_token(args.collect(), None).await {
             Ok(()) => Ok(()),
             Err(error) => {
                 eprintln!("shNAS sync: {error}");
