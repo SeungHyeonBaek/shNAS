@@ -146,6 +146,7 @@ jobs:
           python3 -m pip install --user playwright==1.65.3
           cd scripts && python3 gallery_viewer_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end
         run: python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas
       - name: Update a running install, and undo every kind of failed update

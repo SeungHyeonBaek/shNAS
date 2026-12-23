@@ -52,7 +52,7 @@ fn valid_name(name: &str) -> bool {
         .is_some_and(|id| id.len() == 10 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 /// The name of the web-managed location a backup target is in.
-fn managed(target: &str) -> Option<&str> {
+pub fn managed(target: &str) -> Option<&str> {
     target.strip_prefix("rclone://")?.split_once('/').map(|(name, _)| name).filter(|name| valid_name(name))
 }
 /// What scripts/recovery_kit.py signs for a target. For a web-managed location it changes with
@@ -67,6 +67,22 @@ pub fn recovery_mark(config: &Config, target: &str) -> Vec<u8> {
             [b"shnas/recovery-kit/v2\0", target.as_bytes(), format!("\0{updated}").as_bytes()].concat()
         }
     }
+}
+/// Every file of the web-managed locations, by name, for the recovery kit.
+pub fn files(config: &Config) -> Result<BTreeMap<String, String>> {
+    let Ok(entries) = fs::read_dir(data_dir(config)) else { return Ok(BTreeMap::new()) };
+    entries
+        .flatten()
+        .filter_map(|entry| Some((entry.path(), entry.file_name().into_string().ok()?)))
+        .filter(|(_, file)| {
+            let (name, rest) = file.split_at_checked(12).unwrap_or(("", ""));
+            let host = rest.strip_prefix('-').and_then(|rest| rest.strip_suffix(".hosts"));
+            valid_name(name)
+                && (matches!(rest, ".conf" | ".json")
+                    || host.is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit())))
+        })
+        .map(|(path, file)| Ok((file, fs::read_to_string(path)?)))
+        .collect()
 }
 fn runtime_dir() -> PathBuf {
     PathBuf::from(std::env::var("NAS_RCLONE_CONFIG").unwrap_or_else(|_| "/run/shnas-rclone/rclone.conf".into()))

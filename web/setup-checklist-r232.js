@@ -25,7 +25,7 @@
     ];
     // Without the kit nobody can open the backups once this server is gone. It is asked for when there is a backup to open.
     if(s.kit)rows.splice(rows.findIndex(row=>row.id==='backup')+1,0,
-      {id:'kit',done:s.kit==='ready',title:L('복구 파일','Recovery kit'),detail:s.kit==='ready'?L('서버가 고장 나도 백업으로 되살릴 수 있습니다.','The backups can be opened even if this server is lost.'):s.kit==='outdated'?L('파일을 만든 뒤 백업 위치나 비밀 키가 바뀌었습니다. 새로 만드세요.','A backup location or key changed after it was made. Make a new one.'):L('이 파일이 없으면 서버가 고장 났을 때 백업을 열 수 없습니다.','Without it nobody can open the backups if this server breaks.'),action:L('방법 보기','See how'),run:()=>{dialog.close('action');window.shnasGoToSection?.('#advisorHeading');}}
+      {id:'kit',done:s.kit==='ready',title:L('복구 파일','Recovery kit'),detail:s.kit==='ready'?L('서버가 고장 나도 백업으로 되살릴 수 있습니다.','The backups can be opened even if this server is lost.'):s.kit==='outdated'?L('파일을 만든 뒤 백업 위치나 비밀 키가 바뀌었습니다. 새로 만드세요.','A backup location or key changed after it was made. Make a new one.'):L('이 파일이 없으면 서버가 고장 났을 때 백업을 열 수 없습니다.','Without it nobody can open the backups if this server breaks.'),action:L('만들기','Make it'),run:()=>{dialog.close('action');window.openRecoveryKit?.();}}
     );
     // Pools need at least two free disks; most first installs have one, so it is only offered when it can work.
     if(s.pools>0||s.disks>=2)rows.push(

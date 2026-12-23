@@ -143,6 +143,22 @@ def main():
             settings.write_text(''.join(f'{name}={value}\n' for name, value in {**keys, 'NAS_TOTP_KEYRING': "'{}'", 'NAS_DATA_ROOT': root}.items()))
             secret.write_text('correct horse battery\n')
             recovery_kit.save(kit, settings, secret)
+            by_hand = recovery_kit.unlock(kit.read_text(), 'correct horse battery')
+            (root / '.shnas-recovery-kit.json').unlink()
+            ask = lambda who, **more: who.request('POST', '/api/v2/admin/recovery-kit', {'v': 1, 'password': 'correct horse battery', **more})
+            proof = lambda: admin.request('POST', '/api/v2/security/reauth', {'v': 1, 'purpose': 'recovery-kit', 'current_password': f.PASSWORD})[1].get('step_up_token')
+            check('a kit from the web page needs an administrator', ask(user)[0] == 403)
+            check('and a fresh proof of who is asking', code_of(ask(admin)[1]) == 'step-up-required')
+            check('a short password is refused first', code_of(ask(admin, password='short')[1]) == 'recovery-kit-password-short')
+            with worker(wrapper, root, web, keys):
+                status, made_kit = ask(admin, step_up_token=proof())
+            check('the web page makes a kit', status == 200 and made_kit['locations'] == 1, (status, made_kit))
+            check('the kit shows no secret', not any(value in made_kit['kit'] for value in (*keys.values(), PASSWORD) if len(value) > 8))
+            by_web = recovery_kit.unlock(made_kit['kit'], 'correct horse battery')
+            check('it opens like one made on the server and holds the same', all(by_web[part] == by_hand[part] for part in ('rclone', 'connections', 'locations'))
+                  and all(recovery_kit.plain(by_web['settings'][name]) == value for name, value in keys.items()), sorted(by_web['settings']))
+            check('the question to the backup service left nothing behind', list((root / '.recovery-kit').iterdir()) == [])
+            kit.write_text(made_kit['kit'])
             reminders = [x['code'] for x in admin.request('GET', '/api/v2/admin/security-advisor')[1]['findings'] if x['code'].startswith('recovery-kit')]
             check('the admin screen is satisfied with the kit', reminders == [], reminders)
             lost = temp / 'lost'

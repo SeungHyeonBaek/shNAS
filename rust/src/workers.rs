@@ -2173,6 +2173,8 @@ pub async fn run_maintenance(_args: Vec<String>) -> Result<()> {
     }
     spawn_snapshot_scheduler(config.clone())?;
     resource_limits::spawn_reconciler(config.clone())?;
+    let desk = config.clone();
+    std::thread::spawn(move || crate::recovery_kit::serve(&desk));
     let mut maintenance_due = Instant::now();
     let mut drill_due = Instant::now();
     let mut audit_due = Instant::now();

@@ -50,6 +50,7 @@ mod public_origin;
 mod ransomware;
 mod recover;
 mod recovery_evidence;
+mod recovery_kit;
 mod render_process;
 mod renderer_sandbox;
 mod resource_limits;
