@@ -12,7 +12,8 @@ shNAS는 Rust(axum 0.8, tokio) 서버 하나가 핵심 기능을 담당하고, �
 | `catalog-worker` | 파일 카탈로그 갱신(`catalog.rs`, `catalog_watcher.rs`) |
 | `media-worker` | 썸네일과 미디어 파생 파일 생성(`media.rs`) |
 | `archive-dedup-worker` | 압축 작업과 중복 정리 |
-| `maintenance-controller` | 유지보수 상태와 일정(`maintenance.rs`, `scheduler.rs`) |
+| `maintenance-controller` | 백업, 스냅샷, 유지보수 일정(`maintenance.rs`, `workers.rs`) |
+| `docker-helper` | Docker 소켓을 가진 유일한 서비스(`docker_helper.rs`). 네트워크와 데이터 폴더 없이 실행되고, 파일을 쓰는 서비스의 중지·시작과 문서 엔진 두 개의 메모리 한도 조절만 받습니다. 그 밖의 요청은 거절합니다 |
 | `docrender` | 문서 미리보기 변환기(내부 포트 8090) |
 | `office` | OnlyOffice Document Server. 다이제스트로 고정 |
 | `pdf-engine` | PDF 도구 처리 |

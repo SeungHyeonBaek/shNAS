@@ -245,7 +245,7 @@ class RealFiles(unittest.TestCase):
             built, ours, data = json.loads(done.stdout)
             self.assertEqual(built[0], ['web', 'shnas-rust:local'])
             self.assertIn(['pdf-engine', 'shnas-pdf-engine'], built)
-            self.assertTrue({'web', 'webdav', 'worker', 'maintenance-controller'} <= set(ours))
+            self.assertTrue({'web', 'webdav', 'worker', 'maintenance-controller', 'docker-helper'} <= set(ours))
             self.assertEqual(data, str(home.resolve() / 'data'))
 
 

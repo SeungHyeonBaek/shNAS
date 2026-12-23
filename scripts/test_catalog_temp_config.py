@@ -71,7 +71,7 @@ class CatalogTempConfigTests(unittest.TestCase):
         # Every runtime role runs the one released shnas-rust image; the tag
         # itself changes per release, so only its uniformity is pinned here.
         tags = {}
-        for name in ('web', 'webdav', 'worker', 'archive-dedup-worker', 'maintenance-controller', 'catalog-worker', 'media-worker'):
+        for name in ('web', 'webdav', 'worker', 'archive-dedup-worker', 'maintenance-controller', 'docker-helper', 'catalog-worker', 'media-worker'):
             found = re.search(r'(?m)^    image: shnas-rust:([A-Za-z0-9._-]+)$', self.services[name])
             with self.subTest(service=name):
                 self.assertIsNotNone(found)

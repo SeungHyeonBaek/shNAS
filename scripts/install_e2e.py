@@ -124,6 +124,14 @@ def main():
 
     check('and comes back unchanged', intact())
 
+    # The service that reads every file and holds the backup keys asks for the few things it needs.
+    controller = ('docker', 'compose', 'exec', '-T', 'maintenance-controller')
+    check('the maintenance service cannot reach Docker itself', run(*controller, 'sh', '-c', 'test -e /var/run/docker.sock && echo yes || echo no', cwd=nas) == 'no')
+    run(*controller, 'shnas', 'emergency-readonly', 'on', cwd=nas)
+    check('read-only mode also stops SMB', services()['samba'] == 'exited', services())
+    run(*controller, 'shnas', 'emergency-readonly', 'off', cwd=nas)
+    check('and starts it again', services()['samba'] == 'running', services())
+
     def settle(wanted, minutes):
         """Wait like the page does, also while the server is away."""
         until, last, quiet = time.monotonic() + minutes * 60, {}, 0

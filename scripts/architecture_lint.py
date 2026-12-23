@@ -150,8 +150,8 @@ def main() -> None:
     check("catalog-worker-deployed", "shnas-catalog-worker" in compose and 'command: ["shnas", "catalog-worker"]' in compose, "shnas-catalog-worker" in compose)
     check("webdav-loopback-ingress-only", '127.0.0.1:${NAS_WEBDAV_PORT:-56535}:8081' in compose, '127.0.0.1:${NAS_WEBDAV_PORT:-56535}:8081' in compose)
 
-    maintenance = read(src / "maintenance.rs")
-    writer_match = re.search(r"const WRITERS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", maintenance, re.DOTALL)
+    helper = read(src / "docker_helper.rs")
+    writer_match = re.search(r"const WRITERS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", helper, re.DOTALL)
     maintenance_writers = sorted(re.findall(r'"([A-Za-z0-9_-]+)"', writer_match.group(1))) if writer_match else []
     compose_writers = []
     for service_match in re.finditer(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", compose):
@@ -159,8 +159,13 @@ def main() -> None:
             compose_writers.append(service_match.group(1))
     compose_writers.sort()
     check("maintenance-writer-set-matches-compose", bool(maintenance_writers) and maintenance_writers == compose_writers, {"maintenance": maintenance_writers, "compose": compose_writers})
-    compose_control = 'arg("compose")' in maintenance or 'args(["compose"' in maintenance
-    check("maintenance-writer-control-uses-container-ids", not compose_control and 'fn control(&self,action:&str,ids:&[String])' in maintenance, {"compose_control": compose_control, "id_control": 'fn control(&self,action:&str,ids:&[String])' in maintenance})
+    # Whoever has the Docker socket has the machine, so one small service holds it and nothing else.
+    users = sorted(path.name for path in src.glob("*.rs") if "docker_api::" in without_test_items(read(path)) or re.search(r"""Command::new\("docker"\)|docker\.sock""", read(path)))
+    services = {m.group(1): m.group(2) for m in re.finditer(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|^\S|\Z)", compose)}
+    holders = [name for name, text in services.items() if "docker.sock" in text]
+    block = services.get("docker-helper", "")
+    sealed = "network_mode: none" in block and "NAS_DATA_ROOT" not in block and "NAS_BACKUP" not in block and "NAS_SECRET" not in block and 'cap_drop: ["ALL"]' in block
+    check("docker-socket-only-in-sealed-helper", users == ["docker_api.rs", "docker_helper.rs"] and holders == ["docker-helper"] and sealed, {"code": users, "services": holders, "sealed": sealed})
 
     server = read(src / "server.rs")
     webdav = read(src / "webdav.rs")

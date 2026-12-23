@@ -1,4 +1,4 @@
-use crate::{config::Config, docker_api};
+use crate::{config::Config, docker_helper};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -41,7 +41,9 @@ fn max_bytes(service: &str) -> u64 {
         _ => 0,
     }
 }
-fn container(service: &str) -> Result<String> {
+/// A helper that obeys any number could be told to starve or to unleash a service.
+pub fn allowed_limits(service: &str) -> std::ops::RangeInclusive<u64> { base_bytes(service).min(256 * MIB)..=max_bytes(service) }
+pub fn container(service: &str) -> Result<String> {
     let (name, default) = match service {
         PDF => ("NAS_RESOURCE_PDF_CONTAINER", "shnas-pdf-engine"),
         OFFICE => ("NAS_RESOURCE_OFFICE_CONTAINER", "shnas-office"),
@@ -227,8 +229,7 @@ fn reconcile_service(config: &Config, service: &str, idle_state: &mut Idle) -> R
     if active==0 && previous_active>0 { last_busy=current_time; }
     let idle=env_u64("NAS_RESOURCE_IDLE_SECONDS",300).clamp(5,3600) as i64;
     let requested=aggregate_requests(service,&requests);
-    let name=container(service)?;
-    let memory=docker_api::memory(&name)?;
+    let memory=docker_helper::memory(service)?;
     let current_limit=memory.limit;
     let usage=memory.usage.unwrap_or(0);
     let ceiling=host_safe_ceiling(service,usage);
@@ -243,7 +244,7 @@ fn reconcile_service(config: &Config, service: &str, idle_state: &mut Idle) -> R
     if desired!=current_limit {
         let raising=current_limit==0 || desired>current_limit;
         let safe=if raising { desired>=usage.saturating_add(128*MIB) } else { usage<=desired.saturating_mul(85)/100 };
-        if safe { docker_api::set_memory(&name,desired)?; resulting=desired; }
+        if safe { docker_helper::set_memory(service,desired)?; resulting=desired; }
     }
     let next=json!({"v":1,"service":service,"limit":resulting,"active":active,"last_busy":last_busy,"updated":current_time});
     let materially_changed=previous.get("limit")!=next.get("limit") || previous_active!=active || previous.get("last_busy")!=next.get("last_busy");
