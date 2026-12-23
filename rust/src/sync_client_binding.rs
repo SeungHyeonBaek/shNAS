@@ -30,8 +30,14 @@ impl PrincipalBinding {
         } else {
             Sha256::digest(scope.as_bytes())[..16].iter().map(|byte| format!("{byte:02x}")).collect()
         };
-        Ok(Self { version: 2, server: server.to_owned(), scope: scope.to_owned(),
-            remote_root: remote_root.to_owned(), principal_id, namespace_tag })
+        Ok(Self {
+            version: 2,
+            server: server.to_owned(),
+            scope: scope.to_owned(),
+            remote_root: remote_root.to_owned(),
+            principal_id,
+            namespace_tag,
+        })
     }
 
     pub(super) fn check_file_id(&self, scope: &str, file_id: &str) -> Result<()> {
@@ -47,9 +53,17 @@ fn has_unbound_v2_state(state_dir: &Path) -> Result<bool> {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if matches!(name, "checkpoint-v2.json" | "feed-pending-v2.json" | "upload-v2.json" | "retained-local" | "legacy-migration-v2.json")
-            || name.starts_with("download-") || name.starts_with("deleting-") {
-            return Ok(true)
+        if matches!(
+            name,
+            "checkpoint-v2.json"
+                | "feed-pending-v2.json"
+                | "upload-v2.json"
+                | "retained-local"
+                | "legacy-migration-v2.json"
+        ) || name.starts_with("download-")
+            || name.starts_with("deleting-")
+        {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -57,20 +71,29 @@ fn has_unbound_v2_state(state_dir: &Path) -> Result<bool> {
 
 /// The caller holds the folder lock. Legacy v1 state is retained without being
 /// imported as a trusted baseline; a first v2 pass performs a fresh bootstrap.
-pub(super) fn bind(state_dir: &Path, server: &str, scope: &str, remote_root: &str,
-    capabilities: &Value) -> Result<PrincipalBinding> {
+pub(super) fn bind(
+    state_dir: &Path,
+    server: &str,
+    scope: &str,
+    remote_root: &str,
+    capabilities: &Value,
+) -> Result<PrincipalBinding> {
     let wanted = PrincipalBinding::from_capabilities(server, scope, remote_root, capabilities)?;
     let path = state_dir.join(STATE_NAME);
     if let Some(bytes) = read_state(&path, 16 * 1024)? {
-        let current: PrincipalBinding = serde_json::from_slice(&bytes)
-            .context("invalid authenticated sync folder binding")?;
+        let current: PrincipalBinding =
+            serde_json::from_slice(&bytes).context("invalid authenticated sync folder binding")?;
         if current != wanted {
-            bail!("sync account or namespace changed; use the original account for this folder or pair a new empty folder; existing files and checkpoints were retained")
+            bail!(
+                "sync account or namespace changed; use the original account for this folder or pair a new empty folder; existing files and checkpoints were retained"
+            )
         }
-        return Ok(current)
+        return Ok(current);
     }
     if has_unbound_v2_state(state_dir)? {
-        bail!("existing sync v2 state has no authenticated account binding; retain this folder and pair a new empty folder instead of adopting its checkpoints")
+        bail!(
+            "existing sync v2 state has no authenticated account binding; retain this folder and pair a new empty folder instead of adopting its checkpoints"
+        )
     }
     let mut bytes = serde_json::to_vec(&wanted)?;
     bytes.push(b'\n');
@@ -104,7 +127,8 @@ mod tests {
             assert!(bind(&state, server, scope, prefix, &value).is_err());
             assert_eq!(fs::read(state.join(STATE_NAME)).unwrap(), original);
         }
-        #[cfg(unix)] assert_eq!(fs::metadata(state.join(STATE_NAME)).unwrap().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(fs::metadata(state.join(STATE_NAME)).unwrap().mode() & 0o777, 0o600);
     }
 
     #[test]
@@ -118,7 +142,15 @@ mod tests {
         for name in [MANIFEST_NAME, CURSOR_NAME, UPLOAD_STATE_NAME] {
             assert_eq!(fs::read(state.join(name)).unwrap(), b"legacy state retained byte for byte");
         }
-        for artifact in ["checkpoint-v2.json", "feed-pending-v2.json", "upload-v2.json", "download-fixture.json", "deleting-fixture.json", "retained-local", "legacy-migration-v2.json"] {
+        for artifact in [
+            "checkpoint-v2.json",
+            "feed-pending-v2.json",
+            "upload-v2.json",
+            "download-fixture.json",
+            "deleting-fixture.json",
+            "retained-local",
+            "legacy-migration-v2.json",
+        ] {
             let other = tempfile::tempdir().unwrap();
             let private = ensure_state_dir(other.path()).unwrap();
             fs::write(private.join(artifact), b"do not adopt or modify").unwrap();
@@ -132,9 +164,12 @@ mod tests {
     fn authenticated_home_tag_is_required_and_does_not_accept_another_home() {
         let root = tempfile::tempdir().unwrap();
         let state = ensure_state_dir(root.path()).unwrap();
-        for value in [json!({}), json!({"principal_id":"a".repeat(64)}),
+        for value in [
+            json!({}),
+            json!({"principal_id":"a".repeat(64)}),
             json!({"principal_id":"A".repeat(64),"home_namespace_tag":"b".repeat(32)}),
-            json!({"principal_id":"a".repeat(64),"home_namespace_tag":"z".repeat(32)})] {
+            json!({"principal_id":"a".repeat(64),"home_namespace_tag":"z".repeat(32)}),
+        ] {
             assert!(bind(&state, "https://nas", "home", "", &value).is_err());
             assert!(!state.join(STATE_NAME).exists());
         }

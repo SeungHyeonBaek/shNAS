@@ -1,5 +1,5 @@
 use once_cell::sync::Lazy;
-use reqwest::{redirect::Policy, Client};
+use reqwest::{Client, redirect::Policy};
 use std::time::Duration;
 
 fn client(policy: Policy) -> Client {
@@ -36,10 +36,7 @@ static PUSH: Lazy<Client> = Lazy::new(|| {
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(16)
         .tcp_keepalive(Duration::from_secs(30));
-    if let Some(path) = std::env::var("NAS_PUSH_CA_FILE")
-        .ok()
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(path) = std::env::var("NAS_PUSH_CA_FILE").ok().filter(|value| !value.is_empty()) {
         if let Ok(pem) = std::fs::read(&path) {
             // A malformed bundle is skipped rather than fatal: the public roots
             // still work, so push keeps flowing.
@@ -53,9 +50,21 @@ static PUSH: Lazy<Client> = Lazy::new(|| {
     builder.build().expect("build push HTTP client")
 });
 
-pub fn webdav() -> &'static Client { &WEBDAV }
-pub fn internal() -> &'static Client { &INTERNAL }
-pub fn office() -> &'static Client { &OFFICE }
-pub fn webhook() -> &'static Client { &WEBHOOK }
-pub fn google() -> &'static Client { &GOOGLE }
-pub fn push() -> &'static Client { &PUSH }
+pub fn webdav() -> &'static Client {
+    &WEBDAV
+}
+pub fn internal() -> &'static Client {
+    &INTERNAL
+}
+pub fn office() -> &'static Client {
+    &OFFICE
+}
+pub fn webhook() -> &'static Client {
+    &WEBHOOK
+}
+pub fn google() -> &'static Client {
+    &GOOGLE
+}
+pub fn push() -> &'static Client {
+    &PUSH
+}

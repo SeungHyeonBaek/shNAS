@@ -12,6 +12,7 @@
 ## Code rules
 
 - The backend follows the existing module structure in `rust/src`. Every new HTTP feature must go through authentication (`auth`) and path checks (`paths::safe_path`).
+- Run `cargo fmt --manifest-path rust/Cargo.toml` before committing. CI rejects code that is not formatted.
 - A database schema change comes with a migration and tests.
 - The web UI uses the design tokens and component rules in `web/shnas.css`. Do not invent new colors, radii or shadows.
 - When you change a JS or CSS file, run `node scripts/asset_version_guard.js --base origin/master --bump YYYYMMDD-rNNN-topic` to bump its `?v=` values, the cache name in `web/sw.js` and the release meta together. CI rejects changed assets that keep an old token and URLs that point at missing files.

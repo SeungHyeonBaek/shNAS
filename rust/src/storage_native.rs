@@ -6,10 +6,10 @@
 
 use super::BackendKind;
 use crate::{auth, config::Config, db, jobs, render_process, security};
-use anyhow::{bail, Context, Result};
-use rusqlite::{params, OptionalExtension};
+use anyhow::{Context, Result, bail};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -83,10 +83,7 @@ impl NativeRequest {
         {
             bail!("storage-request-invalid");
         }
-        for id in [&self.snapshot_id, &self.stream_id, &self.receive_id]
-            .into_iter()
-            .flatten()
-        {
+        for id in [&self.snapshot_id, &self.stream_id, &self.receive_id].into_iter().flatten() {
             private_id(id)?;
         }
         let supplied = (
@@ -97,17 +94,13 @@ impl NativeRequest {
         );
         let allowed = match self.operation {
             Operation::Snapshot | Operation::Scrub => (false, false, false, false),
-            Operation::Clone | Operation::RestoreClone | Operation::Send => {
-                (true, false, false, false)
-            }
+            Operation::Clone | Operation::RestoreClone | Operation::Send => (true, false, false, false),
             Operation::Quota => (false, false, false, true),
             Operation::Receive => (false, true, false, false),
             Operation::Resume => (false, false, true, false),
         };
         if supplied != allowed
-            || self
-                .quota_bytes
-                .is_some_and(|value| value == 0 || value > i64::MAX as u64)
+            || self.quota_bytes.is_some_and(|value| value == 0 || value > i64::MAX as u64)
             || (!matches!(self.operation, Operation::Snapshot) && !self.label.is_empty())
         {
             bail!("storage-request-options-invalid");
@@ -192,21 +185,14 @@ fn safe_component(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && !matches!(value, "." | "..")
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 fn valid_dataset(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 256
-        && value.split('/').all(safe_component)
-        && !value.starts_with('-')
+    !value.is_empty() && value.len() <= 256 && value.split('/').all(safe_component) && !value.starts_with('-')
 }
 fn namespace_valid(value: &str) -> bool {
     value == "shared"
-        || value
-            .split_once(':')
-            .is_some_and(|(kind, id)| matches!(kind, "home" | "team") && safe_component(id))
+        || value.split_once(':').is_some_and(|(kind, id)| matches!(kind, "home" | "team") && safe_component(id))
 }
 fn private_id(value: &str) -> Result<()> {
     let parsed = uuid::Uuid::parse_str(value).context("storage-id-invalid")?;
@@ -219,15 +205,8 @@ fn safe_absolute(path: &Path) -> Result<()> {
     if !path.is_absolute()
         || path == Path::new("/")
         || path.as_os_str().len() > 4096
-        || path.components().any(|part| {
-            matches!(
-                part,
-                Component::ParentDir | Component::CurDir | Component::Prefix(_)
-            )
-        })
-        || path
-            .to_str()
-            .is_none_or(|text| text.chars().any(char::is_control))
+        || path.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir | Component::Prefix(_)))
+        || path.to_str().is_none_or(|text| text.chars().any(char::is_control))
     {
         bail!("storage-path-invalid");
     }
@@ -275,11 +254,7 @@ fn unescape_mount(value: &str) -> Result<String> {
     let mut at = 0;
     while at < bytes.len() {
         if bytes[at] == b'\\' {
-            if at + 3 >= bytes.len()
-                || !bytes[at + 1..at + 4]
-                    .iter()
-                    .all(|v| matches!(v, b'0'..=b'7'))
-            {
+            if at + 3 >= bytes.len() || !bytes[at + 1..at + 4].iter().all(|v| matches!(v, b'0'..=b'7')) {
                 bail!("storage-mountinfo-invalid");
             }
             let value = u16::from(bytes[at + 1] - b'0') * 64
@@ -319,12 +294,10 @@ fn mount_for(path: &Path, text: &str) -> Result<MountIdentity> {
             .split(',')
             .chain(right[2].split(','))
             .filter(|value| {
-                matches!(
-                    *value,
-                    "nosuid" | "nodev" | "noexec" | "nosymfollow" | "acl" | "noacl"
-                ) || ["context=", "fscontext=", "defcontext=", "rootcontext="]
-                    .iter()
-                    .any(|prefix| value.starts_with(prefix))
+                matches!(*value, "nosuid" | "nodev" | "noexec" | "nosymfollow" | "acl" | "noacl")
+                    || ["context=", "fscontext=", "defcontext=", "rootcontext="]
+                        .iter()
+                        .any(|prefix| value.starts_with(prefix))
             })
             .map(str::to_owned)
             .collect::<BTreeSet<_>>()
@@ -341,8 +314,7 @@ fn mount_for(path: &Path, text: &str) -> Result<MountIdentity> {
         };
         if found.as_ref().is_none_or(|previous: &MountIdentity| {
             identity.mountpoint.components().count() > previous.mountpoint.components().count()
-                || (identity.mountpoint == previous.mountpoint
-                    && identity.mount_id > previous.mount_id)
+                || (identity.mountpoint == previous.mountpoint && identity.mount_id > previous.mount_id)
         }) {
             found = Some(identity);
         }
@@ -366,20 +338,17 @@ fn tool(program: &str) -> Result<&'static str> {
         _ => bail!("storage-command-not-allowed"),
     };
     for path in candidates {
-        if fs::metadata(path).ok().is_some_and(|metadata| {
-            metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-        }) {
+        if fs::metadata(path)
+            .ok()
+            .is_some_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        {
             return Ok(path);
         }
     }
     bail!("storage-tool-missing:{program}")
 }
 fn command(program: &str, args: &[String]) -> Result<Command> {
-    if args.len() > 32
-        || args
-            .iter()
-            .any(|arg| arg.len() > 4096 || arg.chars().any(char::is_control))
-    {
+    if args.len() > 32 || args.iter().any(|arg| arg.len() > 4096 || arg.chars().any(char::is_control)) {
         bail!("storage-command-invalid");
     }
     let mut command = Command::new(tool(program)?);
@@ -394,14 +363,7 @@ fn run_text(program: &str, args: &[String], duration: Duration) -> Result<String
     String::from_utf8(output.stdout).context("storage-command-output-invalid")
 }
 fn probe(program: &str, args: &[&str]) -> Result<String> {
-    run_text(
-        program,
-        &args
-            .iter()
-            .map(|value| value.to_string())
-            .collect::<Vec<_>>(),
-        Duration::from_secs(10),
-    )
+    run_text(program, &args.iter().map(|value| value.to_string()).collect::<Vec<_>>(), Duration::from_secs(10))
 }
 fn zfs_properties(dataset: &str, names: &str) -> Result<BTreeMap<String, String>> {
     if !valid_dataset(dataset)
@@ -444,18 +406,13 @@ fn zfs_properties(dataset: &str, names: &str) -> Result<BTreeMap<String, String>
     {
         bail!("storage-property-invalid");
     }
-    let text = probe(
-        "zfs",
-        &["get", "-H", "-p", "-o", "property,value", names, dataset],
-    )?;
+    let text = probe("zfs", &["get", "-H", "-p", "-o", "property,value", names, dataset])?;
     let mut values = BTreeMap::new();
     for line in text.lines() {
         let Some((name, value)) = line.split_once('\t') else {
             bail!("storage-property-output-invalid");
         };
-        if !names.split(',').any(|requested| requested == name)
-            || values.insert(name.into(), value.into()).is_some()
-        {
+        if !names.split(',').any(|requested| requested == name) || values.insert(name.into(), value.into()).is_some() {
             bail!("storage-property-output-invalid");
         }
     }
@@ -465,48 +422,24 @@ fn zfs_properties(dataset: &str, names: &str) -> Result<BTreeMap<String, String>
     Ok(values)
 }
 fn btrfs_show(path: &Path) -> Result<BTreeMap<String, String>> {
-    let text = probe(
-        "btrfs",
-        &[
-            "subvolume",
-            "show",
-            path.to_str().context("storage-path-invalid")?,
-        ],
-    )?;
+    let text = probe("btrfs", &["subvolume", "show", path.to_str().context("storage-path-invalid")?])?;
     let mut result: BTreeMap<String, String> = BTreeMap::new();
     for line in text.lines() {
         if let Some((key, value)) = line.trim().split_once(':') {
-            if [
-                "UUID",
-                "Parent UUID",
-                "Received UUID",
-                "Subvolume ID",
-                "Flags",
-            ]
-            .contains(&key)
-            {
+            if ["UUID", "Parent UUID", "Received UUID", "Subvolume ID", "Flags"].contains(&key) {
                 result.insert(key.into(), value.trim().into());
             }
         }
     }
-    if result
-        .get("Subvolume ID")
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_none()
-        || result
-            .get("UUID")
-            .is_none_or(|value| uuid::Uuid::parse_str(value).is_err())
+    if result.get("Subvolume ID").and_then(|value| value.parse::<u64>().ok()).is_none()
+        || result.get("UUID").is_none_or(|value| uuid::Uuid::parse_str(value).is_err())
     {
         bail!("storage-subvolume-output-invalid");
     }
     Ok(result)
 }
 
-fn btrfs_filesystem_query(
-    path: &Path,
-    expected: &MountIdentity,
-    mounts: &str,
-) -> Result<[String; 4]> {
+fn btrfs_filesystem_query(path: &Path, expected: &MountIdentity, mounts: &str) -> Result<[String; 4]> {
     if expected.filesystem != "btrfs"
         || mount_for(path, mounts)? != *expected
         || mount_for(&expected.mountpoint, mounts)? != *expected
@@ -519,18 +452,12 @@ fn btrfs_filesystem_query(
         "filesystem".into(),
         "show".into(),
         "--raw".into(),
-        expected
-            .mountpoint
-            .to_str()
-            .context("storage-path-invalid")?
-            .into(),
+        expected.mountpoint.to_str().context("storage-path-invalid")?.into(),
     ])
 }
 
 fn btrfs_filesystem_id(output: &str) -> Result<String> {
-    let mut ids = output
-        .lines()
-        .filter_map(|line| line.split_once("uuid:").map(|(_, value)| value.trim()));
+    let mut ids = output.lines().filter_map(|line| line.split_once("uuid:").map(|(_, value)| value.trim()));
     let id = ids.next().context("storage-filesystem-uuid-missing")?;
     uuid::Uuid::parse_str(id).context("storage-filesystem-uuid-invalid")?;
     if ids.next().is_some() {
@@ -549,25 +476,15 @@ fn btrfs_filesystem_uuid(path: &Path, mount: &MountIdentity) -> Result<String> {
     } else {
         canonical_directory(&mount.mountpoint)?
     };
-    let args = btrfs_filesystem_query(
-        path,
-        mount,
-        &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?,
-    )?;
-    if super::filesystem_type(path)? != "btrfs"
-        || super::filesystem_type(&mount.mountpoint)? != "btrfs"
-    {
+    let args = btrfs_filesystem_query(path, mount, &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?)?;
+    if super::filesystem_type(path)? != "btrfs" || super::filesystem_type(&mount.mountpoint)? != "btrfs" {
         bail!("storage-filesystem-identity-mismatch");
     }
     let shown = run_text("btrfs", &args, Duration::from_secs(10))?;
     // The subprocess uses a pathname, so verify both retained directories and
     // the selected mount again before trusting its UUID. Subvolumes may have
     // distinct st_dev values; compare each to its own retained descriptor.
-    btrfs_filesystem_query(
-        path,
-        mount,
-        &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?,
-    )?;
+    btrfs_filesystem_query(path, mount, &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?)?;
     for (path, retained) in [(path, source_metadata), (&mount.mountpoint, root_metadata)] {
         let current = fs::symlink_metadata(path)?;
         if current.dev() != retained.dev() || current.ino() != retained.ino() {
@@ -581,10 +498,7 @@ fn btrfs_filesystem_uuid(path: &Path, mount: &MountIdentity) -> Result<String> {
 /// dataset are refused: snapshotting the parent would cross namespace scope.
 pub fn inspect_target(path: &Path) -> Result<TargetIdentity> {
     let (_retained, metadata) = canonical_directory(path)?;
-    let mount = mount_for(
-        path,
-        &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?,
-    )?;
+    let mount = mount_for(path, &bounded_text(Path::new("/proc/self/mountinfo"), PROBE_MAX)?)?;
     let backend = super::kind_from_filesystem(&mount.filesystem);
     if super::kind_from_filesystem(&super::filesystem_type(path)?) != backend {
         bail!("storage-filesystem-identity-mismatch");
@@ -602,21 +516,11 @@ pub fn inspect_target(path: &Path) -> Result<TargetIdentity> {
             {
                 bail!("storage-dataset-identity-mismatch");
             }
-            let pool = mount
-                .source
-                .split('/')
-                .next()
-                .context("storage-pool-missing")?;
+            let pool = mount.source.split('/').next().context("storage-pool-missing")?;
             let pool_guid = probe("zpool", &["get", "-H", "-p", "-o", "value", "guid", pool])?;
             let pool_guid = pool_guid.trim();
-            pool_guid
-                .parse::<u64>()
-                .context("storage-pool-guid-invalid")?;
-            (
-                Some(mount.source.clone()),
-                properties["guid"].clone(),
-                pool_guid.into(),
-            )
+            pool_guid.parse::<u64>().context("storage-pool-guid-invalid")?;
+            (Some(mount.source.clone()), properties["guid"].clone(), pool_guid.into())
         }
         BackendKind::Btrfs => {
             if metadata.ino() != 256 {
@@ -624,11 +528,7 @@ pub fn inspect_target(path: &Path) -> Result<TargetIdentity> {
             }
             let properties = btrfs_show(path)?;
             let filesystem_id = btrfs_filesystem_uuid(path, &mount)?;
-            (
-                None,
-                format!("{}:{}", properties["Subvolume ID"], properties["UUID"]),
-                filesystem_id,
-            )
+            (None, format!("{}:{}", properties["Subvolume ID"], properties["UUID"]), filesystem_id)
         }
         _ => bail!("storage-native-backend-unsupported"),
     };
@@ -709,9 +609,7 @@ fn validate_policy(policy: &Policy) -> Result<()> {
             || !(10..=7200).contains(&binding.timeout_seconds)
             || binding.stream_max_bytes == 0
             || binding.stream_max_bytes > 16 * 1024 * 1024 * 1024 * 1024
-            || binding
-                .quota_ceiling_bytes
-                .is_some_and(|bytes| bytes == 0 || bytes > i64::MAX as u64)
+            || binding.quota_ceiling_bytes.is_some_and(|bytes| bytes == 0 || bytes > i64::MAX as u64)
         {
             bail!("storage-policy-budget-invalid");
         }
@@ -719,14 +617,7 @@ fn validate_policy(policy: &Policy) -> Result<()> {
             || binding.operations.iter().any(|operation| {
                 !matches!(
                     operation.as_str(),
-                    "snapshot"
-                        | "clone"
-                        | "restore-clone"
-                        | "scrub"
-                        | "quota"
-                        | "send"
-                        | "receive"
-                        | "resume"
+                    "snapshot" | "clone" | "restore-clone" | "scrub" | "quota" | "send" | "receive" | "resume"
                 )
             })
         {
@@ -745,23 +636,17 @@ fn validate_policy(policy: &Policy) -> Result<()> {
                 if binding.native_id.parse::<u64>().is_err() {
                     bail!("storage-policy-dataset-guid-invalid");
                 }
-                if binding.operations.iter().any(|operation| {
-                    matches!(
-                        operation.as_str(),
-                        "clone" | "restore-clone" | "receive" | "resume"
-                    )
-                }) {
+                if binding
+                    .operations
+                    .iter()
+                    .any(|operation| matches!(operation.as_str(), "clone" | "restore-clone" | "receive" | "resume"))
+                {
                     let recovery = binding
                         .recovery_dataset
                         .as_deref()
                         .filter(|value| valid_dataset(value))
                         .context("storage-policy-recovery-dataset-required")?;
-                    if binding
-                        .recovery_native_id
-                        .as_deref()
-                        .and_then(|value| value.parse::<u64>().ok())
-                        .is_none()
-                    {
+                    if binding.recovery_native_id.as_deref().and_then(|value| value.parse::<u64>().ok()).is_none() {
                         bail!("storage-policy-recovery-guid-required");
                     }
                     if recovery == dataset
@@ -779,10 +664,7 @@ fn validate_policy(policy: &Policy) -> Result<()> {
                 {
                     bail!("storage-policy-dataset-invalid");
                 }
-                let (id, uuid) = binding
-                    .native_id
-                    .split_once(':')
-                    .context("storage-policy-subvolume-id-invalid")?;
+                let (id, uuid) = binding.native_id.split_once(':').context("storage-policy-subvolume-id-invalid")?;
                 if id.parse::<u64>().is_err() || uuid::Uuid::parse_str(uuid).is_err() {
                     bail!("storage-policy-subvolume-id-invalid");
                 }
@@ -801,17 +683,9 @@ fn validate_policy(policy: &Policy) -> Result<()> {
             {
                 bail!("storage-policy-namespace-overlap");
             }
-            for recovery in [
-                left.recovery_dataset.as_deref(),
-                right.recovery_dataset.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
+            for recovery in [left.recovery_dataset.as_deref(), right.recovery_dataset.as_deref()].into_iter().flatten()
             {
-                for live in [left.dataset.as_deref(), right.dataset.as_deref()]
-                    .into_iter()
-                    .flatten()
-                {
+                for live in [left.dataset.as_deref(), right.dataset.as_deref()].into_iter().flatten() {
                     if recovery == live
                         || recovery.starts_with(&format!("{live}/"))
                         || live.starts_with(&format!("{recovery}/"))
@@ -890,10 +764,7 @@ fn load_policy_from(path: &Path) -> Result<LoadedPolicy> {
     let raw = root_policy_bytes(path)?;
     let policy: Policy = serde_json::from_slice(&raw).context("storage-policy-invalid")?;
     validate_policy(&policy)?;
-    Ok(LoadedPolicy {
-        policy,
-        sha256: hex::encode(security::sha256(&raw)),
-    })
+    Ok(LoadedPolicy { policy, sha256: hex::encode(security::sha256(&raw)) })
 }
 
 /// Typed namespace-move primitive. This is never exposed as arbitrary argv and
@@ -905,13 +776,7 @@ pub(crate) fn read_only(identity: &TargetIdentity) -> Result<bool> {
     match identity.backend {
         BackendKind::Btrfs => match probe(
             "btrfs",
-            &[
-                "property",
-                "get",
-                "-ts",
-                identity.path.to_str().context("storage-path-invalid")?,
-                "ro",
-            ],
+            &["property", "get", "-ts", identity.path.to_str().context("storage-path-invalid")?, "ro"],
         )?
         .trim()
         {
@@ -920,10 +785,7 @@ pub(crate) fn read_only(identity: &TargetIdentity) -> Result<bool> {
             _ => bail!("storage-readonly-observation-invalid"),
         },
         BackendKind::Zfs => match zfs_properties(
-            identity
-                .dataset
-                .as_deref()
-                .context("storage-policy-dataset-required")?,
+            identity.dataset.as_deref().context("storage-policy-dataset-required")?,
             "readonly",
         )?["readonly"]
             .as_str()
@@ -959,15 +821,8 @@ pub(crate) fn set_read_only(identity: &TargetIdentity, read_only_value: bool) ->
                 "zfs",
                 &[
                     "set",
-                    if read_only_value {
-                        "readonly=on"
-                    } else {
-                        "readonly=off"
-                    },
-                    identity
-                        .dataset
-                        .as_deref()
-                        .context("storage-policy-dataset-required")?,
+                    if read_only_value { "readonly=on" } else { "readonly=off" },
+                    identity.dataset.as_deref().context("storage-policy-dataset-required")?,
                 ],
             )?;
         }
@@ -984,39 +839,16 @@ pub(crate) fn single_native_scope(identity: &TargetIdentity) -> Result<()> {
     }
     match identity.backend {
         BackendKind::Btrfs => {
-            if !probe(
-                "btrfs",
-                &[
-                    "subvolume",
-                    "list",
-                    "-o",
-                    identity.path.to_str().context("storage-path-invalid")?,
-                ],
-            )?
-            .trim()
-            .is_empty()
+            if !probe("btrfs", &["subvolume", "list", "-o", identity.path.to_str().context("storage-path-invalid")?])?
+                .trim()
+                .is_empty()
             {
                 bail!("storage-nested-subvolume-unsupported");
             }
         }
         BackendKind::Zfs => {
-            let dataset = identity
-                .dataset
-                .as_deref()
-                .context("storage-policy-dataset-required")?;
-            let output = probe(
-                "zfs",
-                &[
-                    "list",
-                    "-H",
-                    "-o",
-                    "name",
-                    "-r",
-                    "-t",
-                    "filesystem,volume",
-                    dataset,
-                ],
-            )?;
+            let dataset = identity.dataset.as_deref().context("storage-policy-dataset-required")?;
+            let output = probe("zfs", &["list", "-H", "-o", "name", "-r", "-t", "filesystem,volume", dataset])?;
             if output.lines().collect::<Vec<_>>() != vec![dataset] {
                 bail!("storage-child-dataset-unsupported");
             }
@@ -1043,11 +875,7 @@ fn parse_btrfs_qgroup_limits(output: &str, id: &str, parents: bool) -> Result<Bt
         Ok(value)
     }
     fn limit(raw: &str) -> Result<Option<u64>> {
-        if raw == "none" {
-            Ok(None)
-        } else {
-            Ok(Some(raw_u64(raw)?))
-        }
+        if raw == "none" { Ok(None) } else { Ok(Some(raw_u64(raw)?)) }
     }
 
     raw_u64(id).context("storage-subvolume-id-invalid")?;
@@ -1056,50 +884,29 @@ fn parse_btrfs_qgroup_limits(output: &str, id: &str, parents: bool) -> Result<Bt
     let headers = lines
         .iter()
         .enumerate()
-        .filter(|(_, line)| {
-            matches!(
-                line.split_whitespace().next(),
-                Some("qgroupid" | "Qgroupid")
-            )
-        })
+        .filter(|(_, line)| matches!(line.split_whitespace().next(), Some("qgroupid" | "Qgroupid")))
         .collect::<Vec<_>>();
     if headers.len() != 1 {
         bail!("storage-quota-output-invalid");
     }
     let (header_line, header) = headers[0];
-    if lines[..header_line]
-        .iter()
-        .any(|line| !matches!(line.trim(), "" | "Syncing..."))
-    {
+    if lines[..header_line].iter().any(|line| !matches!(line.trim(), "" | "Syncing...")) {
         bail!("storage-quota-output-invalid");
     }
     let columns = header.split_whitespace().collect::<Vec<_>>();
     // btrfs-progs 6.6.3 uses multi-word headings and a trailing Path column.
     // Only these known column orders are accepted. In particular, splitting
     // the new headings into words must not shift quota/parent column indexes.
-    let (suffix, parent_name, path_name) =
-        if columns.starts_with(&["qgroupid", "rfer", "excl", "max_rfer", "max_excl"]) {
-            (&columns[5..], "parent", "path")
-        } else if columns.starts_with(&[
-            "Qgroupid",
-            "Referenced",
-            "Exclusive",
-            "Max",
-            "referenced",
-            "Max",
-            "exclusive",
-        ]) {
-            (&columns[7..], "Parent", "Path")
-        } else {
-            bail!("storage-quota-output-invalid");
-        };
-    let suffix = if parents {
-        suffix
-            .strip_prefix(&[parent_name])
-            .context("storage-quota-output-invalid")?
+    let (suffix, parent_name, path_name) = if columns.starts_with(&["qgroupid", "rfer", "excl", "max_rfer", "max_excl"])
+    {
+        (&columns[5..], "parent", "path")
+    } else if columns.starts_with(&["Qgroupid", "Referenced", "Exclusive", "Max", "referenced", "Max", "exclusive"]) {
+        (&columns[7..], "Parent", "Path")
     } else {
-        suffix
+        bail!("storage-quota-output-invalid");
     };
+    let suffix =
+        if parents { suffix.strip_prefix(&[parent_name]).context("storage-quota-output-invalid")? } else { suffix };
     let has_path = match suffix {
         [] => false,
         [column] if *column == path_name => true,
@@ -1115,11 +922,7 @@ fn parse_btrfs_qgroup_limits(output: &str, id: &str, parents: bool) -> Result<Bt
             continue;
         }
         if !separator {
-            if parts.len() != table_columns
-                || !parts
-                    .iter()
-                    .all(|part| part.bytes().all(|byte| byte == b'-'))
-            {
+            if parts.len() != table_columns || !parts.iter().all(|part| part.bytes().all(|byte| byte == b'-')) {
                 bail!("storage-quota-output-invalid");
             }
             separator = true;
@@ -1130,9 +933,7 @@ fn parse_btrfs_qgroup_limits(output: &str, id: &str, parents: bool) -> Result<Bt
         if parts.len() < table_columns || (!has_path && parts.len() != table_columns) {
             bail!("storage-quota-output-invalid");
         }
-        let (level, qgroup_id) = parts[0]
-            .split_once('/')
-            .context("storage-quota-output-invalid")?;
+        let (level, qgroup_id) = parts[0].split_once('/').context("storage-quota-output-invalid")?;
         raw_u64(level)?;
         raw_u64(qgroup_id)?;
         raw_u64(parts[1])?;
@@ -1180,11 +981,7 @@ pub(crate) fn migration_quota_contract(identity: &TargetIdentity) -> Result<Valu
                         "-e".into(),
                         "-p".into(),
                         "--sync".into(),
-                        identity
-                            .path
-                            .to_str()
-                            .context("storage-path-invalid")?
-                            .into(),
+                        identity.path.to_str().context("storage-path-invalid")?.into(),
                     ],
                 )?,
                 Duration::from_secs(10),
@@ -1196,19 +993,15 @@ pub(crate) fn migration_quota_contract(identity: &TargetIdentity) -> Result<Valu
             let text = String::from_utf8(output.stdout).context("storage-quota-output-invalid")?;
             btrfs_migration_quota_contract(
                 &text,
-                identity
-                    .native_id
-                    .split_once(':')
-                    .context("storage-subvolume-id-invalid")?
-                    .0,
+                identity.native_id.split_once(':').context("storage-subvolume-id-invalid")?.0,
             )
         }
         BackendKind::Zfs => {
-            let dataset = identity
-                .dataset
-                .as_deref()
-                .context("storage-policy-dataset-required")?;
-            let properties=zfs_properties(dataset,"quota,refquota,encryption,keystatus,defaultuserquota,defaultuserobjquota,defaultgroupquota,defaultgroupobjquota,defaultprojectquota,defaultprojectobjquota,acltype,aclmode,aclinherit,xattr,casesensitivity,normalization,utf8only,devices,exec,setuid,compression,sharenfs,sharesmb")?;
+            let dataset = identity.dataset.as_deref().context("storage-policy-dataset-required")?;
+            let properties = zfs_properties(
+                dataset,
+                "quota,refquota,encryption,keystatus,defaultuserquota,defaultuserobjquota,defaultgroupquota,defaultgroupobjquota,defaultprojectquota,defaultprojectobjquota,acltype,aclmode,aclinherit,xattr,casesensitivity,normalization,utf8only,devices,exec,setuid,compression,sharenfs,sharesmb",
+            )?;
             if properties["sharenfs"] != "off" || properties["sharesmb"] != "off" {
                 bail!("storage-migration-native-export-unsupported");
             }
@@ -1232,18 +1025,7 @@ pub(crate) fn migration_quota_contract(identity: &TargetIdentity) -> Result<Valu
             // User/group/project limits are filesystem policy too. Older tools
             // without the complete readback fail closed instead of dropping it.
             for kind in ["userspace", "groupspace", "projectspace"] {
-                let raw = probe(
-                    "zfs",
-                    &[
-                        kind,
-                        "-H",
-                        "-p",
-                        "-n",
-                        "-o",
-                        "type,name,quota,objquota",
-                        dataset,
-                    ],
-                )?;
+                let raw = probe("zfs", &[kind, "-H", "-p", "-n", "-o", "type,name,quota,objquota", dataset])?;
                 let mut rows = Vec::new();
                 for line in raw.lines() {
                     let fields = line.split('\t').collect::<Vec<_>>();
@@ -1287,9 +1069,11 @@ impl RegisteredNamespaceLock {
     pub(crate) fn check(&self) -> Result<()> {
         let loaded = load_policy()?;
         if loaded.sha256 != self.policy_sha256
-            || !loaded.policy.bindings.iter().any(|binding| {
-                binding.namespace == self.namespace && binding.private_root == self.private_root
-            })
+            || !loaded
+                .policy
+                .bindings
+                .iter()
+                .any(|binding| binding.namespace == self.namespace && binding.private_root == self.private_root)
         {
             bail!("storage-namespace-lock-policy-changed");
         }
@@ -1311,10 +1095,7 @@ pub(crate) fn registered_namespace_lock(namespace: &str) -> Result<RegisteredNam
         private_root: binding.private_root.clone(),
     })
 }
-fn revalidate(
-    binding: &PolicyBinding,
-    expected: Option<&TargetIdentity>,
-) -> Result<TargetIdentity> {
+fn revalidate(binding: &PolicyBinding, expected: Option<&TargetIdentity>) -> Result<TargetIdentity> {
     // External tools accept paths, so the live directory's name and every
     // ancestor must be protected against replacement by unprivileged writers.
     private_ancestors(binding.path.parent().context("storage-path-invalid")?)?;
@@ -1358,18 +1139,12 @@ fn snapshot_name(id: &str) -> Result<String> {
 fn snapshot_ref(binding: &PolicyBinding, id: &str) -> Result<String> {
     let name = snapshot_name(id)?;
     match binding.backend {
-        BackendKind::Zfs => Ok(format!(
-            "{}@{name}",
-            binding
-                .dataset
-                .as_deref()
-                .context("storage-policy-dataset-required")?
-        )),
-        BackendKind::Btrfs => Ok(storage_directory(binding, "snapshots")?
-            .join(name)
-            .to_str()
-            .context("storage-path-invalid")?
-            .into()),
+        BackendKind::Zfs => {
+            Ok(format!("{}@{name}", binding.dataset.as_deref().context("storage-policy-dataset-required")?))
+        }
+        BackendKind::Btrfs => {
+            Ok(storage_directory(binding, "snapshots")?.join(name).to_str().context("storage-path-invalid")?.into())
+        }
         _ => bail!("storage-native-backend-unsupported"),
     }
 }
@@ -1381,27 +1156,14 @@ fn native_snapshot_properties(binding: &PolicyBinding, id: &str) -> Result<Value
             // similarly prefixed child dataset must never count as this snapshot.
             let output = probe(
                 "zfs",
-                &[
-                    "list",
-                    "-H",
-                    "-p",
-                    "-o",
-                    "name,type,guid,used,creation",
-                    "-t",
-                    "snapshot",
-                    &reference,
-                ],
+                &["list", "-H", "-p", "-o", "name,type,guid,used,creation", "-t", "snapshot", &reference],
             )?;
             let rows = output.lines().collect::<Vec<_>>();
             if rows.len() != 1 {
                 bail!("storage-snapshot-observation-invalid");
             }
             let parts = rows[0].split('\t').collect::<Vec<_>>();
-            if parts.len() != 5
-                || parts[0] != reference
-                || parts[1] != "snapshot"
-                || parts[2].parse::<u64>().is_err()
-            {
+            if parts.len() != 5 || parts[0] != reference || parts[1] != "snapshot" || parts[2].parse::<u64>().is_err() {
                 bail!("storage-snapshot-observation-invalid");
             }
             Ok(
@@ -1415,17 +1177,10 @@ fn native_snapshot_properties(binding: &PolicyBinding, id: &str) -> Result<Value
                 bail!("storage-snapshot-subvolume-required");
             }
             let properties = btrfs_show(path)?;
-            if properties
-                .get("Flags")
-                .is_none_or(|value| !value.split_whitespace().any(|part| part == "readonly"))
-            {
+            if properties.get("Flags").is_none_or(|value| !value.split_whitespace().any(|part| part == "readonly")) {
                 bail!("storage-snapshot-not-readonly");
             }
-            let expected = binding
-                .native_id
-                .split_once(':')
-                .context("storage-policy-subvolume-id-invalid")?
-                .1;
+            let expected = binding.native_id.split_once(':').context("storage-policy-subvolume-id-invalid")?.1;
             if properties.get("Parent UUID").map(String::as_str) != Some(expected) {
                 bail!("storage-snapshot-origin-mismatch");
             }
@@ -1444,16 +1199,7 @@ fn backend_version(backend: BackendKind) -> Option<String> {
         _ => return None,
     }
     .ok()?;
-    Some(
-        output
-            .lines()
-            .take(2)
-            .collect::<Vec<_>>()
-            .join("; ")
-            .chars()
-            .take(256)
-            .collect(),
-    )
+    Some(output.lines().take(2).collect::<Vec<_>>().join("; ").chars().take(256).collect())
 }
 fn observed_namespace_root(config: &Config, binding: &PolicyBinding) -> Result<Vec<u8>> {
     let conn = db::open_readonly(&config.db)?;
@@ -1485,8 +1231,7 @@ fn record_binding_observation(
 ) -> Result<Value> {
     let binding = value.binding;
     if let Some(before) = value.root_token.as_ref() {
-        let current =
-            crate::namespace_move::root_observation_token(conn, config, &binding.namespace);
+        let current = crate::namespace_move::root_observation_token(conn, config, &binding.namespace);
         if current.as_ref().ok() != Some(before) {
             value.state = "unavailable";
             value.reason = "namespace-location-changed".into();
@@ -1510,20 +1255,12 @@ pub fn observe_bindings(config: &Config) -> Result<Value> {
             Ok((revalidate(binding, None)?, token))
         })();
         let (state, reason, identity, root_token) = match observation {
-            Ok((identity, token)) => (
-                "configured",
-                "host-identity-observed".to_owned(),
-                serde_json::to_string(&identity)?,
-                Some(token),
-            ),
+            Ok((identity, token)) => {
+                ("configured", "host-identity-observed".to_owned(), serde_json::to_string(&identity)?, Some(token))
+            }
             Err(error) => (
                 "unavailable",
-                error
-                    .to_string()
-                    .split(':')
-                    .next()
-                    .unwrap_or("storage-unavailable")
-                    .to_owned(),
+                error.to_string().split(':').next().unwrap_or("storage-unavailable").to_owned(),
                 "{}".into(),
                 None,
             ),
@@ -1547,12 +1284,7 @@ pub fn observe_bindings(config: &Config) -> Result<Value> {
     let mut connection = db::open(&config.db)?;
     let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for value in collected {
-        observations.push(record_binding_observation(
-            &tx,
-            config,
-            &loaded.sha256,
-            value,
-        )?);
+        observations.push(record_binding_observation(&tx, config, &loaded.sha256, value)?);
     }
     // Removed policy mappings lose eligibility immediately, independently of
     // whether an old successful operation observation remains in the DB.
@@ -1564,7 +1296,8 @@ pub fn observe_bindings(config: &Config) -> Result<Value> {
 /// Schema 77. Bindings are observations of a host policy, never authority for a
 /// privileged command. The host policy is loaded independently by the worker.
 pub fn migrate_native_storage(tx: &rusqlite::Transaction<'_>) -> Result<()> {
-    tx.execute_batch(r#"
+    tx.execute_batch(
+        r#"
         CREATE TABLE native_storage_bindings(
           namespace TEXT PRIMARY KEY,
           backend TEXT NOT NULL CHECK(backend IN ('zfs','btrfs')),
@@ -1635,7 +1368,8 @@ pub fn migrate_native_storage(tx: &rusqlite::Transaction<'_>) -> Result<()> {
           created INTEGER NOT NULL,
           updated INTEGER NOT NULL
         );
-    "#)?;
+    "#,
+    )?;
     Ok(())
 }
 
@@ -1653,19 +1387,10 @@ mod tests {
             private_root: "/srv/shnas-private".into(),
             recovery_dataset: Some("tank/recovery".into()),
             recovery_native_id: Some("43".into()),
-            operations: [
-                "snapshot",
-                "clone",
-                "restore-clone",
-                "scrub",
-                "quota",
-                "send",
-                "receive",
-                "resume",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            operations: ["snapshot", "clone", "restore-clone", "scrub", "quota", "send", "receive", "resume"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             quota_ceiling_bytes: Some(1_000_000),
             timeout_seconds: 600,
             stream_max_bytes: 1024 * 1024,
@@ -1673,29 +1398,20 @@ mod tests {
     }
     #[test]
     fn mount_discovery_uses_component_boundaries_and_the_topmost_exact_mount() {
-        let mounts="10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/shnas/shared-evil rw - zfs tank/other rw\n12 10 0:23 / /srv/shnas/shared rw - zfs tank/shared rw\n15 10 0:24 / /srv/shnas/shared rw - zfs tank/replaced rw\n16 10 0:25 /subvol /srv/space\\040name rw - btrfs /dev/loop1 rw\n";
+        let mounts = "10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/shnas/shared-evil rw - zfs tank/other rw\n12 10 0:23 / /srv/shnas/shared rw - zfs tank/shared rw\n15 10 0:24 / /srv/shnas/shared rw - zfs tank/replaced rw\n16 10 0:25 /subvol /srv/space\\040name rw - btrfs /dev/loop1 rw\n";
         let identity = mount_for(Path::new("/srv/shnas/shared"), mounts).unwrap();
         assert_eq!(identity.mount_id, 15);
         assert_eq!(identity.source, "tank/replaced");
-        assert_eq!(
-            mount_for(Path::new("/srv/shnas/shared2"), mounts)
-                .unwrap()
-                .mount_id,
-            10
-        );
-        assert_eq!(
-            mount_for(Path::new("/srv/space name/file"), mounts)
-                .unwrap()
-                .root,
-            "/subvol"
-        );
+        assert_eq!(mount_for(Path::new("/srv/shnas/shared2"), mounts).unwrap().mount_id, 10);
+        assert_eq!(mount_for(Path::new("/srv/space name/file"), mounts).unwrap().root, "/subvol");
         assert!(unescape_mount("bad\\000path").is_err());
         assert!(unescape_mount("bad\\777path").is_err());
         assert!(mount_for(Path::new("/srv"), "unstructured output").is_err());
     }
     #[test]
     fn btrfs_subvolume_and_private_directory_queries_use_the_observed_mountpoint() {
-        let mounts = "10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/pool rw,nosuid,nodev - btrfs /dev/loop0 rw\n";
+        let mounts =
+            "10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/pool rw,nosuid,nodev - btrfs /dev/loop0 rw\n";
         for path in ["/srv/pool/homes/alice", "/srv/pool/private/snapshots"] {
             let path = Path::new(path);
             let mount = mount_for(path, mounts).unwrap();
@@ -1706,24 +1422,16 @@ mod tests {
         let root_mount = "10 1 0:22 / / rw - btrfs /dev/sda1 rw\n";
         let path = Path::new("/srv/namespace");
         let mount = mount_for(path, root_mount).unwrap();
-        assert_eq!(
-            btrfs_filesystem_query(path, &mount, root_mount).unwrap()[3],
-            "/"
-        );
-        assert!(
-            safe_absolute(Path::new("/")).is_err(),
-            "read-only discovery must not widen operation targets"
-        );
+        assert_eq!(btrfs_filesystem_query(path, &mount, root_mount).unwrap()[3], "/");
+        assert!(safe_absolute(Path::new("/")).is_err(), "read-only discovery must not widen operation targets");
     }
     #[test]
     fn btrfs_filesystem_query_rejects_replaced_overmounted_or_unrelated_paths() {
-        let mounts = "10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/pool rw,nosuid,nodev - btrfs /dev/loop0 rw\n";
+        let mounts =
+            "10 1 8:1 / / rw - ext4 /dev/sda1 rw\n11 10 0:22 / /srv/pool rw,nosuid,nodev - btrfs /dev/loop0 rw\n";
         let path = Path::new("/srv/pool/private/snapshots");
         let original = mount_for(path, mounts).unwrap();
-        assert!(
-            btrfs_filesystem_query(Path::new("/srv/pool-other/private"), &original, mounts)
-                .is_err()
-        );
+        assert!(btrfs_filesystem_query(Path::new("/srv/pool-other/private"), &original, mounts).is_err());
         for changed in [
             mounts.replace("11 10", "12 10"),
             mounts.replace("0:22", "0:23"),
@@ -1733,18 +1441,16 @@ mod tests {
         ] {
             assert!(btrfs_filesystem_query(path, &original, &changed).is_err());
         }
-        let nested =
-            format!("{mounts}12 11 0:23 /other /srv/pool/private rw - btrfs /dev/loop1 rw\n");
+        let nested = format!("{mounts}12 11 0:23 /other /srv/pool/private rw - btrfs /dev/loop1 rw\n");
         let current = mount_for(path, &nested).unwrap();
-        assert_eq!(
-            btrfs_filesystem_query(path, &current, &nested).unwrap()[3],
-            "/srv/pool/private"
-        );
+        assert_eq!(btrfs_filesystem_query(path, &current, &nested).unwrap()[3], "/srv/pool/private");
     }
     #[test]
     fn btrfs_filesystem_output_requires_exactly_one_valid_identity() {
         let id = "db882869-2580-45dc-a76f-39fc7b6e67a1";
-        let output = format!("Label: none  uuid: {id}\n\tTotal devices 1 FS bytes used 147456\n\tdevid 1 size 1073741824 used 138412032 path /dev/loop0\n");
+        let output = format!(
+            "Label: none  uuid: {id}\n\tTotal devices 1 FS bytes used 147456\n\tdevid 1 size 1073741824 used 138412032 path /dev/loop0\n"
+        );
         assert_eq!(btrfs_filesystem_id(&output).unwrap(), id);
         assert!(btrfs_filesystem_id("").is_err());
         assert!(btrfs_filesystem_id("Label: none uuid: invalid\n").is_err());
@@ -1757,22 +1463,13 @@ mod tests {
     #[test]
     fn migration_quota_reads_the_actual_btrfs_663_table_and_space_containing_paths() {
         let expected = json!({"backend":"btrfs","referenced_limit":67_108_864u64,"exclusive_limit":null,"parent_qgroups":[],"accounting_consistent":true});
-        assert_eq!(
-            btrfs_migration_quota_contract(BTRFS_663_QGROUPS, "256").unwrap(),
-            expected
-        );
-        assert_eq!(
-            btrfs_migration_quota_contract(BTRFS_663_QGROUPS, "257").unwrap(),
-            expected
-        );
+        assert_eq!(btrfs_migration_quota_contract(BTRFS_663_QGROUPS, "256").unwrap(), expected);
+        assert_eq!(btrfs_migration_quota_contract(BTRFS_663_QGROUPS, "257").unwrap(), expected);
         let spaced = format!(
             "Syncing...\n{}",
             BTRFS_663_QGROUPS.replace("data/homes/move-admin", "data/homes/이동 대상 1/9 none")
         );
-        assert_eq!(
-            btrfs_migration_quota_contract(&spaced, "256").unwrap(),
-            expected
-        );
+        assert_eq!(btrfs_migration_quota_contract(&spaced, "256").unwrap(), expected);
         let top = btrfs_migration_quota_contract(BTRFS_663_QGROUPS, "5").unwrap();
         assert!(top["referenced_limit"].is_null());
         assert!(top["exclusive_limit"].is_null());
@@ -1784,25 +1481,16 @@ mod tests {
         let expected = json!({"backend":"btrfs","referenced_limit":67_108_864u64,"exclusive_limit":33_554_432u64,"parent_qgroups":[],"accounting_consistent":true});
         for empty in ["---", "none", "-"] {
             assert_eq!(
-                btrfs_migration_quota_contract(
-                    &legacy.replace("33554432 ---", &format!("33554432 {empty}")),
-                    "256"
-                )
-                .unwrap(),
+                btrfs_migration_quota_contract(&legacy.replace("33554432 ---", &format!("33554432 {empty}")), "256")
+                    .unwrap(),
                 expected
             );
         }
         let with_path = legacy
             .replace("max_excl parent", "max_excl parent path")
-            .replace(
-                "-------- -------- ------\n",
-                "-------- -------- ------ ----\n",
-            )
+            .replace("-------- -------- ------\n", "-------- -------- ------ ----\n")
             .replace("33554432 ---\n", "33554432 --- data/공백 경로\n");
-        assert_eq!(
-            btrfs_migration_quota_contract(&with_path, "256").unwrap(),
-            expected
-        );
+        assert_eq!(btrfs_migration_quota_contract(&with_path, "256").unwrap(), expected);
     }
 
     #[test]
@@ -1812,38 +1500,25 @@ mod tests {
                 "none -          data/homes/move-admin",
                 &format!("none {parent}          data/homes/move-admin"),
             );
-            let error = btrfs_migration_quota_contract(&output, "256")
-                .err()
-                .unwrap();
-            assert_eq!(
-                error.to_string(),
-                "storage-migration-parent-qgroup-unsupported"
-            );
+            let error = btrfs_migration_quota_contract(&output, "256").err().unwrap();
+            assert_eq!(error.to_string(), "storage-migration-parent-qgroup-unsupported");
         }
         // A qgroup report requested without -p is not proof of no parents.
-        let no_parent = BTRFS_663_QGROUPS
-            .replace("Parent     ", "")
-            .replace("------     ", "")
-            .replace(" -          ", " ");
+        let no_parent =
+            BTRFS_663_QGROUPS.replace("Parent     ", "").replace("------     ", "").replace(" -          ", " ");
         assert!(btrfs_migration_quota_contract(&no_parent, "256").is_err());
     }
 
     #[test]
     fn migration_quota_rejects_ambiguous_truncated_or_non_raw_observations() {
-        let source_row = BTRFS_663_QGROUPS
-            .lines()
-            .find(|line| line.starts_with("0/256 "))
-            .unwrap();
+        let source_row = BTRFS_663_QGROUPS.lines().find(|line| line.starts_with("0/256 ")).unwrap();
         for output in [
             format!("{BTRFS_663_QGROUPS}{source_row}\n"),
             format!("{source_row}\n{BTRFS_663_QGROUPS}"),
             format!("{BTRFS_663_QGROUPS}{BTRFS_663_QGROUPS}"),
             BTRFS_663_QGROUPS.replace(source_row, "0/256 20480 20480 67108864 none"),
             BTRFS_663_QGROUPS.replace(source_row, ""),
-            BTRFS_663_QGROUPS.replace(
-                "Max referenced  Max exclusive",
-                "Max exclusive  Max referenced",
-            ),
+            BTRFS_663_QGROUPS.replace("Max referenced  Max exclusive", "Max exclusive  Max referenced"),
             BTRFS_663_QGROUPS.replace("Parent     Path", "Parent     Parent"),
             BTRFS_663_QGROUPS.replace("67108864", "64MiB"),
             BTRFS_663_QGROUPS.replace("67108864", "18446744073709551616"),
@@ -1858,101 +1533,52 @@ mod tests {
         }
     }
     #[test]
-    fn mount_identity_preserves_security_restrictions_without_confusing_native_readonly_transition()
-    {
-        let base="12 1 0:23 / /srv/data rw,nosuid,nodev,noexec,nosymfollow,relatime - btrfs /dev/loop0 rw,context=system_u:object_r:fixture_t:s0\n";
+    fn mount_identity_preserves_security_restrictions_without_confusing_native_readonly_transition() {
+        let base = "12 1 0:23 / /srv/data rw,nosuid,nodev,noexec,nosymfollow,relatime - btrfs /dev/loop0 rw,context=system_u:object_r:fixture_t:s0\n";
         let original = mount_for(Path::new("/srv/data/folder"), base).unwrap();
         assert_eq!(
             original.security_options,
-            vec![
-                "context=system_u:object_r:fixture_t:s0",
-                "nodev",
-                "noexec",
-                "nosuid",
-                "nosymfollow"
-            ]
+            vec!["context=system_u:object_r:fixture_t:s0", "nodev", "noexec", "nosuid", "nosymfollow"]
         );
-        assert_eq!(
-            original,
-            mount_for(Path::new("/srv/data/folder"), &base.replace(" rw", " ro")).unwrap()
-        );
+        assert_eq!(original, mount_for(Path::new("/srv/data/folder"), &base.replace(" rw", " ro")).unwrap());
+        assert_ne!(original, mount_for(Path::new("/srv/data/folder"), &base.replace(",nosuid", "")).unwrap());
         assert_ne!(
             original,
-            mount_for(Path::new("/srv/data/folder"), &base.replace(",nosuid", "")).unwrap()
-        );
-        assert_ne!(
-            original,
-            mount_for(
-                Path::new("/srv/data/folder"),
-                &base.replace("fixture_t", "unconfined_t")
-            )
-            .unwrap()
+            mount_for(Path::new("/srv/data/folder"), &base.replace("fixture_t", "unconfined_t")).unwrap()
         );
     }
     #[test]
     fn root_policy_rejects_scope_escape_recovery_overlap_and_ambiguous_bindings() {
         let good = policy_binding();
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![good.clone()]
-        })
-        .is_ok());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![good.clone()] }).is_ok());
         for dataset in ["-F", "tank/a/../b", "tank/a@snap", "tank/a\nother"] {
             let mut bad = good.clone();
             bad.dataset = Some(dataset.into());
-            assert!(validate_policy(&Policy {
-                version: 1,
-                bindings: vec![bad]
-            })
-            .is_err());
+            assert!(validate_policy(&Policy { version: 1, bindings: vec![bad] }).is_err());
         }
         let mut bad = good.clone();
         bad.recovery_dataset = Some("tank/shared/recovery".into());
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![bad]
-        })
-        .is_err());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![bad] }).is_err());
         let mut bad = good.clone();
         bad.private_root = "/srv/shnas/shared/private".into();
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![bad]
-        })
-        .is_err());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![bad] }).is_err());
         let mut other = good.clone();
         other.namespace = "home:u2".into();
         other.path = "/srv/shnas/home-u2".into();
         other.private_root = "/srv/shnas-private/child".into();
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![good.clone(), other]
-        })
-        .is_err());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![good.clone(), other] }).is_err());
         let mut bad = good.clone();
         bad.operations.insert("destroy".into());
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![bad]
-        })
-        .is_err());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![bad] }).is_err());
         let mut bad = good;
         bad.recovery_native_id = None;
-        assert!(validate_policy(&Policy {
-            version: 1,
-            bindings: vec![bad]
-        })
-        .is_err());
+        assert!(validate_policy(&Policy { version: 1, bindings: vec![bad] }).is_err());
     }
     #[test]
     fn root_policy_load_refuses_world_readable_hardlinked_or_symlinked_authority() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("policy.json");
-        fs::write(
-            &path,
-            serde_json::to_vec(&json!({"version":1,"bindings":[policy_binding()]})).unwrap(),
-        )
-        .unwrap();
+        fs::write(&path, serde_json::to_vec(&json!({"version":1,"bindings":[policy_binding()]})).unwrap()).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         if unsafe { libc::geteuid() } != 0 {
             assert!(load_policy_from(&path).is_err());
@@ -1968,11 +1594,7 @@ mod tests {
         std::os::unix::fs::symlink(&path, tmp.path().join("link")).unwrap();
         assert!(load_policy_from(&tmp.path().join("link")).is_err());
         fs::create_dir(tmp.path().join("unsafe-parent")).unwrap();
-        fs::set_permissions(
-            tmp.path().join("unsafe-parent"),
-            fs::Permissions::from_mode(0o777),
-        )
-        .unwrap();
+        fs::set_permissions(tmp.path().join("unsafe-parent"), fs::Permissions::from_mode(0o777)).unwrap();
         fs::rename(&path, tmp.path().join("unsafe-parent/policy.json")).unwrap();
         assert!(load_policy_from(&tmp.path().join("unsafe-parent/policy.json")).is_err());
     }
@@ -1993,28 +1615,24 @@ mod tests {
     #[test]
     fn native_requests_have_closed_operation_specific_parameters() {
         let base = json!({"v":1,"scope":"shared","operation":"snapshot","label":"검증"});
-        assert!(serde_json::from_value::<NativeRequest>(base.clone())
-            .unwrap()
-            .validate()
-            .is_ok());
+        assert!(serde_json::from_value::<NativeRequest>(base.clone()).unwrap().validate().is_ok());
         let mut bad = base.clone();
         bad["program"] = json!("sh");
         assert!(serde_json::from_value::<NativeRequest>(bad).is_err());
         let mut bad = base.clone();
         bad["snapshot_id"] = json!(uuid::Uuid::new_v4().to_string());
-        assert!(serde_json::from_value::<NativeRequest>(bad)
-            .unwrap()
-            .validate()
-            .is_err());
+        assert!(serde_json::from_value::<NativeRequest>(bad).unwrap().validate().is_err());
         let mut bad = base;
         bad["operation"] = json!("destroy");
         assert!(serde_json::from_value::<NativeRequest>(bad).is_err());
-        assert!(serde_json::from_value::<NativeRequest>(
-            json!({"v":1,"scope":"shared","operation":"quota","quota_bytes":0})
-        )
-        .unwrap()
-        .validate()
-        .is_err());
+        assert!(
+            serde_json::from_value::<NativeRequest>(
+                json!({"v":1,"scope":"shared","operation":"quota","quota_bytes":0})
+            )
+            .unwrap()
+            .validate()
+            .is_err()
+        );
         assert!(serde_json::from_value::<NativeRequest>(json!({"v":1,"scope":"shared","operation":"resume","receive_id":uuid::Uuid::new_v4().to_string(),"resume_token":"attacker-input"})).is_err());
     }
 }

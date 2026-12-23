@@ -30,16 +30,10 @@ impl WriterProbe {
         }
         let dot = CString::new(".")?;
         let fd = unsafe {
-            libc::openat(
-                root.as_raw_fd(),
-                dot.as_ptr(),
-                libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC,
-                0o600,
-            )
+            libc::openat(root.as_raw_fd(), dot.as_ptr(), libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC, 0o600)
         };
         if fd < 0 {
-            return Err(std::io::Error::last_os_error())
-                .context("namespace-move-unnamed-writer-probe-unavailable");
+            return Err(std::io::Error::last_os_error()).context("namespace-move-unnamed-writer-probe-unavailable");
         }
         let mut file = unsafe { File::from_raw_fd(fd) };
         let len = 4096usize;
@@ -56,8 +50,7 @@ impl WriterProbe {
             )
         };
         if mapping == libc::MAP_FAILED {
-            return Err(std::io::Error::last_os_error())
-                .context("namespace-move-mapped-writer-probe-unavailable");
+            return Err(std::io::Error::last_os_error()).context("namespace-move-mapped-writer-probe-unavailable");
         }
         // Establish a writable PTE before the property transition. Testing
         // only a mapping's first fault after the transition would miss this.
@@ -67,8 +60,7 @@ impl WriterProbe {
     pub(super) fn verify_denial(&self) -> Result<Value> {
         let byte = [0x22u8];
         let written = unsafe { libc::pwrite(self.file.as_raw_fd(), byte.as_ptr().cast(), 1, 0) };
-        let denied =
-            written < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EROFS);
+        let denied = written < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EROFS);
         if !denied {
             bail!("namespace-move-existing-fd-write-not-denied");
         }
@@ -78,15 +70,11 @@ impl WriterProbe {
         let parent = unsafe { libc::getpid() };
         let pid = unsafe { libc::fork() };
         if pid < 0 {
-            return Err(std::io::Error::last_os_error())
-                .context("namespace-move-writer-probe-fork-failed");
+            return Err(std::io::Error::last_os_error()).context("namespace-move-writer-probe-fork-failed");
         }
         if pid == 0 {
             unsafe {
-                let limit = libc::rlimit {
-                    rlim_cur: 0,
-                    rlim_max: 0,
-                };
+                let limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
                 libc::setrlimit(libc::RLIMIT_CORE, &limit);
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 if libc::getppid() != parent {
@@ -154,20 +142,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         if unsafe { libc::geteuid() } != 0 {
             assert_eq!(
-                WriterProbe::new(directory.path())
-                    .err()
-                    .unwrap()
-                    .to_string(),
+                WriterProbe::new(directory.path()).err().unwrap().to_string(),
                 "namespace-move-source-root-owner-required"
             );
             return;
         }
         let probe = WriterProbe::new(directory.path()).unwrap();
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
-        assert_eq!(
-            probe.verify_denial().unwrap_err().to_string(),
-            "namespace-move-existing-fd-write-not-denied"
-        );
+        assert_eq!(probe.verify_denial().unwrap_err().to_string(), "namespace-move-existing-fd-write-not-denied");
         drop(probe);
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
     }

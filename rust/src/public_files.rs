@@ -3,10 +3,17 @@
 //! A successful decision owns the immutable scanned descriptor. Callers must
 //! retain that descriptor through rendering/streaming; a path-only check followed
 //! by reopening or X-Accel-Redirect does not preserve the decision.
-use crate::{antivirus::{self, CleanArtifact}, auth, config::Config};
-use anyhow::{bail, Context, Result};
-use axum::{http::{HeaderMap, HeaderValue, Method, StatusCode}, response::Response};
-use rusqlite::{params, OptionalExtension};
+use crate::{
+    antivirus::{self, CleanArtifact},
+    auth,
+    config::Config,
+};
+use anyhow::{Context, Result, bail};
+use axum::{
+    http::{HeaderMap, HeaderValue, Method, StatusCode},
+    response::Response,
+};
+use rusqlite::{OptionalExtension, params};
 
 /// A link delegates this principal's current file rights. This value is never a
 /// login session and cannot create a new authenticated session or pass step-up.
@@ -17,8 +24,17 @@ pub fn principal(config: &Config, id: &str, epoch: Option<i64>) -> Result<auth::
             session_epoch:r.get(6)?,guest:r.get::<_,i64>(7)?!=0,created:r.get(8)?,password_changed:r.get(9)?,privacy_mode:false,
             csrf:String::new(),sid:String::new(),restricted:true,device_id:String::new(),display_name:String::new(),email:String::new(),timezone:String::new(),locale:String::new() })
     }).optional()?.context("not-found")?;
-    if user.state != "active" || user.must_change_password || epoch.is_some_and(|v|v!=user.session_epoch) { bail!("not-found") }
-    if user.guest&&!conn.query_row("SELECT value FROM settings WHERE name='guest_access'",[],|r|r.get::<_,String>(0)).optional()?.is_some_and(|value|value=="1"){bail!("not-found")}
+    if user.state != "active" || user.must_change_password || epoch.is_some_and(|v| v != user.session_epoch) {
+        bail!("not-found")
+    }
+    if user.guest
+        && !conn
+            .query_row("SELECT value FROM settings WHERE name='guest_access'", [], |r| r.get::<_, String>(0))
+            .optional()?
+            .is_some_and(|value| value == "1")
+    {
+        bail!("not-found")
+    }
     Ok(user)
 }
 
@@ -43,9 +59,13 @@ pub fn error_response(error: anyhow::Error) -> Response {
         "antivirus-upload-unsupported" => ("antivirus-upload-unsupported", StatusCode::UNPROCESSABLE_ENTITY),
         "antivirus-source-changed" => ("antivirus-source-changed", StatusCode::SERVICE_UNAVAILABLE),
         "antivirus-scan-pending" => ("antivirus-scan-pending", StatusCode::SERVICE_UNAVAILABLE),
-        "public-upload-filesystem-unsupported" => ("public-upload-filesystem-unsupported", StatusCode::UNPROCESSABLE_ENTITY),
+        "public-upload-filesystem-unsupported" => {
+            ("public-upload-filesystem-unsupported", StatusCode::UNPROCESSABLE_ENTITY)
+        }
         "public-upload-destination-changed" => ("public-upload-destination-changed", StatusCode::CONFLICT),
-        "public-upload-private-storage-required" => ("public-upload-private-storage-required", StatusCode::SERVICE_UNAVAILABLE),
+        "public-upload-private-storage-required" => {
+            ("public-upload-private-storage-required", StatusCode::SERVICE_UNAVAILABLE)
+        }
         _ => ("antivirus-scan-unavailable", StatusCode::SERVICE_UNAVAILABLE),
     };
     let mut response = auth::v2_error(public, status);
@@ -66,7 +86,22 @@ pub async fn open_async(config: &Config, namespace: &str, path: &str) -> Result<
     }
 }
 
-pub async fn serve(artifact: CleanArtifact, label: &str, headers: &HeaderMap, method: &Method, content_type: Option<&str>) -> Response {
+pub async fn serve(
+    artifact: CleanArtifact,
+    label: &str,
+    headers: &HeaderMap,
+    method: &Method,
+    content_type: Option<&str>,
+) -> Response {
     let etag = format!("\"sha256-{}\"", artifact.digest);
-    crate::http_file::serve_opened(artifact.file, label, headers, method, content_type, Some(&etag), Some(artifact.modified)).await
+    crate::http_file::serve_opened(
+        artifact.file,
+        label,
+        headers,
+        method,
+        content_type,
+        Some(&etag),
+        Some(artifact.modified),
+    )
+    .await
 }

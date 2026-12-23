@@ -8,14 +8,14 @@ use crate::{
     config::Config,
     db, jobs, security, security_stepup,
     storage_backend::{
-        native::{self, TargetIdentity},
         BackendKind,
+        native::{self, TargetIdentity},
     },
 };
-use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use anyhow::{Context, Result, bail};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -111,43 +111,26 @@ struct LoadedPolicy {
 }
 
 fn namespace_valid(value: &str) -> bool {
-    value == "shared"
-        || value
-            .split_once(':')
-            .is_some_and(|(kind, id)| matches!(kind, "home" | "team") && safe_id(id))
+    value == "shared" || value.split_once(':').is_some_and(|(kind, id)| matches!(kind, "home" | "team") && safe_id(id))
 }
 fn safe_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && !matches!(value, "." | "..")
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
 fn checked_id(value: &str) -> Result<()> {
-    if uuid::Uuid::parse_str(value)
-        .ok()
-        .is_none_or(|id| id.to_string() != value)
-    {
+    if uuid::Uuid::parse_str(value).ok().is_none_or(|id| id.to_string() != value) {
         bail!("namespace-move-id-invalid");
     }
     Ok(())
 }
 fn relative_root(config: &Config, path: &Path) -> Result<String> {
-    let relative = path
-        .strip_prefix(&config.root)
-        .context("namespace-move-path-outside-root")?;
-    if relative.as_os_str().is_empty()
-        || relative
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-    {
+    let relative = path.strip_prefix(&config.root).context("namespace-move-path-outside-root")?;
+    if relative.as_os_str().is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
         bail!("namespace-move-path-invalid");
     }
     let text = relative.to_str().context("namespace-move-path-invalid")?;
@@ -161,9 +144,7 @@ fn checked_relative(value: &str) -> Result<PathBuf> {
     if value.is_empty()
         || value.len() > 4096
         || value.chars().any(char::is_control)
-        || path
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
+        || path.components().any(|part| !matches!(part, Component::Normal(_)))
     {
         bail!("namespace-move-path-invalid");
     }
@@ -197,10 +178,7 @@ fn location(conn: &Connection, config: &Config, namespace: &str) -> Result<Optio
     let Some((generation, relative_root, identity, move_id, state, updated, mac)) = row else {
         return Ok(None);
     };
-    if identity.len() > 16 * 1024
-        || generation <= 0
-        || !matches!(state.as_str(), "active" | "activating")
-    {
+    if identity.len() > 16 * 1024 || generation <= 0 || !matches!(state.as_str(), "active" | "activating") {
         bail!("namespace-location-invalid");
     }
     checked_id(&move_id)?;
@@ -220,35 +198,26 @@ fn location(conn: &Connection, config: &Config, namespace: &str) -> Result<Optio
     }
     Ok(Some(record))
 }
-fn write_location(
-    conn: &rusqlite::Transaction<'_>,
-    config: &Config,
-    value: &Location,
-) -> Result<()> {
+fn write_location(conn: &rusqlite::Transaction<'_>, config: &Config, value: &Location) -> Result<()> {
     let mac = location_mac(config, value)?;
     conn.execute("INSERT INTO namespace_locations(namespace,generation,relative_root,identity_json,move_id,state,updated,record_mac) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(namespace) DO UPDATE SET generation=excluded.generation,relative_root=excluded.relative_root,identity_json=excluded.identity_json,move_id=excluded.move_id,state=excluded.state,updated=excluded.updated,record_mac=excluded.record_mac",params![value.namespace,value.generation,value.relative_root,serde_json::to_string(&value.identity)?,value.move_id,value.state,value.updated,mac.as_slice()])?;
     // A native capability observation belongs to a physical root, not merely
     // its stable namespace ID. Re-observation against the current host policy
     // is required after publication or an explicit mount identity refresh.
-    conn.execute("UPDATE native_storage_bindings SET state='unavailable',reason='namespace-location-changed' WHERE namespace=?", params![value.namespace])?;
+    conn.execute(
+        "UPDATE native_storage_bindings SET state='unavailable',reason='namespace-location-changed' WHERE namespace=?",
+        params![value.namespace],
+    )?;
     // Fence walks and extraction that began on the retained source. The signed
     // location and all catalog invalidations must become visible together.
-    crate::catalog::invalidate_root_in(
-        conn,
-        &value.namespace,
-        &format!("namespace-location:{}", hex::encode(mac)),
-    )?;
+    crate::catalog::invalidate_root_in(conn, &value.namespace, &format!("namespace-location:{}", hex::encode(mac)))?;
     Ok(())
 }
 
 /// Compare this token in the same short transaction that publishes an
 /// observation. It performs no filesystem or subprocess work. It is not an
 /// authorization decision: callers must separately resolve the current root.
-pub(crate) fn root_observation_token(
-    conn: &Connection,
-    config: &Config,
-    namespace: &str,
-) -> Result<Vec<u8>> {
+pub(crate) fn root_observation_token(conn: &Connection, config: &Config, namespace: &str) -> Result<Vec<u8>> {
     let legacy = default_root(conn, config, namespace)?;
     let mapped = location(conn, config, namespace)?;
     let barrier = conn
@@ -264,11 +233,7 @@ pub(crate) fn root_observation_token(
 /// Cross-module regression fixtures publish a signed record through the real
 /// writer. This helper never claims a native filesystem was inspected.
 #[cfg(test)]
-pub(crate) fn test_publish_root(
-    config: &Config,
-    namespace: &str,
-    target: &TargetIdentity,
-) -> Result<()> {
+pub(crate) fn test_publish_root(config: &Config, namespace: &str, target: &TargetIdentity) -> Result<()> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     write_location(
@@ -333,24 +298,16 @@ fn default_root(conn: &Connection, config: &Config, namespace: &str) -> Result<P
         return Ok(config.root.join("shared"));
     }
     if let Some(owner) = namespace.strip_prefix("home:") {
-        if !conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM users WHERE id=?)",
-            params![owner],
-            |row| row.get::<_, bool>(0),
-        )? {
+        if !conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM users WHERE id=?)", params![owner], |row| row.get::<_, bool>(0))?
+        {
             bail!("user-not-found");
         }
         return Ok(config.root.join("homes").join(owner));
     }
-    let team = namespace
-        .strip_prefix("team:")
-        .context("namespace-move-namespace-invalid")?;
+    let team = namespace.strip_prefix("team:").context("namespace-move-namespace-invalid")?;
     let storage = conn
-        .query_row(
-            "SELECT storage FROM team_folders WHERE id=?",
-            params![team],
-            |row| row.get::<_, String>(0),
-        )
+        .query_row("SELECT storage FROM team_folders WHERE id=?", params![team], |row| row.get::<_, String>(0))
         .optional()?
         .context("folder-not-found")?;
     let root = config.root.join("teams").join(checked_relative(&storage)?);
@@ -364,19 +321,8 @@ pub fn namespace_root(config: &Config, namespace: &str, write: bool) -> Result<P
 }
 /// Transaction-aware variant for mutations and background jobs. This does not
 /// replace the caller's current user/namespace permission check.
-pub fn namespace_root_in(
-    conn: &Connection,
-    config: &Config,
-    namespace: &str,
-    write: bool,
-) -> Result<PathBuf> {
-    resolve_root(
-        conn,
-        config,
-        namespace,
-        &default_root(conn, config, namespace)?,
-        write,
-    )
+pub fn namespace_root_in(conn: &Connection, config: &Config, namespace: &str, write: bool) -> Result<PathBuf> {
+    resolve_root(conn, config, namespace, &default_root(conn, config, namespace)?, write)
 }
 /// Existing deletion code must use a retention-aware purge before it can
 /// delete either a migrated destination or a deliberately retained source.
@@ -413,8 +359,7 @@ pub fn refresh_locations(config: &Config) -> Result<Value> {
     for namespace in namespaces {
         let result = (|| -> Result<Value> {
             let conn = db::open_readonly(&config.db)?;
-            let original =
-                location(&conn, config, &namespace)?.context("namespace-location-missing")?;
+            let original = location(&conn, config, &namespace)?.context("namespace-location-missing")?;
             if original.state != "active" {
                 bail!("namespace-move-activating-review-required");
             }
@@ -426,9 +371,7 @@ pub fn refresh_locations(config: &Config) -> Result<Value> {
                 .policy
                 .bindings
                 .iter()
-                .find(|binding| {
-                    binding.namespace == namespace && binding.target.matches(&original.identity)
-                })
+                .find(|binding| binding.namespace == namespace && binding.target.matches(&original.identity))
                 .context("namespace-location-root-policy-binding-required")?;
             if relative_root(config, &binding.target.path)? != original.relative_root {
                 bail!("namespace-location-root-policy-binding-required");
@@ -460,8 +403,7 @@ pub fn refresh_locations(config: &Config) -> Result<Value> {
             }
             let mut conn = db::open(&config.db)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let current =
-                location(&tx, config, &namespace)?.context("namespace-location-missing")?;
+            let current = location(&tx, config, &namespace)?.context("namespace-location-missing")?;
             if serde_json::to_vec(&current)? != serde_json::to_vec(&original)? {
                 bail!("namespace-location-generation-changed");
             }
@@ -486,9 +428,7 @@ pub fn refresh_locations(config: &Config) -> Result<Value> {
         })();
         output.push(match result{Ok(value)=>value,Err(error)=>json!({"namespace":namespace,"state":"unavailable","reason":error.to_string().chars().take(256).collect::<String>()})});
     }
-    Ok(
-        json!({"v":1,"locations":output,"filesystem_modified":false,"unfinished_moves_activated":false}),
-    )
+    Ok(json!({"v":1,"locations":output,"filesystem_modified":false,"unfinished_moves_activated":false}))
 }
 
 fn validate_policy(config: &Config, policy: &Policy) -> Result<()> {
@@ -520,10 +460,7 @@ fn validate_policy(config: &Config, policy: &Policy) -> Result<()> {
                 bail!("namespace-move-kernel-barrier-unsupported");
             }
             if endpoint.backend == BackendKind::Zfs
-                && endpoint
-                    .dataset
-                    .as_deref()
-                    .is_none_or(|value| !value.split('/').all(safe_id))
+                && endpoint.dataset.as_deref().is_none_or(|value| !value.split('/').all(safe_id))
             {
                 bail!("namespace-move-dataset-invalid");
             }
@@ -531,30 +468,16 @@ fn validate_policy(config: &Config, policy: &Policy) -> Result<()> {
                 bail!("namespace-move-dataset-invalid");
             }
         }
-        let parent = binding
-            .target
-            .path
-            .parent()
-            .context("namespace-move-private-container-required")?;
-        if parent == config.root
-            || binding.source.path.starts_with(parent)
-            || parent.starts_with(&binding.source.path)
+        let parent = binding.target.path.parent().context("namespace-move-private-container-required")?;
+        if parent == config.root || binding.source.path.starts_with(parent) || parent.starts_with(&binding.source.path)
         {
             bail!("namespace-move-source-target-overlap");
         }
     }
     for (i, left) in policy.bindings.iter().enumerate() {
         for right in &policy.bindings[i + 1..] {
-            let a = left
-                .target
-                .path
-                .parent()
-                .context("namespace-move-path-invalid")?;
-            let b = right
-                .target
-                .path
-                .parent()
-                .context("namespace-move-path-invalid")?;
+            let a = left.target.path.parent().context("namespace-move-path-invalid")?;
+            let b = right.target.path.parent().context("namespace-move-path-invalid")?;
             if a.starts_with(b)
                 || b.starts_with(a)
                 || a.starts_with(&right.source.path)
@@ -575,46 +498,30 @@ fn load_policy(config: &Config) -> Result<LoadedPolicy> {
     let raw = native::root_policy_bytes(&path)?;
     let policy: Policy = serde_json::from_slice(&raw).context("namespace-move-policy-invalid")?;
     validate_policy(config, &policy)?;
-    Ok(LoadedPolicy {
-        policy,
-        sha256: hex::encode(security::sha256(&raw)),
-    })
+    Ok(LoadedPolicy { policy, sha256: hex::encode(security::sha256(&raw)) })
 }
 fn private_container(binding: &MoveBinding, active: bool) -> Result<File> {
-    let parent = binding
-        .target
-        .path
-        .parent()
-        .context("namespace-move-private-container-required")?;
+    let parent = binding.target.path.parent().context("namespace-move-private-container-required")?;
     native::protected_ancestors(parent)?;
     let file = native::checked_directory(parent)?;
     let meta = file.metadata()?;
     if meta.uid() != 0 || meta.mode() & 0o777 != if active { 0o755 } else { 0o700 } {
         bail!("namespace-move-private-container-required");
     }
-    let names = fs::read_dir(parent)?
-        .map(|entry| entry.map(|entry| entry.file_name()))
-        .collect::<std::io::Result<Vec<_>>>()?;
+    let names =
+        fs::read_dir(parent)?.map(|entry| entry.map(|entry| entry.file_name())).collect::<std::io::Result<Vec<_>>>()?;
     if names.len() != 1 || Some(names[0].as_os_str()) != binding.target.path.file_name() {
         bail!("namespace-move-container-not-dedicated");
     }
     Ok(file)
 }
-fn same_live_source(
-    config: &Config,
-    conn: &Connection,
-    binding: &MoveBinding,
-    allow_activating: bool,
-) -> Result<i64> {
+fn same_live_source(config: &Config, conn: &Connection, binding: &MoveBinding, allow_activating: bool) -> Result<i64> {
     let mapped = location(conn, config, &binding.namespace)?;
     let (root, generation) = if let Some(mapped) = mapped {
         if mapped.state != "active" && !allow_activating {
             bail!("namespace-move-activating");
         }
-        (
-            config.root.join(checked_relative(&mapped.relative_root)?),
-            mapped.generation,
-        )
+        (config.root.join(checked_relative(&mapped.relative_root)?), mapped.generation)
     } else {
         (default_root(conn, config, &binding.namespace)?, 0)
     };
@@ -625,20 +532,13 @@ fn same_live_source(
 }
 fn disjoint_namespaces(config: &Config, conn: &Connection, binding: &MoveBinding) -> Result<()> {
     let mut namespaces = vec!["shared".to_owned()];
-    for (sql, prefix) in [
-        ("SELECT id FROM users", "home:"),
-        ("SELECT id FROM team_folders", "team:"),
-    ] {
+    for (sql, prefix) in [("SELECT id FROM users", "home:"), ("SELECT id FROM team_folders", "team:")] {
         let mut query = conn.prepare(sql)?;
         for row in query.query_map([], |row| row.get::<_, String>(0))? {
             namespaces.push(format!("{prefix}{}", row?));
         }
     }
-    let parent = binding
-        .target
-        .path
-        .parent()
-        .context("namespace-move-private-container-required")?;
+    let parent = binding.target.path.parent().context("namespace-move-private-container-required")?;
     for namespace in namespaces {
         if namespace == binding.namespace {
             continue;
@@ -665,9 +565,7 @@ fn free_bytes(path: &Path) -> Result<u64> {
         return Err(std::io::Error::last_os_error().into());
     }
     let stat = unsafe { stat.assume_init() };
-    (stat.f_bavail as u64)
-        .checked_mul(stat.f_frsize as u64)
-        .context("namespace-move-size-overflow")
+    (stat.f_bavail as u64).checked_mul(stat.f_frsize as u64).context("namespace-move-size-overflow")
 }
 fn same_quota_contract(source: &TargetIdentity, target: &TargetIdentity) -> Result<Value> {
     // Dataset properties alone cannot establish the encryption contract of
@@ -720,18 +618,12 @@ pub fn observe(config: &Config) -> Result<Value> {
             }
             let tree = tree::Root::open(&source.path, source.backend)?;
             let deadline = Instant::now() + Duration::from_secs(binding.deadline_seconds.min(300));
-            let manifest = tree::scan(
-                &tree,
-                binding.max_entries,
-                binding.max_bytes,
-                false,
-                &mut || {
-                    if Instant::now() >= deadline {
-                        bail!("namespace-move-deadline");
-                    }
-                    Ok(())
-                },
-            )?;
+            let manifest = tree::scan(&tree, binding.max_entries, binding.max_bytes, false, &mut || {
+                if Instant::now() >= deadline {
+                    bail!("namespace-move-deadline");
+                }
+                Ok(())
+            })?;
             let available = free_bytes(&target.path)?;
             let estimate = manifest
                 .bytes
@@ -755,24 +647,19 @@ pub fn observe(config: &Config) -> Result<Value> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let now = auth::now();
-    tx.execute("UPDATE namespace_move_targets SET state='unavailable',reason='not-in-current-root-policy',observed=?",params![now])?;
+    tx.execute(
+        "UPDATE namespace_move_targets SET state='unavailable',reason='not-in-current-root-policy',observed=?",
+        params![now],
+    )?;
     let mut output = Vec::new();
     for (binding, result) in rows {
         let (source, target, preflight, state, reason) = match result {
-            Ok((source, target, preflight)) => (
-                serde_json::to_string(&source)?,
-                serde_json::to_string(&target)?,
-                preflight,
-                "ready",
-                String::new(),
-            ),
-            Err(error) => (
-                "{}".into(),
-                "{}".into(),
-                json!({}),
-                "unavailable",
-                error.to_string().chars().take(256).collect(),
-            ),
+            Ok((source, target, preflight)) => {
+                (serde_json::to_string(&source)?, serde_json::to_string(&target)?, preflight, "ready", String::new())
+            }
+            Err(error) => {
+                ("{}".into(), "{}".into(), json!({}), "unavailable", error.to_string().chars().take(256).collect())
+            }
         };
         tx.execute("INSERT INTO namespace_move_targets(namespace,target_id,policy_sha256,policy_generation,contract_json,source_identity_json,target_identity_json,source_relative,target_relative,preflight_json,state,reason,observed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,target_id) DO UPDATE SET policy_sha256=excluded.policy_sha256,policy_generation=excluded.policy_generation,contract_json=excluded.contract_json,source_identity_json=excluded.source_identity_json,target_identity_json=excluded.target_identity_json,source_relative=excluded.source_relative,target_relative=excluded.target_relative,preflight_json=excluded.preflight_json,state=excluded.state,reason=excluded.reason,observed=excluded.observed",params![binding.namespace,binding.target_id,policy.sha256,binding.generation,serde_json::to_string(&binding)?,source,target,relative_root(config,&binding.source.path)?,relative_root(config,&binding.target.path)?,preflight.to_string(),state,reason,now])?;
         output.push(json!({"namespace":binding.namespace,"target_id":binding.target_id,"state":state,"reason":reason,"preflight":preflight}));

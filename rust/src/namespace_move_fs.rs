@@ -105,11 +105,7 @@ impl Manifest {
                 &entry.attributes,
                 &entry.link,
                 &entry.sha256,
-                if entry.kind.regular() {
-                    entry.fingerprint.len
-                } else {
-                    0
-                },
+                if entry.kind.regular() { entry.fingerprint.len } else { 0 },
             ))?;
             hash.update((raw.len() as u64).to_le_bytes());
             hash.update(raw);
@@ -127,11 +123,7 @@ impl Root {
     pub(super) fn open(path: &Path, backend: BackendKind) -> Result<Self> {
         let file = native::checked_directory(path)?;
         let dev = file.metadata()?.dev();
-        Ok(Self {
-            file,
-            dev,
-            btrfs: backend == BackendKind::Btrfs,
-        })
+        Ok(Self { file, dev, btrfs: backend == BackendKind::Btrfs })
     }
     pub(super) fn metadata(&self) -> Result<fs::Metadata> {
         Ok(self.file.metadata()?)
@@ -156,11 +148,7 @@ impl Root {
         // openat2 strictly rejects O_NONBLOCK together with O_PATH. Keep
         // metadata pins within O_PATH's allowed flag set; regular-file opens
         // still use O_NONBLOCK so a raced FIFO cannot block the worker.
-        let nonblock = if flags & libc::O_PATH == 0 {
-            libc::O_NONBLOCK
-        } else {
-            0
-        };
+        let nonblock = if flags & libc::O_PATH == 0 { libc::O_NONBLOCK } else { 0 };
         let how = OpenHow {
             flags: (flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | nonblock) as u64,
             mode: 0,
@@ -168,13 +156,7 @@ impl Root {
         };
         let name = CString::new(path)?;
         let fd = unsafe {
-            libc::syscall(
-                libc::SYS_openat2,
-                self.file.as_raw_fd(),
-                name.as_ptr(),
-                &how,
-                std::mem::size_of::<OpenHow>(),
-            )
+            libc::syscall(libc::SYS_openat2, self.file.as_raw_fd(), name.as_ptr(), &how, std::mem::size_of::<OpenHow>())
         };
         if fd < 0 {
             return Err(std::io::Error::last_os_error()).context("namespace-move-safe-open-failed");
@@ -220,11 +202,7 @@ impl Root {
     fn unlink(&self, path: &[u8], directory: bool) -> Result<()> {
         let (parent, name) = self.parent(path)?;
         let result = unsafe {
-            libc::unlinkat(
-                parent.as_raw_fd(),
-                name.as_ptr(),
-                if directory { libc::AT_REMOVEDIR } else { 0 },
-            )
+            libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), if directory { libc::AT_REMOVEDIR } else { 0 })
         };
         if result != 0 {
             return Err(std::io::Error::last_os_error().into());
@@ -238,10 +216,7 @@ fn valid_relative_bytes(path: &[u8]) -> Result<()> {
     if path.len() > 4096
         || path.first() == Some(&b'/')
         || path.contains(&0)
-        || (!path.is_empty()
-            && path
-                .split(|b| *b == b'/')
-                .any(|part| part.is_empty() || part == b"." || part == b".."))
+        || (!path.is_empty() && path.split(|b| *b == b'/').any(|part| part.is_empty() || part == b"." || part == b".."))
     {
         bail!("namespace-move-relative-path-invalid");
     }
@@ -276,8 +251,7 @@ fn read_xattrs(file: &File, directory: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
     }
     let mut names = vec![0u8; size as usize];
     if size > 0 {
-        let read =
-            unsafe { libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len()) };
+        let read = unsafe { libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len()) };
         if read < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
@@ -295,27 +269,18 @@ fn read_xattrs(file: &File, directory: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
             bail!("namespace-move-xattr-budget");
         }
         let key = CString::new(name)?;
-        let size =
-            unsafe { libc::fgetxattr(file.as_raw_fd(), key.as_ptr(), std::ptr::null_mut(), 0) };
+        let size = unsafe { libc::fgetxattr(file.as_raw_fd(), key.as_ptr(), std::ptr::null_mut(), 0) };
         if size < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        budget = budget
-            .checked_add(size as usize)
-            .context("namespace-move-xattr-budget")?;
+        budget = budget.checked_add(size as usize).context("namespace-move-xattr-budget")?;
         if budget > XATTR_LIMIT {
             bail!("namespace-move-xattr-budget");
         }
         let mut value = vec![0u8; size as usize];
         if size > 0 {
-            let read = unsafe {
-                libc::fgetxattr(
-                    file.as_raw_fd(),
-                    key.as_ptr(),
-                    value.as_mut_ptr().cast(),
-                    value.len(),
-                )
-            };
+            let read =
+                unsafe { libc::fgetxattr(file.as_raw_fd(), key.as_ptr(), value.as_mut_ptr().cast(), value.len()) };
             if read < 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
@@ -336,10 +301,7 @@ fn supported_flags(file: &File) -> Result<()> {
         let rc = unsafe { libc::ioctl(file.as_raw_fd(), request as _, &mut flags) };
         if rc < 0 {
             let error = std::io::Error::last_os_error();
-            if !matches!(
-                error.raw_os_error(),
-                Some(libc::ENOTTY) | Some(libc::EOPNOTSUPP) | Some(libc::EINVAL)
-            ) {
+            if !matches!(error.raw_os_error(), Some(libc::ENOTTY) | Some(libc::EOPNOTSUPP) | Some(libc::EINVAL)) {
                 return Err(error.into());
             }
         } else {
@@ -371,14 +333,7 @@ fn attributes(file: &File) -> Result<Attributes> {
 fn read_link(root: &Root, path: &[u8]) -> Result<Vec<u8>> {
     let (parent, name) = root.parent(path)?;
     let mut bytes = vec![0u8; 4097];
-    let len = unsafe {
-        libc::readlinkat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            bytes.as_mut_ptr().cast(),
-            bytes.len(),
-        )
-    };
+    let len = unsafe { libc::readlinkat(parent.as_raw_fd(), name.as_ptr(), bytes.as_mut_ptr().cast(), bytes.len()) };
     if len < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -434,8 +389,7 @@ pub(super) fn scan(
             if attrs > 0 {
                 bail!("namespace-move-symlink-xattr-unsupported");
             }
-            if attrs < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EOPNOTSUPP)
-            {
+            if attrs < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EOPNOTSUPP) {
                 return Err(std::io::Error::last_os_error().into());
             }
             Attributes {
@@ -448,21 +402,13 @@ pub(super) fn scan(
             }
         } else if m.is_file() {
             kind = Kind::File;
-            manifest.files = manifest
-                .files
-                .checked_add(1)
-                .context("namespace-move-size-overflow")?;
-            manifest.bytes = manifest
-                .bytes
-                .checked_add(m.len())
-                .context("namespace-move-size-overflow")?;
+            manifest.files = manifest.files.checked_add(1).context("namespace-move-size-overflow")?;
+            manifest.bytes = manifest.bytes.checked_add(m.len()).context("namespace-move-size-overflow")?;
             if manifest.bytes > max_bytes {
                 bail!("namespace-move-byte-budget");
             }
             if m.nlink() > 1 {
-                let row = links
-                    .entry((m.dev(), m.ino()))
-                    .or_insert_with(|| (path.clone(), m.nlink(), 0));
+                let row = links.entry((m.dev(), m.ino())).or_insert_with(|| (path.clone(), m.nlink(), 0));
                 row.2 += 1;
                 if row.0 != path {
                     kind = Kind::Hardlink;
@@ -487,26 +433,15 @@ pub(super) fn scan(
             let _ = m.file_type().is_fifo();
             bail!("namespace-move-special-file-unsupported");
         };
-        let entry = Entry {
-            path: path.clone(),
-            kind,
-            attributes,
-            fingerprint: fingerprint.clone(),
-            link,
-            sha256: digest,
-        };
-        *budget = budget
-            .checked_add(serde_json::to_vec(&entry)?.len())
-            .context("namespace-move-manifest-budget")?;
+        let entry =
+            Entry { path: path.clone(), kind, attributes, fingerprint: fingerprint.clone(), link, sha256: digest };
+        *budget = budget.checked_add(serde_json::to_vec(&entry)?.len()).context("namespace-move-manifest-budget")?;
         if *budget > MANIFEST_LIMIT {
             bail!("namespace-move-manifest-budget");
         }
         manifest.entries.push(entry);
         if m.is_dir() {
-            for name in root.names(
-                &path,
-                max_entries.saturating_sub(manifest.entries.len()).max(1),
-            )? {
+            for name in root.names(&path, max_entries.saturating_sub(manifest.entries.len()).max(1))? {
                 visit(
                     root,
                     child_path(&path, &name)?,
@@ -527,35 +462,16 @@ pub(super) fn scan(
         }
         Ok(())
     }
-    let mut manifest = Manifest {
-        entries: Vec::new(),
-        files: 0,
-        bytes: 0,
-    };
+    let mut manifest = Manifest { entries: Vec::new(), files: 0, bytes: 0 };
     let mut links = BTreeMap::new();
-    visit(
-        root,
-        Vec::new(),
-        0,
-        max_entries,
-        max_bytes,
-        hash_files,
-        tick,
-        &mut manifest,
-        &mut 0,
-        &mut links,
-    )?;
+    visit(root, Vec::new(), 0, max_entries, max_bytes, hash_files, tick, &mut manifest, &mut 0, &mut links)?;
     if links.values().any(|(_, expected, seen)| expected != seen) {
         bail!("namespace-move-external-hardlink");
     }
     Ok(manifest)
 }
 
-fn hash_file(
-    file: &mut File,
-    expected: u64,
-    tick: &mut impl FnMut() -> Result<()>,
-) -> Result<String> {
+fn hash_file(file: &mut File, expected: u64, tick: &mut impl FnMut() -> Result<()>) -> Result<String> {
     file.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0u8; COPY_CHUNK];
@@ -596,35 +512,18 @@ fn apply_attributes(file: &File, attributes: &Attributes) -> Result<()> {
     let mut total = 0usize;
     let mut seen = BTreeSet::new();
     for (name, value) in &attributes.xattrs {
-        total = total
-            .checked_add(name.len() + value.len())
-            .context("namespace-move-xattr-budget")?;
+        total = total.checked_add(name.len() + value.len()).context("namespace-move-xattr-budget")?;
         if total > XATTR_LIMIT || !attrs_name_allowed(name, directory) || !seen.insert(name) {
             bail!("namespace-move-xattr-unsupported");
         }
         let name = CString::new(name.as_slice())?;
-        if unsafe {
-            libc::fsetxattr(
-                file.as_raw_fd(),
-                name.as_ptr(),
-                value.as_ptr().cast(),
-                value.len(),
-                0,
-            )
-        } != 0
-        {
+        if unsafe { libc::fsetxattr(file.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0) } != 0 {
             return Err(std::io::Error::last_os_error().into());
         }
     }
     let times = [
-        libc::timespec {
-            tv_sec: 0,
-            tv_nsec: libc::UTIME_OMIT as _,
-        },
-        libc::timespec {
-            tv_sec: attributes.mtime as _,
-            tv_nsec: attributes.mtime_nsec as _,
-        },
+        libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT as _ },
+        libc::timespec { tv_sec: attributes.mtime as _, tv_nsec: attributes.mtime_nsec as _ },
     ];
     if unsafe { libc::futimens(file.as_raw_fd(), times.as_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error().into());
@@ -638,37 +537,16 @@ fn apply_attributes(file: &File, attributes: &Attributes) -> Result<()> {
 fn apply_symlink_attributes(root: &Root, entry: &Entry) -> Result<()> {
     let (parent, name) = root.parent(&entry.path)?;
     let attrs = &entry.attributes;
-    if unsafe {
-        libc::fchownat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            attrs.uid,
-            attrs.gid,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    } != 0
+    if unsafe { libc::fchownat(parent.as_raw_fd(), name.as_ptr(), attrs.uid, attrs.gid, libc::AT_SYMLINK_NOFOLLOW) }
+        != 0
     {
         return Err(std::io::Error::last_os_error().into());
     }
     let times = [
-        libc::timespec {
-            tv_sec: 0,
-            tv_nsec: libc::UTIME_OMIT as _,
-        },
-        libc::timespec {
-            tv_sec: attrs.mtime as _,
-            tv_nsec: attrs.mtime_nsec as _,
-        },
+        libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT as _ },
+        libc::timespec { tv_sec: attrs.mtime as _, tv_nsec: attrs.mtime_nsec as _ },
     ];
-    if unsafe {
-        libc::utimensat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            times.as_ptr(),
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    } != 0
-    {
+    if unsafe { libc::utimensat(parent.as_raw_fd(), name.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
     parent.sync_all()?;
@@ -687,25 +565,14 @@ fn prune_target(
     // A crash may leave one old file plus its private replacement. Bound this
     // recovery inventory separately; the desired tree still has the original
     // policy budget. The metadata/manifest memory limit remains unchanged.
-    let old = scan(
-        target,
-        max_entries.saturating_mul(2).saturating_add(32),
-        max_bytes.saturating_mul(2),
-        false,
-        tick,
-    )?;
-    let map = desired
-        .entries
-        .iter()
-        .map(|entry| (&entry.path, &entry.kind))
-        .collect::<BTreeMap<_, _>>();
+    let old = scan(target, max_entries.saturating_mul(2).saturating_add(32), max_bytes.saturating_mul(2), false, tick)?;
+    let map = desired.entries.iter().map(|entry| (&entry.path, &entry.kind)).collect::<BTreeMap<_, _>>();
     for entry in old.entries.iter().rev() {
         if entry.path.is_empty() {
             continue;
         }
-        let keep = map
-            .get(&entry.path)
-            .is_some_and(|kind| **kind == entry.kind || (kind.regular() && entry.kind.regular()));
+        let keep =
+            map.get(&entry.path).is_some_and(|kind| **kind == entry.kind || (kind.regular() && entry.kind.regular()));
         if !keep {
             tick()?;
             target.unlink(&entry.path, entry.kind == Kind::Directory)?;
@@ -725,9 +592,7 @@ pub(super) fn copy_tree(
     prune_target(target, &manifest, max_entries, max_bytes, tick)?;
     for entry in &mut manifest.entries {
         tick()?;
-        if Fingerprint::of(&source.open_at(&entry.path, libc::O_PATH)?.metadata()?)
-            != entry.fingerprint
-        {
+        if Fingerprint::of(&source.open_at(&entry.path, libc::O_PATH)?.metadata()?) != entry.fingerprint {
             bail!("namespace-move-source-changed");
         }
         match entry.kind {
@@ -735,8 +600,7 @@ pub(super) fn copy_tree(
                 if !entry.path.is_empty() {
                     let (parent, name) = target.parent(&entry.path)?;
                     if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
-                        && std::io::Error::last_os_error().kind()
-                            != std::io::ErrorKind::AlreadyExists
+                        && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
                     {
                         return Err(std::io::Error::last_os_error().into());
                     }
@@ -746,10 +610,7 @@ pub(super) fn copy_tree(
             Kind::File => {
                 let prior = checkpoint(entry)?;
                 if let (Some(hash), Ok(mut existing)) = (prior, target.regular(&entry.path)) {
-                    if entry
-                        .sha256
-                        .as_ref()
-                        .is_none_or(|expected| expected == &hash)
+                    if entry.sha256.as_ref().is_none_or(|expected| expected == &hash)
                         && existing.metadata()?.len() == entry.fingerprint.len
                         && hash_file(&mut existing, entry.fingerprint.len, tick)? == hash
                     {
@@ -765,11 +626,7 @@ pub(super) fn copy_tree(
                     libc::openat(
                         parent.as_raw_fd(),
                         temp.as_ptr(),
-                        libc::O_RDWR
-                            | libc::O_CREAT
-                            | libc::O_EXCL
-                            | libc::O_CLOEXEC
-                            | libc::O_NOFOLLOW,
+                        libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC | libc::O_NOFOLLOW,
                         0o600,
                     )
                 };
@@ -787,8 +644,7 @@ pub(super) fn copy_tree(
                     let mut copied = 0;
                     while copied < entry.fingerprint.len {
                         tick()?;
-                        let wanted =
-                            ((entry.fingerprint.len - copied).min(COPY_CHUNK as u64)) as usize;
+                        let wanted = ((entry.fingerprint.len - copied).min(COPY_CHUNK as u64)) as usize;
                         input.read_exact(&mut buffer[..wanted])?;
                         hash.update(&buffer[..wanted]);
                         if buffer[..wanted].iter().all(|byte| *byte == 0) {
@@ -816,14 +672,8 @@ pub(super) fn copy_tree(
                     }
                     // The previous target is a private staged copy. A rename
                     // replaces that one directory entry without following it.
-                    if unsafe {
-                        libc::renameat(
-                            parent.as_raw_fd(),
-                            temp.as_ptr(),
-                            parent.as_raw_fd(),
-                            name.as_ptr(),
-                        )
-                    } != 0
+                    if unsafe { libc::renameat(parent.as_raw_fd(), temp.as_ptr(), parent.as_raw_fd(), name.as_ptr()) }
+                        != 0
                     {
                         return Err(std::io::Error::last_os_error().into());
                     }
@@ -837,10 +687,7 @@ pub(super) fn copy_tree(
                 checkpoint(entry)?;
             }
             Kind::Hardlink => {
-                let primary = entry
-                    .link
-                    .as_deref()
-                    .context("namespace-move-hardlink-invalid")?;
+                let primary = entry.link.as_deref().context("namespace-move-hardlink-invalid")?;
                 let (primary_parent, primary_name) = target.parent(primary)?;
                 let (parent, name) = target.parent(&entry.path)?;
                 if target.open_at(&entry.path, libc::O_PATH).is_ok() {
@@ -868,14 +715,8 @@ pub(super) fn copy_tree(
                     target.unlink(&entry.path, false)?;
                 }
                 let (parent, name) = target.parent(&entry.path)?;
-                let link = CString::new(
-                    entry
-                        .link
-                        .as_deref()
-                        .context("namespace-move-symlink-invalid")?,
-                )?;
-                if unsafe { libc::symlinkat(link.as_ptr(), parent.as_raw_fd(), name.as_ptr()) } != 0
-                {
+                let link = CString::new(entry.link.as_deref().context("namespace-move-symlink-invalid")?)?;
+                if unsafe { libc::symlinkat(link.as_ptr(), parent.as_raw_fd(), name.as_ptr()) } != 0 {
                     return Err(std::io::Error::last_os_error().into());
                 }
                 apply_symlink_attributes(target, entry)?;
@@ -885,12 +726,7 @@ pub(super) fn copy_tree(
     }
     // Creating descendants changes parent timestamps and inherited ACLs. Apply
     // directory metadata last, while the entire target container is private.
-    for entry in manifest
-        .entries
-        .iter()
-        .rev()
-        .filter(|entry| entry.kind == Kind::Directory)
-    {
+    for entry in manifest.entries.iter().rev().filter(|entry| entry.kind == Kind::Directory) {
         tick()?;
         apply_attributes(&target.directory(&entry.path)?, &entry.attributes)?;
         checkpoint(entry)?;
@@ -952,47 +788,25 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
         let name = CString::new("user.test").unwrap();
         assert_eq!(
-            unsafe {
-                libc::fsetxattr(
-                    opened.as_raw_fd(),
-                    name.as_ptr(),
-                    b"attribute".as_ptr().cast(),
-                    9,
-                    0,
-                )
-            },
+            unsafe { libc::fsetxattr(opened.as_raw_fd(), name.as_ptr(), b"attribute".as_ptr().cast(), 9, 0,) },
             0
         );
         fs::hard_link(&file, a.join("other-name")).unwrap();
         std::os::unix::fs::symlink("/must/not/be/read", a.join("outside-link")).unwrap();
         fs::write(a.join(OsString::from_vec(vec![0xff, b'x'])), b"raw-name").unwrap();
         let plan = scan(&source, 100, 32 * 1024 * 1024, false, &mut || Ok(())).unwrap();
-        let copied = copy_tree(
-            &source,
-            &target,
-            plan,
-            100,
-            32 * 1024 * 1024,
-            &mut || Ok(()),
-            &mut |_| Ok(None),
-        )
-        .unwrap();
+        let copied =
+            copy_tree(&source, &target, plan, 100, 32 * 1024 * 1024, &mut || Ok(()), &mut |_| Ok(None)).unwrap();
         assert_eq!(copied.files, 3);
         let proof = verify_trees(&source, &target, 100, 32 * 1024 * 1024, &mut || Ok(())).unwrap();
         assert_eq!(proof.files, 3);
-        assert_eq!(
-            fs::read_link(b.join("outside-link")).unwrap(),
-            Path::new("/must/not/be/read")
-        );
+        assert_eq!(fs::read_link(b.join("outside-link")).unwrap(), Path::new("/must/not/be/read"));
         assert_eq!(
             fs::metadata(b.join("other-name")).unwrap().ino(),
             fs::metadata(b.join("하위 폴더/data")).unwrap().ino()
         );
         assert!(fs::metadata(b.join("other-name")).unwrap().blocks() * 512 < 3 * COPY_CHUNK as u64);
-        assert_eq!(
-            fs::metadata(b.join("other-name")).unwrap().mode() & 0o7777,
-            0o640
-        );
+        assert_eq!(fs::metadata(b.join("other-name")).unwrap().mode() & 0o7777, 0o640);
     }
     #[test]
     fn rejects_external_hardlinks_special_files_and_parent_symlink_retarget() {
@@ -1000,18 +814,14 @@ mod tests {
         fs::write(tmp.path().join("outside"), b"private").unwrap();
         fs::hard_link(tmp.path().join("outside"), a.join("leak")).unwrap();
         assert_eq!(
-            scan(&source, 100, 100, false, &mut || Ok(()))
-                .unwrap_err()
-                .to_string(),
+            scan(&source, 100, 100, false, &mut || Ok(())).unwrap_err().to_string(),
             "namespace-move-external-hardlink"
         );
         fs::remove_file(a.join("leak")).unwrap();
         let fifo = CString::new(a.join("fifo").as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         assert_eq!(
-            scan(&source, 100, 100, false, &mut || Ok(()))
-                .unwrap_err()
-                .to_string(),
+            scan(&source, 100, 100, false, &mut || Ok(())).unwrap_err().to_string(),
             "namespace-move-special-file-unsupported"
         );
         fs::remove_file(a.join("fifo")).unwrap();
@@ -1049,27 +859,13 @@ mod tests {
         .unwrap_err();
         assert!(interrupted);
         assert_eq!(error.to_string(), "fixture-interrupt");
-        assert_eq!(
-            fs::read(a.join("file")).unwrap(),
-            vec![0x5a; 2 * COPY_CHUNK]
-        );
+        assert_eq!(fs::read(a.join("file")).unwrap(), vec![0x5a; 2 * COPY_CHUNK]);
         assert_eq!(fs::read_dir(&b).unwrap().count(), 0);
         let plan = scan(&source, 100, 8 * COPY_CHUNK as u64, false, &mut || Ok(())).unwrap();
-        copy_tree(
-            &source,
-            &target,
-            plan,
-            100,
-            8 * COPY_CHUNK as u64,
-            &mut || Ok(()),
-            &mut |_| Ok(None),
-        )
-        .unwrap();
+        copy_tree(&source, &target, plan, 100, 8 * COPY_CHUNK as u64, &mut || Ok(()), &mut |_| Ok(None)).unwrap();
         fs::write(b.join("file"), vec![0x42; 2 * COPY_CHUNK]).unwrap();
         assert_eq!(
-            verify_trees(&source, &target, 100, 8 * COPY_CHUNK as u64, &mut || Ok(()))
-                .unwrap_err()
-                .to_string(),
+            verify_trees(&source, &target, 100, 8 * COPY_CHUNK as u64, &mut || Ok(())).unwrap_err().to_string(),
             "namespace-move-copy-verification-failed"
         );
     }
@@ -1079,16 +875,7 @@ mod tests {
         fs::write(a.join("file"), b"before").unwrap();
         let plan = scan(&source, 100, 100, false, &mut || Ok(())).unwrap();
         fs::write(a.join("file"), b"after!").unwrap();
-        assert!(copy_tree(
-            &source,
-            &target,
-            plan,
-            100,
-            100,
-            &mut || Ok(()),
-            &mut |_| Ok(None)
-        )
-        .is_err());
+        assert!(copy_tree(&source, &target, plan, 100, 100, &mut || Ok(()), &mut |_| Ok(None)).is_err());
         assert_eq!(fs::read(a.join("file")).unwrap(), b"after!");
         assert!(!b.join("file").exists());
     }

@@ -3,10 +3,10 @@ This is not a semantic security verifier. Behavioral tests remain mandatory.
 """
 import re
 
-def mask_literals(text):
+def mask_literals(text,fill=' '):
     out=list(text);i=0;n=len(text)
     def mask(a,b):
-        out[a:b]=['\n' if c=='\n' else ' ' for c in text[a:b]]
+        out[a:b]=['\n' if c=='\n' and fill==' ' else fill for c in text[a:b]]
     while i<n:
         if text.startswith('//',i):
             end=text.find('\n',i);end=n if end<0 else end;mask(i,end);i=end;continue
@@ -49,6 +49,14 @@ def without_test_items(text):
         out[a:end]=['\n' if c=='\n' else ' ' for c in masked[a:end]]
     return ''.join(out)
 
+def dense(text):
+    """The code without the layout rustfmt decides on: white space between tokens and commas before a
+    closing bracket. Rules written against this text find the same code however it is laid out."""
+    masked=mask_literals(text,fill='\0')
+    text=''.join(c for c,m in zip(text,masked) if m=='\0' or not m.isspace())
+    masked=''.join(m for m in masked if m=='\0' or not m.isspace())
+    return ''.join(c for i,c in enumerate(text) if not (masked[i]==',' and masked[i+1:i+2] in (')',']','}')))
+
 def direct_open_count(text,test_only=False):
     return 0 if test_only else len(re.findall(r'\bdb\s*::\s*open\s*\(',without_test_items(text)))
 
@@ -64,6 +72,10 @@ if __name__=='__main__':
         def test_lifetime_and_test_helper(self):
             text="#[cfg(test)] pub fn helper<'a>() {db::open(x);}\nfn a<'a>() {db::open(y);}"
             self.assertEqual(direct_open_count(text),1)
+        def test_layout_does_not_matter_but_literals_do(self):
+            self.assertEqual(dense('f(a, "x , y )",\n  b,\n)'),'f(a,"x , y )",b)')
+            self.assertEqual(dense('Command::new(\n    "docker",\n)'),dense('Command::new("docker")'))
+            self.assertNotEqual(dense('f("a b")'),dense('f("ab")'))
         def test_test_only_file(self):
             self.assertEqual(direct_open_count('fn helper(){db::open(x);}',True),0)
     unittest.main()

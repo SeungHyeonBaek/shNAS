@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from rust_source import direct_open_count, without_test_items
+from rust_source import dense, direct_open_count, without_test_items
 
 
 def read(path: Path) -> str:
@@ -53,7 +53,7 @@ def main() -> None:
     # builds credential-scoped remote-target clients, and sync_client.rs builds one
     # client per long-lived CLI session, so neither is a per-request server hot path.
     for name in ("server.rs", "webdav.rs", "documents.rs", "pdf_tools.rs", "editors.rs", "workers.rs", "media.rs"):
-        text = read(src / name)
+        text = dense(read(src / name))
         if re.search(r"reqwest::Client(?:::builder|::new)|Client::builder\(\)", text):
             offenders.append(name)
     check("shared-internal-http-client-only", not offenders, offenders)
@@ -70,7 +70,7 @@ def main() -> None:
     check("no-request-time-full-tree-scan", not hot_tree_offenders, hot_tree_offenders)
 
     uploads = read(src / "uploads.rs")
-    marker_write = "fn marker_write" in uploads or re.search(r"write\([^\n]*\.ok", uploads) is not None
+    marker_write = "fn marker_write" in uploads or re.search(r"\bwrite\([^;{}]*\)\.ok\(", dense(uploads)) is not None
     check("parallel-upload-db-journal", not marker_write and "upload_parts" in uploads, {"marker_write": marker_write, "upload_parts": "upload_parts" in uploads})
 
     db_text = read(src / "db.rs")
@@ -79,7 +79,7 @@ def main() -> None:
     check("schema54-core", schema_version >= 54 and all(token in db_text for token in ("upload_parts", "core_jobs", "catalog_terms")), schema_version)
 
     auth_text_full = read(src / "auth.rs")
-    capability_payload = re.search(r'Ok\(json!\(\{"v":1,"capabilities":\{(.*?)\}\}\)\)', auth_text_full, re.DOTALL)
+    capability_payload = re.search(r'Ok\(json!\(\{"v":1,"capabilities":\{(.*?)\}\}\)\)', dense(auth_text_full), re.DOTALL)
     server_capabilities = sorted(set(re.findall(r'"([a-z_]+)":', capability_payload.group(1)))) if capability_payload else []
     app_text = read(root / "web" / "app-ui-r217.js")
     capability_dto = re.search(r"function capabilityDto\(value\).*?features=\[(.*?)\];return", app_text, re.DOTALL)
@@ -124,8 +124,8 @@ def main() -> None:
     }
     check("desktop-sync-native-manager-boundary", all(desktop_boundary.values()), desktop_boundary)
 
-    ldap = read(src / "ldap.rs") if (src / "ldap.rs").exists() else ""
-    config_text = read(src / "config.rs")
+    ldap = dense(read(src / "ldap.rs")) if (src / "ldap.rs").exists() else ""
+    config_text = dense(read(src / "config.rs"))
     ldap_boundary = {
         "encrypted_transport": 'matches!((parsed.scheme(),value.starttls),("ldaps",false)|("ldap",true))' in config_text,
         "escaped_filter": "ldap_escape(username)" in ldap,
@@ -160,7 +160,7 @@ def main() -> None:
     compose_writers.sort()
     check("maintenance-writer-set-matches-compose", bool(maintenance_writers) and maintenance_writers == compose_writers, {"maintenance": maintenance_writers, "compose": compose_writers})
     # Whoever has the Docker socket has the machine, so one small service holds it and nothing else.
-    users = sorted(path.name for path in src.glob("*.rs") if "docker_api::" in without_test_items(read(path)) or re.search(r"""Command::new\("docker"\)|docker\.sock""", read(path)))
+    users = sorted(path.name for path in src.glob("*.rs") if "docker_api::" in without_test_items(read(path)) or re.search(r"""Command::new\("docker"\)|docker\.sock""", dense(read(path))))
     services = {m.group(1): m.group(2) for m in re.finditer(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|^\S|\Z)", compose)}
     holders = [name for name, text in services.items() if "docker.sock" in text]
     block = services.get("docker-helper", "")
@@ -169,12 +169,12 @@ def main() -> None:
 
     server = read(src / "server.rs")
     webdav = read(src / "webdav.rs")
-    check("ordinary-file-offload-opt-in", 'std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(' in server, "NAS_HTTP_OFFLOAD_FILES" in server)
+    check("ordinary-file-offload-opt-in", 'std::env::var("NAS_HTTP_OFFLOAD_FILES").ok().is_some_and(' in dense(server), "NAS_HTTP_OFFLOAD_FILES" in server)
     check("artifact-offload-default", 'NAS_HTTP_OFFLOAD_ARTIFACTS' in server, "NAS_HTTP_OFFLOAD_ARTIFACTS" in server)
     check("webdav-get-offload-default", 'NAS_HTTP_OFFLOAD_WEBDAV' in webdav and "accel_resolved_response" in webdav, "NAS_HTTP_OFFLOAD_WEBDAV" in webdav)
-    check("webdav-keepalive-not-forced-closed", 'HeaderValue::from_static("close")' not in webdav, 'HeaderValue::from_static("close")' in webdav)
-    legacy_auth_cache = "DashMap<[u8;32],(i64,String)>" in webdav
-    snapshot_auth_cache = "DashMap<[u8;32],AuthCacheEntry>" in webdav
+    check("webdav-keepalive-not-forced-closed", 'HeaderValue::from_static("close")' not in dense(webdav), 'HeaderValue::from_static("close")' in dense(webdav))
+    legacy_auth_cache = "DashMap<[u8;32],(i64,String)>" in dense(webdav)
+    snapshot_auth_cache = "DashMap<[u8;32],AuthCacheEntry>" in dense(webdav)
     check("webdav-auth-cache-sharded", legacy_auth_cache or snapshot_auth_cache, {"legacy_uid_cache": legacy_auth_cache, "snapshot_cache": snapshot_auth_cache})
     def dav_production_function(text: str, name: str) -> tuple[str, str]:
         # The lexer preserves offsets while masking comments, literals and test

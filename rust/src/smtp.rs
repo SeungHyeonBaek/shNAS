@@ -1,22 +1,21 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
-use tokio_rustls::TlsConnector;
 
 // A mailbox we are willing to put in an envelope or a header.
 //
 // Deliberately narrow. An address that reaches this far has already been
 // stored, so the useful guarantee is that it cannot inject a second SMTP
 // command or a second header: no CR, no LF, no spaces, no angle brackets.
-static ADDRESS: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^[A-Za-z0-9!#$%&'*+/=?^_{|}~.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$").unwrap()
-});
+static ADDRESS: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^[A-Za-z0-9!#$%&'*+/=?^_{|}~.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$").unwrap());
 
 // Environment variable names, same convention the webhook destination uses:
 // the database stores the name, never the secret.
@@ -83,11 +82,7 @@ impl Settings {
         }
         // A host that is not a plain name or literal cannot be checked against
         // a certificate, and would also let a caller smuggle a second command.
-        if !self
-            .host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-        {
+        if !self.host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
             bail!("invalid-smtp-host");
         }
         if self.port == 0 {
@@ -125,9 +120,7 @@ impl Settings {
             bail!("smtp-password-unset");
         }
         // A credential carrying CR or LF would end the AUTH line early.
-        if username.bytes().any(|b| b == b'\r' || b == b'\n')
-            || password.bytes().any(|b| b == b'\r' || b == b'\n')
-        {
+        if username.bytes().any(|b| b == b'\r' || b == b'\n') || password.bytes().any(|b| b == b'\r' || b == b'\n') {
             bail!("invalid-smtp-credential");
         }
         Ok(Endpoint {
@@ -171,10 +164,7 @@ pub struct Message {
 // one subject while making it structurally impossible to be read as a header.
 pub fn encode_subject(subject: &str) -> String {
     let suspicious = subject.chars().any(|c| c.is_control());
-    let cleaned: String = subject
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let cleaned: String = subject.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     if cleaned.is_ascii() && !suspicious {
         return cleaned;
     }
@@ -199,12 +189,7 @@ pub fn encode_body(body: &str) -> String {
 
 // Assemble the RFC 5322 message. Returned as a string so the framing is
 // testable without a network.
-pub fn compose(
-    endpoint: &Endpoint,
-    message: &Message,
-    date: &str,
-    message_id: &str,
-) -> Result<String> {
+pub fn compose(endpoint: &Endpoint, message: &Message, date: &str, message_id: &str) -> Result<String> {
     if !ADDRESS.is_match(&message.to) {
         bail!("invalid-smtp-recipient");
     }
@@ -262,13 +247,8 @@ async fn read_reply<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> Result<(u16, 
 // There is deliberately no switch to skip verification.
 fn tls_config() -> Arc<ClientConfig> {
     static CONFIG: Lazy<Arc<ClientConfig>> = Lazy::new(|| {
-        let mut roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        if let Some(path) = std::env::var("NAS_SMTP_CA_FILE")
-            .ok()
-            .filter(|v| !v.is_empty())
-        {
+        let mut roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        if let Some(path) = std::env::var("NAS_SMTP_CA_FILE").ok().filter(|v| !v.is_empty()) {
             match load_pem_certificates(&path) {
                 Ok(extra) => {
                     for certificate in extra {
@@ -280,11 +260,7 @@ fn tls_config() -> Arc<ClientConfig> {
                 Err(_) => {}
             }
         }
-        Arc::new(
-            ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        )
+        Arc::new(ClientConfig::builder().with_root_certificates(roots).with_no_client_auth())
     });
     CONFIG.clone()
 }
@@ -302,10 +278,7 @@ pub fn parse_pem_certificates(text: &str) -> Vec<Vec<u8>> {
     while let Some(start) = rest.find(BEGIN) {
         let body = &rest[start + BEGIN.len()..];
         let Some(stop) = body.find(END) else { break };
-        let encoded: String = body[..stop]
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+        let encoded: String = body[..stop].chars().filter(|c| !c.is_whitespace()).collect();
         if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(&encoded) {
             if !der.is_empty() {
                 out.push(der);
@@ -318,32 +291,21 @@ pub fn parse_pem_certificates(text: &str) -> Vec<Vec<u8>> {
 
 fn load_pem_certificates(path: &str) -> Result<Vec<CertificateDer<'static>>> {
     let text = std::fs::read_to_string(path).context("smtp-ca-file-unreadable")?;
-    Ok(parse_pem_certificates(&text)
-        .into_iter()
-        .map(CertificateDer::from)
-        .collect())
+    Ok(parse_pem_certificates(&text).into_iter().map(CertificateDer::from).collect())
 }
 
 fn ehlo_name() -> String {
     std::env::var("NAS_SMTP_EHLO_NAME")
         .ok()
         .filter(|v| {
-            !v.is_empty()
-                && v.len() <= 253
-                && v.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            !v.is_empty() && v.len() <= 253 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
         })
         .unwrap_or_else(|| "shnas".to_string())
 }
 
 // Deliver one message. Fails closed: any stage that does not get the reply it
 // requires aborts without sending the body.
-pub async fn send(
-    endpoint: &Endpoint,
-    message: &Message,
-    date: &str,
-    message_id: &str,
-) -> Result<()> {
+pub async fn send(endpoint: &Endpoint, message: &Message, date: &str, message_id: &str) -> Result<()> {
     let payload = compose(endpoint, message, date, message_id)?;
     let target = format!("{}:{}", endpoint.host, endpoint.port);
     let stream = tokio::time::timeout(Duration::from_secs(15), TcpStream::connect(&target))
@@ -354,10 +316,7 @@ pub async fn send(
 
     match endpoint.security {
         Security::ImplicitTls => {
-            let tls = TlsConnector::from(tls_config())
-                .connect(server_name, stream)
-                .await
-                .context("smtp-tls-failed")?;
+            let tls = TlsConnector::from(tls_config()).connect(server_name, stream).await.context("smtp-tls-failed")?;
             let (read_half, mut write_half) = tokio::io::split(tls);
             let mut reader = BufReader::new(read_half);
             let (code, _) = read_reply(&mut reader).await?;
@@ -373,9 +332,7 @@ pub async fn send(
             if code != 220 {
                 bail!("smtp-greeting-rejected:{}", code);
             }
-            write_half
-                .write_all(format!("EHLO {}\r\n", ehlo_name()).as_bytes())
-                .await?;
+            write_half.write_all(format!("EHLO {}\r\n", ehlo_name()).as_bytes()).await?;
             let (code, advertised) = read_reply(&mut reader).await?;
             if code != 250 {
                 bail!("smtp-ehlo-rejected:{}", code);
@@ -395,10 +352,7 @@ pub async fn send(
                 bail!("smtp-starttls-injection");
             }
             let stream = reader.into_inner().unsplit(write_half);
-            let tls = TlsConnector::from(tls_config())
-                .connect(server_name, stream)
-                .await
-                .context("smtp-tls-failed")?;
+            let tls = TlsConnector::from(tls_config()).connect(server_name, stream).await.context("smtp-tls-failed")?;
             let (read_half, mut write_half) = tokio::io::split(tls);
             let mut reader = BufReader::new(read_half);
             session(&mut reader, &mut write_half, endpoint, message, &payload).await
@@ -420,9 +374,7 @@ where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
 {
-    writer
-        .write_all(format!("EHLO {}\r\n", ehlo_name()).as_bytes())
-        .await?;
+    writer.write_all(format!("EHLO {}\r\n", ehlo_name()).as_bytes()).await?;
     let (code, _) = read_reply(reader).await?;
     if code != 250 {
         bail!("smtp-ehlo-rejected:{}", code);
@@ -431,25 +383,19 @@ where
     use base64::Engine;
     let secret = format!("\0{}\0{}", endpoint.username, endpoint.password);
     let encoded = base64::engine::general_purpose::STANDARD.encode(secret.as_bytes());
-    writer
-        .write_all(format!("AUTH PLAIN {}\r\n", encoded).as_bytes())
-        .await?;
+    writer.write_all(format!("AUTH PLAIN {}\r\n", encoded).as_bytes()).await?;
     let (code, _) = read_reply(reader).await?;
     if code != 235 {
         bail!("smtp-auth-rejected:{}", code);
     }
 
-    writer
-        .write_all(format!("MAIL FROM:<{}>\r\n", endpoint.from).as_bytes())
-        .await?;
+    writer.write_all(format!("MAIL FROM:<{}>\r\n", endpoint.from).as_bytes()).await?;
     let (code, _) = read_reply(reader).await?;
     if code != 250 {
         bail!("smtp-mail-from-rejected:{}", code);
     }
 
-    writer
-        .write_all(format!("RCPT TO:<{}>\r\n", message.to).as_bytes())
-        .await?;
+    writer.write_all(format!("RCPT TO:<{}>\r\n", message.to).as_bytes()).await?;
     let (code, _) = read_reply(reader).await?;
     if code != 250 && code != 251 {
         bail!("smtp-rcpt-to-rejected:{}", code);
@@ -499,10 +445,7 @@ mod tests {
     }
 
     fn block<F: std::future::Future>(f: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(f)
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(f)
     }
 
     #[test]
@@ -513,13 +456,8 @@ mod tests {
         let unset = settings().resolve_with(|_| None);
         assert_eq!(unset.unwrap_err().to_string(), "smtp-username-unset");
 
-        let no_password = settings().resolve_with(|name| {
-            if name == "NAS_SMTP_USERNAME" {
-                Some("nas".into())
-            } else {
-                None
-            }
-        });
+        let no_password =
+            settings().resolve_with(|name| if name == "NAS_SMTP_USERNAME" { Some("nas".into()) } else { None });
         assert_eq!(no_password.unwrap_err().to_string(), "smtp-password-unset");
     }
 
@@ -548,19 +486,11 @@ mod tests {
         ] {
             let result = compose(
                 &endpoint,
-                &Message {
-                    to: bad.into(),
-                    subject: "hi".into(),
-                    body: "hi".into(),
-                },
+                &Message { to: bad.into(), subject: "hi".into(), body: "hi".into() },
                 "Mon, 31 Aug 2026 09:00:00 +0900",
                 "id@shnas",
             );
-            assert!(
-                result.is_err(),
-                "recipient {:?} must be rejected before composing",
-                bad
-            );
+            assert!(result.is_err(), "recipient {:?} must be rejected before composing", bad);
         }
     }
 
@@ -582,11 +512,7 @@ mod tests {
         )
         .expect("composes");
         let header_block = composed.split("\r\n\r\n").next().unwrap();
-        assert!(
-            !header_block.contains("Bcc:"),
-            "the injected header must not survive: {}",
-            header_block
-        );
+        assert!(!header_block.contains("Bcc:"), "the injected header must not survive: {}", header_block);
         assert_eq!(header_block.matches("Subject:").count(), 1);
         // Every header line must still be one of ours.
         for line in header_block.split("\r\n") {
@@ -611,16 +537,10 @@ mod tests {
         // The original words are still recoverable by the client, so the
         // operator is not left with a blanked-out subject.
         use base64::Engine;
-        let subject_line = header_block
-            .split("\r\n")
-            .find(|l| l.starts_with("Subject: "))
-            .unwrap();
-        let payload = subject_line
-            .trim_start_matches("Subject: =?UTF-8?B?")
-            .trim_end_matches("?=");
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(payload)
-            .expect("the subject is an encoded word");
+        let subject_line = header_block.split("\r\n").find(|l| l.starts_with("Subject: ")).unwrap();
+        let payload = subject_line.trim_start_matches("Subject: =?UTF-8?B?").trim_end_matches("?=");
+        let decoded =
+            base64::engine::general_purpose::STANDARD.decode(payload).expect("the subject is an encoded word");
         let text = String::from_utf8(decoded).unwrap();
         assert!(text.starts_with("disk failed"), "decoded {:?}", text);
         assert!(!text.contains('\r') && !text.contains('\n'));
@@ -637,24 +557,14 @@ mod tests {
             encoded
         );
         use base64::Engine;
-        let payload = encoded
-            .trim_start_matches("=?UTF-8?B?")
-            .trim_end_matches("?=");
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(payload)
-            .expect("decodes");
-        assert_eq!(
-            String::from_utf8(decoded).unwrap(),
-            "디스크 고장"
-        );
+        let payload = encoded.trim_start_matches("=?UTF-8?B?").trim_end_matches("?=");
+        let decoded = base64::engine::general_purpose::STANDARD.decode(payload).expect("decodes");
+        assert_eq!(String::from_utf8(decoded).unwrap(), "디스크 고장");
     }
 
     #[test]
     fn an_ascii_subject_is_left_alone() {
-        assert_eq!(
-            encode_subject("storage pool degraded"),
-            "storage pool degraded"
-        );
+        assert_eq!(encode_subject("storage pool degraded"), "storage pool degraded");
     }
 
     #[test]
@@ -675,23 +585,11 @@ mod tests {
     fn malformed_settings_are_rejected_at_configuration_time() {
         let cases: Vec<(Settings, &str)> = vec![
             (Settings { host: String::new(), ..settings() }, "invalid-smtp-host"),
-            (
-                Settings { host: "smtp.example.com\r\nQUIT".into(), ..settings() },
-                "invalid-smtp-host",
-            ),
+            (Settings { host: "smtp.example.com\r\nQUIT".into(), ..settings() }, "invalid-smtp-host"),
             (Settings { port: 0, ..settings() }, "invalid-smtp-port"),
-            (
-                Settings { from: "not-an-address".into(), ..settings() },
-                "invalid-smtp-from",
-            ),
-            (
-                Settings { username_env: "lowercase".into(), ..settings() },
-                "invalid-smtp-username-env",
-            ),
-            (
-                Settings { password_env: "with-dash".into(), ..settings() },
-                "invalid-smtp-password-env",
-            ),
+            (Settings { from: "not-an-address".into(), ..settings() }, "invalid-smtp-from"),
+            (Settings { username_env: "lowercase".into(), ..settings() }, "invalid-smtp-username-env"),
+            (Settings { password_env: "with-dash".into(), ..settings() }, "invalid-smtp-password-env"),
         ];
         for (candidate, expected) in cases {
             let err = candidate.validate().expect_err("must reject");
@@ -702,18 +600,11 @@ mod tests {
     #[test]
     fn there_is_no_cleartext_security_mode_to_select() {
         assert_eq!(Security::parse("starttls").unwrap(), Security::StartTls);
-        assert_eq!(
-            Security::parse("implicit_tls").unwrap(),
-            Security::ImplicitTls
-        );
+        assert_eq!(Security::parse("implicit_tls").unwrap(), Security::ImplicitTls);
         assert_eq!(Security::StartTls.as_str(), "starttls");
         assert_eq!(Security::ImplicitTls.as_str(), "implicit_tls");
         for rejected in ["none", "plain", "cleartext", "insecure", ""] {
-            assert!(
-                Security::parse(rejected).is_err(),
-                "{} must not be selectable",
-                rejected
-            );
+            assert!(Security::parse(rejected).is_err(), "{} must not be selectable", rejected);
         }
     }
 
@@ -746,35 +637,24 @@ mod tests {
     #[test]
     fn the_starttls_branch_refuses_to_continue_without_tls() {
         let source = include_str!("smtp.rs");
-        let start = source
-            .find("Security::StartTls => {")
-            .expect("the starttls branch must exist");
+        let start = source.find("Security::StartTls => {").expect("the starttls branch must exist");
         let branch = &source[start..];
         let end = branch
             .find("session(&mut reader, &mut write_half")
             .expect("the branch must reach the authenticated session");
         let branch = &branch[..end];
 
-        let advertised = branch
-            .find("smtp-starttls-unavailable")
-            .expect("a server that does not offer STARTTLS must be refused");
-        let handshake = branch
-            .find("TlsConnector::from(tls_config())")
-            .expect("the branch must perform a TLS handshake");
-        assert!(
-            advertised < handshake,
-            "the capability check has to happen before the handshake"
-        );
+        let advertised =
+            branch.find("smtp-starttls-unavailable").expect("a server that does not offer STARTTLS must be refused");
+        let handshake =
+            branch.find("TlsConnector::from(tls_config())").expect("the branch must perform a TLS handshake");
+        assert!(advertised < handshake, "the capability check has to happen before the handshake");
 
         // The buffered-data check closes the STARTTLS injection hole: bytes that
         // arrived before the handshake are attacker-controlled.
-        let injection = branch
-            .find("smtp-starttls-injection")
-            .expect("buffered plaintext must not be trusted after STARTTLS");
-        assert!(
-            injection < handshake,
-            "the buffer check has to happen before the handshake"
-        );
+        let injection =
+            branch.find("smtp-starttls-injection").expect("buffered plaintext must not be trusted after STARTTLS");
+        assert!(injection < handshake, "the buffer check has to happen before the handshake");
     }
 
     // Both branches must reach the same authenticated helper. A future edit that
@@ -785,25 +665,13 @@ mod tests {
         let source = include_str!("smtp.rs");
         // Only the implementation half counts: this test module mentions the
         // command in its own assertions.
-        let implementation = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("the implementation precedes the test module");
+        let implementation = source.split("#[cfg(test)]").next().expect("the implementation precedes the test module");
         let command = concat!("AUTH", " PLAIN");
         let occurrences = implementation.matches(command).count();
-        assert_eq!(
-            occurrences, 1,
-            "authentication must be written in exactly one place, found {}",
-            occurrences
-        );
+        assert_eq!(occurrences, 1, "authentication must be written in exactly one place, found {}", occurrences);
         let auth_at = implementation.find(command).unwrap();
-        let helper_at = implementation
-            .find("async fn session<R, W>(")
-            .expect("the post-TLS helper must exist");
-        assert!(
-            auth_at > helper_at,
-            "authentication must sit inside the post-TLS helper"
-        );
+        let helper_at = implementation.find("async fn session<R, W>(").expect("the post-TLS helper must exist");
+        assert!(auth_at > helper_at, "authentication must sit inside the post-TLS helper");
     }
 
     #[test]
@@ -844,22 +712,16 @@ mod tests {
         // source so a future "just make it work" patch fails here.
         let source = include_str!("smtp.rs");
         let implementation = source.split("#[cfg(test)]").next().unwrap();
-        for forbidden in [
-            "dangerous",
-            "with_custom_certificate_verifier",
-            "ServerCertVerifier",
-            "set_certificate_verifier",
-        ] {
+        for forbidden in
+            ["dangerous", "with_custom_certificate_verifier", "ServerCertVerifier", "set_certificate_verifier"]
+        {
             assert!(
                 !implementation.contains(forbidden),
                 "{} must not appear: TLS verification stays mandatory",
                 forbidden
             );
         }
-        assert!(
-            implementation.contains("with_root_certificates"),
-            "the client must verify against a root store"
-        );
+        assert!(implementation.contains("with_root_certificates"), "the client must verify against a root store");
     }
     #[test]
     fn the_composed_message_marks_itself_auto_generated() {
@@ -867,11 +729,7 @@ mod tests {
         // failure alert and start a loop.
         let composed = compose(
             &endpoint(),
-            &Message {
-                to: "ops@example.com".into(),
-                subject: "pool degraded".into(),
-                body: "one disk failed".into(),
-            },
+            &Message { to: "ops@example.com".into(), subject: "pool degraded".into(), body: "one disk failed".into() },
             "Mon, 31 Aug 2026 09:00:00 +0900",
             "id@shnas",
         )

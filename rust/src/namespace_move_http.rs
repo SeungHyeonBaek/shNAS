@@ -18,25 +18,19 @@ fn error(error: anyhow::Error) -> Response {
         || code.starts_with("storage-")
         || code == "forbidden")
         && code.len() <= 96
-        && code
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        && code.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
     {
         code
     } else {
         "namespace-move-unavailable"
     };
     let status = match public {
-        "forbidden" | "namespace-move-admin-required" | "storage-admin-required" => {
-            StatusCode::FORBIDDEN
-        }
+        "forbidden" | "namespace-move-admin-required" | "storage-admin-required" => StatusCode::FORBIDDEN,
         "namespace-move-job-not-found" | "namespace-move-not-found" => StatusCode::NOT_FOUND,
         "namespace-move-write-barrier" => StatusCode::LOCKED,
         "namespace-move-already-active" => StatusCode::CONFLICT,
         _ if public.starts_with("step-up-") => StatusCode::FORBIDDEN,
-        _ if public.ends_with("-invalid") || public.ends_with("-required") => {
-            StatusCode::BAD_REQUEST
-        }
+        _ if public.ends_with("-invalid") || public.ends_with("-required") => StatusCode::BAD_REQUEST,
         _ if public.ends_with("-changed")
             || public.ends_with("-expired")
             || public.ends_with("-busy")
@@ -54,68 +48,39 @@ async fn status(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let user = match require_admin(
-        &state.config,
-        &headers,
-        false,
-        "/api/v2/admin/storage/moves",
-    ) {
+    let user = match require_admin(&state.config, &headers, false, "/api/v2/admin/storage/moves") {
         Ok(user) => user,
         Err(response) => return response,
     };
     let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || crate::namespace_move::status(&config, &user, &scope))
-        .await
-    {
+    match tokio::task::spawn_blocking(move || crate::namespace_move::status(&config, &user, &scope)).await {
         Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(failure)) => error(failure),
         Err(_) => error(anyhow::anyhow!("namespace-move-unavailable")),
     }
 }
 
-async fn prepare(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Response {
-    let user = match require_admin(
-        &state.config,
-        &headers,
-        true,
-        "/api/v2/admin/storage/moves/prepare",
-    ) {
+async fn prepare(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let user = match require_admin(&state.config, &headers, true, "/api/v2/admin/storage/moves/prepare") {
         Ok(user) => user,
         Err(response) => return response,
     };
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || crate::namespace_move::prepare(&config, &user, &body))
-        .await
-    {
+    match tokio::task::spawn_blocking(move || crate::namespace_move::prepare(&config, &user, &body)).await {
         Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(failure)) => error(failure),
         Err(_) => error(anyhow::anyhow!("namespace-move-unavailable")),
     }
 }
 
-async fn enqueue(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Response {
-    let user = match require_admin(
-        &state.config,
-        &headers,
-        true,
-        "/api/v2/admin/storage/moves/jobs",
-    ) {
+async fn enqueue(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let user = match require_admin(&state.config, &headers, true, "/api/v2/admin/storage/moves/jobs") {
         Ok(user) => user,
         Err(response) => return response,
     };
     if body.as_object().is_none_or(|object| {
-        object.len() != 3
-            || !object.contains_key("prepared")
-            || !object.contains_key("step_up_token")
+        object.len() != 3 || !object.contains_key("prepared") || !object.contains_key("step_up_token")
     }) || body.get("v").and_then(Value::as_i64) != Some(1)
     {
         return error(anyhow::anyhow!("namespace-move-request-invalid"));
@@ -123,37 +88,20 @@ async fn enqueue(
     let token = crate::security_stepup::supplied_token(&headers, &body).to_owned();
     let prepared = body["prepared"].clone();
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || {
-        crate::namespace_move::enqueue(&config, &user, &prepared, &token)
-    })
-    .await
-    {
+    match tokio::task::spawn_blocking(move || crate::namespace_move::enqueue(&config, &user, &prepared, &token)).await {
         Ok(Ok(value)) => auth::v2_json(StatusCode::ACCEPTED, value),
         Ok(Err(failure)) => error(failure),
         Err(_) => error(anyhow::anyhow!("namespace-move-unavailable")),
     }
 }
 
-async fn job(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    AxumPath(id): AxumPath<String>,
-) -> Response {
-    let user = match require_admin(
-        &state.config,
-        &headers,
-        false,
-        "/api/v2/admin/storage/moves/jobs/item",
-    ) {
+async fn job(State(state): State<AppState>, headers: HeaderMap, AxumPath(id): AxumPath<String>) -> Response {
+    let user = match require_admin(&state.config, &headers, false, "/api/v2/admin/storage/moves/jobs/item") {
         Ok(user) => user,
         Err(response) => return response,
     };
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || {
-        crate::namespace_move::job_status(&config, &user, &id)
-    })
-    .await
-    {
+    match tokio::task::spawn_blocking(move || crate::namespace_move::job_status(&config, &user, &id)).await {
         Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(failure)) => error(failure),
         Err(_) => error(anyhow::anyhow!("namespace-move-unavailable")),
@@ -175,80 +123,50 @@ mod tests {
         csrf: bool,
         body: Value,
     ) -> (StatusCode, Value) {
-        let mut request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("content-type", "application/json");
+        let mut request = Request::builder().method(method).uri(path).header("content-type", "application/json");
         if let Some(user) = user {
             request = request.header("cookie", format!("nas_session={}", user.sid));
             if csrf {
                 request = request.header("x-csrf-token", &user.csrf);
             }
         }
-        let response = app
-            .oneshot(request.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
+        let response = app.oneshot(request.body(Body::from(body.to_string())).unwrap()).await.unwrap();
         let status = response.status();
-        let value =
-            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
-                .unwrap();
+        let value = serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap();
         (status, value)
     }
 
     #[tokio::test]
     async fn every_move_route_requires_current_admin_and_posts_require_csrf() {
         let (_temp, config, user) = crate::namespace_move::test_api_fixture();
-        let app = routes().with_state(AppState {
-            config: Arc::new(config.clone()),
-        });
+        let app = routes().with_state(AppState { config: Arc::new(config.clone()) });
         for (method, path) in [
             ("GET", "/api/v2/admin/storage/moves"),
             ("POST", "/api/v2/admin/storage/moves/prepare"),
             ("POST", "/api/v2/admin/storage/moves/jobs"),
             ("GET", "/api/v2/admin/storage/moves/jobs/missing"),
         ] {
-            assert_eq!(
-                request(app.clone(), method, path, None, false, json!({}))
-                    .await
-                    .0,
-                StatusCode::UNAUTHORIZED
-            );
+            assert_eq!(request(app.clone(), method, path, None, false, json!({})).await.0, StatusCode::UNAUTHORIZED);
         }
-        for path in [
-            "/api/v2/admin/storage/moves/prepare",
-            "/api/v2/admin/storage/moves/jobs",
-        ] {
+        for path in ["/api/v2/admin/storage/moves/prepare", "/api/v2/admin/storage/moves/jobs"] {
             assert_eq!(
-                request(app.clone(), "POST", path, Some(&user), false, json!({}))
-                    .await
-                    .0,
+                request(app.clone(), "POST", path, Some(&user), false, json!({})).await.0,
                 StatusCode::FORBIDDEN
             );
         }
         let conn = db::open(&config.db).unwrap();
-        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id])
-            .unwrap();
+        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id]).unwrap();
         for (method, path) in [
             ("GET", "/api/v2/admin/storage/moves"),
             ("POST", "/api/v2/admin/storage/moves/prepare"),
             ("POST", "/api/v2/admin/storage/moves/jobs"),
             ("GET", "/api/v2/admin/storage/moves/jobs/missing"),
         ] {
-            assert_eq!(
-                request(app.clone(), method, path, Some(&user), true, json!({}))
-                    .await
-                    .0,
-                StatusCode::FORBIDDEN
-            );
+            assert_eq!(request(app.clone(), method, path, Some(&user), true, json!({})).await.0, StatusCode::FORBIDDEN);
         }
         assert_eq!(
-            conn.query_row(
-                "SELECT count(*) FROM core_jobs WHERE kind='storage.move'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
+            conn.query_row("SELECT count(*) FROM core_jobs WHERE kind='storage.move'", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
             0
         );
     }
@@ -256,18 +174,9 @@ mod tests {
     #[tokio::test]
     async fn reviewed_http_action_is_single_use_and_lost_ack_lookup_rechecks_access() {
         let (_temp, config, user) = crate::namespace_move::test_api_fixture();
-        let app = routes().with_state(AppState {
-            config: Arc::new(config.clone()),
-        });
-        let (status, state) = request(
-            app.clone(),
-            "GET",
-            "/api/v2/admin/storage/moves?scope=home",
-            Some(&user),
-            false,
-            json!({}),
-        )
-        .await;
+        let app = routes().with_state(AppState { config: Arc::new(config.clone()) });
+        let (status, state) =
+            request(app.clone(), "GET", "/api/v2/admin/storage/moves?scope=home", Some(&user), false, json!({})).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(state["namespace"], "home:move-admin");
         let (status, plan) = request(
@@ -281,17 +190,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let conn = db::open(&config.db).unwrap();
-        let binding = crate::security_stepup::binding(
-            &conn,
-            &user,
-            "native-storage",
-            plan["target"].as_str().unwrap(),
-        )
-        .unwrap();
-        let proof =
-            crate::security_stepup::issue(&conn, &config, &user, &binding, "password").unwrap();
-        let body =
-            json!({"v":1,"prepared":plan["prepared"],"step_up_token":proof["step_up_token"]});
+        let binding =
+            crate::security_stepup::binding(&conn, &user, "native-storage", plan["target"].as_str().unwrap()).unwrap();
+        let proof = crate::security_stepup::issue(&conn, &config, &user, &binding, "password").unwrap();
+        let body = json!({"v":1,"prepared":plan["prepared"],"step_up_token":proof["step_up_token"]});
         let durable_state = || {
             conn.query_row(
                 "SELECT (SELECT count(*) FROM core_jobs WHERE kind='storage.move'),
@@ -306,16 +208,7 @@ mod tests {
         let mut expanded = body.clone();
         expanded["shell"] = json!("forbidden");
         assert_eq!(
-            request(
-                app.clone(),
-                "POST",
-                "/api/v2/admin/storage/moves/jobs",
-                Some(&user),
-                true,
-                expanded
-            )
-            .await
-            .0,
+            request(app.clone(), "POST", "/api/v2/admin/storage/moves/jobs", Some(&user), true, expanded).await.0,
             StatusCode::BAD_REQUEST
         );
         assert_eq!(durable_state(), (0, 0, 1, 0));
@@ -326,50 +219,26 @@ mod tests {
             } else {
                 modified["prepared"]["target_relative"] = json!("homes/someone-else");
             }
-            let (status, rejected) = request(
-                app.clone(),
-                "POST",
-                "/api/v2/admin/storage/moves/jobs",
-                Some(&user),
-                true,
-                modified,
-            )
-            .await;
+            let (status, rejected) =
+                request(app.clone(), "POST", "/api/v2/admin/storage/moves/jobs", Some(&user), true, modified).await;
             assert_eq!(status, StatusCode::CONFLICT);
             assert_eq!(rejected["error"]["code"], "namespace-move-policy-changed");
-            assert_eq!(durable_state(), (0, 0, 1, 0), "a rejected review must neither create a move/job nor consume its original approval");
+            assert_eq!(
+                durable_state(),
+                (0, 0, 1, 0),
+                "a rejected review must neither create a move/job nor consume its original approval"
+            );
         }
-        let (status, queued) = request(
-            app.clone(),
-            "POST",
-            "/api/v2/admin/storage/moves/jobs",
-            Some(&user),
-            true,
-            body.clone(),
-        )
-        .await;
+        let (status, queued) =
+            request(app.clone(), "POST", "/api/v2/admin/storage/moves/jobs", Some(&user), true, body.clone()).await;
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(durable_state(), (1, 1, 0, 1));
-        let (status, replay) = request(
-            app.clone(),
-            "POST",
-            "/api/v2/admin/storage/moves/jobs",
-            Some(&user),
-            true,
-            body,
-        )
-        .await;
+        let (status, replay) =
+            request(app.clone(), "POST", "/api/v2/admin/storage/moves/jobs", Some(&user), true, body).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(replay["error"]["code"], "namespace-move-already-active");
-        assert_eq!(
-            durable_state(),
-            (1, 1, 0, 1),
-            "a replay must keep the original durable job and approval receipt"
-        );
-        for id in [
-            queued["job_id"].as_str().unwrap(),
-            plan["target"].as_str().unwrap(),
-        ] {
+        assert_eq!(durable_state(), (1, 1, 0, 1), "a replay must keep the original durable job and approval receipt");
+        for id in [queued["job_id"].as_str().unwrap(), plan["target"].as_str().unwrap()] {
             let (status, found) = request(
                 app.clone(),
                 "GET",
@@ -382,19 +251,12 @@ mod tests {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(found["job_id"], queued["job_id"]);
         }
-        conn.execute(
-            "UPDATE sessions SET revoked=1 WHERE id=?",
-            params![user.sid],
-        )
-        .unwrap();
+        conn.execute("UPDATE sessions SET revoked=1 WHERE id=?", params![user.sid]).unwrap();
         assert_eq!(
             request(
                 app,
                 "GET",
-                &format!(
-                    "/api/v2/admin/storage/moves/jobs/{}",
-                    plan["target"].as_str().unwrap()
-                ),
+                &format!("/api/v2/admin/storage/moves/jobs/{}", plan["target"].as_str().unwrap()),
                 Some(&user),
                 false,
                 json!({})
@@ -404,12 +266,8 @@ mod tests {
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            conn.query_row(
-                "SELECT count(*) FROM core_jobs WHERE kind='storage.move'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
+            conn.query_row("SELECT count(*) FROM core_jobs WHERE kind='storage.move'", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
             1
         );
     }

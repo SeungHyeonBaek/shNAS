@@ -41,8 +41,7 @@ struct Observation {
 }
 fn observation(conn: &Connection, namespace: &str) -> Result<Observation> {
     let row=conn.query_row("SELECT contract,policy_sha256,identity,state,observed,backend_version,generation,host_path,backend FROM native_storage_bindings WHERE namespace=?",params![namespace],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?,row.get::<_,Option<String>>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?))).optional()?.context("storage-namespace-not-configured")?;
-    let (contract, sha256, identity, state, observed, version, generation, host_path, backend) =
-        row;
+    let (contract, sha256, identity, state, observed, version, generation, host_path, backend) = row;
     if state != "configured" {
         bail!("storage-binding-unavailable");
     }
@@ -50,14 +49,9 @@ fn observation(conn: &Connection, namespace: &str) -> Result<Observation> {
     if observed > now || observed < now - OBSERVATION_TTL {
         bail!("storage-binding-observation-stale");
     }
-    let binding: PolicyBinding =
-        serde_json::from_str(&contract).context("storage-binding-observation-invalid")?;
-    let identity: TargetIdentity =
-        serde_json::from_str(&identity).context("storage-binding-observation-invalid")?;
-    validate_policy(&Policy {
-        version: 1,
-        bindings: vec![binding.clone()],
-    })?;
+    let binding: PolicyBinding = serde_json::from_str(&contract).context("storage-binding-observation-invalid")?;
+    let identity: TargetIdentity = serde_json::from_str(&identity).context("storage-binding-observation-invalid")?;
+    validate_policy(&Policy { version: 1, bindings: vec![binding.clone()] })?;
     if binding.namespace != namespace
         || binding.generation != generation
         || binding.path != Path::new(&host_path)
@@ -67,19 +61,11 @@ fn observation(conn: &Connection, namespace: &str) -> Result<Observation> {
         || identity.native_id != binding.native_id
         || identity.dataset != binding.dataset
         || sha256.len() != 64
-        || !sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        || !sha256.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
     {
         bail!("storage-binding-observation-invalid");
     }
-    Ok(Observation {
-        binding,
-        sha256,
-        identity,
-        observed,
-        version,
-    })
+    Ok(Observation { binding, sha256, identity, observed, version })
 }
 fn operation_allowed(binding: &PolicyBinding, request: &NativeRequest) -> Result<()> {
     if !binding.operations.contains(request.operation.name()) {
@@ -89,21 +75,13 @@ fn operation_allowed(binding: &PolicyBinding, request: &NativeRequest) -> Result
         bail!("storage-resume-not-supported");
     }
     if let Some(bytes) = request.quota_bytes {
-        if binding
-            .quota_ceiling_bytes
-            .is_none_or(|maximum| bytes > maximum)
-        {
+        if binding.quota_ceiling_bytes.is_none_or(|maximum| bytes > maximum) {
             bail!("storage-quota-exceeds-policy");
         }
     }
     Ok(())
 }
-fn request_ownership(
-    conn: &Connection,
-    request: &NativeRequest,
-    namespace: &str,
-    user_id: &str,
-) -> Result<()> {
+fn request_ownership(conn: &Connection, request: &NativeRequest, namespace: &str, user_id: &str) -> Result<()> {
     if let Some(id) = &request.snapshot_id {
         let allowed:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM native_snapshot_records WHERE id=? AND namespace=? AND owner_id=? AND state='ready')",params![id,namespace,user_id],|row|row.get(0))?;
         if !allowed {
@@ -127,8 +105,7 @@ fn request_ownership(
 /// Build a reviewable, deterministic action target. Callers obtain a step-up
 /// grant for `purpose=native-storage,target=<target>` before submitting it.
 pub fn prepare(config: &Config, user: &auth::SessionUser, body: &Value) -> Result<Value> {
-    let request: NativeRequest =
-        serde_json::from_value(body.clone()).context("storage-request-invalid")?;
+    let request: NativeRequest = serde_json::from_value(body.clone()).context("storage-request-invalid")?;
     request.validate()?;
     let conn = db::open_readonly(&config.db)?;
     require_admin(&conn, user)?;
@@ -153,12 +130,7 @@ pub fn prepare(config: &Config, user: &auth::SessionUser, body: &Value) -> Resul
         json!({"v":1,"purpose":"native-storage","target":prepared.target()?,"prepared":prepared,"contract":{"consistency":"filesystem-only","application_recovery_point":false,"restore_mode":"new-private-clone","independent_backup":false,"automatic_retry":false}}),
     )
 }
-fn validate_prepared(
-    conn: &Connection,
-    config: &Config,
-    user: &auth::SessionUser,
-    prepared: &Prepared,
-) -> Result<()> {
+fn validate_prepared(conn: &Connection, config: &Config, user: &auth::SessionUser, prepared: &Prepared) -> Result<()> {
     prepared.request.validate()?;
     private_id(&prepared.resource_id)?;
     let now = auth::now();
@@ -184,15 +156,9 @@ fn validate_prepared(
     request_ownership(conn, &prepared.request, &prepared.namespace, &user.id)?;
     Ok(())
 }
-pub fn enqueue(
-    config: &Config,
-    user: &auth::SessionUser,
-    body: &Value,
-    token: &str,
-) -> Result<Value> {
+pub fn enqueue(config: &Config, user: &auth::SessionUser, body: &Value, token: &str) -> Result<Value> {
     crate::lifecycle::require_writable(config)?;
-    let prepared: Prepared =
-        serde_json::from_value(body.clone()).context("storage-prepared-request-invalid")?;
+    let prepared: Prepared = serde_json::from_value(body.clone()).context("storage-prepared-request-invalid")?;
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     validate_prepared(&tx, config, user, &prepared)?;
@@ -201,25 +167,27 @@ pub fn enqueue(
         params![KIND],
         |row| row.get(0),
     )?;
-    let own:i64=tx.query_row("SELECT count(*) FROM core_jobs WHERE kind=? AND submitter_id=? AND state IN ('queued','running')",params![KIND,user.id],|row|row.get(0))?;
+    let own: i64 = tx.query_row(
+        "SELECT count(*) FROM core_jobs WHERE kind=? AND submitter_id=? AND state IN ('queued','running')",
+        params![KIND, user.id],
+        |row| row.get(0),
+    )?;
     if count >= 256 || own >= 16 {
         bail!("storage-queue-capacity");
     }
     if prepared.request.operation == Operation::Snapshot {
-        let snapshots:i64=tx.query_row("SELECT count(*) FROM native_snapshot_records WHERE namespace=? AND state IN ('queued','creating','ready')",params![prepared.namespace],|row|row.get(0))?;
+        let snapshots: i64 = tx.query_row(
+            "SELECT count(*) FROM native_snapshot_records WHERE namespace=? AND state IN ('queued','creating','ready')",
+            params![prepared.namespace],
+            |row| row.get(0),
+        )?;
         if snapshots >= 1000 {
             bail!("storage-snapshot-capacity");
         }
     }
     let target = prepared.target()?;
-    let approval =
-        security_stepup::consume_queued(&tx, config, user, "native-storage", &target, token)?;
-    let payload = Payload {
-        v: 1,
-        namespace: prepared.namespace.clone(),
-        prepared: prepared.clone(),
-        approval,
-    };
+    let approval = security_stepup::consume_queued(&tx, config, user, "native-storage", &target, token)?;
+    let payload = Payload { v: 1, namespace: prepared.namespace.clone(), prepared: prepared.clone(), approval };
     let id = security::random_token(20);
     let now = auth::now();
     tx.execute("INSERT INTO core_jobs(id,kind,dedupe_key,submitter_id,payload,state,max_attempts,created,updated) VALUES(?,?,?,?,?,'queued',1,?,?)",params![id,KIND,target,user.id,serde_json::to_string(&payload)?,now,now])?;
@@ -249,11 +217,7 @@ pub fn job_status(config: &Config, user: &auth::SessionUser, id: &str) -> Result
         json!({"v":1,"job_id":job_id,"namespace":payload.namespace,"operation":payload.prepared.request.operation,"resource_id":payload.prepared.resource_id,"state":state,"result":result.and_then(|text|serde_json::from_str::<Value>(&text).ok()),"error":error,"created":created,"updated":updated,"automatic_retry":false,"inspect_after_interruption":state=="failed"}),
     )
 }
-pub fn list_snapshots(
-    config: &Config,
-    user: &auth::SessionUser,
-    scope: Option<&str>,
-) -> Result<Vec<Value>> {
+pub fn list_snapshots(config: &Config, user: &auth::SessionUser, scope: Option<&str>) -> Result<Vec<Value>> {
     if user.guest || user.role != "admin" {
         return Ok(Vec::new());
     }
@@ -320,10 +284,8 @@ pub fn status(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<
     let mut profile = super::super::profile_for_filesystem(filesystem);
     let current = observation(&conn, &namespace);
     let Some(observed) = current.as_ref().ok() else {
-        let reason = current
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_else(|| "storage-namespace-not-configured".into());
+        let reason =
+            current.err().map(|error| error.to_string()).unwrap_or_else(|| "storage-namespace-not-configured".into());
         if let Some(features) = profile["features"].as_object_mut() {
             for feature in features.values_mut() {
                 if feature["implemented"] == true {
@@ -346,50 +308,36 @@ pub fn status(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<
                 serde_json::to_string(&observed.identity)?
             ],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, bool>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
+                Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?))
             },
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (operation, success, detail, checked) in rows {
-        successes.insert(
-            operation,
-            (
-                success,
-                serde_json::from_str::<Value>(&detail).unwrap_or(Value::Null),
-                checked,
-            ),
-        );
+        successes.insert(operation, (success, serde_json::from_str::<Value>(&detail).unwrap_or(Value::Null), checked));
     }
     let mut legacy = BTreeMap::new();
     if let Some(features) = profile["features"].as_object_mut() {
         for (name, feature) in features {
             let operation = feature_operation(name);
-            let configured = operation.is_some_and(|operation| {
-                observed.binding.operations.contains(operation) || operation == "checksum"
-            }) || (name == "send_receive"
-                && observed.binding.operations.contains("send")
-                && observed.binding.operations.contains("receive"));
+            let configured = operation
+                .is_some_and(|operation| observed.binding.operations.contains(operation) || operation == "checksum")
+                || (name == "send_receive"
+                    && observed.binding.operations.contains("send")
+                    && observed.binding.operations.contains("receive"));
             let latest = operation.and_then(|operation| successes.get(operation));
             let active = latest.is_some_and(|(success, _, _)| *success)
+                || (name == "send_receive"
+                    && ["send", "receive"]
+                        .into_iter()
+                        .all(|operation| successes.get(operation).is_some_and(|(success, _, _)| *success)));
+            let recent = latest
+                .is_some_and(|(_, _, checked)| *checked <= auth::now() && *checked >= auth::now() - 86400)
                 || (name == "send_receive"
                     && ["send", "receive"].into_iter().all(|operation| {
                         successes
                             .get(operation)
-                            .is_some_and(|(success, _, _)| *success)
+                            .is_some_and(|(_, _, checked)| *checked <= auth::now() && *checked >= auth::now() - 86400)
                     }));
-            let recent = latest.is_some_and(|(_, _, checked)| {
-                *checked <= auth::now() && *checked >= auth::now() - 86400
-            }) || (name == "send_receive"
-                && ["send", "receive"].into_iter().all(|operation| {
-                    successes.get(operation).is_some_and(|(_, _, checked)| {
-                        *checked <= auth::now() && *checked >= auth::now() - 86400
-                    })
-                }));
             let verified = active
                 && recent
                 && (name != "native_quota"
@@ -421,47 +369,27 @@ pub fn status(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<
         json!({"v":1,"namespace":namespace,"profile":profile,"state":"configured","generation":observed.binding.generation,"identity":observed.identity,"host_observed_at":observed.observed,"allowed_operations":observed.binding.operations,"quota_ceiling_bytes":observed.binding.quota_ceiling_bytes,"operation_observations":successes,"application_recovery_point":false,"verification":"actual-command-postconditions; separate failure-injection and data-recovery fixture required"}),
     )
 }
-fn fresh_user(
-    config: &Config,
-    approval: &security_stepup::QueuedBinding,
-) -> Result<auth::SessionUser> {
+fn fresh_user(config: &Config, approval: &security_stepup::QueuedBinding) -> Result<auth::SessionUser> {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
         "cookie",
         axum::http::HeaderValue::from_str(&format!("nas_session={}", approval.binding.session_id))
             .context("storage-approval-invalid")?,
     );
-    let user = auth::authenticate(
-        config,
-        &headers,
-        false,
-        true,
-        "/api/v2/admin/storage/native",
-    )
-    .map_err(|_| anyhow::anyhow!("storage-approval-session-invalid"))?;
+    let user = auth::authenticate(config, &headers, false, true, "/api/v2/admin/storage/native")
+        .map_err(|_| anyhow::anyhow!("storage-approval-session-invalid"))?;
     if user.id != approval.binding.user_id {
         bail!("storage-approval-user-mismatch");
     }
     Ok(user)
 }
-fn worker_authorize(
-    config: &Config,
-    job: &jobs::Job,
-    owner: &str,
-    payload: &Payload,
-) -> Result<auth::SessionUser> {
+fn worker_authorize(config: &Config, job: &jobs::Job, owner: &str, payload: &Payload) -> Result<auth::SessionUser> {
     if payload.v != 1 || payload.namespace != payload.prepared.namespace {
         bail!("storage-job-invalid");
     }
     let user = fresh_user(config, &payload.approval)?;
     let conn = db::open_readonly(&config.db)?;
-    security_stepup::check_queued(
-        &conn,
-        config,
-        &payload.approval,
-        "native-storage",
-        &payload.prepared.target()?,
-    )?;
+    security_stepup::check_queued(&conn, config, &payload.approval, "native-storage", &payload.prepared.target()?)?;
     require_admin(&conn, &user)?;
     crate::lifecycle::require_writable(config)?;
     if user.id != payload.prepared.user_id
@@ -471,12 +399,7 @@ fn worker_authorize(
     }
     payload.prepared.request.validate()?;
     private_id(&payload.prepared.resource_id)?;
-    request_ownership(
-        &conn,
-        &payload.prepared.request,
-        &payload.namespace,
-        &user.id,
-    )?;
+    request_ownership(&conn, &payload.prepared.request, &payload.namespace, &user.id)?;
     let claimed:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM core_jobs WHERE id=? AND kind=? AND submitter_id=? AND state='running' AND owner=? AND lease_fence=? AND lease_expires>? AND max_attempts=1 AND attempts=1)",params![job.id,KIND,user.id,owner,job.fence,auth::now()],|row|row.get(0))?;
     if !claimed {
         bail!("storage-job-lease-lost");
@@ -501,11 +424,7 @@ pub(super) fn binding_lock(binding: &PolicyBinding) -> Result<File> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(binding.private_root.join("worker.lock"))?;
     let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.nlink() != 1
-        || metadata.uid() != 0
-        || metadata.mode() & 0o077 != 0
-    {
+    if !metadata.is_file() || metadata.nlink() != 1 || metadata.uid() != 0 || metadata.mode() & 0o077 != 0 {
         bail!("storage-worker-lock-unsafe");
     }
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
@@ -514,8 +433,7 @@ pub(super) fn binding_lock(binding: &PolicyBinding) -> Result<File> {
     Ok(file)
 }
 fn execute_job(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
-    let payload: Payload =
-        serde_json::from_value(job.payload.clone()).context("storage-job-invalid")?;
+    let payload: Payload = serde_json::from_value(job.payload.clone()).context("storage-job-invalid")?;
     worker_authorize(config, job, owner, &payload)?;
     let loaded = load_policy()?;
     let binding = loaded
@@ -524,9 +442,7 @@ fn execute_job(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
         .iter()
         .find(|binding| binding.namespace == payload.namespace)
         .context("storage-policy-binding-missing")?;
-    if loaded.sha256 != payload.prepared.policy_sha256
-        || binding.generation != payload.prepared.generation
-    {
+    if loaded.sha256 != payload.prepared.policy_sha256 || binding.generation != payload.prepared.generation {
         bail!("storage-policy-generation-changed");
     }
     operation_allowed(binding, &payload.prepared.request)?;
@@ -579,10 +495,7 @@ fn execute_job(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
             let digest = detail["sha256"]
                 .as_str()
                 .filter(|value| {
-                    value.len() == 64
-                        && value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+                    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
                 })
                 .context("storage-stream-result-invalid")?;
             let changed=tx.execute("UPDATE native_storage_streams SET bytes=?,sha256=?,state='ready',updated=? WHERE id=? AND namespace=? AND generation=? AND policy_sha256=? AND source_identity=? AND state='creating'",params![bytes as i64,digest,now,payload.prepared.resource_id,payload.namespace,binding.generation,loaded.sha256,serde_json::to_string(&payload.prepared.identity)?])?;
@@ -590,20 +503,15 @@ fn execute_job(config: &Config, job: &jobs::Job, owner: &str) -> Result<Value> {
                 bail!("storage-stream-publication-conflict");
             }
         } else {
-            tx.execute("UPDATE native_storage_streams SET state='failed',updated=? WHERE id=? AND state='creating'",params![now,payload.prepared.resource_id])?;
+            tx.execute(
+                "UPDATE native_storage_streams SET state='failed',updated=? WHERE id=? AND state='creating'",
+                params![now, payload.prepared.resource_id],
+            )?;
         }
     }
-    if matches!(
-        payload.prepared.request.operation,
-        Operation::Receive | Operation::Resume
-    ) {
+    if matches!(payload.prepared.request.operation, Operation::Receive | Operation::Resume) {
         let receive_id = if payload.prepared.request.operation == Operation::Resume {
-            payload
-                .prepared
-                .request
-                .receive_id
-                .as_deref()
-                .context("storage-receive-required")?
+            payload.prepared.request.receive_id.as_deref().context("storage-receive-required")?
         } else {
             &payload.prepared.resource_id
         };
@@ -648,8 +556,7 @@ async fn run_one(config: &Config, owner: &str) -> Result<bool> {
     if !ready {
         return Ok(false);
     }
-    let Some(permit) = crate::scheduler::try_work(config, KIND, Duration::from_millis(250)).await?
-    else {
+    let Some(permit) = crate::scheduler::try_work(config, KIND, Duration::from_millis(250)).await? else {
         return Ok(false);
     };
     let Some(job) = jobs::claim(config, KIND, owner, JOB_LEASE)? else {
@@ -693,11 +600,21 @@ fn recover_expired(config: &Config) -> Result<()> {
 }
 pub async fn run_cli(args: Vec<String>) -> Result<()> {
     let action = args.first().map(String::as_str).unwrap_or("help");
-    match action{
-        "inspect" if args.len()==2=>{println!("{}",serde_json::to_string_pretty(&inspect_target(Path::new(&args[1]))?)?);return Ok(());},
-        "validate-policy" if args.len()<=2=>{let loaded=if let Some(path)=args.get(1){load_policy_from(Path::new(path))?}else{load_policy()?};println!("{}",json!({"v":1,"valid":true,"policy_sha256":loaded.sha256,"bindings":loaded.policy.bindings.len(),"filesystem_verified":false}));return Ok(());},
-        "observe"|"work-once"|"worker" if args.len()==1=>{},
-        _=>bail!("storage-native-command: inspect PATH | validate-policy [PATH] | observe | work-once | worker"),
+    match action {
+        "inspect" if args.len() == 2 => {
+            println!("{}", serde_json::to_string_pretty(&inspect_target(Path::new(&args[1]))?)?);
+            return Ok(());
+        }
+        "validate-policy" if args.len() <= 2 => {
+            let loaded = if let Some(path) = args.get(1) { load_policy_from(Path::new(path))? } else { load_policy()? };
+            println!(
+                "{}",
+                json!({"v":1,"valid":true,"policy_sha256":loaded.sha256,"bindings":loaded.policy.bindings.len(),"filesystem_verified":false})
+            );
+            return Ok(());
+        }
+        "observe" | "work-once" | "worker" if args.len() == 1 => {}
+        _ => bail!("storage-native-command: inspect PATH | validate-policy [PATH] | observe | work-once | worker"),
     }
     let config = Config::load()?;
     db::ensure_current_schema(&config)?;
@@ -709,11 +626,7 @@ pub async fn run_cli(args: Vec<String>) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
-    let owner = format!(
-        "native-{}-{}",
-        std::process::id(),
-        security::random_token(8)
-    );
+    let owner = format!("native-{}-{}", std::process::id(), security::random_token(8));
     if action == "work-once" {
         recover_expired(&config)?;
         println!("{}", json!({"v":1,"worked":run_one(&config,&owner).await?}));
@@ -742,23 +655,13 @@ mod tests {
         let config = Config::test(tmp.path());
         db::initialize(&config).unwrap();
         let conn = db::open(&config.db).unwrap();
-        for (id, name) in [
-            ("native-admin", "nativeadmin"),
-            ("other-admin", "otheradmin"),
-        ] {
+        for (id, name) in [("native-admin", "nativeadmin"), ("other-admin", "otheradmin")] {
             conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,?,'admin','synthetic-not-a-password',0,'active',1)",params![id,name]).unwrap();
         }
         conn.execute("INSERT INTO sessions(id,user_id,csrf,expires,epoch,created) VALUES('native-session','native-admin','csrf',?,0,1)",params![auth::now()+3600]).unwrap();
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("cookie", "nas_session=native-session".parse().unwrap());
-        let user = auth::authenticate(
-            &config,
-            &headers,
-            false,
-            false,
-            "/api/v2/admin/storage/native",
-        )
-        .unwrap();
+        let user = auth::authenticate(&config, &headers, false, false, "/api/v2/admin/storage/native").unwrap();
         // Synthetic observations exercise API authorization without invoking
         // storage tools or pretending the temporary ext4 directory is ZFS.
         let binding = PolicyBinding {
@@ -771,19 +674,10 @@ mod tests {
             private_root: "/srv/native-private".into(),
             recovery_dataset: Some("testpool/recovery".into()),
             recovery_native_id: Some("43".into()),
-            operations: [
-                "snapshot",
-                "quota",
-                "send",
-                "receive",
-                "clone",
-                "restore-clone",
-                "scrub",
-                "resume",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            operations: ["snapshot", "quota", "send", "receive", "clone", "restore-clone", "scrub", "resume"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             quota_ceiling_bytes: Some(1024 * 1024),
             timeout_seconds: 600,
             stream_max_bytes: 1024 * 1024,
@@ -826,16 +720,21 @@ mod tests {
         let metadata = fs::metadata(&path).unwrap();
         value.identity.device = metadata.dev();
         value.identity.inode = metadata.ino();
-        conn.execute("UPDATE native_storage_bindings SET namespace=?,host_path=?,contract=?,identity=? WHERE namespace='shared'", params![value.binding.namespace,value.binding.path.to_str(),serde_json::to_string(&value.binding).unwrap(),serde_json::to_string(&value.identity).unwrap()]).unwrap();
+        conn.execute(
+            "UPDATE native_storage_bindings SET namespace=?,host_path=?,contract=?,identity=? WHERE namespace='shared'",
+            params![
+                value.binding.namespace,
+                value.binding.path.to_str(),
+                serde_json::to_string(&value.binding).unwrap(),
+                serde_json::to_string(&value.identity).unwrap()
+            ],
+        )
+        .unwrap();
         (temp, config, user)
     }
     fn prepared(config: &Config, user: &auth::SessionUser) -> Value {
-        prepare(
-            config,
-            user,
-            &json!({"v":1,"scope":"shared","operation":"snapshot","label":"Disposable test"}),
-        )
-        .unwrap()
+        prepare(config, user, &json!({"v":1,"scope":"shared","operation":"snapshot","label":"Disposable test"}))
+            .unwrap()
     }
     fn grant(config: &Config, user: &auth::SessionUser, target: &str) -> String {
         let conn = db::open(&config.db).unwrap();
@@ -863,12 +762,8 @@ mod tests {
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_err());
         let conn = db::open_readonly(&config.db).unwrap();
         assert_eq!(
-            conn.query_row(
-                "SELECT count(*) FROM core_jobs WHERE kind=?",
-                params![KIND],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
+            conn.query_row("SELECT count(*) FROM core_jobs WHERE kind=?", params![KIND], |row| row.get::<_, i64>(0))
+                .unwrap(),
             1
         );
         assert_eq!(
@@ -880,10 +775,7 @@ mod tests {
             .unwrap(),
             1
         );
-        assert_eq!(
-            job_status(&config, &user, plan["target"].as_str().unwrap()).unwrap()["job_id"],
-            result["job_id"]
-        );
+        assert_eq!(job_status(&config, &user, plan["target"].as_str().unwrap()).unwrap()["job_id"], result["job_id"]);
         let job = job_status(&config, &user, result["job_id"].as_str().unwrap()).unwrap();
         assert!(job.get("payload").is_none());
         assert!(job.get("approval").is_none());
@@ -897,16 +789,11 @@ mod tests {
         conn.execute_batch("CREATE TRIGGER native_fixture_refuse BEFORE INSERT ON native_snapshot_records BEGIN SELECT RAISE(ABORT,'synthetic-write-failure'); END;").unwrap();
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_err());
         assert_eq!(
-            conn.query_row(
-                "SELECT count(*) FROM core_jobs WHERE kind=?",
-                params![KIND],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
+            conn.query_row("SELECT count(*) FROM core_jobs WHERE kind=?", params![KIND], |row| row.get::<_, i64>(0))
+                .unwrap(),
             0
         );
-        conn.execute_batch("DROP TRIGGER native_fixture_refuse;")
-            .unwrap();
+        conn.execute_batch("DROP TRIGGER native_fixture_refuse;").unwrap();
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_ok());
     }
     #[test]
@@ -915,11 +802,8 @@ mod tests {
         let plan = prepared(&config, &user);
         let token = grant(&config, &user, plan["target"].as_str().unwrap());
         let conn = db::open(&config.db).unwrap();
-        conn.execute(
-            "UPDATE native_storage_bindings SET observed=?",
-            params![auth::now() - OBSERVATION_TTL - 1],
-        )
-        .unwrap();
+        conn.execute("UPDATE native_storage_bindings SET observed=?", params![auth::now() - OBSERVATION_TTL - 1])
+            .unwrap();
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_err());
         conn.execute(
             "UPDATE native_storage_bindings SET observed=?,policy_sha256=?",
@@ -927,44 +811,24 @@ mod tests {
         )
         .unwrap();
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_err());
-        conn.execute(
-            "UPDATE native_storage_bindings SET policy_sha256=?",
-            params!["ab".repeat(32)],
-        )
-        .unwrap();
+        conn.execute("UPDATE native_storage_bindings SET policy_sha256=?", params!["ab".repeat(32)]).unwrap();
         assert!(enqueue(&config, &user, &plan["prepared"], &token).is_ok());
     }
     #[test]
     fn worker_rechecks_current_admin_role_session_and_job_fence() {
         let (_tmp, config, user) = fixture_with_host_binding("shared");
         queued(&config, &user);
-        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE)
-            .unwrap()
-            .unwrap();
+        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE).unwrap().unwrap();
         let payload: Payload = serde_json::from_value(job.payload.clone()).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_ok());
         let conn = db::open(&config.db).unwrap();
-        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id])
-            .unwrap();
+        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id]).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_err());
-        conn.execute("UPDATE users SET role='admin' WHERE id=?", params![user.id])
-            .unwrap();
-        conn.execute(
-            "UPDATE sessions SET revoked=1 WHERE id=?",
-            params![user.sid],
-        )
-        .unwrap();
+        conn.execute("UPDATE users SET role='admin' WHERE id=?", params![user.id]).unwrap();
+        conn.execute("UPDATE sessions SET revoked=1 WHERE id=?", params![user.sid]).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_err());
-        conn.execute(
-            "UPDATE sessions SET revoked=0 WHERE id=?",
-            params![user.sid],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE core_jobs SET lease_fence=lease_fence+1 WHERE id=?",
-            params![job.id],
-        )
-        .unwrap();
+        conn.execute("UPDATE sessions SET revoked=0 WHERE id=?", params![user.sid]).unwrap();
+        conn.execute("UPDATE core_jobs SET lease_fence=lease_fence+1 WHERE id=?", params![job.id]).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_err());
     }
     #[test]
@@ -975,17 +839,10 @@ mod tests {
         let observed = observation(&conn, &namespace).unwrap();
         let before = observed_namespace_root(&config, &observed.binding).unwrap();
         fs::write(observed.binding.path.join("retained"), b"original source").unwrap();
-        let plan = prepare(
-            &config,
-            &user,
-            &json!({"v":1,"scope":"home","operation":"snapshot"}),
-        )
-        .unwrap();
+        let plan = prepare(&config, &user, &json!({"v":1,"scope":"home","operation":"snapshot"})).unwrap();
         let token = grant(&config, &user, plan["target"].as_str().unwrap());
         enqueue(&config, &user, &plan["prepared"], &token).unwrap();
-        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE)
-            .unwrap()
-            .unwrap();
+        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE).unwrap().unwrap();
         let payload: Payload = serde_json::from_value(job.payload.clone()).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_ok());
 
@@ -1001,38 +858,27 @@ mod tests {
         target.inode = metadata.ino();
         target.mount.mountpoint = target.path.clone();
         crate::namespace_move::test_publish_root(&config, &namespace, &target).unwrap();
+        assert_eq!(auth::scope_root(&config, &user, "home").unwrap(), target.path);
         assert_eq!(
-            auth::scope_root(&config, &user, "home").unwrap(),
-            target.path
-        );
-        assert_eq!(
-            worker_authorize(&config, &job, "fixture-worker", &payload)
-                .unwrap_err()
-                .to_string(),
+            worker_authorize(&config, &job, "fixture-worker", &payload).unwrap_err().to_string(),
             "storage-host-namespace-path-mismatch"
         );
         assert_eq!(
-            conn.query_row(
-                "SELECT state FROM native_storage_bindings WHERE namespace=?",
-                params![namespace],
-                |row| row.get::<_, String>(0)
-            )
+            conn.query_row("SELECT state FROM native_storage_bindings WHERE namespace=?", params![namespace], |row| {
+                row.get::<_, String>(0)
+            })
             .unwrap(),
             "unavailable"
         );
         assert_eq!(
-            observed_namespace_root(&config, &observed.binding)
-                .unwrap_err()
-                .to_string(),
+            observed_namespace_root(&config, &observed.binding).unwrap_err().to_string(),
             "storage-host-namespace-path-mismatch"
         );
 
         // A slow successful probe from before the switch must not undo the
         // publication's invalidation when it finally records its result.
         let mut writer = db::open(&config.db).unwrap();
-        let tx = writer
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .unwrap();
+        let tx = writer.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
         let result = record_binding_observation(
             &tx,
             &config,
@@ -1052,22 +898,14 @@ mod tests {
         assert_eq!(result["state"], "unavailable");
         assert_eq!(result["reason"], "namespace-location-changed");
         assert!(observation(&conn, &namespace).is_err());
-        assert_eq!(
-            fs::read(observed.binding.path.join("retained")).unwrap(),
-            b"original source"
-        );
-        assert_eq!(
-            fs::read(target.path.join("current")).unwrap(),
-            b"current destination"
-        );
+        assert_eq!(fs::read(observed.binding.path.join("retained")).unwrap(), b"original source");
+        assert_eq!(fs::read(target.path.join("current")).unwrap(), b"current destination");
     }
     #[test]
     fn worker_rejects_forged_payloads_even_with_an_untouched_receipt() {
         let (_tmp, config, user) = fixture();
         queued(&config, &user);
-        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE)
-            .unwrap()
-            .unwrap();
+        let job = jobs::claim(&config, KIND, "fixture-worker", JOB_LEASE).unwrap().unwrap();
         let payload: Payload = serde_json::from_value(job.payload.clone()).unwrap();
         let mut changed = payload.clone();
         changed.prepared.request.label = "forged payload".into();
@@ -1076,44 +914,24 @@ mod tests {
         changed.namespace = "home:other-admin".into();
         assert!(worker_authorize(&config, &job, "fixture-worker", &changed).is_err());
         let conn = db::open(&config.db).unwrap();
-        conn.execute(
-            "UPDATE core_jobs SET submitter_id='other-admin' WHERE id=?",
-            params![job.id],
-        )
-        .unwrap();
+        conn.execute("UPDATE core_jobs SET submitter_id='other-admin' WHERE id=?", params![job.id]).unwrap();
         assert!(worker_authorize(&config, &job, "fixture-worker", &payload).is_err());
     }
     #[test]
     fn a_configured_filesystem_is_not_reported_as_a_verified_operation() {
         let (_tmp, config, user) = fixture();
         let result = status(&config, &user, "shared").unwrap();
-        assert_eq!(
-            result["profile"]["features"]["native_snapshot"]["configured"],
-            true
-        );
-        assert_eq!(
-            result["profile"]["features"]["native_snapshot"]["verified"],
-            false
-        );
+        assert_eq!(result["profile"]["features"]["native_snapshot"]["configured"], true);
+        assert_eq!(result["profile"]["features"]["native_snapshot"]["verified"], false);
         assert_eq!(result["profile"]["capabilities"]["native_snapshot"], false);
         let conn = db::open(&config.db).unwrap();
         let identity: String = conn
-            .query_row(
-                "SELECT identity FROM native_storage_bindings WHERE namespace='shared'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT identity FROM native_storage_bindings WHERE namespace='shared'", [], |row| row.get(0))
             .unwrap();
         conn.execute("INSERT INTO native_storage_observations(namespace,operation,generation,policy_sha256,identity,success,detail,checked_at) VALUES('shared','quota',1,?,?,1,?,?)",params!["ab".repeat(32),identity,json!({"quota_bytes":1024,"native_property_applied":true,"write_limit_tested":false}).to_string(),auth::now()]).unwrap();
         let result = status(&config, &user, "shared").unwrap();
-        assert_eq!(
-            result["profile"]["features"]["native_quota"]["active"],
-            true
-        );
-        assert_eq!(
-            result["profile"]["features"]["native_quota"]["verified"],
-            false
-        );
+        assert_eq!(result["profile"]["features"]["native_quota"]["active"], true);
+        assert_eq!(result["profile"]["features"]["native_quota"]["verified"], false);
         assert_eq!(result["profile"]["capabilities"]["native_quota"], false);
     }
     #[test]
@@ -1127,8 +945,7 @@ mod tests {
         assert_eq!(rows[0]["application_recovery_point"], false);
         assert_eq!(rows[0]["restore_mode"], "new-private-clone");
         let conn = db::open(&config.db).unwrap();
-        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id])
-            .unwrap();
+        conn.execute("UPDATE users SET role='user' WHERE id=?", params![user.id]).unwrap();
         assert!(list_snapshots(&config, &user, None).is_err());
     }
 }

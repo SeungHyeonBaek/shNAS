@@ -1,8 +1,8 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use p256::ecdh::diffie_hellman;
-use p256::ecdsa::{signature::Signer, Signature, SigningKey};
+use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::{PublicKey, SecretKey};
 use sha2::Sha256;
@@ -27,9 +27,7 @@ pub fn unb64(input: &str) -> Result<Vec<u8>> {
     let cleaned: String = input.chars().filter(|c| !c.is_whitespace()).collect();
     let normalized = cleaned.replace('+', "-").replace('/', "_");
     let trimmed = normalized.trim_end_matches('=');
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(trimmed)
-        .context("invalid-push-base64")
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed).context("invalid-push-base64")
 }
 
 // A browser subscription: where to POST, and the two keys the browser derived.
@@ -55,10 +53,7 @@ impl Subscription {
         if endpoint.len() > 2048 {
             bail!("invalid-push-endpoint");
         }
-        if endpoint
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
-        {
+        if endpoint.chars().any(|c| c.is_control() || c.is_whitespace()) {
             bail!("invalid-push-endpoint");
         }
         let key = unb64(p256dh)?;
@@ -75,11 +70,7 @@ impl Subscription {
         if secret.len() != 16 {
             bail!("invalid-push-auth");
         }
-        Ok(Self {
-            endpoint: endpoint.to_string(),
-            p256dh: key,
-            auth: secret,
-        })
+        Ok(Self { endpoint: endpoint.to_string(), p256dh: key, auth: secret })
     }
 
     // The origin a VAPID token is scoped to: scheme and host only.
@@ -88,10 +79,7 @@ impl Subscription {
     // subscription, and scoping wider than the origin would let a different
     // push service replay it.
     pub fn audience(&self) -> Result<String> {
-        let rest = self
-            .endpoint
-            .strip_prefix("https://")
-            .context("invalid-push-endpoint")?;
+        let rest = self.endpoint.strip_prefix("https://").context("invalid-push-endpoint")?;
         let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
         if host.is_empty() {
             bail!("invalid-push-endpoint");
@@ -111,10 +99,7 @@ pub struct Vapid {
 // written by hand instead of derived.
 impl std::fmt::Debug for Vapid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Vapid")
-            .field("subject", &self.subject)
-            .field("secret", &"<redacted>")
-            .finish()
+        f.debug_struct("Vapid").field("subject", &self.subject).field("secret", &"<redacted>").finish()
     }
 }
 
@@ -133,19 +118,12 @@ impl Vapid {
         if subject.chars().any(|c| c.is_control() || c.is_whitespace()) {
             bail!("invalid-vapid-subject");
         }
-        Ok(Self {
-            secret,
-            subject: subject.to_string(),
-        })
+        Ok(Self { secret, subject: subject.to_string() })
     }
 
     // The application server key the browser needs when it subscribes.
     pub fn public_key(&self) -> Vec<u8> {
-        self.secret
-            .public_key()
-            .to_sec1_point(false)
-            .as_bytes()
-            .to_vec()
+        self.secret.public_key().to_sec1_point(false).as_bytes().to_vec()
     }
 
     // A signed VAPID JWT for one audience.
@@ -169,11 +147,7 @@ impl Vapid {
 
     // The Authorization header value for one request.
     pub fn authorization(&self, audience: &str, expires_at: i64) -> Result<String> {
-        Ok(format!(
-            "vapid t={}, k={}",
-            self.token(audience, expires_at)?,
-            b64(&self.public_key())
-        ))
+        Ok(format!("vapid t={}, k={}", self.token(audience, expires_at)?, b64(&self.public_key())))
     }
 }
 
@@ -272,8 +246,7 @@ pub fn encrypt_with(
     use aes_gcm::aead::{Aead, KeyInit, Payload};
     use aes_gcm::{Aes128Gcm, Nonce};
 
-    let recipient = PublicKey::from_sec1_bytes(&subscription.p256dh)
-        .context("invalid-push-key")?;
+    let recipient = PublicKey::from_sec1_bytes(&subscription.p256dh).context("invalid-push-key")?;
     let sender_public = ephemeral.public_key().to_sec1_point(false).as_bytes().to_vec();
     let shared = diffie_hellman(ephemeral.to_nonzero_scalar(), recipient.as_affine());
 
@@ -297,10 +270,7 @@ pub fn encrypt_with(
 
     let cipher = Aes128Gcm::new_from_slice(&content_key).context("push-cipher")?;
     let sealed = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce_bytes),
-            Payload { msg: &padded, aad: b"" },
-        )
+        .encrypt(Nonce::from_slice(&nonce_bytes), Payload { msg: &padded, aad: b"" })
         .map_err(|_| anyhow::anyhow!("push-encrypt-failed"))?;
 
     // rs is the record size; one record means it only has to exceed the record.
@@ -406,10 +376,8 @@ mod tests {
         "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
     );
     // Appendix A of RFC 8291: the ciphertext on its own, without the header.
-    const RFC_CIPHERTEXT: &str = concat!(
-        "8pfeW0KbunFT06SuDKoJH9Ql87S1QUrdirN6GcG7sFz1y1sqLgVi1VhjVkHsUoEs",
-        "bI_0LpXMuGvnzQ"
-    );
+    const RFC_CIPHERTEXT: &str =
+        concat!("8pfeW0KbunFT06SuDKoJH9Ql87S1QUrdirN6GcG7sFz1y1sqLgVi1VhjVkHsUoEs", "bI_0LpXMuGvnzQ");
     // Appendix A intermediate values. Each one is a distinct step, so a wrong
     // info string or a swapped salt/IKM pair fails at the step that caused it
     // rather than only at the final ciphertext.
@@ -419,10 +387,8 @@ mod tests {
     const RFC_CEK: &str = "oIhVW04MRdy2XN9CiKLxTg";
     const RFC_NONCE: &str = "4h_95klXJ5E_qnoN";
     const RFC_RECIPIENT_SECRET: &str = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
-    const RFC_SENDER_PUBLIC: &str = concat!(
-        "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS",
-        "6TlzAC8wEqKK6PBru3jl7A8"
-    );
+    const RFC_SENDER_PUBLIC: &str =
+        concat!("BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS", "6TlzAC8wEqKK6PBru3jl7A8");
 
     fn rfc_subscription() -> Subscription {
         Subscription::parse(
@@ -442,13 +408,8 @@ mod tests {
         salt.copy_from_slice(&salt_bytes);
         let secret = SecretKey::from_slice(&unb64(RFC_SENDER_SECRET).unwrap()).unwrap();
 
-        let body = encrypt_with(&subscription, &plaintext, &salt, &secret)
-            .expect("encryption must succeed");
-        assert_eq!(
-            b64(&body),
-            RFC_EXPECTED,
-            "the encrypted body must match the published vector"
-        );
+        let body = encrypt_with(&subscription, &plaintext, &salt, &secret).expect("encryption must succeed");
+        assert_eq!(b64(&body), RFC_EXPECTED, "the encrypted body must match the published vector");
     }
 
     #[test]
@@ -464,8 +425,7 @@ mod tests {
         // Both private keys must reach the same shared secret, so the ECDH
         // direction is verified rather than assumed.
         let sender_secret = SecretKey::from_slice(&unb64(RFC_SENDER_SECRET).unwrap()).unwrap();
-        let recipient_secret =
-            SecretKey::from_slice(&unb64(RFC_RECIPIENT_SECRET).unwrap()).unwrap();
+        let recipient_secret = SecretKey::from_slice(&unb64(RFC_RECIPIENT_SECRET).unwrap()).unwrap();
         let from_sender = diffie_hellman(
             sender_secret.to_nonzero_scalar(),
             PublicKey::from_sec1_bytes(&recipient_public).unwrap().as_affine(),
@@ -502,13 +462,7 @@ mod tests {
         let ikm = hkdf(&auth, &ecdh, &info, 32).unwrap();
         assert_eq!(b64(&ikm), RFC_IKM, "IKM");
 
-        let cek = hkdf(
-            &salt,
-            &ikm,
-            &content_info(b"Content-Encoding: aes128gcm"),
-            16,
-        )
-        .unwrap();
+        let cek = hkdf(&salt, &ikm, &content_info(b"Content-Encoding: aes128gcm"), 16).unwrap();
         assert_eq!(b64(&cek), RFC_CEK, "CEK");
 
         let nonce = hkdf(&salt, &ikm, &content_info(b"Content-Encoding: nonce"), 12).unwrap();
@@ -526,11 +480,7 @@ mod tests {
         let secret = SecretKey::from_slice(&unb64(RFC_SENDER_SECRET).unwrap()).unwrap();
         let body = encrypt_with(&subscription, &plaintext, &salt, &secret).unwrap();
         assert_eq!(body.len(), 144, "the published body is 144 octets");
-        assert_eq!(
-            b64(&body[86..]),
-            RFC_CIPHERTEXT,
-            "the ciphertext alone must match appendix A"
-        );
+        assert_eq!(b64(&body[86..]), RFC_CIPHERTEXT, "the ciphertext alone must match appendix A");
         assert_eq!(body.len() - 86, plaintext.len() + 1 + 16);
     }
 
@@ -543,10 +493,7 @@ mod tests {
         assert_eq!(body[20], 65, "the sender key length byte must be 65");
         assert_eq!(body[21], 0x04, "the sender key must be an uncompressed point");
         let record_size = u32::from_be_bytes([body[16], body[17], body[18], body[19]]);
-        assert!(
-            record_size as usize >= body.len() - 86,
-            "the record size must cover the record"
-        );
+        assert!(record_size as usize >= body.len() - 86, "the record size must cover the record");
     }
 
     #[test]
@@ -588,13 +535,9 @@ mod tests {
         // point. Accepting it turns a clear error into an opaque ECDH failure.
         let mut bogus = vec![0x04u8];
         bogus.extend_from_slice(&[0x11u8; 64]);
-        let error = Subscription::parse(
-            "https://push.example.net/x",
-            &b64(&bogus),
-            RFC_AUTH,
-        )
-        .expect_err("a non-point must be rejected")
-        .to_string();
+        let error = Subscription::parse("https://push.example.net/x", &b64(&bogus), RFC_AUTH)
+            .expect_err("a non-point must be rejected")
+            .to_string();
         assert_eq!(error, "invalid-push-key");
     }
 
@@ -602,12 +545,9 @@ mod tests {
     fn the_vapid_audience_is_the_origin_not_the_full_url() {
         // Scoped too narrowly the token works for one subscription only; scoped
         // too widely another push service could replay it.
-        let subscription = Subscription::parse(
-            "https://fcm.googleapis.com/fcm/send/abc123?x=1",
-            RFC_RECIPIENT_PUBLIC,
-            RFC_AUTH,
-        )
-        .unwrap();
+        let subscription =
+            Subscription::parse("https://fcm.googleapis.com/fcm/send/abc123?x=1", RFC_RECIPIENT_PUBLIC, RFC_AUTH)
+                .unwrap();
         assert_eq!(subscription.audience().unwrap(), "https://fcm.googleapis.com");
     }
 
@@ -649,9 +589,7 @@ mod tests {
     fn the_authorization_header_carries_the_public_key() {
         // Without k= the push service cannot verify the signature.
         let vapid = test_vapid();
-        let header = vapid
-            .authorization("https://push.example.net", 1788000000)
-            .unwrap();
+        let header = vapid.authorization("https://push.example.net", 1788000000).unwrap();
         assert!(header.starts_with("vapid t="), "header was {}", header);
         let key_part = header.split(", k=").nth(1).expect("k= must be present");
         let key = unb64(key_part).unwrap();
@@ -662,12 +600,7 @@ mod tests {
     #[test]
     fn a_malformed_vapid_configuration_is_refused() {
         let good = b64(&[0x42u8; 32]);
-        assert_eq!(
-            Vapid::from_base64("AAAA", "mailto:ops@example.com")
-                .unwrap_err()
-                .to_string(),
-            "invalid-vapid-key"
-        );
+        assert_eq!(Vapid::from_base64("AAAA", "mailto:ops@example.com").unwrap_err().to_string(), "invalid-vapid-key");
         // A subject the push service cannot act on gets the application blocked.
         for subject in ["ops@example.com", "tel:123", "", "mailto:a b"] {
             assert_eq!(
