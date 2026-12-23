@@ -86,7 +86,6 @@ struct FileRecord {
 
 #[derive(Clone, Debug, Deserialize)]
 struct SyncChange {
-    seq: i64,
     file_id: String,
     kind: String,
     path: String,
@@ -95,15 +94,6 @@ struct SyncChange {
     size: i64,
     mtime_ns: i64,
     etag: String,
-}
-
-impl FileRecord {
-    fn truthy(&self) -> bool {
-        self.local_size.is_some()
-            || self.local_mtime_ns.is_some()
-            || self.remote_size.is_some()
-            || self.remote_modified.is_some()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -820,30 +810,6 @@ fn local_state(path: &Path) -> Result<LocalInfo> {
     Ok(LocalInfo { size, mtime_ns })
 }
 
-fn file_changed(previous: Option<&FileRecord>, current: LocalInfo) -> bool {
-    let Some(previous) = previous else {
-        return true;
-    };
-    previous.local_size != Some(current.size) || previous.local_mtime_ns != Some(current.mtime_ns)
-}
-
-fn append_url_path(base: &str, path: &str) -> Result<Url> {
-    let mut url = Url::parse(base).map_err(|_| anyhow!("--server must be an http(s) URL"))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        bail!("--server must be an http(s) URL");
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    {
-        let mut segments = url.path_segments_mut().map_err(|_| anyhow!("--server must be an http(s) URL"))?;
-        segments.pop_if_empty();
-        for part in path.split('/').filter(|part| !part.is_empty()) {
-            segments.push(part);
-        }
-    }
-    Ok(url)
-}
-
 struct ShnasClient {
     base: String,
     username: String,
@@ -1310,7 +1276,8 @@ fn prompt(label: &str) -> Result<String> {
     Ok(value.trim().to_owned())
 }
 
-async fn run_inner(args: Vec<String>, injected_token: Option<String>) -> Result<()> {
+/// `injected_token` comes from the credential store of the system, when there is one.
+pub async fn run_with_token(args: Vec<String>, injected_token: Option<String>) -> Result<()> {
     let Some(mut args) = parse_args(args)? else {
         return Ok(());
     };
@@ -1491,14 +1458,6 @@ async fn run_inner(args: Vec<String>, injected_token: Option<String>) -> Result<
         tokio::time::sleep(Duration::from_secs(args.interval)).await;
     }
     Ok(())
-}
-
-pub async fn run(args: Vec<String>) -> Result<()> {
-    run_inner(args, None).await
-}
-
-pub async fn run_with_token(args: Vec<String>, token: Option<String>) -> Result<()> {
-    run_inner(args, token).await
 }
 
 pub fn credential_target_from_args(args: Vec<String>) -> Result<Option<CredentialTarget>> {
