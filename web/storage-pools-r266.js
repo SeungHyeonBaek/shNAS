@@ -304,7 +304,7 @@ function openPoolWizard(){
   +'<fieldset><legend>'+esc(t('pool.pickDisks'))+'</legend>'+deviceRows+'</fieldset>'
   +'<label>'+esc(t('pool.levelLabel'))+'<select name="level">'+levelOptions+'</select></label>'
   +'<label>'+esc(t('pool.filesystem'))+'<select name="filesystem"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="btrfs">btrfs</option></select></label>'
-  +(poolSnapshot.agent?.encryption?'<label class="pool-encrypt"><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
+  +(poolSnapshot.agent?.encryption?'<label><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
   +'<div id="poolPreview" class="pool-preview" aria-live="polite"></div>'
   +'<p id="poolFormError" class="bad" role="alert"></p>'
   +'<div class="card-actions"><button type="submit" class="lime">'+esc(t('pool.confirmCreate'))+'</button></div></form>');
