@@ -15,10 +15,10 @@ function materialize(key,root,target){
  // Only rewindow already-loaded rows. Never fetch another scope or unlock a vault.
  if(typeof secureFileVirtualMode==='function'&&secureFileVirtualMode()){
   const index=fileRenderRows.findIndex(x=>x.path===key);if(index<0)return;
-  root.scrollTo({top:root.scrollTop+host.getBoundingClientRect().top+index*secureFileRowHeight()-target,behavior:'instant'});secureFileVirtualWindow(fileRenderToken,true);
- }else if(typeof vaultGalleryVirtualState!=='undefined'&&vaultGalleryVirtualState&&typeof vaultGalleryMetrics==='function'){
+  root.scrollTo({top:root.scrollTop+host.getBoundingClientRect().top+index*ShNASVault.secureFileRowHeight()-target,behavior:'instant'});ShNASVault.secureFileVirtualWindow(fileRenderToken,true);
+ }else if(typeof vaultGalleryVirtualState!=='undefined'&&vaultGalleryVirtualState&&window.ShNASVault){
   const state=vaultGalleryVirtualState,index=state.rows.findIndex(x=>x.path===key);if(index<0)return;
-  const m=vaultGalleryMetrics(host);root.scrollTo({top:root.scrollTop+host.getBoundingClientRect().top+m.paddingTop+Math.floor(index/m.columns)*m.rowHeight-target,behavior:'instant'});renderVaultGalleryWindow(state,true);
+  const m=ShNASVault.vaultGalleryMetrics(host);root.scrollTo({top:root.scrollTop+host.getBoundingClientRect().top+m.paddingTop+Math.floor(index/m.columns)*m.rowHeight-target,behavior:'instant'});ShNASVault.renderVaultGalleryWindow(state,true);
  }
 }
 function restore(closingPath,focus){

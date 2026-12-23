@@ -2,9 +2,9 @@
 'use strict';
 // Execute the actual application functions with controlled await boundaries.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const source=fs.readFileSync(process.env.SHNAS_TEST_APP||require('node:path').join(__dirname,'../web/app.js'),'utf8');
+const web=require('node:path').join(__dirname,'../web/'),source=['app-ui-r217.js','vault-r276.js'].map(name=>fs.readFileSync(web+name,'utf8')).join('');
 function part(start,end){const a=source.indexOf(start),b=source.indexOf(end,a+start.length);assert(a>=0&&b>a,start);return source.slice(a,b);}
-const code=[part('function captureUploadIntent(','function armUploadInput('),part('async function uploadSelectedFiles(','async function readDirectoryFiles('),part('async function upload(files','// Small, one-part files'),part('async function prepareNormalUpload(','async function uploadSelectedFiles('),part('async function prepareVaultUpload(','async function bindVaultQueuedUploads('),part('async function queueVaultUploads(','async function startVaultUploadJob(')].join('\n');
+const code=[part('function captureUploadIntent(','function armUploadInput('),part('async function uploadSelectedFiles(','async function readDirectoryFiles('),part('async function upload(files','// Small, one-part files'),part('async function prepareNormalUpload(','async function uploadSelectedFiles('),part('function vaultUploadContext(','function secureFileUpload('),part('async function prepareVaultUpload(','async function bindVaultQueuedUploads('),part('async function queueVaultUploads(','async function startVaultUploadJob(')].join('\n');
 const tick=()=>new Promise(r=>setImmediate(r));
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
 function fixture(){
@@ -18,7 +18,7 @@ function fixture(){
  post:async(...args)=>{writes.push(args);return {resolved:1,missing:0}},request:async(...args)=>{writes.push(args)},
  ensureVaultAllItems:async()=>{},vaultItemMetadata:async()=>({name:'fixture.txt'}),vaultLogicalPath:x=>x,
  vaultFileFingerprint:async()=>'',cancelVaultThumbnailBackfills:()=>{},setUploadPanelDismissed:()=>{},setUploadPanelExpanded:()=>{},renderUploads:()=>{},pumpUploads:()=>{},vaultFolderPath:id=>'vault:'+id};
- vm.createContext(ctx);vm.runInContext(code,ctx);return {ctx,queued,writes};
+ vm.createContext(ctx);vm.runInContext(code+'\nvar ShNASVault={queueVaultUploads};',ctx);return {ctx,queued,writes};
 }
 const file={name:'fixture.txt',size:12,type:'text/plain',slice:()=>{}};
 const checks=[];

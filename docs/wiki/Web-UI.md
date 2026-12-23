@@ -31,6 +31,7 @@
 | `admin` | `admin-panels-r215.js` | 관리 페이지 |
 | `pools` | `storage-pools-r266.js` | 관리 페이지의 저장소 풀 |
 | `pim` | `pim-r266.js` | 캘린더, 주소록 |
+| `vault` | `vault-r276.js` | 보안 폴더를 열거나 만들 때. 경로 판별, 잠금, 열쇠는 `app-ui`에 있음 |
 
 기능을 새로 떼어 낼 때는 다음 순서로 합니다.
 
