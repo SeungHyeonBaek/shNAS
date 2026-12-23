@@ -22,7 +22,7 @@ fn status(root: &Path) -> Value {
 
 /// `source_build` is set by compose.build.yaml: only an install built from source updates this way.
 pub fn view(root: &Path, source_build: bool) -> Value {
-    json!({"v": 1, "supported": source_build, "installed": root.join(DESK).join("inbox").is_dir(),
+    json!({"v": 1, "version": env!("CARGO_PKG_VERSION"), "supported": source_build, "installed": root.join(DESK).join("inbox").is_dir(),
         "waiting": root.join(REQUEST).exists(), "status": status(root)})
 }
 
