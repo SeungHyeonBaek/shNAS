@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -225,7 +225,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -262,7 +262,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # The published port is loopback-only and is consumed by the TLS-terminating host nginx.
   worker:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -297,7 +297,7 @@ services:
       - samba-control:/run/shnas-smb
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -321,7 +321,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     container_name: shnas-maintenance-controller
     restart: unless-stopped
     command: ["shnas", "maintenance"]
@@ -372,7 +372,7 @@ services:
     # Only this controller has writable maintenance-proof authority. Docker itself is out of
     # its reach: it can ask docker-helper for the few things rust/src/docker_helper.rs allows.
   docker-helper:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     container_name: shnas-docker-helper
     restart: unless-stopped
     command: ["shnas", "docker-helper"]
@@ -394,7 +394,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-helper-socket:/run/shnas-docker
   catalog-worker:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     labels:
       com.shnas.writer: "true"
     container_name: shnas-catalog-worker
@@ -428,7 +428,7 @@ services:
       - catalog-sqlite-temp:/var/tmp
 
   media-worker:
-    image: shnas-rust:r271-c38bec0
+    image: shnas-rust:r276-56ab1a7
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
@@ -460,7 +460,7 @@ services:
   # The network drive (SMB). It gets the folders and, through one file, who may open them:
   # no database, no keys. deploy/samba/network_drive.py checks that file and runs Samba.
   samba:
-    image: shnas-samba:accounts-r1
+    image: shnas-samba:debian-r2
     labels:
       com.shnas.writer: "true"
     container_name: shnas-samba
