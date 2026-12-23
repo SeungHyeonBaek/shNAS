@@ -1,6 +1,6 @@
 // Every activity the server records must have a readable name in both languages.
 const fs=require('fs'),path=require('path'),assert=require('assert');
-const root=path.join(__dirname,'..'),app=fs.readFileSync(path.join(root,'web/app-ui-r217.js'),'utf8');
+const root=path.join(__dirname,'..'),app=['ko','en'].map(name=>fs.readFileSync(path.join(root,`web/strings-${name}-r276.js`),'utf8')).join('');
 const files=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(dir,e.name)):e.name.endsWith('.rs')?[path.join(dir,e.name)]:[]);
 const actions=new Set();
 for(const file of files(path.join(root,'rust/src'))){

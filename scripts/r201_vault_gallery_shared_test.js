@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
-const app=read('web/app-ui-r217.js'),css=read('web/shnas.css'),player=read('web/shnas-player-r215.js'),playerCss=css,index=read('web/index.html'),sw=read('web/sw.js'),rust=read('rust/src/vault.rs').replace(/\s/g,'');
+const app=read('web/app-ui-r217.js')+read('web/strings-ko-r276.js')+read('web/strings-en-r276.js'),css=read('web/shnas.css'),player=read('web/shnas-player-r215.js'),playerCss=css,index=read('web/index.html'),sw=read('web/sw.js'),rust=read('rust/src/vault.rs').replace(/\s/g,'');
 let checks=0;
 const check=(condition,message)=>{assert.ok(condition,message);checks++};
 
