@@ -1080,10 +1080,8 @@ async fn delete_resource(
         let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
         mutations::require_shared_owner(&state.config, user, &scope, &relative, meta.is_dir())
             .map_err(|_| DavError::Forbidden)?;
-        mutations::delete_shared_permanently(&state.config, user, &root, &target).map_err(DavError::Internal)?;
-    } else {
-        mutations::move_to_trash(&state.config, user, &scope, &root, &target).map_err(DavError::Internal)?;
     }
+    mutations::delete(&state.config, user, &scope, &root, &target).map_err(DavError::Internal)?;
     Ok(empty(StatusCode::NO_CONTENT))
 }
 

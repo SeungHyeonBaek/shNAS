@@ -2743,7 +2743,7 @@ async function deleteFileEntry(x,button=null){
   const settled=gallery&&!!window.ShNASGallery?.has(x.path);
   applyLocalDelete(x);closeRowMenu();
   // The message with the undo button already says it.
-  if(!done?.trash_id||from==='shared')toast(t('toast.trashed'));
+  if(!done?.trash_id)toast(t('toast.trashed'));
   if(!settled)void loadFiles();void loadQuota();
  }catch(error){if(button){button.disabled=false;button.textContent=t('menu.trash')}toast(error.message,true)}
 }
@@ -4671,7 +4671,7 @@ function rowList(target,rows,render){$(target).innerHTML=rows.map(render).join('
 // Feature flags decide whether uploads, the gallery and WebDAV are reachable.
 async function loadFeatures(...args){return dispatchAdminUI('loadFeatures',args);}
 async function confirmAction(message){const generation=sessionGeneration,owner=me?.id,requestedScope=scope;try{await loadUIFeature('actions');if(generation!==sessionGeneration||owner!==me?.id||requestedScope!==scope)return false;return window.ShNASFileActions.confirm(message);}catch(error){toast(error.message,true);return false;}}
-async function deleteFileWithReceipt(fileScope,filePath,options={}){const owner={generation:sessionGeneration,owner:me?.id,scope:fileScope};const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:fileScope,path:filePath}),{method:'DELETE',...options,sessionGeneration:owner.generation});if(value?.trash_id&&fileScope!=='shared'&&owner.generation===sessionGeneration&&owner.owner===me?.id)loadUIFeature('actions').then(()=>{if(owner.generation===sessionGeneration&&owner.owner===me?.id)window.ShNASFileActions.receipt(value,fileScope,owner);}).catch(()=>{});return value;}
+async function deleteFileWithReceipt(fileScope,filePath,options={}){const owner={generation:sessionGeneration,owner:me?.id,scope:fileScope};const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:fileScope,path:filePath}),{method:'DELETE',...options,sessionGeneration:owner.generation});if(value?.trash_id&&owner.generation===sessionGeneration&&owner.owner===me?.id)loadUIFeature('actions').then(()=>{if(owner.generation===sessionGeneration&&owner.owner===me?.id)window.ShNASFileActions.receipt(value,fileScope,owner);}).catch(()=>{});return value;}
 // Audit actions are dotted codes; fall back to the code when no phrase exists.
 function actionLabel(action){const key='audit.'+action;const label=t(key);return label===key?action:label}
 async function loadActivity(){

@@ -184,7 +184,6 @@ fn expire(config: &Config, row: &Dated) -> Result<bool> {
     if moved {
         let user = control::sessionless_user(config, &row.owner)?;
         mutations::move_to_trash(config, &user, "shared", &root, &source)?;
-        conn.execute("DELETE FROM guest_file_credentials WHERE path=? AND owner_id=?", params![row.path, row.owner])?;
     }
     conn.execute(
         "DELETE FROM shared_expiries WHERE path=? AND owner_id=? AND expires=? AND created=?",
