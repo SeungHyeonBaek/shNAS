@@ -109,7 +109,7 @@ pub fn create(config: &Config, user: &auth::SessionUser, body: &Value) -> Result
     let scope = body.get("scope").and_then(Value::as_str).unwrap_or("home");
     let root = auth::scope_root(config, user, scope)?;
     let relative = body.get("path").and_then(Value::as_str).unwrap_or("");
-    let source = paths::safe_path(&root, relative)?;
+    let source = paths::user_path(&root, relative)?;
     let meta = fs::symlink_metadata(&source)?;
     if meta.file_type().is_symlink() {
         bail!("share-target-required")
@@ -338,6 +338,9 @@ impl Drop for TransferGuard {
 fn share_root(config: &Config, grant: &ShareGrant) -> Result<PathBuf> {
     let owner = crate::public_files::principal(config, &grant.owner_id, None)?;
     let root = auth::scope_root(config, &owner, &grant.scope)?;
+    if paths::reserved_scope_path(Path::new(&grant.path)) {
+        bail!("reserved-path")
+    }
     if grant.upload_only {
         mutations::require_scope_write(config, &owner, &grant.scope)?;
     }
@@ -361,7 +364,7 @@ pub(crate) fn validate_upload_grant(config: &Config, grant: &ShareGrant, root: &
     if !live || share_root(config, grant)? != root {
         bail!("not-found")
     }
-    let directory = paths::safe_path(root, &grant.path)?;
+    let directory = paths::user_path(root, &grant.path)?;
     if target.parent() != Some(directory.as_path()) {
         bail!("forbidden")
     }
@@ -572,7 +575,7 @@ pub async fn request_upload(
         Ok(v) => v,
         Err(_) => return public_json_not_found(StatusCode::NOT_FOUND),
     };
-    let folder = match paths::safe_path(&root, &grant.path) {
+    let folder = match paths::user_path(&root, &grant.path) {
         Ok(v) => v,
         Err(_) => return (StatusCode::NOT_FOUND, Json(json!({"error":"not-found"}))).into_response(),
     };

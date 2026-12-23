@@ -941,10 +941,10 @@ pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) 
                 fs::create_dir_all(parent)?
             }
             let mut out = OpenOptions::new().write(true).create_new(true).mode(0o660).open(&target)?;
-            let copied = std::io::copy(&mut f, &mut out)?;
-            written += copied;
-            if written > ARCHIVE_MAX_BYTES {
-                bail!("archive-too-large")
+            // The sizes in the list were added up and reserved above; an archive can lie about them.
+            written += std::io::copy(&mut std::io::Read::take(&mut f, total - written + 1), &mut out)?;
+            if written > total {
+                bail!("invalid-archive")
             };
             out.sync_all()?;
         }

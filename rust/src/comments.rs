@@ -158,11 +158,9 @@ fn resolve_mentions(conn: &Connection, namespace: &str, author_id: &str, body: &
 
 fn notify_mention(tx: &Transaction<'_>, comment_id: &str, user_id: &str, author: &str, path: &str) -> Result<()> {
     let enabled = tx
-        .query_row("SELECT enabled,destination_env FROM notification_config WHERE user_id=?", params![user_id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        })
+        .query_row("SELECT enabled FROM notification_config WHERE user_id=?", params![user_id], |r| r.get::<_, bool>(0))
         .optional()?
-        .is_some_and(|(enabled, env)| enabled != 0 && !env.is_empty());
+        .unwrap_or(false);
     if enabled {
         let now = auth::now();
         let payload = json!({"version":1,"payload":{"text":format!("{author} mentioned you on {path}"),"comment_id":comment_id,"path":path}});

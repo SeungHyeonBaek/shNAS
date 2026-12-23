@@ -559,7 +559,7 @@ pub async fn execute(config: &Config, user: &SessionUser, body: &Value) -> Resul
     let mut total = 0u64;
     let mut sources = Vec::new();
     for raw in names {
-        let p = paths::safe_path(&root, &raw)?;
+        let p = paths::user_path(&root, &raw)?;
         let m = fs::symlink_metadata(&p)?;
         if m.file_type().is_symlink() || !m.is_file() {
             bail!("not-found")
@@ -573,7 +573,7 @@ pub async fn execute(config: &Config, user: &SessionUser, body: &Value) -> Resul
         };
         sources.push(p)
     }
-    let destination = paths::safe_path(&root, body["destination"].as_str().context("invalid-pdf-tool-dto")?)?;
+    let destination = paths::user_path(&root, body["destination"].as_str().context("invalid-pdf-tool-dto")?)?;
     if destination.symlink_metadata().ok().is_some_and(|m| m.file_type().is_symlink()) || !destination.is_dir() {
         bail!("destination-not-found")
     };

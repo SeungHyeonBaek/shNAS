@@ -57,19 +57,22 @@ pub fn audit_event(config: &Config, actor: &str, action: &str, path: &str, detai
     audit_tx(&conn, actor, action, path, detail)
 }
 
+/// Rows of ?3 in the folder ?4, or of everyone when it is not a home folder.
+const KNOWN_BY: &str = "scope=?4 AND (owner_id=?3 OR ?4='shared' OR ?4 LIKE 'team:%')";
+
 fn metadata_rename_tx(conn: &Connection, owner: &str, scope: &str, old_path: &str, new_path: &str) -> Result<()> {
-    let prefix = format!("{old_path}/");
     conn.execute(
         "DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",
         params![owner, scope, new_path, format!("{new_path}/")],
     )?;
+    // In a folder used by several people, everyone's tags and stars go along.
     conn.execute(
-        "UPDATE file_metadata SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND instr(path,?)=1",
-        params![new_path, (old_path.chars().count() + 1) as i64, owner, scope, prefix],
+        &format!("UPDATE OR REPLACE file_metadata SET path=?1||substr(path,length(?2)+1) WHERE {KNOWN_BY} AND instr(path,?2||'/')=1"),
+        params![new_path, old_path, owner, scope],
     )?;
     conn.execute(
-        "UPDATE file_metadata SET path=? WHERE owner_id=? AND scope=? AND path=?",
-        params![new_path, owner, scope, old_path],
+        &format!("UPDATE OR REPLACE file_metadata SET path=?1 WHERE {KNOWN_BY} AND path=?2"),
+        params![new_path, old_path, owner, scope],
     )?;
     Ok(())
 }
@@ -776,20 +779,12 @@ fn finalize_mutation_tx(config: &Config, conn: &Connection, journal: &MutationJo
         bail!("mutation-identity-conflict")
     }
     metadata_rename_tx(conn, &journal.actor_id, &journal.scope, &journal.source_path, &journal.target_path)?;
+    let known = params![journal.target_path, journal.source_path, journal.actor_id, journal.scope];
     conn.execute(
-        "UPDATE OR REPLACE media_assets SET path=?||substr(path,?) WHERE owner_id=? AND scope=? AND instr(path,?)=1",
-        params![
-            journal.target_path,
-            (journal.source_path.chars().count() + 1) as i64,
-            journal.actor_id,
-            journal.scope,
-            format!("{}/", journal.source_path)
-        ],
+        &format!("UPDATE OR REPLACE media_assets SET path=?1||substr(path,length(?2)+1) WHERE {KNOWN_BY} AND instr(path,?2||'/')=1"),
+        known,
     )?;
-    conn.execute(
-        "UPDATE OR REPLACE media_assets SET path=? WHERE owner_id=? AND scope=? AND path=?",
-        params![journal.target_path, journal.actor_id, journal.scope, journal.source_path],
-    )?;
+    conn.execute(&format!("UPDATE OR REPLACE media_assets SET path=?1 WHERE {KNOWN_BY} AND path=?2"), known)?;
     if journal.scope == "shared" {
         for table in ["shared_path_owners", "guest_file_credentials", "shared_expiries"] {
             let descendant = format!("UPDATE OR REPLACE {table} SET path=?||substr(path,?) WHERE instr(path,?)=1");
@@ -861,35 +856,52 @@ pub fn finalize_mutation(config: &Config, ident: &str) -> Result<()> {
     Ok(())
 }
 
+fn reconcile_mutation(config: &Config, conn: &Connection, journal: &MutationJournal) -> Result<bool> {
+    let root = mutation_root(config, &journal.actor_id, &journal.scope, conn)?;
+    let source = paths::safe_path(&root, &journal.source_path)?;
+    let target = paths::safe_path(&root, &journal.target_path)?;
+    let source_exists = fs::symlink_metadata(&source).is_ok();
+    let target_exists = fs::symlink_metadata(&target).is_ok();
+    if target_exists && !source_exists && journal_identity_matches(journal, &target) {
+        finalize_mutation_tx(config, conn, journal)?;
+        return Ok(true);
+    }
+    if source_exists && !target_exists && journal_identity_matches(journal, &source) {
+        conn.execute("DELETE FROM mutation_journal WHERE id=?", params![journal.id])?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 pub fn reconcile_mutation_journal(config: &Config) -> Result<()> {
     let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction()?;
+    let mut tx = conn.transaction()?;
     let journals = {
         let mut stmt = tx.prepare("SELECT * FROM mutation_journal WHERE state='prepared' ORDER BY created,id")?;
         stmt.query_map([], journal_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for journal in journals {
-        let root = mutation_root(config, &journal.actor_id, &journal.scope, &tx)?;
-        let source = paths::safe_path(&root, &journal.source_path)?;
-        let target = paths::safe_path(&root, &journal.target_path)?;
-        let source_exists = fs::symlink_metadata(&source).is_ok();
-        let target_exists = fs::symlink_metadata(&target).is_ok();
-        if target_exists && !source_exists && journal_identity_matches(&journal, &target) {
-            finalize_mutation_tx(config, &tx, &journal)?;
-        } else if source_exists && !target_exists && journal_identity_matches(&journal, &source) {
-            tx.execute("DELETE FROM mutation_journal WHERE id=?", params![journal.id])?;
-        } else {
-            audit_tx(
-                &tx,
-                &journal.actor_id,
-                &format!("file.{}.recovery_failed", journal.operation),
-                &journal.target_path,
-                json!({"mutation_id":journal.id}),
-            )?;
-            tx.execute(
-                "UPDATE mutation_journal SET state='failed',updated=? WHERE id=?",
-                params![auth::now(), journal.id],
-            )?;
+        // One entry that cannot be finished must not keep the whole server from starting.
+        let step = tx.savepoint()?;
+        match reconcile_mutation(config, &step, &journal) {
+            Ok(true) => step.commit()?,
+            outcome => {
+                drop(step);
+                if let Err(error) = outcome {
+                    eprintln!("mutation {} could not be finished: {error:#}", journal.id);
+                }
+                audit_tx(
+                    &tx,
+                    &journal.actor_id,
+                    &format!("file.{}.recovery_failed", journal.operation),
+                    &journal.target_path,
+                    json!({"mutation_id":journal.id}),
+                )?;
+                tx.execute(
+                    "UPDATE mutation_journal SET state='failed',updated=? WHERE id=?",
+                    params![auth::now(), journal.id],
+                )?;
+            }
         }
     }
     tx.commit()?;
@@ -1211,7 +1223,7 @@ pub fn list_versions(config: &Config, user: &SessionUser, scope: &str) -> Result
     auth::scope_root(config, user, scope)?;
     let conn = db::open(&config.db)?;
     let rows = {
-        let mut stmt=conn.prepare("SELECT id,path,size,created,EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC")?;
+        let mut stmt=conn.prepare("SELECT id,path,size,created,EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC,rowid DESC")?;
         stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"retained_inode":r.get::<_,bool>(4)?,"mutable":r.get::<_,bool>(4)?,"automatic_retention":!r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
     Ok(json!({"versions":rows}))
@@ -1228,12 +1240,34 @@ pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: 
         )
         .optional()?
         .context("not-found")?;
+    drop(conn);
     let destination = paths::user_path(&root, &row.0)?;
-    if fs::symlink_metadata(&destination).is_ok() {
-        bail!("destination-exists")
-    };
     let storage = paths::safe_path(&root, &row.1)?;
-    rename_noreplace(&storage, &destination)
+    let size = fs::symlink_metadata(&storage)?.len();
+    let present = fs::symlink_metadata(&destination).is_ok();
+    if present {
+        // What is there now becomes a version itself, so this can be taken back.
+        capture_version(config, user, scope, &root, &destination)?;
+    }
+    let reservation = check_quota(config, quota_owner_id(user, scope).as_deref(), &root, scope, size)?;
+    let staging = internal_dir(&root, ".uploads")?.join(format!("restore-{}", security::random_token(18)));
+    // The version itself stays in the list until its time is over.
+    let restored = copy_noreplace(&storage, &staging).and_then(|()| {
+        if present { Ok(fs::rename(&staging, &destination)?) } else { rename_noreplace(&staging, &destination) }
+    });
+    release_quota(config, reservation.as_deref());
+    if let Err(error) = restored {
+        let _ = fs::remove_file(&staging);
+        return Err(error);
+    }
+    cooperative_permissions(&destination)?;
+    if scope == "shared" && !present {
+        register_shared_owner(config, &user.id, &row.0)?;
+    }
+    let namespace = content_identity::namespace(&user.id, scope);
+    let _ = crate::antivirus::enqueue(config, &namespace, &row.0, "upload");
+    let _ = crate::catalog::mark_dirty(config, &namespace, &row.0, "file.version-restored", None);
+    audit_event(config, &user.id, "version.restored", &row.0, json!({}))
 }
 
 pub fn reconcile_trash_journal(config: &Config) -> Result<()> {
@@ -1376,6 +1410,16 @@ mod authorization_tests {
             .unwrap();
         restore_version(&config, &user, &scope, "version-one").unwrap();
         assert_eq!(fs::read(root.join("restored.txt")).unwrap(), b"historical bytes");
+        // Over a newer file, which can then be brought back in the same way.
+        fs::write(root.join("restored.txt"), b"newer bytes").unwrap();
+        restore_version(&config, &user, &scope, "version-one").unwrap();
+        assert_eq!(fs::read(root.join("restored.txt")).unwrap(), b"historical bytes");
+        let newer: String = db::open(&config.db)
+            .unwrap()
+            .query_row("SELECT id FROM versions WHERE path='restored.txt' AND id<>'version-one'", [], |r| r.get(0))
+            .unwrap();
+        restore_version(&config, &user, &scope, &newer).unwrap();
+        assert_eq!(fs::read(root.join("restored.txt")).unwrap(), b"newer bytes");
     }
 
     #[test]
@@ -1409,13 +1453,24 @@ mod folder_rename_tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE file_metadata(owner_id TEXT,scope TEXT,path TEXT,UNIQUE(owner_id,scope,path));
-             INSERT INTO file_metadata VALUES('u','home','사진'),('u','home','사진/a.jpg'),('u','home','사진/여름/b.jpg'),
+             INSERT INTO file_metadata VALUES('u','team:t','a/b.jpg'),('v','team:t','a/b.jpg'),('v','home','a/b.jpg'),('u','home','사진'),('u','home','사진/a.jpg'),('u','home','사진/여름/b.jpg'),
                ('u','home','사진첩/c.jpg'),('u','home','a_b/d.jpg'),('u','home','axb/e.jpg');",
         )
         .unwrap();
         metadata_rename_tx(&conn, "u", "home", "사진", "가족 모임").unwrap();
         metadata_rename_tx(&conn, "u", "home", "a_b", "new").unwrap();
-        let mut stmt = conn.prepare("SELECT path FROM file_metadata ORDER BY path").unwrap();
+        metadata_rename_tx(&conn, "u", "team:t", "a", "c").unwrap();
+        let count = |path: &str| {
+            conn.query_row("SELECT count(*) FROM file_metadata WHERE path=?", params![path], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        assert_eq!(
+            (count("c/b.jpg"), count("a/b.jpg")),
+            (2, 1),
+            "for everyone in the team folder, not in a home folder"
+        );
+        let mut stmt =
+            conn.prepare("SELECT path FROM file_metadata WHERE owner_id='u' AND scope='home' ORDER BY path").unwrap();
         let paths =
             stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
         let mut want =

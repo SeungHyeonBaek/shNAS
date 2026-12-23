@@ -647,7 +647,7 @@ fn sweep_retention(config: &Config) -> Result<(usize, usize)> {
         .collect::<Vec<_>>()
     };
     let version_rows = {
-        let mut s=conn.prepare("SELECT id,path,storage,owner_id,scope,created FROM versions WHERE NOT EXISTS (SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) ORDER BY owner_id,scope,path,created DESC")?;
+        let mut s=conn.prepare("SELECT id,path,storage,owner_id,scope,created FROM versions WHERE NOT EXISTS (SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) ORDER BY owner_id,scope,path,created DESC,rowid DESC")?;
         s.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -3852,9 +3852,11 @@ fn redeem_password_reset(
         bail!("invalid-reset-token")
     }
     check_password(config, new_password, username)?;
-    tx.execute("UPDATE users SET password_verifier=?,state='active',must_change_password=0,session_epoch=session_epoch+1,password_changed=? WHERE id=?",
-        params![security::password_hash(new_password),now,user_id])?;
-    tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=?", params![user_id])?;
+    tx.execute(
+        "UPDATE users SET password_verifier=?,state='active',must_change_password=0,password_changed=? WHERE id=?",
+        params![security::password_hash(new_password), now, user_id],
+    )?;
+    crate::security_stepup::changed_factor(&tx, &user_id, None)?;
     // Consumed, not deleted: the audit trail should still show that a reset happened.
     tx.execute(
         "UPDATE password_reset_requests SET state='consumed',consumed=?,token_verifier='' WHERE id=?",
@@ -4322,6 +4324,9 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 Ok(auth::v2_ok(json!({"v":1,"enabled":enabled})))
             }
             "/api/v2/me/password" => {
+                if !auth::security_budget(config, "password-change", &user.id, 10, 300)? {
+                    return Ok(err("too-many-requests", StatusCode::TOO_MANY_REQUESTS));
+                }
                 let current = body.get("current_password").and_then(Value::as_str).unwrap_or("");
                 let new = body.get("new_password").and_then(Value::as_str).unwrap_or("");
                 let mut conn = db::open(&config.db)?;
@@ -4338,8 +4343,9 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     ));
                 };
                 let tx = conn.transaction()?;
-                tx.execute("UPDATE users SET password_verifier=?,state='active',must_change_password=0,session_epoch=session_epoch+1,password_changed=? WHERE id=?",params![security::password_hash(new),auth::now(),user.id])?;
-                tx.execute("UPDATE sessions SET revoked=1 WHERE user_id=?", params![user.id])?;
+                tx.execute("UPDATE users SET password_verifier=?,state='active',must_change_password=0,password_changed=? WHERE id=?",params![security::password_hash(new),auth::now(),user.id])?;
+                // Whoever knew the old password may have made connection passwords with it.
+                crate::security_stepup::changed_factor(&tx, &user.id, None)?;
                 audit_tx(&tx, Some(&user.id), "security.password.changed", "", json!({}))?;
                 tx.commit()?;
                 Ok(auth::v2_ok(json!({"changed":true})))
@@ -5229,17 +5235,28 @@ pub fn patch_metadata(config: &Config, headers: &HeaderMap, raw_path: &str, body
         if target.is_symlink() || !target.is_file() {
             bail!("file-not-found")
         };
-        let tags = body.get("tags").and_then(Value::as_array).cloned().unwrap_or_default();
+        let sent = body.get("tags").and_then(Value::as_array).cloned();
+        let tags = sent.clone().unwrap_or_default();
         if tags.len() > 20 || tags.iter().any(|v| v.as_str().is_none_or(|s| s.len() > 64)) {
             bail!("invalid-tags")
         };
         let tag_strings = tags.iter().filter_map(Value::as_str).collect::<Vec<_>>();
-        let favorite = body.get("favorite").and_then(Value::as_bool).unwrap_or(false);
+        let new_tags = sent.map(|_| serde_json::to_string(&tag_strings)).transpose()?;
+        let new_favorite = body.get("favorite").and_then(Value::as_bool);
         let relative = files::rel(&target, &root)?;
         let conn = db::open(&config.db)?;
-        conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET tags=excluded.tags,favorite=excluded.favorite,accessed=excluded.accessed",params![user.id,scope,relative,serde_json::to_string(&tag_strings)?,favorite as i64,auth::now()])?;
+        let (tags, favorite) = conn.query_row(
+            "INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed)
+               VALUES(?1,?2,?3,COALESCE(?4,'[]'),COALESCE(?5,0),?6)
+             ON CONFLICT(owner_id,scope,path) DO UPDATE
+               SET tags=COALESCE(?4,tags),favorite=COALESCE(?5,favorite),accessed=?6
+             RETURNING tags,favorite",
+            params![user.id, scope, relative, new_tags, new_favorite, auth::now()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+        )?;
+        let tags: Value = serde_json::from_str(&tags).unwrap_or_else(|_| json!([]));
         audit_tx(&conn, Some(&user.id), "file.metadata", &relative, json!({}))?;
-        Ok(auth::v2_ok(json!({"path":relative,"tags":tag_strings,"favorite":favorite})))
+        Ok(auth::v2_ok(json!({"path":relative,"tags":tags,"favorite":favorite})))
     })();
     match result {
         Ok(r) => r,

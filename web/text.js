@@ -46,11 +46,12 @@ async function jsonResponse(response) {
 async function start() {
   if (!path) return status('열 파일을 찾을 수 없습니다.', true);
   try {
-    const session = await jsonResponse(await fetch('/api/v2/files/text-session', {
+    const openSession = async () => jsonResponse(await fetch('/api/v2/files/text-session', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ v: 1, scope, path, guest_edit_grant: guestEditGrant }),
     }));
+    let session = await openSession();
     const response = await fetch(session.content_url, { credentials: 'same-origin' });
     if (!response.ok) throw new Error('텍스트 파일을 불러오지 못했습니다.');
     $('#textEditor').value = await response.text();
@@ -67,6 +68,8 @@ async function start() {
           headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf() },
           body: payload,
         }));
+        // A session is for the file as it was opened; the next save needs one for the file as it is now.
+        session = await openSession();
         status('저장했습니다.');
       } catch (error) {
         status(error.message || '저장하지 못했습니다.', true);
