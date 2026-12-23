@@ -1055,19 +1055,36 @@ fn office_content_inner(config: &Config, q: &HashMap<String, String>) -> Result<
     Ok((artifact, source.file_name().and_then(|v| v.to_str()).unwrap_or("file").to_owned()))
 }
 
+/// Where to fetch what the editor made. It names the address the browser uses, which may carry a
+/// certificate only that browser accepts, so the same path is asked from the editor directly.
+fn result_address(raw: &str, internal: &str, public: &str) -> Result<url::Url> {
+    let bad = || anyhow::anyhow!("office-bad-result-url");
+    let given = url::Url::parse(raw).map_err(|_| bad())?;
+    let same = |other: &url::Url| {
+        other.host_str() == given.host_str() && other.port_or_known_default() == given.port_or_known_default()
+    };
+    if !matches!(given.scheme(), "http" | "https") {
+        bail!("office-bad-result-url")
+    }
+    let internal = url::Url::parse(internal).ok();
+    if internal.as_ref().is_some_and(same) {
+        return Ok(given);
+    }
+    // "/office-server" stands for the address the visitor used, whichever it was.
+    let folder = match url::Url::parse(public) {
+        Ok(public) if same(&public) => public.path().trim_end_matches('/').to_owned(),
+        Err(_) if public.starts_with('/') && given.path().starts_with(&format!("{public}/")) => public.to_owned(),
+        _ => bail!("office-bad-result-url"),
+    };
+    let Some(mut address) = internal else { return Ok(given) };
+    let path = given.path().strip_prefix(&folder).filter(|rest| rest.starts_with('/')).unwrap_or(given.path());
+    address.set_path(&format!("{}{path}", address.path().trim_end_matches('/')));
+    address.set_query(given.query());
+    Ok(address)
+}
+
 async fn fetch_result(url: &str) -> Result<Vec<u8>> {
-    let parsed = url::Url::parse(url).map_err(|_| anyhow::anyhow!("office-bad-result-url"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        bail!("office-bad-result-url")
-    };
-    let allowed = [office_internal(), office_public()]
-        .into_iter()
-        .filter(|v| !v.is_empty())
-        .filter_map(|v| url::Url::parse(&v).ok())
-        .any(|u| u.host_str() == parsed.host_str() && u.port_or_known_default() == parsed.port_or_known_default());
-    if !allowed {
-        bail!("office-bad-result-url")
-    };
+    let parsed = result_address(url, &office_internal(), &office_public())?;
     let res = http_clients::office().get(parsed).timeout(std::time::Duration::from_secs(60)).send().await?;
     if !res.status().is_success() {
         bail!("office-unreachable")
@@ -1215,18 +1232,7 @@ fn remove_source(id: &str) {
 }
 
 async fn fetch_result_file(url: &str, dir: &Path) -> Result<(PathBuf, u64)> {
-    let parsed = url::Url::parse(url).map_err(|_| anyhow::anyhow!("office-bad-result-url"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        bail!("office-bad-result-url")
-    };
-    let allowed = [office_internal(), office_public()]
-        .into_iter()
-        .filter(|v| !v.is_empty())
-        .filter_map(|v| url::Url::parse(&v).ok())
-        .any(|u| u.host_str() == parsed.host_str() && u.port_or_known_default() == parsed.port_or_known_default());
-    if !allowed {
-        bail!("office-bad-result-url")
-    };
+    let parsed = result_address(url, &office_internal(), &office_public())?;
     let res = http_clients::office().get(parsed).timeout(std::time::Duration::from_secs(120)).send().await?;
     if !res.status().is_success() {
         bail!("office-unreachable")
@@ -1490,6 +1496,38 @@ pub async fn office_convert_save(
 mod tests {
     use super::*;
     use std::{net::IpAddr, sync::Arc};
+
+    #[test]
+    fn what_the_editor_made_is_fetched_from_the_editor_itself() {
+        let at = |raw: &str, public: &str| result_address(raw, "http://office", public).map(|url| url.to_string());
+        let file = "cache/files/k1/output.docx?md5=a%2Bb&expires=9";
+        let direct = format!("http://office/{file}");
+        for (host, public) in [
+            ("https://nas.home.arpa/office-server", "https://nas.home.arpa/office-server"),
+            ("https://nas.example.com", "https://nas.example.com/office-server"), // a proxy that hides the folder
+            ("https://office.example.com", "https://office.example.com"),
+            ("https://192.168.0.10/office-server", "/office-server"),
+            ("https://nas.local/office-server", "/office-server"),
+            ("http://office", "/office-server"),
+        ] {
+            let raw = format!("{host}/{file}");
+            assert_eq!(at(&raw, public).unwrap(), direct, "{raw} {public}");
+        }
+        for (raw, public) in [
+            ("https://evil.example/cache/x", "https://nas.example.com/office-server"),
+            ("https://nas.example.com:8443/cache/x", "https://nas.example.com/office-server"),
+            ("https://192.168.0.1/admin", "/office-server"),
+            ("https://192.168.0.1/office-server-x/a", "/office-server"),
+            ("https://192.168.0.1/office-server/../admin", "/office-server"),
+            ("file:///office-server/etc/passwd", "/office-server"),
+            ("https://nas.example.com/cache/x", ""),
+        ] {
+            assert!(at(raw, public).is_err(), "{raw} {public}");
+        }
+        let inside =
+            result_address("https://a.example/f?q=1", "http://office:8000/base/", "https://a.example").unwrap();
+        assert_eq!(inside.as_str(), "http://office:8000/base/f?q=1");
+    }
 
     fn test_config(root: &Path) -> Config {
         Config {

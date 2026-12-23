@@ -48,9 +48,10 @@ def main():
     repo = temp / 'repo'
     data = temp / 'data'
     (repo / 'scripts').mkdir(parents=True)
-    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'office-entrypoint.sh', 'scripts/setup.py', 'deploy/caddy/Caddyfile', 'deploy/caddy/apps/global.caddy', 'deploy/caddy/apps/site.caddy'):
+    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'office-entrypoint.sh', 'scripts/setup.py'):
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / name, repo / name)
+    shutil.copytree(REPO / 'deploy/caddy', repo / 'deploy/caddy')
     done = subprocess.run([sys.executable, 'scripts/setup.py', '--url', f'https://{HOST}', '--self-signed', '--port', str(web), '--data-root', str(data), '--user', USER], cwd=repo, capture_output=True, text=True, check=True)
     password = re.search(r'password: (\S+)', done.stdout)[1]
     (temp / 'office.caddy').write_text(':80 {\n\trespond "path={path} host={header.X-Forwarded-Host} for={header.X-Forwarded-For} cf={header.CF-Connecting-IP}."\n}\n')

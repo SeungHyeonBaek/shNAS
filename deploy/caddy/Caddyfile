@@ -1,7 +1,10 @@
-# HTTPS front end for one shNAS address. Enabled by `python3 scripts/setup.py --url https://...`.
-# Certificates are requested and renewed automatically.
+# HTTPS front end. scripts/setup.py chooses the folder that says which addresses it answers at:
+#   address/  --url    one name of your own, reachable from anywhere
+#   home/     --home   any address of this machine, for the home network and VPNs only
+# Certificates are requested or made, and renewed, automatically.
 {
 	admin off
+	import /etc/caddy/{$NAS_SITE_KIND:address}/global*.caddy
 	import /etc/shnas-apps/global*.caddy
 	# Header spoofing and slow-header connections are cut off here, before the application.
 	servers {
@@ -18,12 +21,7 @@
 	header_up X-Real-IP {client_ip}
 }
 
-# App Center apps, when compose.apps.yaml is in use.
-import /etc/shnas-apps/site*.caddy
-
-{$NAS_SITE_HOST} {
-	{$NAS_SITE_TLS}
-	header Strict-Transport-Security max-age={$NAS_SITE_HSTS}
+(shnas) {
 	header -Server
 
 	redir /office-server /office-server/ 308
@@ -47,3 +45,8 @@ import /etc/shnas-apps/site*.caddy
 		}
 	}
 }
+
+# App Center apps, when compose.apps.yaml is in use.
+import /etc/shnas-apps/site*.caddy
+
+import /etc/caddy/{$NAS_SITE_KIND:address}/site.caddy

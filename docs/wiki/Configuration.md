@@ -22,13 +22,23 @@
 | `NAS_PUBLIC_ORIGIN` | 없음 | 사람들이 접속하는 https 주소. 패스키와 Google 캘린더 연결이 이 주소에 묶임. 비어 있으면 둘 다 꺼짐 |
 | `NAS_PASSKEY_ORIGIN` / `NAS_PASSKEY_RP_ID` | `NAS_PUBLIC_ORIGIN`과 그 호스트 | 패스키만 다른 주소에 묶을 때 |
 | `NAS_SITE_HOST` | 없음 | `compose.https.yaml`이 인증서를 받을 호스트 이름 |
+| `NAS_SITE_KIND` | `address` | `home`이면 도메인 없이 이 기기의 집 안 주소로 엶. 이때 `NAS_SITE_HOST`는 `192.168.0.10` 같은 IPv4 주소 |
 | `NAS_SITE_TLS` | 없음 | `tls internal`이면 공개 인증서 대신 자체 서명 인증서 사용 |
 | `NAS_APP_DOMAIN` | 없음 | 앱 센터의 앱이 `https://<앱>.NAS_APP_DOMAIN`으로 열림. `--url`로 설치하면 `apps.<NAS 주소>` |
 | `NAS_APP_ISSUER` | 없음 | `internal`이면 앱 주소에도 자체 서명 인증서 사용 |
 | `NAS_SITE_HSTS` | 0 | 브라우저가 https만 쓰도록 기억할 초 |
 | `NAS_NETWORK_PREFIX` | 설치할 때 정함 | 컨테이너 내부 네트워크의 앞 세 자리. 신뢰할 프록시 주소가 여기서 정해짐 |
 
-`scripts/setup.py --url`로 설치하면 모두 채워집니다. HTTPS는 `compose.https.yaml`의 Caddy가 맡고, 설정은 `deploy/caddy/Caddyfile`에 있습니다.
+`./install.sh`가 모두 채웁니다. 질문 없이 설치하려면 `--home`, `--url https://주소`, `--local` 가운데 하나를 붙입니다. HTTPS는 `compose.https.yaml`의 Caddy가 맡습니다. 공통 설정은 `deploy/caddy/Caddyfile`에, 방식별 설정은 `deploy/caddy/address/`와 `deploy/caddy/home/`에 있습니다.
+
+### 집 안 주소
+
+`--home`으로 설치하면 다음과 같이 동작합니다.
+
+- 사설 주소(`192.168.x.x`, `10.x.x.x`, `172.16~31.x.x`)와 VPN 주소에서 온 접속만 받습니다. 다른 곳에서 오면 응답하지 않고 끊습니다. 공유기에서 포트를 열어도 인터넷에서는 열리지 않습니다.
+- 인증서는 NAS가 직접 만듭니다. `http://<주소>/shnas-home.crt`를 기기에 설치하면 경고가 사라집니다. 이 파일에는 비밀 키가 없습니다.
+- 공유기에서 NAS의 주소를 고정하세요. 주소가 바뀌면 `.env`의 `NAS_SITE_HOST`를 고치고 `docker compose up -d`를 실행합니다.
+- 패스키와 Google 캘린더 연결은 도메인이 있어야 하므로 꺼집니다. 앱 센터의 앱도 도메인이 있어야 다른 기기에서 열립니다.
 
 이미 설치한 NAS에 주소를 붙이려면 `.env`를 이렇게 바꾸고 `docker compose up -d`를 실행합니다. `<앞자리>`는 `.env`의 `NAS_NETWORK_PREFIX` 값입니다.
 

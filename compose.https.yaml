@@ -1,5 +1,5 @@
-# Automatic HTTPS for NAS_PUBLIC_ORIGIN. scripts/setup.py --url enables this file through
-# COMPOSE_FILE in .env. Ports 80 and 443 must be reachable for a public certificate.
+# HTTPS front end. scripts/setup.py --home or --url enables this file through COMPOSE_FILE in
+# .env. For a public certificate, ports 80 and 443 must be reachable from the internet.
 services:
   https:
     image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9-alpine
@@ -9,7 +9,9 @@ services:
       web:
         condition: service_healthy
     environment:
-      NAS_SITE_HOST: ${NAS_SITE_HOST:?run scripts/setup.py --url}
+      NAS_SITE_HOST: ${NAS_SITE_HOST:?run scripts/setup.py --home or --url}
+      NAS_SITE_KIND: ${NAS_SITE_KIND:-address}
+      NAS_NETWORK_PREFIX: ${NAS_NETWORK_PREFIX:-10.231.76}
       NAS_SITE_TLS: ${NAS_SITE_TLS:-}
       NAS_SITE_HSTS: ${NAS_SITE_HSTS:-0}
     ports:
@@ -17,7 +19,7 @@ services:
       - "${NAS_HTTPS_PORT:-443}:443"
       - "${NAS_HTTPS_PORT:-443}:443/udp"
     volumes:
-      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy:ro
       - https-certificates:/data
       - https-config:/config
     read_only: true

@@ -87,6 +87,30 @@ class SetupTests(unittest.TestCase):
                      ('--url', 'https://nas.example.com', '--app-domain', 'example.com'), ('--url', 'https://nas.example.com', '--app-domain', 'a b')):
             self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
 
+    def test_home_opens_at_the_address_of_this_machine_for_the_home_only(self):
+        done = self.run_setup('--home', '192.168.0.7')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        env = self.settings()
+        self.assertEqual((env['NAS_SITE_KIND'], env['NAS_SITE_HOST'], env['NAS_PUBLIC_ORIGIN'], env['NAS_APP_DOMAIN']), ('home', '192.168.0.7', '', ''))
+        # Docker hides who comes in over IPv6, so only IPv4 is opened.
+        self.assertEqual((env['NAS_HTTP_PORT'], env['NAS_HTTPS_PORT']), ('0.0.0.0:80', '0.0.0.0:443'))
+        self.assertEqual(env['NAS_OFFICE_PUBLIC_URL'], '/office-server')
+        self.assertIn('compose.https.yaml', env['COMPOSE_FILE'])
+        self.assertNotIn('compose.apps.yaml', env['COMPOSE_FILE'])
+        self.assertIn('open https://192.168.0.7\n', done.stdout)
+        (self.repo / '.env').unlink()
+        for args in (('--home', '8.8.8.8'), ('--home', '127.0.0.1'), ('--home', 'nas.local'), ('--home', 'fd00::1'), ('--home', '192.168.0.7', '--url', 'https://nas.example.com')):
+            self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
+        self.assertFalse((self.repo / '.env').exists())
+
+    def test_the_scanner_comes_along_because_unscanned_files_are_never_handed_out(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        env = self.settings()
+        self.assertEqual((env['COMPOSE_PROFILES'], env['NAS_ANTIVIRUS_URL']), ('apps', 'http://clamav:3310'))
+        (self.repo / '.env').unlink()
+        self.assertEqual(self.run_setup('--no-antivirus').returncode, 0)
+        self.assertNotIn('COMPOSE_PROFILES', self.settings())
+
     def test_no_url_leaves_the_address_empty_instead_of_using_another_site(self):
         self.assertEqual(self.run_setup().returncode, 0)
         env = self.settings()

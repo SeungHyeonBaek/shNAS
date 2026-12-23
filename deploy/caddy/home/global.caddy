@@ -1,0 +1,3 @@
+	# Browsers do not say which address they want when it is a number.
+	default_sni {$NAS_SITE_HOST}
+	skip_install_trust
