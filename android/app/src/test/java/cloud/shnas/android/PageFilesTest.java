@@ -7,23 +7,32 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Environment;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.io.File;
 import java.nio.file.Files;
 
-/** Runs on x86-64 only, like every test that needs Android itself. */
+/** Saving the way it is done before Android 10, where the files can be looked at. Runs on x86-64 only. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28)
+@Config(sdk = 35)
 public class PageFilesTest {
     private final Context context = RuntimeEnvironment.getApplication();
     private final File folder = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+
+    private final int real = Build.VERSION.SDK_INT;
+
+    @Before public void beforeAndroid10() { ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", 28); }
+    @After public void backToNow() { ReflectionHelpers.setStaticField(Build.VERSION.class, "SDK_INT", real); }
 
     @Test public void piecesBecomeOneFile() throws Exception {
         PageFiles files = new PageFiles(context);
