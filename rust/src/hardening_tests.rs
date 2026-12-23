@@ -169,6 +169,31 @@ fn disk_capacity_includes_reservations_and_safety_floor(){
 }
 
 #[test]
+fn group_quota_reuses_the_members_counts_and_counts_again_before_refusing() {
+    let (_temp,mut config)=fixture();config.total_quota_bytes=0;
+    let conn=db::open(&config.db).unwrap();
+    conn.execute("UPDATE users SET quota_bytes=10000 WHERE id='audit-user'",[]).unwrap();
+    conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest) VALUES('peer','peer','user','x',10000,'active',1,0)",[]).unwrap();
+    conn.execute("INSERT INTO groups(id,name,created,owner_id,quota_bytes) VALUES('g','Team',1,'audit-user',1000)",[]).unwrap();
+    conn.execute("INSERT INTO group_members(group_id,user_id,added) VALUES('g','audit-user',1),('g','peer',1)",[]).unwrap();
+    let own=config.root.join("homes/audit-user");let peer=config.root.join("homes/peer");fs::create_dir_all(&peer).unwrap();
+    fs::write(own.join("own"),[0u8;300]).unwrap();fs::write(peer.join("a"),[0u8;300]).unwrap();
+    let admit=|bytes:u64|{let held=mutations::check_quota(&config,Some("audit-user"),&own,"home",bytes);if let Ok(held)=&held{mutations::release_quota(&config,held.as_deref());}held.map(|_|()).map_err(|error|error.to_string())};
+    let ledger=|user:&str|conn.query_row("SELECT bytes FROM user_usage WHERE user_id=?",[user],|r|r.get::<_,i64>(0)).unwrap();
+    admit(100).unwrap();assert_eq!((ledger("audit-user"),ledger("peer")),(400,300));
+    // Written past admission: not seen while the count is fresh, so the folder was not walked.
+    fs::write(peer.join("b"),[0u8;50]).unwrap();admit(100).unwrap();assert_eq!((ledger("audit-user"),ledger("peer")),(500,300));
+    // 500 + 300 + 300 is over the limit by the counts, 300 + 350 + 300 is not.
+    admit(300).unwrap();
+    assert_eq!(admit(400).unwrap_err(),"group-quota-exceeded");
+    // Space the uploader or another member has just freed counts at once.
+    fs::remove_file(own.join("own")).unwrap();admit(400).unwrap();
+    fs::remove_file(peer.join("a")).unwrap();admit(900).unwrap();
+    // An old count is replaced.
+    conn.execute("UPDATE user_usage SET calculated=calculated-3600",[]).unwrap();admit(1).unwrap();assert_eq!((ledger("audit-user"),ledger("peer")),(1,50));
+}
+
+#[test]
 fn personal_quota_ledger_skips_rescans_and_rescans_before_refusing() {
     let (_temp,mut config)=fixture();config.total_quota_bytes=0;let root=config.root.join("homes/audit-user");
     db::open(&config.db).unwrap().execute("UPDATE users SET quota_bytes=1000 WHERE id='audit-user'",[]).unwrap();

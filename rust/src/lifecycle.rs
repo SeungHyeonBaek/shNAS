@@ -1,6 +1,5 @@
 use crate::{config::Config, db, maintenance};
 use anyhow::{bail, Context, Result};
-use once_cell::sync::Lazy;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
@@ -16,7 +15,11 @@ use std::{
 const STATE_DIR: &str = ".recovery";
 const MARKER: &str = "emergency-read-only.json";
 const MAX_MARKER_BYTES: u64 = 4096;
-static STATUS_DB_CACHE:Lazy<Mutex<Option<(PathBuf,Instant,bool,Value)>>>=Lazy::new(||Mutex::new(None));
+/// The last complete check of the database, with the file it was made on.
+struct DbCheck{path:PathBuf,file:(u64,u64),at:Instant,took:Duration,ok:bool,value:Value,running:bool}
+type LastCheck=Mutex<Option<DbCheck>>;
+static DB_CHECK:LastCheck=Mutex::new(None);
+const FULL_CHECK_EVERY:Duration=Duration::from_secs(3600);
 
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 fn state_dir(root:&Path)->PathBuf { root.join(STATE_DIR) }
@@ -90,12 +93,39 @@ fn quick_check(path:&Path)->Result<Vec<String>>{
     let mut stmt=conn.prepare("PRAGMA quick_check(20)")?;
     Ok(stmt.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
 }
+#[cfg(test)]
 fn quick_ok(path:&Path)->Result<bool>{let rows=quick_check(path)?;Ok(rows.len()==1&&rows[0].eq_ignore_ascii_case("ok"))}
-fn status_db_state(path:&Path)->(bool,Value){
-    let ttl=Duration::from_millis(std::env::var("NAS_HEALTH_DB_CHECK_TTL_MS").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(1000).clamp(100,10_000));
-    if let Ok(cache)=STATUS_DB_CACHE.lock(){if let Some((cached,at,ok,value))=cache.as_ref(){if cached==path&&at.elapsed()<ttl{return (*ok,value.clone())}}}
-    let rows=quick_check(path);let ok=rows.as_ref().is_ok_and(|values|values.len()==1&&values[0].eq_ignore_ascii_case("ok"));let value=if ok{json!("ok")}else{rows.map(Value::from).unwrap_or_else(|_|json!("unavailable"))};
-    if let Ok(mut cache)=STATUS_DB_CACHE.lock(){*cache=Some((path.to_path_buf(),Instant::now(),ok,value.clone()));}(ok,value)
+fn db_file(path:&Path)->(u64,u64){fs::metadata(path).map(|meta|(meta.dev(),meta.ino())).unwrap_or_default()}
+fn full_check(path:&Path)->DbCheck{
+    let(started,file)=(Instant::now(),db_file(path));let rows=quick_check(path);let ok=rows.as_ref().is_ok_and(|values|values.len()==1&&values[0].eq_ignore_ascii_case("ok"));
+    let value=if ok{json!("ok")}else{rows.map(Value::from).unwrap_or_else(|_|json!("unavailable"))};
+    DbCheck{path:path.to_path_buf(),file,at:Instant::now(),took:started.elapsed(),ok,value,running:false}
+}
+/// Check now and let the next status calls use the result.
+fn check_db_now(last:&LastCheck,path:&Path)->bool{let done=full_check(path);let ok=done.ok;*last.lock().unwrap_or_else(|error|error.into_inner())=Some(done);ok}
+fn readable(path:&Path)->Result<()>{
+    let conn=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_FULL_MUTEX)?;conn.busy_timeout(Duration::from_secs(15))?;
+    conn.query_row("SELECT count(*) FROM sqlite_schema",[],|r|r.get::<_,i64>(0))?;Ok(())
+}
+/// A complete check reads the whole database, and anyone may ask for the health of the server.
+/// So each call only proves that the database can be read, and the complete check is repeated
+/// in the background: once an hour, less often when it takes long. A bad result or another
+/// file in its place is checked again right away.
+fn status_db_state(last:&'static LastCheck,path:&Path,every:Duration)->(bool,Value){
+    let retry=Duration::from_millis(std::env::var("NAS_HEALTH_DB_CHECK_TTL_MS").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(1000).clamp(100,10_000));
+    // Whoever finds nothing usable checks while holding the lock, so others wait instead of checking too.
+    let mut guard=last.lock().unwrap_or_else(|error|error.into_inner());
+    let usable=guard.as_ref().is_some_and(|done|done.path==path&&done.file==db_file(path)&&(done.ok||done.at.elapsed()<retry));
+    if !usable{*guard=Some(full_check(path));}
+    let done=guard.as_mut().expect("just checked");
+    if !done.ok{return(false,done.value.clone())}
+    if !done.running&&done.at.elapsed()>=every.max(done.took.saturating_mul(200)){
+        let path=path.to_path_buf();
+        done.running=std::thread::Builder::new().name("shnas-db-check".into()).spawn(move||{if !check_db_now(last,&path){eprintln!("database-check-failed")}}).is_ok();
+    }
+    drop(guard);
+    if readable(path).is_err(){return(false,json!("unavailable"))}
+    (true,json!("ok"))
 }
 
 pub fn is_read_only(config:&Config)->bool{
@@ -115,14 +145,14 @@ pub fn activate(config:&Config,source:&str,reason:&str)->Result<Value>{write_mar
 
 pub fn clear_if_safe(config:&Config)->Result<Value>{
     if filesystem_read_only(&config.root)?{bail!("filesystem-read-only")}
-    if !quick_ok(&config.db)?{bail!("sqlite-integrity-failed")}
+    if !check_db_now(&DB_CHECK,&config.db){bail!("sqlite-integrity-failed")}
     let cleared=clear_marker(&config.root)?;Ok(json!({"v":1,"read_only":false,"cleared":cleared,"db_quick_check":"ok"}))
 }
 
 pub fn status(config:&Config)->Value{
     let fs_ro=filesystem_read_only(&config.root).unwrap_or(true);
     let (marker,marker_invalid)=match read_marker(&config.root){Ok(v)=>(v,false),Err(_)=>(Some(json!({"v":1,"read_only":true,"source":"invalid-marker","reason":"invalid-recovery-marker","updated":Value::Null})),true)};
-    let(db_ok,db_quick_check)=status_db_state(&config.db);
+    let(db_ok,db_quick_check)=status_db_state(&DB_CHECK,&config.db,FULL_CHECK_EVERY);
     let read_only=fs_ro||marker.is_some()||marker_invalid||!db_ok;
     json!({"v":1,"read_only":read_only,"filesystem_read_only":fs_ro,"db_quick_check":db_quick_check,"marker":marker})
 }
@@ -130,7 +160,7 @@ pub fn status(config:&Config)->Value{
 pub fn boot_check(config:&Config)->Result<Value>{
     let fs_ro=filesystem_read_only(&config.root)?;
     if fs_ro{return Ok(status(config))}
-    if !matches!(quick_ok(&config.db),Ok(true)){let _=write_marker(&config.root,"boot-health","sqlite-integrity-failed");return Ok(status(config))}
+    if !check_db_now(&DB_CHECK,&config.db){let _=write_marker(&config.root,"boot-health","sqlite-integrity-failed");return Ok(status(config))}
     if let Ok(Some(marker))=read_marker(&config.root){if marker["source"].as_str()==Some("shutdown-clean"){let _=clear_marker(&config.root)?;}}
     Ok(status(config))
 }
@@ -144,7 +174,7 @@ pub fn quiesce_for_shutdown(config:&Config,reason:&str)->Result<Value>{
     let conn=db::open(&config.db)?;
     let checkpoint:(i64,i64,i64)=conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
     drop(conn);
-    if !quick_ok(&config.db)?{bail!("sqlite-integrity-failed")}
+    if !check_db_now(&DB_CHECK,&config.db){bail!("sqlite-integrity-failed")}
     sync_file(&config.db)?;sync_file(&PathBuf::from(format!("{}-wal",config.db.display())))?;sync_file(&PathBuf::from(format!("{}-shm",config.db.display())))?;
     if let Some(parent)=config.db.parent(){fsync_dir(parent)?}
     let marker=write_marker(&config.root,"shutdown-clean",reason)?;
@@ -183,6 +213,20 @@ mod tests{
     #[test]
     fn quick_check_and_safe_clear(){
         let t=tempdir().unwrap();let db=t.path().join("state.db");let conn=Connection::open(&db).unwrap();conn.execute("CREATE TABLE t(v INTEGER)",[]).unwrap();drop(conn);assert!(quick_ok(&db).unwrap());write_marker(t.path(),"manual","repair-test").unwrap();assert!(clear_marker(t.path()).unwrap());assert!(read_marker(t.path()).unwrap().is_none());
+    }
+    #[test]
+    fn status_repeats_the_complete_check_rarely_and_notices_a_lost_or_replaced_database(){
+        static LAST:LastCheck=Mutex::new(None);let hour=FULL_CHECK_EVERY;
+        let t=tempdir().unwrap();let db=t.path().join("state.db");let make=|path:&Path|{let c=Connection::open(path).unwrap();c.execute("CREATE TABLE t(v INTEGER)",[]).unwrap();};make(&db);
+        let checked=||LAST.lock().unwrap().as_ref().unwrap().at;
+        assert_eq!(status_db_state(&LAST,&db,hour),(true,json!("ok")));let first=checked();
+        assert!(status_db_state(&LAST,&db,hour).0);assert_eq!(checked(),first,"a second call must not read everything again");
+        LAST.lock().unwrap().as_mut().unwrap().took=Duration::ZERO;assert!(status_db_state(&LAST,&db,Duration::ZERO).0);
+        for _ in 0..200{if checked()!=first{break}std::thread::sleep(Duration::from_millis(10));}assert_ne!(checked(),first,"an old check is repeated in the background");
+        let other=t.path().join("other.db");fs::write(&other,b"broken-sqlite").unwrap();fs::rename(&other,&db).unwrap();
+        assert!(!status_db_state(&LAST,&db,hour).0,"a replaced file is checked at once");
+        fs::remove_file(&db).unwrap();assert!(!status_db_state(&LAST,&db,hour).0);
+        make(&db);std::thread::sleep(Duration::from_millis(1100));assert!(status_db_state(&LAST,&db,hour).0,"a repaired database is noticed soon");
     }
     #[test]
     fn corrupt_db_never_reports_ok(){let t=tempdir().unwrap();let db=t.path().join("bad.db");fs::write(&db,b"not-a-sqlite-database").unwrap();assert!(quick_ok(&db).is_err());}
