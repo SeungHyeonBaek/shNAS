@@ -55,7 +55,8 @@ fn root(config: &Config) -> PathBuf {
 fn ensure_root(config: &Config) -> Result<PathBuf> {
     let dir = root(config);
     fs::create_dir_all(&dir)?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o1777))?;
+    // Setting the same mode again still changes the folder's ctime, and this runs every second.
+    if fs::metadata(&dir)?.permissions().mode() & 0o7777 != 0o1777 { fs::set_permissions(&dir, fs::Permissions::from_mode(0o1777))?; }
     Ok(dir)
 }
 fn atomic_json(path: &Path, value: &Value) -> Result<()> {
@@ -572,6 +573,14 @@ mod tests {
     #[test] fn office_scales(){assert_eq!(office_request_bytes(8*MIB,false),base_bytes(OFFICE));assert!(office_request_bytes(8*MIB,true)>=2*GIB);assert!(office_request_bytes(300*MIB,false)>office_request_bytes(80*MIB,false));assert!(office_request_bytes(2*GIB,true)>2*GIB);}
     #[test] fn concurrent_requests_add_headroom(){let request=medium_bytes(OFFICE);assert_eq!(aggregate_requests(OFFICE,&[request]),request);assert!(aggregate_requests(OFFICE,&[request,request])>request);}
     #[test] fn pressure_grows_near_limit(){let limit=2*GIB;let ceiling=4*GIB;assert_eq!(pressure_target(limit,limit/2,ceiling),limit);assert!(pressure_target(limit,limit*9/10,ceiling)>limit);}
+    #[test]
+    fn looking_for_requests_leaves_the_folder_untouched(){
+        let directory=tempfile::tempdir().unwrap();let config=Config::test(directory.path());
+        assert!(lease_requests(&config,PDF,now()).unwrap().is_empty());
+        let stamp=||{let meta=fs::metadata(root(&config)).unwrap();assert_eq!(meta.mode()&0o7777,0o1777);(meta.ctime(),meta.ctime_nsec())};
+        let before=stamp();std::thread::sleep(Duration::from_millis(30));
+        assert!(lease_requests(&config,PDF,now()).unwrap().is_empty());state_path(&config,PDF).unwrap();assert_eq!(stamp(),before);
+    }
     #[test]
     fn an_idle_service_is_checked_rarely_and_a_request_ends_that_at_once(){
         let mut idle=Idle::default();

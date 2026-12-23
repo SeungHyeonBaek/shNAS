@@ -3,20 +3,39 @@
 //! `docker stats` needs more than a second because it waits for a second sample.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::{io::{Read, Write}, os::unix::net::UnixStream, path::Path, time::Duration};
+use std::{io::{Read, Write}, net::TcpStream, os::unix::net::UnixStream, time::Duration};
 
-const SOCKET: &str = "/var/run/docker.sock";
+const DEFAULT_HOST: &str = "unix:///var/run/docker.sock";
 const MAX_REPLY: u64 = 4 * 1024 * 1024;
 
 pub struct Memory { pub limit: u64, pub usage: Option<u64> }
 
-fn request(socket: &Path, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
-    let mut stream = UnixStream::connect(socket).context("docker-unavailable")?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+trait Connection: Read + Write {}
+impl<T: Read + Write> Connection for T {}
+const WAIT: Option<Duration> = Some(Duration::from_secs(10));
+
+/// Follows `DOCKER_HOST` like the `docker` command does, so an install that points it at a
+/// filtering proxy, or a test that points it nowhere, never reaches the real engine.
+fn connect(host: &str) -> Result<Box<dyn Connection>> {
+    if let Some(path) = host.strip_prefix("unix://") {
+        let stream = UnixStream::connect(path).context("docker-unavailable")?;
+        stream.set_read_timeout(WAIT)?;
+        stream.set_write_timeout(WAIT)?;
+        return Ok(Box::new(stream));
+    }
+    let Some(address) = host.strip_prefix("tcp://") else { bail!("docker-host-unsupported") };
+    let stream = TcpStream::connect(address.trim_end_matches('/')).context("docker-unavailable")?;
+    stream.set_read_timeout(WAIT)?;
+    stream.set_write_timeout(WAIT)?;
+    Ok(Box::new(stream))
+}
+fn host() -> String { std::env::var("DOCKER_HOST").ok().filter(|value| !value.is_empty()).unwrap_or_else(|| DEFAULT_HOST.into()) }
+
+fn request(host: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+    let mut stream = connect(host)?;
     let body = body.map(Value::to_string).unwrap_or_default();
     // HTTP/1.0: the engine answers without chunks and closes the connection at the end.
-    write!(stream, "{method} {path} HTTP/1.0\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len())?;
+    stream.write_all(format!("{method} {path} HTTP/1.0\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes())?;
     let mut raw = Vec::new();
     stream.take(MAX_REPLY + 1).read_to_end(&mut raw)?;
     if raw.len() as u64 > MAX_REPLY { bail!("docker-reply-too-large") }
@@ -41,20 +60,20 @@ fn used(stats: &Value) -> Option<u64> {
     memory["usage"].as_u64().map(|usage| usage.saturating_sub(cache))
 }
 
-fn memory_at(socket: &Path, name: &str) -> Result<Memory> {
-    let inspected = request(socket, "GET", &container_path(name, "json")?, None)?;
+fn memory_at(host: &str, name: &str) -> Result<Memory> {
+    let inspected = request(host, "GET", &container_path(name, "json")?, None)?;
     let limit = inspected["HostConfig"]["Memory"].as_u64().context("docker-reply-invalid")?;
-    let usage = request(socket, "GET", &container_path(name, "stats?stream=false&one-shot=true")?, None).ok().as_ref().and_then(used);
+    let usage = request(host, "GET", &container_path(name, "stats?stream=false&one-shot=true")?, None).ok().as_ref().and_then(used);
     Ok(Memory { limit, usage })
 }
 
-fn set_memory_at(socket: &Path, name: &str, bytes: u64) -> Result<()> {
-    request(socket, "POST", &container_path(name, "update")?, Some(&json!({"Memory": bytes, "MemorySwap": bytes.saturating_mul(2)})))?;
+fn set_memory_at(host: &str, name: &str, bytes: u64) -> Result<()> {
+    request(host, "POST", &container_path(name, "update")?, Some(&json!({"Memory": bytes, "MemorySwap": bytes.saturating_mul(2)})))?;
     Ok(())
 }
 
-pub fn memory(name: &str) -> Result<Memory> { memory_at(Path::new(SOCKET), name) }
-pub fn set_memory(name: &str, bytes: u64) -> Result<()> { set_memory_at(Path::new(SOCKET), name, bytes) }
+pub fn memory(name: &str) -> Result<Memory> { memory_at(&host(), name) }
+pub fn set_memory(name: &str, bytes: u64) -> Result<()> { set_memory_at(&host(), name, bytes) }
 
 #[cfg(test)]
 mod tests {
@@ -62,7 +81,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     /// Answers each connection with the next reply and hands back what was asked.
-    fn engine(replies: Vec<(u16, Value)>) -> (tempfile::TempDir, std::path::PathBuf, std::thread::JoinHandle<Vec<String>>) {
+    fn engine(replies: Vec<(u16, Value)>) -> (tempfile::TempDir, String, std::thread::JoinHandle<Vec<String>>) {
         let directory = tempfile::tempdir().unwrap();
         let socket = directory.path().join("docker.sock");
         let listener = UnixListener::bind(&socket).unwrap();
@@ -81,7 +100,7 @@ mod tests {
             write!(stream, "HTTP/1.0 {status} X\r\nContent-Type: application/json\r\n\r\n{value}").unwrap();
             String::from_utf8(seen).unwrap()
         }).collect());
-        (directory, socket, worker)
+        (directory, format!("unix://{}", socket.display()), worker)
     }
 
     #[test]
@@ -116,5 +135,23 @@ mod tests {
     #[test]
     fn a_container_name_cannot_change_the_request() {
         for name in ["", "a/../b", "a?x=1", "a b", "a\r\nX: y"] { assert!(container_path(name, "json").is_err(), "{name:?}"); }
+    }
+
+    #[test]
+    fn docker_host_decides_which_engine_is_asked() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("tcp://{}", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut seen = Vec::new();
+            let mut byte = [0u8; 1];
+            while !seen.ends_with(b"\r\n\r\n") { stream.read_exact(&mut byte).unwrap(); seen.push(byte[0]); }
+            write!(stream, "HTTP/1.0 200 OK\r\n\r\n{{\"ok\":true}}").unwrap();
+            String::from_utf8(seen).unwrap()
+        });
+        assert_eq!(request(&address, "GET", "/info", None).unwrap()["ok"], true);
+        assert!(worker.join().unwrap().starts_with("GET /info HTTP/1.0\r\n"));
+        assert_eq!(request("unix:///nonexistent/docker.sock", "GET", "/info", None).unwrap_err().to_string(), "docker-unavailable");
+        assert_eq!(request("ssh://somewhere", "GET", "/info", None).unwrap_err().to_string(), "docker-host-unsupported");
     }
 }
