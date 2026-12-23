@@ -113,6 +113,7 @@ services:
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:ro
+      - samba-control:/run/shnas-smb:ro
     networks:
       - default
       - document-engine
@@ -281,6 +282,9 @@ services:
       NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}
       NAS_VAPID_SUBJECT: ${NAS_VAPID_SUBJECT:-}
       NAS_PUSH_CA_FILE: ${NAS_PUSH_CA_FILE:-}
+      # The one account of installations from before people had their own; see .env.example.
+      NAS_SMB_USER: ${NAS_SMB_USER:-}
+      NAS_SMB_PASSWORD: ${NAS_SMB_PASSWORD:-}
     user: "1000:1000"
     read_only: true
     cap_drop: ["ALL"]
@@ -289,6 +293,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
+      - samba-control:/run/shnas-smb
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
     image: shnas-rust:r261-7431f0e
@@ -449,36 +454,43 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/data/shared:ro
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.media-artifacts:/data/.media-artifacts:rw
     # A host root-owned SMART timer may only submit normalized allowlisted observations.
+  # The network drive (SMB). It gets the folders and, through one file, who may open them:
+  # no database, no keys. deploy/samba/network_drive.py checks that file and runs Samba.
   samba:
-    image: shnas-samba:shared-admin-r1
+    image: shnas-samba:accounts-r1
     labels:
       com.shnas.writer: "true"
-    hostname: SHNAS
-    restart: unless-stopped
     container_name: shnas-samba
+    restart: unless-stopped
+    init: true
+    # Explorer and the Finder find a NAS by broadcasts, which do not reach a container network.
+    # Only private addresses are listened on and answered, and only once an administrator turns
+    # the network drive on. NAS_SMB_INTERFACES adds addresses that are open regardless.
     network_mode: host
     environment:
-      SAMBA_CONF_WORKGROUP: "WORKGROUP"
-      SAMBA_CONF_SERVER_STRING: "SHNAS Personal Cloud"
-      NETBIOS_DISABLE: "1"
-      SAMBA_GLOBAL_CONFIG_interfaces: "${NAS_SMB_INTERFACES:-127.0.0.1}"
-      SAMBA_GLOBAL_CONFIG_bind_SPACE_interfaces_SPACE_only: "yes"
-      SAMBA_GLOBAL_CONFIG_server_SPACE_min_SPACE_protocol: "SMB2_10"
-      ACCOUNT_shnasadmin: ${NAS_SMB_PASSWORD:?set NAS_SMB_PASSWORD in .env}
-      GROUPS_shnasadmin: "shnas"
-      # SMB is intentionally limited to the shared area. shNAS home isolation is app-level/UUID-based,
-      # so exporting Samba homes would not preserve the same authorization boundary.
-      # Auth runs as shnasadmin, while filesystem I/O is forced to UID/GID 1000 to match shNAS web storage.
-      # Veto metadata names explicitly; ordinary dot files remain addressable.
-      # Samba basename vetoes also apply below the share root. The temporary-file
-      # masks reserve only shNAS staging shapes, and are stricter than the API's hex check.
-      # macOS resource forks live in xattr streams (no ._ sidecar files) and netatalk lock
-      # emulation is off: no AFP server shares this tree. Measured +8-11% on 4 KiB SMB puts.
-      SAMBA_VOLUME_CONFIG_shared: "[shared]; path=/shares/shared; valid users = shnasadmin; guest ok = no; read only = no; browseable = yes; force user = shnasfs; force group = shnas; create mask = 0660; directory mask = 2770; hide dot files = yes; veto files = /.shnas.db*/.trash/.versions/.uploads/.thumbs/.previews/.shnas-sync-state/.zfs/.*.????????????????????????????????.part/.*.????????????????????????????????.copy/.dav-??????????????????????/; delete veto files = no; follow symlinks = no; wide links = no; fruit:resource = stream; fruit:locking = none"
+      NAS_SMB_INTERFACES: ${NAS_SMB_INTERFACES:-}
+      NAS_SMB_NAME: ${NAS_SMB_NAME:-}
+      NAS_SMB_RECYCLE_DAYS: ${NAS_SMB_RECYCLE_DAYS:-}
+    depends_on:
+      web:
+        condition: service_healthy
+    # Reads the list of shNAS as a member of its group. Every connection runs as the owner of the files.
+    group_add: ["1000"]
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /run/network-drive:mode=755
+      - /run/avahi-daemon
+      - /var/log/samba
+      - /tmp
     volumes:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/shares/shared
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/homes:/shares/homes
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/teams:/shares/teams
       - samba-state:/var/lib/samba
-
+      - samba-control:/run/shnas-smb
 
   # Antivirus sidecar. Installed and enabled from the app store rather than being
   # a core dependency: with the app uninstalled, shNAS runs unchanged and this
@@ -510,6 +522,7 @@ services:
 volumes:
   catalog-sqlite-temp:
   samba-state:
+  samba-control:
   maintenance-authority:
   docker-helper-socket:
   office-fonts:

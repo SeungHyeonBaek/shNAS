@@ -1431,6 +1431,18 @@ pub fn scope_root_checked(
     )
 }
 
+/// The best right a person has in a team folder: `read`, `write`, `manage` or none.
+pub fn team_access(conn: &rusqlite::Connection, folder: &str, user_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT CASE WHEN f.created_by=?1 THEN 'manage' ELSE (SELECT access FROM folder_grants g WHERE g.folder_id=f.id AND ((g.subject_kind='user' AND g.subject_id=?1) OR (g.subject_kind='group' AND g.subject_id IN (SELECT group_id FROM group_members WHERE user_id=?1))) ORDER BY CASE access WHEN 'manage' THEN 3 WHEN 'write' THEN 2 ELSE 1 END DESC LIMIT 1) END FROM team_folders f WHERE f.id=?2",
+            params![user_id, folder],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// Current principal/ACL decision without applying a namespace's I/O barrier.
 /// Only privileged migration recovery uses this independently: it must validate
 /// its own signed policy, generation and target identity before storage access.
@@ -1479,7 +1491,7 @@ pub fn scope_root_authorized(
         };
         config.root.join("homes").join(uid)
     } else if let Some(folder) = scope.strip_prefix("team:") {
-        let access:Option<String>=conn.query_row("SELECT CASE WHEN f.created_by=? THEN 'manage' ELSE (SELECT access FROM folder_grants g WHERE g.folder_id=f.id AND ((g.subject_kind='user' AND g.subject_id=?) OR (g.subject_kind='group' AND g.subject_id IN (SELECT group_id FROM group_members WHERE user_id=?))) ORDER BY CASE access WHEN 'manage' THEN 3 WHEN 'write' THEN 2 ELSE 1 END DESC LIMIT 1) END FROM team_folders f WHERE f.id=?",params![user.id,user.id,user.id,folder],|r|r.get(0)).optional()?.flatten();
+        let access = team_access(conn, folder, &user.id)?;
         if !matches!(access.as_deref(), Some("read" | "write" | "manage"))
             || (write && !matches!(access.as_deref(), Some("write" | "manage")))
         {

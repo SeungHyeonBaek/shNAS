@@ -58,6 +58,7 @@ mod security;
 mod security_stepup;
 mod server;
 mod shares;
+mod smb;
 mod smtp;
 mod snapshots;
 mod storage_backend;

@@ -96,7 +96,12 @@ fn strong_factor_present(conn: &Connection, user_id: &str) -> Result<bool> {
 pub fn binding(conn: &Connection, user: &auth::SessionUser, purpose: &str, target: &str) -> Result<Binding> {
     let version = active_version(conn, user)?;
     let target = match purpose {
-        "totp-enroll" | "totp-disable" | "recovery-regenerate" | "passkey-register" | "dav-password" => {
+        "totp-enroll"
+        | "totp-disable"
+        | "recovery-regenerate"
+        | "passkey-register"
+        | "dav-password"
+        | "network-drive-password" => {
             if !target.is_empty() && target != user.id {
                 bail!("invalid-step-up-target")
             }
@@ -433,6 +438,7 @@ pub fn changed_factor(conn: &Connection, user_id: &str, keep_session: Option<&st
     }
     conn.execute("UPDATE devices SET trusted_epoch=-1 WHERE user_id=?", params![user_id])?;
     conn.execute("UPDATE dav_passwords SET revoked=1 WHERE owner_id=?", params![user_id])?;
+    crate::smb::revoke(conn, user_id)?;
     conn.execute("UPDATE sync_tokens SET revoked=1 WHERE owner_id=?", params![user_id])?;
     conn.execute("DELETE FROM security_stepups WHERE user_id=?", params![user_id])?;
     clear_pending(conn, user_id)?;

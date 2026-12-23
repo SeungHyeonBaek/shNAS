@@ -32,7 +32,7 @@ services:
     image: shnas-samba:local
     build:
       context: .
-      dockerfile: Dockerfile.samba-shared-admin
+      dockerfile: deploy/samba/Dockerfile
 
 # Fixed addresses let NAS_TRUSTED_PROXIES name exactly who may report a client address.
 networks:

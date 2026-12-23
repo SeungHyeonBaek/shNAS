@@ -42,6 +42,10 @@ The web UI is at `http://127.0.0.1:8080`.
 
 Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools, service alerts, the App Center and an update button in the web page. Run it after the first start.
 
+### Network drive
+
+Turn on "Network drive" under Features in the admin page and create a password for it in Settings. Your files and team folders then open in Windows Explorer or the Mac Finder, in your home network and VPN only. [Details](docs/wiki/Protocols.md#smb) (Korean)
+
 ### Using your own address
 
 To reach the NAS from outside, give the address in the first step. Certificates, the Office editor, WebDAV and passkeys are all set up for it.

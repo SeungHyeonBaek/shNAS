@@ -17,7 +17,7 @@ shNAS는 Rust(axum 0.8, tokio) 서버 하나가 핵심 기능을 담당하고, �
 | `docrender` | 문서 미리보기 변환기(내부 포트 8090) |
 | `office` | OnlyOffice Document Server. 다이제스트로 고정 |
 | `pdf-engine` | PDF 도구 처리 |
-| `samba` | SMB 공유 |
+| `samba` | 네트워크 드라이브(SMB). 누가 어느 폴더를 여는지는 `worker`가 만든 파일 하나로 받고, 데이터베이스와 키는 없습니다(`deploy/samba/`) |
 | `clamav` | 백신 엔진. clamd INSTREAM으로만 접근 |
 
 앱 센터는 Compose 밖에서 `shnas-app-center.service`(systemd)로 실행되는 Python(aiohttp) 서비스입니다. 자세한 내용은 [앱 센터](App-Center.md)를 보세요.
