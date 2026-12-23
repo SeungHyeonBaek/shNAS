@@ -13,7 +13,7 @@ function offer(){
  box.append(line,button);splash.append(box);window.addEventListener('online',again,{once:true});
 }
 window.addEventListener('error',event=>{
- const node=event.target;if(ended||!(node instanceof HTMLScriptElement||node instanceof HTMLLinkElement&&node.rel==='stylesheet'))return;
+ const node=event.target;if(ended||!(node?.tagName==='SCRIPT'||node?.tagName==='LINK'&&node.rel==='stylesheet'))return;
  missing=true;
 },true);
 window.addEventListener('load',()=>{ended=true;if(!missing)return;if(retried())offer();else again()});
