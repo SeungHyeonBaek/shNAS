@@ -44,7 +44,7 @@ WebDAV, CalDAV, CardDAV는 HTTP Basic 인증을 씁니다. 이 방식은 2단계
 - 설정의 "인터넷 드라이브"에서 만듭니다. 웹에서 본인 확인을 다시 해야 합니다.
 - 만들 때 한 번만 보입니다. 새로 만들면 이전 것은 쓸 수 없습니다.
 - 파일, 캘린더, 주소록에 같은 비밀번호를 씁니다.
-- 2단계 인증이나 패스키를 추가하거나 없애면 함께 없어집니다.
+- 로그인 비밀번호를 바꾸거나 2단계 인증, 패스키를 추가하거나 없애면 함께 없어집니다.
 - 그만 쓰려면 같은 화면에서 직접 없앱니다.
 
 | API | 하는 일 |
@@ -162,13 +162,13 @@ sequenceDiagram
 
 앱에서 `PROPPATCH`로 캘린더의 이름, 설명, 색을 바꿀 수 있고 `MKCOL`로 새 캘린더와 주소록을 만들 수 있습니다.
 
-지원하는 조회는 `calendar-query`, `calendar-multiget`, `addressbook-query`, `addressbook-multiget`, `sync-collection`입니다. 기간으로 찾을 때 시간대를 알 수 없는 일정은 빠뜨리지 않고 항상 포함합니다.
+지원하는 조회는 `calendar-query`, `calendar-multiget`, `addressbook-query`, `addressbook-multiget`, `sync-collection`입니다. 일정에 함께 들어 있는 시간대 이름(`Asia/Seoul` 등)으로 시각을 계산합니다. 기간으로 찾을 때 시간대를 알 수 없는 일정은 빠뜨리지 않고 항상 포함합니다.
 
 | 한도 | 값 | 이름 |
 | --- | --- | --- |
 | 요청 XML | 1MiB | `MAX_DAV_XML` |
 | 일정이나 연락처 하나 | 5MiB | `MAX_OBJECT_BYTES` |
-| 한 번에 주는 결과 | 2,000개 | `MAX_REPORT_RESULTS` |
+| 한 번에 주는 결과 | 20,000개 | `MAX_REPORT_RESULTS` |
 | 로그인 실패 | IP마다 분당 12번 | `AUTH_LIMIT` |
 
 값은 `rust/src/pimdav.rs`에 있습니다. XML의 `DOCTYPE`과 `ENTITY`는 받지 않습니다.
@@ -218,6 +218,6 @@ sequenceDiagram
 - 서로 다른 공간 사이에서는 `MOVE`와 `COPY`를 할 수 없습니다.
 - 길이를 미리 알리지 않는 업로드(`Transfer-Encoding: chunked`)는 받지 않습니다.
 - 캘린더와 주소록은 다른 사람과 나눌 수 없습니다.
-- 일정 하나에 구성 요소 하나만 받습니다. `VTIMEZONE`이 함께 들어 있거나, 반복 일정 중 하루만 고쳐 `VEVENT`가 둘 이상인 일정은 409로 거절합니다.
-- 항목이 2,000개가 넘는 캘린더나 주소록은 전체 목록을 줄 수 없습니다.
+- 반복 일정은 첫 번째 시간만 색인합니다. 기간으로 찾으면 반복 일정은 항상 결과에 넣고, 앱이 날짜를 계산합니다.
+- 항목이 20,000개가 넘는 캘린더나 주소록은 전체 목록을 줄 수 없습니다.
 - Google의 반복 일정은 날짜마다 따로 된 일정으로 가져옵니다.

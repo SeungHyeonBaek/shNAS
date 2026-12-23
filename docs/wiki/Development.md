@@ -189,7 +189,17 @@ node scripts/asset_version_guard.js --base origin/master --bump YYYYMMDD-rNNN-�
 python3 scripts/wiki_site.py check
 ```
 
-이 명령은 페이지 사이의 링크, 백틱으로 적은 코드 경로, 목차를 확인합니다. 웹사이트도 같은 스크립트의 `build`로 만듭니다. 새 페이지는 `docs/wiki/Home.md`의 표에 있어야 합니다.
+이 명령은 페이지 사이의 링크, 백틱으로 적은 코드 경로, 목차를 확인합니다. CI도 PR마다 같은 검사를 합니다.
+
+위키 웹사이트는 같은 스크립트로 만듭니다. 결과는 스크립트와 그림이 모두 들어 있는 정적 파일이라 어느 웹 서버에나 둘 수 있습니다.
+
+```sh
+pip install markdown==3.10 playwright==1.65.3 && playwright install chromium
+python3 scripts/wiki_site.py build /tmp/wiki
+python3 -m http.server --directory /tmp/wiki
+```
+
+그림이 필요 없으면 `--no-diagrams`를 붙이고 `playwright`를 빼도 됩니다. 모양은 `docs/site/`에 있습니다. 새 페이지는 `docs/wiki/Home.md`의 표에 있어야 합니다.
 
 ## 알려진 한계
 

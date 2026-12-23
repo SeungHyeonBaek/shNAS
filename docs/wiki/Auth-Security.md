@@ -156,7 +156,7 @@ flowchart LR
 
 TOTP나 패스키가 있으면 비밀번호만으로는 재인증할 수 없습니다(`step-up-existing-factor-required`). 쓸 수 있는 방법은 `GET /api/v2/security/reauth/methods`로 확인하고, `POST /api/v2/security/reauth`나 패스키의 `reauth` 경로로 증명을 받습니다. 증명은 `x-shnas-step-up` 헤더나 본문의 `step_up_token`에 넣습니다. 웹에서는 `requestStepUp(purpose,target)`이 이 과정을 처리합니다.
 
-인증 수단이 바뀌면 지금 쓰는 세션만 남기고 다른 세션, 기억한 기기, WebDAV 앱 비밀번호, 네트워크 드라이브 비밀번호, 동기화 토큰을 끊습니다.
+인증 수단이나 로그인 비밀번호가 바뀌면 다른 세션, 기억한 기기, WebDAV 앱 비밀번호, 네트워크 드라이브 비밀번호, 동기화 토큰을 끊습니다. 인증 수단을 바꿀 때는 지금 쓰는 세션만 남기고, 비밀번호를 바꾸면 모두 다시 로그인합니다.
 
 ## 외부 계정
 

@@ -19,7 +19,7 @@ Synology, TrueNAS와 무엇이 다르고 무엇이 부족한지는 [비교 문�
 | `android/` | Android 클라이언트 |
 | `clients/` | 동기화 CLI와 데스크톱 동기화 앱 |
 | `deploy/` | 앱 카탈로그, systemd 유닛, nginx 설정, 릴리스 공개키 |
-| `docs/` | 공개 사용·운영 가이드. [docs/wiki/Home.md](docs/wiki/Home.md) |
+| `docs/` | 사용, 운영, 구현 문서. [위키](https://shnas.cloud/wiki/)에서 읽거나 [docs/wiki/Home.md](docs/wiki/Home.md)에서 시작 |
 
 ## 직접 실행
 
@@ -49,7 +49,7 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 ### 네트워크 드라이브
 
-관리 화면의 "기능"에서 네트워크 드라이브를 켜고 설정에서 비밀번호를 만들면, Windows 탐색기나 Mac Finder에서 내 파일과 팀 폴더를 바로 엽니다. 집 안 네트워크와 VPN에서만 열립니다. [자세한 내용](docs/wiki/Protocols.md#smb)
+관리 화면의 "기능"에서 네트워크 드라이브를 켜고 설정에서 비밀번호를 만들면, Windows 탐색기나 Mac Finder에서 내 파일과 팀 폴더를 바로 엽니다. 집 안 네트워크와 VPN에서만 열립니다. [자세한 내용](docs/wiki/Network-Drive.md)
 
 ### 내 주소로 접속하기
 

@@ -328,7 +328,7 @@ WebDAV는 `webdav` 컨테이너가 읽습니다.
 | `NAS_VAPID_PRIVATE_KEY`, `NAS_VAPID_SUBJECT` | 없음 | `.env` | 브라우저 알림의 키와 연락처. `shnas push-keygen`으로 만듦 |
 | `NAS_PUSH_CA_FILE` | 없음 | `.env` | 알림 서버를 확인할 추가 인증서 |
 | `NAS_NOTIFICATION_WEBHOOK_URL` | 없음 | `.env` | 웹훅 주소. 알림 설정에서 이 변수의 이름을 고름 |
-| `NAS_SMTP_USERNAME`, `NAS_SMTP_PASSWORD` | 없음 | 재정의(`worker`) | 메일 서버의 계정. 알림 설정에서 변수 이름을 적음 |
+| `NAS_SMTP_USERNAME`, `NAS_SMTP_PASSWORD` | 없음 | `.env` | 알림을 보낼 메일 계정. 나머지는 알림 설정에서 적음 |
 | `NAS_SMTP_CA_FILE`, `NAS_SMTP_EHLO_NAME` | 없음 | 재정의(`worker`) | 메일 서버의 추가 인증서와 자기 이름 |
 
 [알림](Notifications.md)에 설정 순서가 있습니다.

@@ -64,6 +64,14 @@ flowchart LR
 
 사용자마다 한 가지 길을 고릅니다. `GET`, `POST /api/v2/notifications/config`로 읽고 바꿉니다. 메일 서버의 비밀번호와 웹훅 주소는 데이터베이스에 넣지 않습니다. 데이터베이스에는 환경 변수의 이름만 적고, 작업자가 보낼 때 값을 읽습니다.
 
+| 길 | 켤 수 있는 사람 | 쓸 수 있는 변수 이름 |
+| --- | --- | --- |
+| 브라우저 알림 | 모두 | 없음 |
+| 메일 | 관리자 | `NAS_SMTP_`로 시작 |
+| 웹훅 | 관리자 | `NAS_NOTIFICATION_`으로 시작 |
+
+메일과 웹훅은 서버의 비밀값을 정해 준 주소로 보내므로 관리자만 켤 수 있습니다(`notification-admin-only`). 이름을 제한하는 이유도 같습니다. 서버의 다른 키를 고를 수 없게 합니다.
+
 ## 브라우저 알림
 
 RFC 8291(내용 암호화)과 RFC 8292(보내는 서버의 증명)를 직접 구현합니다. 알림은 브라우저 회사의 중계 서버를 거칩니다. 내용은 브라우저만 풀 수 있게 암호화하므로 중계 서버는 읽지 못합니다. 언제, 어느 브라우저로 보냈는지는 알 수 있습니다.
@@ -135,7 +143,7 @@ sequenceDiagram
 - 주소와 제목에 줄바꿈이 들어 있으면 거부합니다. 다른 받는 사람이나 명령을 끼워 넣지 못하게 합니다.
 - STARTTLS 전에 서버가 미리 보낸 데이터가 있으면 연결을 끊습니다.
 
-`compose.yaml`의 `worker`에는 메일용 환경 변수가 들어 있지 않습니다. 메일을 쓰려면 `worker`의 `environment`에 `NAS_SMTP_USERNAME`, `NAS_SMTP_PASSWORD`를 더하고, 설정에서 같은 이름을 적습니다. 값이 없으면 `smtp-username-unset`이나 `smtp-password-unset`입니다.
+메일 계정은 `.env`의 `NAS_SMTP_USERNAME`과 `NAS_SMTP_PASSWORD`에 적고 `docker compose up -d`를 실행합니다. 값이 없으면 `smtp-username-unset`이나 `smtp-password-unset`입니다.
 
 ## 웹훅
 
@@ -159,7 +167,6 @@ sequenceDiagram
 
 ## 알려진 한계
 
-- 부름은 웹훅을 고른 사용자에게만 밖으로 나갑니다. 메일이나 브라우저 알림을 고른 사용자는 화면의 목록에서만 봅니다(`rust/src/comments.rs`의 `notify_mention`).
 - 한 사용자가 여러 길을 동시에 쓸 수 없습니다.
 - 알림의 종류를 골라 끄는 설정은 없습니다.
 - 3번 모두 실패한 알림은 다시 보내지 않습니다.
