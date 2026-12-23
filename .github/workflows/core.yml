@@ -95,6 +95,7 @@ jobs:
           node scripts/audit_label_test.js
           node scripts/r215_admin_extraction_test.js
           node scripts/web_names_test.js
+          node scripts/web_texts_test.js
           node scripts/r215_sw_cache_test.js
           python3 scripts/style_system_check.py
           (cd scripts && python3 test_style_system.py)

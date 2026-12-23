@@ -4,12 +4,13 @@
 // the texts that index.html shows before this file arrives.
 (()=>{
 Object.assign(STRINGS.ko,{
+  'googleCalendar.working':'처리 중…',
   'calendar.editEvent':'일정 수정', 'calendar.loading':'일정을 불러오는 중입니다.', 'calendar.saved':'일정을 저장했습니다.', 'calendar.deleted':'일정을 삭제했습니다.',
   'calendar.confirmDelete':'이 일정을 삭제할까요?', 'calendar.allDay':'하루 종일', 'calendar.invalidRange':'종료 시간은 시작 시간 이후여야 합니다.', 'contacts.editContact':'연락처 수정',
   'contacts.loading':'연락처를 불러오는 중입니다.', 'contacts.saved':'연락처를 저장했습니다.', 'contacts.deleted':'연락처를 삭제했습니다.', 'contacts.confirmDelete':'이 연락처를 삭제할까요?',
-  'calendar.agenda':'선택한 날짜', 'calendar.count':n=>`이번 달 ${n}개`, 'contacts.count':n=>`연락처 ${n}개`, 'calendar.more':n=>`외 ${n}개`,
+  'calendar.count':n=>`이번 달 ${n}개`, 'contacts.count':n=>`연락처 ${n}개`, 'calendar.more':n=>`외 ${n}개`,
   'calendar.addOnDate':date=>`${date}에 일정 추가`, 'calendar.selectDate':(date,count)=>`${date} 선택 · 일정 ${count}개`, 'calendar.dayCount':n=>`${n}개`,
-  'calendar.localProvider':'shNAS', 'contacts.view':'상세', 'contacts.details':'연락처 상세', 'contacts.emailAction':'이메일 보내기', 'contacts.callAction':'전화 걸기',
+  'calendar.localProvider':'shNAS', 'contacts.view':'상세', 'contacts.details':'연락처 상세', 
   'contacts.noResultsTitle':'검색 결과가 없습니다.', 'contacts.noResultsBody':'다른 이름, 이메일 또는 전화번호로 검색해 보세요.', 'googleCalendar.title':'Google Calendar',
   'googleCalendar.notInstalled':'관리 > 앱·연동에서 Google Calendar를 연결하면 이 달력과 동기화할 수 있습니다.', 'googleCalendar.disabled':'관리자가 Google Calendar 앱을 중지했습니다.',
   'googleCalendar.adminSetup':'Google OAuth 설정이 필요합니다. 관리자가 Client ID와 Client Secret을 서버에 설정해야 합니다.',
@@ -22,14 +23,15 @@ Object.assign(STRINGS.ko,{
   'googleCalendar.confirmDisconnect':'Google Calendar 연결을 해제할까요? shNAS에 미러링된 Google 일정도 제거됩니다.', 'googleCalendar.details':'일정 상세',
 });
 Object.assign(STRINGS.en,{
+  'googleCalendar.working':'Working…',
   'calendar.editEvent':'Edit event', 'calendar.loading':'Loading events.', 'calendar.saved':'Event saved.', 'calendar.deleted':'Event deleted.',
   'calendar.confirmDelete':'Delete this event?', 'calendar.allDay':'All day', 'calendar.invalidRange':'End time must not precede the start time.',
   'contacts.editContact':'Edit contact', 'contacts.loading':'Loading contacts.', 'contacts.saved':'Contact saved.', 'contacts.deleted':'Contact deleted.',
-  'contacts.confirmDelete':'Delete this contact?', 'calendar.agenda':'Selected date', 'calendar.count':n=>`${n} this month`,
+  'contacts.confirmDelete':'Delete this contact?', 'calendar.count':n=>`${n} this month`,
   'contacts.count':n=>`${n} contacts`, 'calendar.more':n=>`+${n} more`, 'calendar.addOnDate':date=>`Add an event on ${date}`,
   'calendar.selectDate':(date,count)=>`Select ${date} · ${count} event${count===1?'':'s'}`, 'calendar.dayCount':n=>`${n} event${n===1?'':'s'}`,
-  'calendar.localProvider':'shNAS', 'contacts.view':'Details', 'contacts.details':'Contact details', 'contacts.emailAction':'Send email',
-  'contacts.callAction':'Call', 'contacts.noResultsTitle':'No matching contacts.',
+  'calendar.localProvider':'shNAS', 'contacts.view':'Details', 'contacts.details':'Contact details', 
+  'contacts.noResultsTitle':'No matching contacts.',
   'contacts.noResultsBody':'Try another name, email address, or phone number.', 'googleCalendar.title':'Google Calendar',
   'googleCalendar.notInstalled':'Connect Google Calendar under Admin > Apps & integrations to sync this calendar.',
   'googleCalendar.disabled':'An administrator has disabled the Google Calendar app.',
@@ -167,9 +169,9 @@ async function loadGoogleCalendarStatus(){
   sync.textContent=t('googleCalendar.sync');disconnect.textContent=t('googleCalendar.disconnect');sync.classList.remove('hidden');disconnect.classList.remove('hidden');
  }catch(failure){status.textContent=failure.message}
 }
-async function connectGoogleCalendar(){const button=$('#googleCalendarConnect');googleCalendarBusy(button,true,t('label.loading'));try{const data=await post('/api/v2/integrations/google-calendar/connect',{v:1});if(!data?.authorization_url)throw Error(t('googleCalendar.oauthError'));location.assign(data.authorization_url)}catch(failure){toast(failure.message,true);googleCalendarBusy(button,false,t('googleCalendar.connect'))}}
+async function connectGoogleCalendar(){const button=$('#googleCalendarConnect');googleCalendarBusy(button,true,t('googleCalendar.working'));try{const data=await post('/api/v2/integrations/google-calendar/connect',{v:1});if(!data?.authorization_url)throw Error(t('googleCalendar.oauthError'));location.assign(data.authorization_url)}catch(failure){toast(failure.message,true);googleCalendarBusy(button,false,t('googleCalendar.connect'))}}
 async function syncGoogleCalendar(){const button=$('#googleCalendarSync');googleCalendarBusy(button,true,t('googleCalendar.syncing'));try{await post('/api/v2/integrations/google-calendar/sync',{v:1});await Promise.all([loadGoogleCalendarStatus(),loadCalendar()]);toast(t('googleCalendar.synced'))}catch(failure){toast(failure.message,true)}finally{googleCalendarBusy(button,false,t('googleCalendar.sync'))}}
-async function disconnectGoogleCalendar(){if(!await confirmAction(t('googleCalendar.confirmDisconnect')))return;const button=$('#googleCalendarDisconnect');googleCalendarBusy(button,true,t('label.loading'));try{await post('/api/v2/integrations/google-calendar/disconnect',{v:1});calendarCollectionId='';toast(t('googleCalendar.disconnected'));await Promise.all([loadGoogleCalendarStatus(),loadCalendar()])}catch(failure){toast(failure.message,true)}finally{googleCalendarBusy(button,false,t('googleCalendar.disconnect'))}}
+async function disconnectGoogleCalendar(){if(!await confirmAction(t('googleCalendar.confirmDisconnect')))return;const button=$('#googleCalendarDisconnect');googleCalendarBusy(button,true,t('googleCalendar.working'));try{await post('/api/v2/integrations/google-calendar/disconnect',{v:1});calendarCollectionId='';toast(t('googleCalendar.disconnected'));await Promise.all([loadGoogleCalendarStatus(),loadCalendar()])}catch(failure){toast(failure.message,true)}finally{googleCalendarBusy(button,false,t('googleCalendar.disconnect'))}}
 
 async function loadCalendar(){
  if(!capabilities.calendar||pimGuest())return;const list=$('#eventList'),status=$('#calendarStatus'),error=$('#calendarError');if(!list)return;const generation=++calendarLoadGeneration;calendarAbort?.abort();calendarAbort=new AbortController();const signal=calendarAbort.signal;void loadGoogleCalendarStatus();
