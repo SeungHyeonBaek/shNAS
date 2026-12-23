@@ -49,7 +49,7 @@ function appendListing(s,items){
    const card=document.createElement('button');card.type='button';card.className='media-card media-folder';card.dataset.folderPath=item.path;card.setAttribute('aria-label',t('item.open',item.name));
    card.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#'+(item.encrypted_vault?'i-folder-lock':'i-folder')+'"></use></svg>';
    const name=document.createElement('span');name.textContent=item.name;card.append(name);
-   card.addEventListener('click',()=>{if(live(s))openItem(item);});folders.append(card);
+   card.addEventListener('click',()=>{if(live(s))openItem(item);});shnasItemMenu.set(card,item);folders.append(card);
   }else if(['image','video'].includes(mediaKind(item)))media.push(item);
   else{s.paths.add(item.path);s.others++;}
  }
@@ -66,7 +66,7 @@ function addCards(s,rows,toEntry){
   const card=document.createElement('button');card.type='button';card.className='media-card';card.dataset.mediaPath=entry.path;card.dataset.mediaKind=row.kind||mediaKind(entry);card.setAttribute('aria-label',t('item.open',entry.name));
   const loading=document.createElement('span');loading.className='media-loading';loading.setAttribute('role','status');loading.setAttribute('aria-label',t('gallery.preparing'));card.append(loading);
   card.addEventListener('click',()=>{if(live(s))openViewer(entry,'preview',context(s));});fragment.append(card);
-  s.entries.set(card,entry);
+  s.entries.set(card,entry);shnasItemMenu.set(card,entry);
  }
  host.append(fragment);
  for(const [card,entry] of s.entries){if(card.dataset.observed)continue;card.dataset.observed='1';if(s.observer)s.observer.observe(card);else if(s.queue.length+s.active<24)queueThumb(s,card,entry);}

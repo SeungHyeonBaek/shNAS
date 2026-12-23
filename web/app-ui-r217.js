@@ -3268,6 +3268,7 @@ function bindFileRows(nodes){
   checkbox.onchange=event=>{event.target.checked?selected.add(x.path):selected.delete(x.path);lastPicked=x.path;syncSelectionUi()};
   row.querySelector('.file-name').onclick=()=>{if(x.encrypted_vault)return openVaultFolder(x);if(secureFolder){path=x.path;syncRoute(true);return loadFiles()}if(secureItem)return openVaultListItem(x);return openItem(x)};
   row.querySelector('.more').onclick=event=>actions(x,event.currentTarget);
+  shnasItemMenu.set(row,x);
   if(secureItem||secureFolder)bindVaultRowDrag(row,x);else if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
  }
 }
@@ -3506,7 +3507,7 @@ function renderVaultGalleryWindow(state,force=false){
  const cards=[...template.content.querySelectorAll('.media-card')];cards.forEach((card,index)=>{
   const absolute=start+index,row=Math.floor(absolute/metrics.columns),column=absolute%metrics.columns;
   card.style.left=`${Math.round(column*(metrics.cardWidth+metrics.gap))}px`;card.style.top=`${Math.round(row*metrics.rowHeight)}px`;card.style.width=`${Math.floor(metrics.cardWidth)}px`;card.style.height=`${metrics.cardHeight}px`;
-  const entry=state.rows[absolute];card.onclick=()=>openItem(entry);bindVaultRowDrag(card,entry);fragment.append(card);
+  const entry=state.rows[absolute];card.onclick=()=>openItem(entry);shnasItemMenu.set(card,entry);bindVaultRowDrag(card,entry);fragment.append(card);
  });
  track.append(fragment);host.classList.add('media-gallery-virtual');host.replaceChildren(track);
  // Every card in the window was just built from markup, so any thumbnail this
