@@ -278,6 +278,8 @@ services:
       NAS_WORKER_ID: ${NAS_WORKER_ID:-notification-worker}
       # Server configuration stores only this environment variable name.
       NAS_NOTIFICATION_WEBHOOK_URL: ${NAS_NOTIFICATION_WEBHOOK_URL:-}
+      NAS_SMTP_USERNAME: ${NAS_SMTP_USERNAME:-}
+      NAS_SMTP_PASSWORD: ${NAS_SMTP_PASSWORD:-}
       # These values are optional; without a VAPID key the Web Push channel
       # reports an explicit unconfigured state instead of silently failing.
       NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}

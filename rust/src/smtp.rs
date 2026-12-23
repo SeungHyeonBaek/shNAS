@@ -19,7 +19,7 @@ static ADDRESS: Lazy<Regex> =
 
 // Environment variable names, same convention the webhook destination uses:
 // the database stores the name, never the secret.
-static ENV_NAME: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Z_][A-Z0-9_]{0,127}$").unwrap());
+static ENV_NAME: Lazy<Regex> = Lazy::new(|| Regex::new(r"^NAS_SMTP_[A-Z0-9_]{1,100}$").unwrap());
 
 // How the session reaches TLS. Cleartext SMTP is not an option here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

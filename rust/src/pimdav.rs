@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 const MAX_DAV_XML: usize = 1024 * 1024;
 const MAX_OBJECT_BYTES: usize = 5 * 1024 * 1024;
-const MAX_REPORT_RESULTS: usize = 2000;
+const MAX_REPORT_RESULTS: usize = 20_000;
 const AUTH_LIMIT: usize = 12;
 static AUTH_FAILURES: Lazy<Mutex<HashMap<IpAddr, Vec<i64>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
@@ -438,6 +438,29 @@ fn parse_ical_time(value: &str) -> Option<i64> {
     let date = NaiveDateTime::parse_from_str(raw, "%Y%m%dT%H%M%S").ok()?;
     Some(Utc.from_utc_datetime(&date).timestamp())
 }
+/// The time in a whole line, with the time zone it names. Without one, or with a name only the sender knows,
+/// the time stays unknown.
+fn property_time(line: &str) -> Option<i64> {
+    let (head, value) = line.split_once(':')?;
+    let zone = head.split(';').skip(1).find_map(|part| {
+        let (name, value) = part.split_once('=')?;
+        if name.eq_ignore_ascii_case("TZID") { jiff::tz::TimeZone::get(value.trim_matches('"')).ok() } else { None }
+    });
+    match zone {
+        Some(zone) if !value.ends_with('Z') && value.len() > 8 => {
+            let local = jiff::civil::DateTime::strptime("%Y%m%dT%H%M%S", value).ok()?;
+            // An hour that a change of the clocks skips or repeats is read as RFC 5545 says.
+            Some(zone.to_ambiguous_timestamp(local).compatible().ok()?.as_second())
+        }
+        _ => parse_ical_time(value),
+    }
+}
+/// Only the first time of a repeating event is stored.
+fn repeats(payload: &str) -> bool {
+    unfolded_lines(payload)
+        .iter()
+        .any(|line| ["RRULE", "RDATE"].iter().any(|name| property_value(line, name).is_some()))
+}
 fn validate_calendar(bytes: &[u8]) -> Result<ValidatedObject> {
     let payload = normalize_payload(bytes)?;
     let lines = unfolded_lines(&payload);
@@ -447,22 +470,31 @@ fn validate_calendar(bytes: &[u8]) -> Result<ValidatedObject> {
     {
         bail!("invalid-calendar-object")
     }
-    let mut component = String::new();
-    let mut component_count = 0;
-    let mut uid = None;
-    let mut start = None;
-    let mut end = None;
+    #[derive(Default)]
+    struct Part {
+        component: String,
+        uid: Option<String>,
+        start: Option<i64>,
+        end: Option<i64>,
+        /// One changed day of a repeating event.
+        exception: bool,
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut in_timezone = false;
     let mut depth = 0i32;
     for line in &lines {
         if let Some(value) = property_value(line, "BEGIN") {
             depth += 1;
             if depth == 2 {
-                let upper = value.to_ascii_uppercase();
-                if !matches!(upper.as_str(), "VEVENT" | "VTODO" | "VJOURNAL") {
+                let component = value.to_ascii_uppercase();
+                in_timezone = component == "VTIMEZONE";
+                if in_timezone {
+                    continue;
+                }
+                if !matches!(component.as_str(), "VEVENT" | "VTODO" | "VJOURNAL") {
                     bail!("unsupported-calendar-component")
                 }
-                component = upper;
-                component_count += 1;
+                parts.push(Part { component, ..Part::default() });
             }
             continue;
         }
@@ -473,29 +505,37 @@ fn validate_calendar(bytes: &[u8]) -> Result<ValidatedObject> {
             }
             continue;
         }
-        if depth == 2 {
-            if let Some(value) = property_value(line, "UID") {
-                if uid.replace(value.trim().to_owned()).is_some() {
-                    bail!("duplicate-calendar-uid")
-                }
-            }
-            if let Some(value) = property_value(line, "DTSTART") {
-                start = parse_ical_time(value)
-            }
-            if let Some(value) = property_value(line, "DTEND").or_else(|| property_value(line, "DUE")) {
-                end = parse_ical_time(value)
+        if depth != 2 || in_timezone {
+            continue;
+        }
+        let Some(part) = parts.last_mut() else { continue };
+        if let Some(value) = property_value(line, "UID") {
+            if part.uid.replace(value.trim().to_owned()).is_some() {
+                bail!("duplicate-calendar-uid")
             }
         }
+        part.exception |= property_value(line, "RECURRENCE-ID").is_some();
+        if property_value(line, "DTSTART").is_some() {
+            part.start = property_time(line)
+        }
+        if property_value(line, "DTEND").or_else(|| property_value(line, "DUE")).is_some() {
+            part.end = property_time(line)
+        }
     }
-    if depth != 0 || component_count != 1 {
+    // A repeating event comes with the days that were changed, all under one UID.
+    if depth != 0
+        || parts.is_empty()
+        || parts.iter().filter(|part| !part.exception).count() > 1
+        || parts.iter().any(|part| part.component != parts[0].component || part.uid != parts[0].uid)
+    {
         bail!("calendar-object-must-contain-one-component")
     }
-    let uid = uid.filter(|value| valid_name(value, 512)).context("calendar-uid-required")?;
-    if let (Some(start), Some(end)) = (start, end) {
-        if end < start {
-            bail!("calendar-time-range-invalid")
-        }
+    if parts.iter().any(|part| part.start.zip(part.end).is_some_and(|(start, end)| end < start)) {
+        bail!("calendar-time-range-invalid")
     }
+    let main = parts.iter().position(|part| !part.exception).unwrap_or(0);
+    let Part { component, uid, start, end, .. } = parts.swap_remove(main);
+    let uid = uid.filter(|value| valid_name(value, 512)).context("calendar-uid-required")?;
     let etag = format!("\"{}\"", hex::encode(security::sha256(payload.as_bytes())));
     Ok(ValidatedObject { payload, uid, component_type: component, start_ts: start, end_ts: end, etag })
 }
@@ -1087,7 +1127,7 @@ pub fn api_objects(
         bail!("invalid-pim-query")
     }
     let conn = db::open_readonly(&config.db)?;
-    let mut statement=conn.prepare("SELECT id,collection_id,href,uid,component_type,content_type,payload,etag,start_ts,end_ts,revision FROM pim_objects WHERE collection_id=? AND deleted=0 AND (? IS NULL OR end_ts IS NULL OR end_ts>=?) AND (? IS NULL OR start_ts IS NULL OR start_ts<=?) ORDER BY COALESCE(start_ts,updated),href LIMIT 2001")?;
+    let mut statement=conn.prepare("SELECT id,collection_id,href,uid,component_type,content_type,payload,etag,start_ts,end_ts,revision FROM pim_objects WHERE collection_id=? AND deleted=0 AND (? IS NULL OR end_ts IS NULL OR end_ts>=?) AND (? IS NULL OR start_ts IS NULL OR start_ts<=?) ORDER BY COALESCE(start_ts,updated),href LIMIT 20001")?;
     let rows = statement
         .query_map(params![collection.id, from, from, to, to], |row| {
             Ok(PimObject {
@@ -1286,7 +1326,7 @@ fn list_collections(config: &Config, user: &SessionUser, kind: Kind) -> Result<V
 }
 fn list_objects(config: &Config, collection: &Collection) -> Result<Vec<PimObject>> {
     let conn = db::open_readonly(&config.db)?;
-    let mut statement=conn.prepare("SELECT id,collection_id,href,uid,component_type,content_type,payload,etag,start_ts,end_ts,revision FROM pim_objects WHERE collection_id=? AND deleted=0 ORDER BY href LIMIT 2001")?;
+    let mut statement=conn.prepare("SELECT id,collection_id,href,uid,component_type,content_type,payload,etag,start_ts,end_ts,revision FROM pim_objects WHERE collection_id=? AND deleted=0 ORDER BY href LIMIT 20001")?;
     let rows = statement
         .query_map(params![collection.id], |row| {
             Ok(PimObject {
@@ -1582,6 +1622,7 @@ fn report(
                     && (request.start.is_none() && request.end.is_none()
                         || object.start_ts.is_none()
                         || object.end_ts.is_none()
+                        || repeats(&object.payload)
                         || request.start.is_none_or(|start| object.end_ts.unwrap_or(i64::MAX) > start)
                             && request.end.is_none_or(|end| object.start_ts.unwrap_or(i64::MIN) < end))
             });
@@ -1646,7 +1687,7 @@ fn sync_report(
         }
     } else {
         let conn = db::open_readonly(&config.db).map_err(PimError::Internal)?;
-        let mut statement=conn.prepare("SELECT c.href,c.deleted,c.etag FROM pim_changes c JOIN (SELECT href,MAX(revision) AS revision FROM pim_changes WHERE collection_id=? AND revision>? GROUP BY href) latest ON latest.href=c.href AND latest.revision=c.revision WHERE c.collection_id=? ORDER BY c.revision LIMIT 2001").map_err(PimError::from)?;
+        let mut statement=conn.prepare("SELECT c.href,c.deleted,c.etag FROM pim_changes c JOIN (SELECT href,MAX(revision) AS revision FROM pim_changes WHERE collection_id=? AND revision>? GROUP BY href) latest ON latest.href=c.href AND latest.revision=c.revision WHERE c.collection_id=? ORDER BY c.revision LIMIT 20001").map_err(PimError::from)?;
         let changes = statement
             .query_map(params![collection.id, since, collection.id], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0, row.get::<_, String>(2)?))
@@ -1981,11 +2022,37 @@ mod tests {
     }
 
     #[test]
+    fn events_with_a_time_zone_and_changed_days_are_accepted() {
+        let zone = "BEGIN:VTIMEZONE\r\nTZID:Asia/Seoul\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        let event = |uid: &str, extra: &str, hour: u32| {
+            format!(
+                "BEGIN:VEVENT\r\nUID:{uid}\r\n{extra}DTSTART;TZID=Asia/Seoul:20260828T{hour:02}0000\r\nDTEND;TZID=Asia/Seoul:20260828T{:02}0000\r\nEND:VEVENT\r\n",
+                hour + 1
+            )
+        };
+        let whole =
+            |events: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{zone}{events}END:VCALENDAR\r\n").into_bytes();
+        let changed = event("a", "RECURRENCE-ID;TZID=Asia/Seoul:20260904T100000\r\n", 15);
+        let weekly = event("a", "RRULE:FREQ=WEEKLY\r\n", 10);
+        let seen = validate_calendar(&whole(&format!("{changed}{weekly}"))).unwrap();
+        // Ten in the morning in Seoul is one in the morning in UTC.
+        assert_eq!(seen.start_ts, parse_ical_time("20260828T010000Z"));
+        assert_eq!(seen.end_ts, parse_ical_time("20260828T020000Z"));
+        assert!(repeats(&seen.payload));
+        // In New York 02:30 does not exist on 8 March 2026 and 01:30 comes twice on 1 November.
+        let at = |time: &str| property_time(&format!("DTSTART;TZID=America/New_York:{time}"));
+        assert_eq!(at("20260308T023000"), parse_ical_time("20260308T073000Z"));
+        assert_eq!(at("20261101T013000"), parse_ical_time("20261101T053000Z"));
+        assert_eq!(property_time("DTSTART;TZID=Made/Up:20260828T100000"), None);
+        assert!(validate_calendar(&whole(&format!("{weekly}{}", event("b", "", 12)))).is_err(), "two events");
+        assert!(validate_calendar(&whole("")).is_err(), "no event");
+    }
+    #[test]
     fn payload_validation_is_bounded_and_floating_time_is_not_indexed_as_utc() {
         assert!(parse_ical_time("20260828T010000Z").is_some());
         assert!(parse_ical_time("20260828").is_some());
         assert_eq!(parse_ical_time("20260828T010000"), None);
-        let valid=b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:event-1\r\nDTSTART;TZID=Asia/Seoul:20260828T100000\r\nDTEND;TZID=Asia/Seoul:20260828T110000\r\nSUMMARY:Local\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let valid=b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:event-1\r\nDTSTART:20260828T100000\r\nDTEND;TZID=Made/Up:20260828T110000\r\nSUMMARY:Local\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let parsed = validate_calendar(valid).unwrap();
         assert_eq!(parsed.start_ts, None);
         assert_eq!(parsed.end_ts, None);

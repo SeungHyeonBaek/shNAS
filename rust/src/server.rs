@@ -560,6 +560,11 @@ async fn ldap_link_handler(State(state): State<AppState>, headers: HeaderMap, Js
     else {
         return auth::v2_error("invalid-ldap-request", StatusCode::BAD_REQUEST);
     };
+    match auth::security_budget(&state.config, "ldap-link", &user.id, 10, 300) {
+        Ok(true) => {}
+        Ok(false) => return auth::v2_error("too-many-requests", StatusCode::TOO_MANY_REQUESTS),
+        Err(error) => return api_error(error),
+    }
     match ldap::link(Arc::clone(&state.config), &user, &username, &password).await {
         Ok(value) => auth::v2_json(StatusCode::CREATED, value),
         Err(error) => {
@@ -4152,10 +4157,15 @@ async fn ocm_dav_inner(
     if is_dir {
         return auth::v2_error("federation-is-collection", StatusCode::METHOD_NOT_ALLOWED);
     }
-    // Reuse the ordinary private-file path so federated reads get the same
-    // Range, strong-ETag and streaming behavior as every other download.
     let label = target.file_name().and_then(|v| v.to_str()).unwrap_or("download").to_owned();
-    attachment(private_file(&target, &label, &headers, &method, None).await, &label)
+    let Ok(relative) = files::rel(&target, &grant.scope_root) else {
+        return auth::v2_error("not-found", StatusCode::NOT_FOUND);
+    };
+    // As with share links, only the scanned copy leaves this server.
+    match crate::public_files::open_async(&state.config, &grant.namespace, &relative).await {
+        Ok(artifact) => attachment(crate::public_files::serve(artifact, &label, &headers, &method, None).await, &label),
+        Err(response) => response,
+    }
 }
 async fn pim_well_known_carddav() -> Response {
     pimdav::well_known("carddav")
