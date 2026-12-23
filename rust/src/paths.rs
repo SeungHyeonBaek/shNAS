@@ -4,7 +4,15 @@ use std::{fs, path::{Component, Path, PathBuf}};
 
 /// Reserved only at the root of a shNAS file namespace. A user's `.env` or
 /// `project/.uploads` remains an ordinary file or directory.
-pub const RESERVED_SCOPE_COMPONENTS: &[&str] = &[".trash", ".versions", ".uploads", ".thumbs", ".previews", ".shnas-sync-state", ".zfs"];
+pub const RESERVED_SCOPE_COMPONENTS: &[&str] = &[".trash", ".versions", ".uploads", ".thumbs", ".previews", ".shnas-sync-state", ".zfs", ".shnas-vault"];
+
+/// Encrypted folders have no path on the server. The web app used to show them under this
+/// address and a dropped file could be stored there unencrypted.
+pub fn former_vault_address(raw: &str) -> bool {
+    let Ok(decoded)=decode_path(raw) else {return false};
+    let mut parts=decoded.split('/').filter(|part|!part.is_empty()&&*part!=".");
+    parts.next()==Some("__shnas_secure_folder__")&&parts.next().is_some_and(|id|uuid::Uuid::parse_str(id).is_ok())
+}
 
 pub fn reserved_scope_path(path: &Path) -> bool {
     let mut first=true;

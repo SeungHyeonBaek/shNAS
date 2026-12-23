@@ -145,6 +145,7 @@ fn existing_conflict_target(root:&Path,raw_path:&str,name:&str)->Result<Option<(
 }
 
 fn upload_target_path(root:&Path,raw_path:&str,name:&str)->Result<PathBuf>{
+    if paths::former_vault_address(raw_path){bail!("reserved-path")}
     let parent=paths::user_path(root,raw_path)?;
     let target=parent.join(paths::valid_name(name)?);
     if paths::reserved_scope_path(target.strip_prefix(root)?){bail!("reserved-path")}
@@ -1112,6 +1113,15 @@ mod crash_recovery_tests {
         assert_eq!(media::process_index_outbox(&config,64).unwrap(),1);let(rows,next)=media::gallery(&config,&user,"home","",20,"").unwrap();assert!(next.is_none());assert_eq!(rows.len(),1);assert_eq!(rows[0]["path"],format!("{path}/IMG_FLOW.jpg"));assert_eq!(rows[0]["sha256"],digest);assert_eq!(rows[0]["captured_at"],now);assert_eq!(rows[0]["mime"],"image/jpeg");
         let duplicate=create(&config,&user,&serde_json::json!({"v":1,"scope":"home","path":path,"name":"IMG_FLOW_COPY.jpg","total_bytes":bytes.len(),"idempotency_key":"media-flow-duplicate","media_sha256":digest,"media_captured_at":now,"media_mime":"image/jpeg"})).unwrap();assert_eq!(duplicate["state"],"complete");assert_eq!(duplicate["duplicate"],true);assert_eq!(duplicate["path"],format!("{path}/IMG_FLOW.jpg"));assert!(!home.join(path).join("IMG_FLOW_COPY.jpg").exists());
         let conn=db::open(&config.db).unwrap();assert_eq!(conn.query_row("SELECT count(*) FROM media_assets WHERE owner_id=?",params![owner],|r|r.get::<_,i64>(0)).unwrap(),1);assert_eq!(conn.query_row("SELECT count(*) FROM quota_reservations",[],|r|r.get::<_,i64>(0)).unwrap(),0);assert_eq!(conn.query_row("PRAGMA quick_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+    }
+
+    #[test]
+    fn encrypted_folder_addresses_take_no_plain_uploads(){
+        let t=tempdir().unwrap();let id="8c3574d3-1a7f-4ed6-91d2-66a40940fa9f";let old=format!("__shnas_secure_folder__/{id}");fs::create_dir_all(t.path().join(&old)).unwrap();
+        for path in [old.clone(),format!("/{old}/trip"),format!(".shnas-vault/{id}"),format!("__shnas_secure_folder__%2F{id}")]{assert_eq!(upload_target_path(t.path(),&path,"a.png").unwrap_err().to_string(),"reserved-path","{path}");}
+        // What was stored there by mistake stays an ordinary file that can be opened, moved and deleted.
+        assert!(paths::user_path(t.path(),&format!("{old}/a.png")).is_ok());
+        assert!(upload_target_path(t.path(),"__shnas_secure_folder__","a.png").is_ok()&&upload_target_path(t.path(),"photos",".shnas-vault").is_ok());
     }
 
     #[test]

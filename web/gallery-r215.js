@@ -108,15 +108,35 @@ async function loadMore(){
 }
 async function open(){
  reset();const host=document.getElementById('fileList');host.className='file-list media-gallery';host.replaceChildren();document.getElementById('listHeader').hidden=true;document.getElementById('listError').classList.add('hidden');document.getElementById('empty').classList.add('hidden');
- const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep:gallerySubfolders,folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
- const bar=document.createElement('div'),deep=document.createElement('button');bar.className='gallery-bar';deep.type='button';deep.className='quiet';deep.id='gallerySubfolders';deep.textContent=text('하위 폴더 사진까지 보기','Include subfolders');deep.setAttribute('aria-pressed',String(s.deep));
- deep.addEventListener('click',()=>{if(!live(s))return;gallerySubfolders=!s.deep;void open();document.getElementById('gallerySubfolders')?.focus();});bar.append(deep);host.before(bar);s.bar=bar;
+ // Only the photo library looks into other folders, and only until another place is opened.
+ const library=!path&&!!me&&galleryLibrary===me.id+'\u0000'+scope;if(!library)galleryLibrary='';
+ const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep:library,folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
+ if(library){
+  const bar=document.createElement('div'),label=document.createElement('strong'),leave=document.createElement('button');bar.className='gallery-bar';label.textContent=text('모든 폴더의 사진','Photos from all folders');
+  leave.type='button';leave.className='quiet';leave.id='galleryLeaveLibrary';leave.textContent=text('폴더별로 보기','View by folder');leave.addEventListener('click',()=>{if(!live(s))return;galleryLibrary='';void open();});
+  bar.append(label,leave);host.before(bar);s.bar=bar;
+ }
  const pager=document.createElement('div');pager.className='gallery-pager';pager.dataset.galleryPager='true';const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');const more=document.createElement('button');more.type='button';more.dataset.galleryMore='true';more.addEventListener('click',()=>{if(live(s))void loadMore();});pager.append(status,more);host.after(pager);Object.assign(s,{pager,status,more});
  if(typeof IntersectionObserver==='function'){
   s.observer=new IntersectionObserver(events=>{for(const item of events)if(item.isIntersecting){s.observer.unobserve(item.target);queueThumb(s,item.target,s.entries.get(item.target));}},{rootMargin:'180px 0px'});
   s.moreObserver=new IntersectionObserver(events=>{if(events.some(x=>x.isIntersecting)&&live(s)&&viewerClosed()&&!searchActive&&s.cursor&&!s.error&&!s.loading)void loadMore();},{rootMargin:'100px 0px'});s.moreObserver.observe(pager);
  }
  return loadMore();
+}
+const has=filePath=>live(state)&&state.rows.some(row=>row.path===filePath);
+function cardOf(s,filePath){for(const [card,entry] of s.entries)if(entry.path===filePath)return card;return null;}
+function remove(filePath){
+ const s=state;if(!has(filePath))return false;
+ const card=cardOf(s,filePath),index=s.rows.findIndex(row=>row.path===filePath),[gone]=s.rows.splice(index,1);
+ // The library continues after the last photo it was given, so that must be one that still exists.
+ if(s.deep&&s.cursor&&gone.mediaGalleryUrl?.endsWith('/'+s.cursor))s.cursor=s.rows.at(-1)?.mediaGalleryUrl?.split('/').pop()||'';
+ s.queue=s.queue.filter(job=>job.card!==card);s.entries.delete(card);s.paths.delete(filePath);card?.remove();
+ document.getElementById('empty').classList.toggle('hidden',s.rows.length+s.folders+s.others>0);renderPager(s);return true;
+}
+function rename(from,to,name){
+ const s=state;if(!has(from))return false;
+ const card=cardOf(s,from),entry=s.rows.find(row=>row.path===from);entry.path=to;entry.name=name;delete entry.mediaGalleryUrl;s.paths.delete(from);s.paths.add(to);
+ if(card){card.dataset.mediaPath=to;card.setAttribute('aria-label',t('item.open',name));}return true;
 }
 async function ensureNeighbour(direction,kind){
  if(direction<0||!live(state))return false;const s=state;
@@ -129,5 +149,5 @@ async function ensureNeighbour(direction,kind){
  return false;
 }
 new MutationObserver(()=>{if(live(state)&&viewerClosed())pump(state);}).observe(document.getElementById('viewer'),{attributes:true,attributeFilter:['class']});
-window.ShNASGallery={open,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
+window.ShNASGallery={open,has,remove,rename,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
 })();
