@@ -84,9 +84,10 @@ fn result_error(error: anyhow::Error) -> Response {
         | "storage-pool-not-found" => StatusCode::NOT_FOUND,
         // The agent being down is a server-side condition, not operator error:
         // returning 400 would suggest the request was malformed.
-        "storage-pool-agent-unavailable" | "storage-pool-agent-stale" | "storage-pool-encryption-unavailable" => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
+        "storage-pool-agent-unavailable"
+        | "storage-pool-agent-stale"
+        | "storage-pool-encryption-unavailable"
+        | "storage-pool-healing-unavailable" => StatusCode::SERVICE_UNAVAILABLE,
         "storage-pool-not-ready"
         | "storage-pool-device-claimed"
         | "storage-pool-attach-occupied"
@@ -1258,9 +1259,9 @@ fn pool_agent_inventory(config: &Config) -> Option<Value> {
     serde_json::from_str::<Value>(&raw).ok()
 }
 
-/// An agent from before encryption would make a plain pool without saying so.
-fn pool_encryption_ready(config: &Config) -> bool {
-    pool_agent_inventory(config).is_some_and(|seen| seen["tools"]["encryption"] == true)
+/// Whether the agent of this server can do something. An older one would make a plain pool without saying so.
+fn pool_agent_can(config: &Config, what: &str) -> bool {
+    pool_agent_inventory(config).is_some_and(|seen| seen["tools"][what] == true)
 }
 
 /// Devices the host agent reported, joined with pool ownership from the database.
@@ -1304,7 +1305,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
     let conn = db::open(&config.db)?;
     let mut pools = Vec::new();
     {
-        let mut stmt=conn.prepare("SELECT id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,attach_path,attach_state,encrypted FROM storage_pools WHERE state!='removed' ORDER BY created DESC")?;
+        let mut stmt=conn.prepare(&format!("SELECT id,name,{},device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,attach_path,attach_state,encrypted FROM storage_pools WHERE state!='removed' ORDER BY created DESC", storage_pools::LEVEL_SQL))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -1384,6 +1385,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
                 // that is work in progress, not a disk waiting to be replaced.
                 "needs_operator":storage_pools::needs_operator_now(health,rebuild.as_deref()),
                 "rebuild":rebuild,"rebuild_percent":rebuild_percent,
+                "damage":arrays.get(&device).and_then(|v| v.get("damage")),
                 "attach_path":attach_path,"attach_state":attach_state,
                 "serves_data":storage_pools::Attach::parse(&attach_state).is_some_and(storage_pools::Attach::serves_data),
                 "needs_restart":storage_pools::Attach::parse(&attach_state).is_some_and(storage_pools::Attach::needs_restart),
@@ -1412,11 +1414,18 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
     drop(conn);
     let age = observed.map(|t| (auth::now() - t).max(0));
     let stale_after = std::env::var("NAS_POOL_AGENT_STALE").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(300);
+    // What is on a disk now, so that nobody gives away one with files by mistake.
+    let inventory = pool_agent_inventory(config).unwrap_or_default();
+    let holds = |name: &str| {
+        let rows = inventory["devices"].as_array()?;
+        rows.iter().find(|row| row["name"] == name)?["filesystem"].as_str().map(ToOwned::to_owned)
+    };
     let device_rows = devices
         .iter()
         .map(|d| {
             json!({
                 "name":d.name,"size_bytes":d.size_bytes,"in_use":d.in_use,"system":d.system,
+                "filesystem":holds(&d.name).unwrap_or_default(),
                 "pool_id":d.pool_id,"eligible":!d.system&&!d.in_use&&d.size_bytes>0&&d.pool_id.is_none()
             })
         })
@@ -1436,6 +1445,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
         "suggested_level":suggested,
         "support_matrix":storage_pools::support_matrix(),
         "levels":[
+            {"level":"healing","min_devices":2,"redundant":true},
             {"level":"raid1","min_devices":2,"redundant":true},
             {"level":"raid5","min_devices":3,"redundant":true},
             {"level":"raid6","min_devices":4,"redundant":true},
@@ -1443,7 +1453,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
             {"level":"raid0","min_devices":2,"redundant":false},
             {"level":"linear","min_devices":2,"redundant":false}
         ],
-        "agent":{"observed":observed,"age":age,"stale":stale,"encryption":pool_encryption_ready(config)}
+        "agent":{"observed":observed,"age":age,"stale":stale,"encryption":pool_agent_can(config, "encryption"),"healing":pool_agent_can(config, "healing")}
     }))
 }
 
@@ -1466,9 +1476,14 @@ fn storage_pool_create(config: &Config, user: &auth::SessionUser, body: &Value) 
         bail!("storage-pool-unsupported-filesystem")
     }
     let encrypted = body.get("encrypted").and_then(Value::as_bool).unwrap_or(false);
-    if encrypted && !pool_encryption_ready(config) {
+    if encrypted && !pool_agent_can(config, "encryption") {
         bail!("storage-pool-encryption-unavailable")
     }
+    let healing = level == "healing";
+    if healing && !pool_agent_can(config, "healing") {
+        bail!("storage-pool-healing-unavailable")
+    }
+    let filesystem = if healing { "btrfs".to_owned() } else { filesystem };
     let devices = body
         .get("devices")
         .and_then(Value::as_array)
@@ -1486,14 +1501,16 @@ fn storage_pool_create(config: &Config, user: &auth::SessionUser, body: &Value) 
     let plan = storage_pools::plan_create(&name, &level, &devices, &inventory).map_err(anyhow::Error::msg)?;
     let id = uuid::Uuid::new_v4().to_string();
     let intent_id = uuid::Uuid::new_v4().to_string();
-    let payload = json!({"name":plan.name,"level":plan.level.as_str(),"devices":devices,"filesystem":filesystem,"encrypted":encrypted});
+    let (engine, stored_level) = plan.level.stored();
+    let payload =
+        json!({"name":plan.name,"level":stored_level,"devices":devices,"filesystem":filesystem,"encrypted":encrypted});
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
     // The name of a pool that was deleted, or could not be made, is free again.
     tx.execute("DELETE FROM storage_pools WHERE name=? AND state='removed'", params![plan.name])?;
     tx.execute(
-        "INSERT INTO storage_pools(id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,created_by,encrypted) VALUES(?,?,?,'',?,'','creating',?,?,?,?,?)",
-        params![id,plan.name,plan.level.as_str(),filesystem,plan.capacity.usable as i64,plan.capacity.raw as i64,auth::now(),user.id,encrypted]
+        "INSERT INTO storage_pools(id,name,level,device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,created_by,encrypted,engine) VALUES(?,?,?,'',?,'','creating',?,?,?,?,?,?)",
+        params![id,plan.name,stored_level,filesystem,plan.capacity.usable as i64,plan.capacity.raw as i64,auth::now(),user.id,encrypted,engine]
     )?;
     tx.execute(
         "INSERT INTO storage_pool_intents(id,pool_id,operation,payload,state,requested,requested_by) VALUES(?,?,'create',?,'pending',?,?)",
@@ -1530,7 +1547,10 @@ fn storage_pool_grow(config: &Config, user: &auth::SessionUser, body: &Value) ->
     let conn = db::open(&config.db)?;
     let row = conn
         .query_row(
-            "SELECT device,name,level,state FROM storage_pools WHERE id=? AND state!='removed'",
+            &format!(
+                "SELECT device,name,{},state FROM storage_pools WHERE id=? AND state!='removed'",
+                storage_pools::LEVEL_SQL
+            ),
             params![pool_id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)),
         )
@@ -1597,9 +1617,11 @@ fn storage_pool_grow_preview(config: &Config, body: &Value) -> Result<Value> {
         .unwrap_or_default();
     let conn = db::open(&config.db)?;
     let row = conn
-        .query_row("SELECT level,state FROM storage_pools WHERE id=? AND state!='removed'", params![pool_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })
+        .query_row(
+            &format!("SELECT {},state FROM storage_pools WHERE id=? AND state!='removed'", storage_pools::LEVEL_SQL),
+            params![pool_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
         .optional()?;
     let names: Vec<String> = {
         let mut stmt = conn.prepare("SELECT device FROM storage_pool_members WHERE pool_id=? AND role='active'")?;
@@ -1654,8 +1676,11 @@ fn storage_pool_operate(config: &Config, user: &auth::SessionUser, operation: &s
             // survivability, which is worth saying rather than accepting.
             let (inventory, _) = pool_devices(config)?;
             let conn = db::open(&config.db)?;
-            let level: String =
-                conn.query_row("SELECT level FROM storage_pools WHERE id=?", params![pool_id], |r| r.get(0))?;
+            let level: String = conn.query_row(
+                &format!("SELECT {} FROM storage_pools WHERE id=?", storage_pools::LEVEL_SQL),
+                params![pool_id],
+                |r| r.get(0),
+            )?;
             drop(conn);
             storage_pools::plan_spare(&level, &device, &inventory).map_err(anyhow::Error::msg)?;
         }

@@ -18,6 +18,8 @@ SERVICES = {
 }
 # Runs once at every start of the server, next to the timer.
 AT_START = {'storage-pool': 'shnas-storage-pool-boot.service'}
+# Parts a service is made of, next to its own file.
+PARTS = {'storage-pool': ('storage_pool_host.py', 'storage_pool_btrfs.py')}
 CODE = 'usr/local/libexec/shnas'
 UNITS = 'etc/systemd/system'
 
@@ -59,8 +61,8 @@ def put(source, target, mode):
 def install(names, text, dest):
     put(text.encode(), dest / 'etc/shnas/host.env', 0o644)
     for name in names:
-        script = SERVICES[name][0]
-        put((REPO / 'scripts' / script).read_bytes(), dest / CODE / script, 0o755)
+        for script in (*PARTS.get(name, ()), SERVICES[name][0]):
+            put((REPO / 'scripts' / script).read_bytes(), dest / CODE / script, 0o755)
         for unit in filter(None, (f'shnas-{name}.service', f'shnas-{name}.timer', AT_START.get(name))):
             put((REPO / 'deploy/systemd' / unit).read_bytes(), dest / UNITS / unit, 0o644)
 
@@ -147,7 +149,7 @@ def main():
             start = units / AT_START.get(name, active.name)
             if start != active and start.exists():
                 systemctl('disable', start.name)
-            for path in (active, start, active.with_suffix('.service'), dest / CODE / SERVICES[name][0]):
+            for path in (active, start, active.with_suffix('.service'), dest / CODE / SERVICES[name][0], *(dest / CODE / part for part in PARTS.get(name, ()))):
                 path.unlink(missing_ok=True)
             if name == 'updater':
                 (units / 'shnas-updater.path').unlink(missing_ok=True)
@@ -192,7 +194,7 @@ def main():
         systemctl('enable', '--now', 'shnas-updater.path', 'shnas-updater.timer')
         print(f"  {'updater':15} {SERVICES['updater'][1]}")
     print(f'Installed for {root}.')
-    for tool, need in (('smartctl', 'smartmontools: disk health'), ('mdadm', 'mdadm: RAID pools'), ('cryptsetup', 'cryptsetup-bin (Debian, Ubuntu) or cryptsetup: encrypted pools')):
+    for tool, need in (('smartctl', 'smartmontools: disk health'), ('mdadm', 'mdadm: RAID pools'), ('cryptsetup', 'cryptsetup-bin (Debian, Ubuntu) or cryptsetup: encrypted pools'), ('mkfs.btrfs', 'btrfs-progs: self-healing pools')):
         if not a.dest and not shutil.which(tool):
             print(f'note: {tool} is missing; install {need}')
 

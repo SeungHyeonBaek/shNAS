@@ -3,6 +3,10 @@
 // Loaded by app-ui (loadUIFeature('pools')) when an administrator opens that page.
 (()=>{
 Object.assign(STRINGS.ko,{
+  'pool.level.healing':'자가 복구 미러 · 추천', 'pool.level.healingHint':'모든 파일을 서로 다른 디스크에 두 벌 보관하고 매달 검사해, 망가진 부분을 스스로 고칩니다. 크기가 다른 디스크를 섞어도 되고 나중에 하나씩 늘릴 수 있습니다.',
+  'pool.healingMissing':'자가 복구 미러를 쓰려면 서버에 btrfs-progs를 설치하고 sudo python3 scripts/install_host_services.py를 다시 실행하세요.',
+  'pool.damageFound':n=>`망가진 블록 ${n}개를 찾아 고침`, 'pool.damageLost':n=>`고치지 못한 블록 ${n}개 — 백업에서 되살리세요`, 'pool.missingDisk':n=>`빠진 디스크 ${n}`,
+  'pool.holds':v=>`지금 ${v} 데이터가 있음. 만들면 지워집니다`, 'pool.error.storage-pool-healing-unavailable':'이 서버는 아직 자가 복구 미러를 만들 수 없습니다. btrfs-progs를 설치하고 호스트 서비스를 다시 설치하세요.',
   'pool.loading':'풀 정보를 확인합니다...', 'pool.level.raid0':'RAID 0 · 속도 우선', 'pool.level.raid1':'RAID 1 · 미러', 'pool.level.raid5':'RAID 5 · 디스크 1개 여유',
   'pool.level.raid6':'RAID 6 · 디스크 2개 여유', 'pool.level.raid10':'RAID 10 · 미러 + 스트라이프', 'pool.level.linear':'Linear · 단순 연결', 'pool.state.planned':'준비',
   'pool.state.creating':'생성 중', 'pool.state.active':'정상', 'pool.state.degraded':'축소 운영', 'pool.state.failed':'고장', 'pool.state.removed':'삭제됨',
@@ -53,6 +57,10 @@ Object.assign(STRINGS.ko,{
   'pool.error.storage-pool-device-required':'디스크를 선택하세요.', 'pool.error.storage-pool-unsupported-filesystem':'지원하지 않는 파일 시스템입니다.',
 });
 Object.assign(STRINGS.en,{
+  'pool.level.healing':'Self-healing mirror · recommended', 'pool.level.healingHint':'Keeps two copies of every file on different disks, checks them every month and repairs what went bad. Disks of different sizes can be mixed, and more can be added one at a time.',
+  'pool.healingMissing':'For a self-healing mirror, install btrfs-progs on the server and run sudo python3 scripts/install_host_services.py again.',
+  'pool.damageFound':n=>`${n} bad blocks found and repaired`, 'pool.damageLost':n=>`${n} blocks could not be repaired — restore from a backup`, 'pool.missingDisk':n=>`missing disk ${n}`,
+  'pool.holds':v=>`has ${v} data now, which will be erased`, 'pool.error.storage-pool-healing-unavailable':'This server cannot make a self-healing mirror yet. Install btrfs-progs and install the host services again.',
   'pool.loading':'Checking pools...', 'pool.level.raid0':'RAID 0 · speed', 'pool.level.raid1':'RAID 1 · mirror',
   'pool.level.raid5':'RAID 5 · one disk spare', 'pool.level.raid6':'RAID 6 · two disks spare', 'pool.level.raid10':'RAID 10 · mirror + stripe',
   'pool.level.linear':'Linear · concatenation', 'pool.state.planned':'Planned', 'pool.state.creating':'Creating', 'pool.state.active':'Healthy',
@@ -135,6 +143,11 @@ function poolCapacityPreview(level,sizes){
  if(!sizes.length)return null;
  const total=sizes.reduce((a,b)=>a+b,0),min=Math.min(...sizes),n=sizes.length;
  let usable=0;
+ if(level==='healing'){
+  // The two copies are on different disks.
+  usable=Math.min(Math.floor(total/2),total-Math.max(...sizes));
+  return {usable,raw:total,redundancy:usable,wasted:total-2*usable};
+ }
  if(level==='linear')usable=total;
  else if(level==='raid0')usable=min*n;
  else if(level==='raid1')usable=min;
@@ -150,7 +163,9 @@ function poolMinDevices(level){
  return level==='raid5'?3:(level==='raid6'||level==='raid10')?4:2;
 }
 
-function poolLevelRedundant(level){return ['raid1','raid5','raid6','raid10'].includes(level)}
+function poolDisk(name){return name.startsWith('missing-')?t('pool.missingDisk',name.slice(8)):name.replace('/dev/','')}
+
+function poolLevelRedundant(level){return ['healing','raid1','raid5','raid6','raid10'].includes(level)}
 
 // Whether the signed-in admin will actually receive pool alerts. Resolved from
 // the notification config rather than assumed, so the notice stays honest: an
@@ -205,6 +220,8 @@ async function loadPools(){
    if(pool.mount_point)facts.push(pool.mount_point);
    facts.push(pool.fault_tolerance>0?t('pool.tolerates',pool.fault_tolerance):t('pool.noRedundancy'));
    if(spares)facts.push(t('pool.spareStandby',spares));
+   if(pool.damage?.found)facts.push(t('pool.damageFound',pool.damage.found));
+   if(pool.damage?.lost)facts.push(t('pool.damageLost',pool.damage.lost));
    // Health, not raw state: an array can report itself active while a dead disk
    // is still installed, and calling that "active" is how a replacement gets
    // postponed until the second disk goes.
@@ -217,7 +234,7 @@ async function loadPools(){
    const needsOperator=pool.needs_operator===true;
    const bad=needsOperator||pool.state==='degraded'||pool.state==='failed';
    const memberChips=members.map(m=>
-     '<span class="pool-chip'+(m.role==='failed'?' bad':'')+(m.role==='spare'?' standby':'')+'">'+esc(m.device.replace('/dev/',''))
+     '<span class="pool-chip'+(m.role==='failed'?' bad':'')+(m.role==='spare'?' standby':'')+'">'+esc(poolDisk(m.device))
      +'<small>'+esc(t('pool.role.'+m.role))+'</small></span>').join('');
    // Attaching is what turns a pool from raw capacity into somewhere files
    // actually land, so it leads the action row when unattached.
@@ -293,17 +310,18 @@ async function loadPools(){
 function openPoolWizard(){
  const free=(poolSnapshot.devices||[]).filter(d=>d.eligible);
  if(free.length<2){toast(t('pool.needTwoDisks'));return}
- const levels=['raid1','raid5','raid6','raid10','raid0','linear'];
+ const healing=poolSnapshot.agent?.healing,levels=[...(healing?['healing']:[]),'raid1','raid5','raid6','raid10','raid0','linear'];
  const deviceRows=free.map(d=>
   '<label class="pool-pick"><input type="checkbox" name="device" value="'+esc(d.name)+'" data-size="'+d.size_bytes+'">'
-  +'<span><b>'+esc(d.name)+'</b><small>'+esc(fmt(d.size_bytes))+'</small></span></label>').join('');
+  +'<span><b>'+esc(d.name)+'</b><small>'+esc(fmt(d.size_bytes))+'</small>'+(d.filesystem?'<small class="warn-text">'+esc(t('pool.holds',d.filesystem))+'</small>':'')+'</span></label>').join('');
  const levelOptions=levels.map(l=>'<option value="'+l+'">'+esc(poolLevelLabel(l))+'</option>').join('');
  modal('<h2 id="modalTitle">'+esc(t('pool.wizardTitle'))+'</h2><form id="poolForm" class="form">'
   +'<label>'+esc(t('pool.name'))+'<input name="name" required autofocus pattern="[a-z0-9][a-z0-9_-]{0,31}" placeholder="tank"></label>'
   +'<p class="muted">'+esc(t('pool.nameHint'))+'</p>'
   +'<fieldset><legend>'+esc(t('pool.pickDisks'))+'</legend>'+deviceRows+'</fieldset>'
   +'<label>'+esc(t('pool.levelLabel'))+'<select name="level">'+levelOptions+'</select></label>'
-  +'<label>'+esc(t('pool.filesystem'))+'<select name="filesystem"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="btrfs">btrfs</option></select></label>'
+  +'<p class="muted" id="poolLevelHint">'+esc(t(healing?'pool.level.healingHint':'pool.healingMissing'))+'</p>'
+  +'<label id="poolFilesystem">'+esc(t('pool.filesystem'))+'<select name="filesystem"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="btrfs">btrfs</option></select></label>'
   +(poolSnapshot.agent?.encryption?'<label class="pool-encrypt"><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
   +'<div id="poolPreview" class="pool-preview" aria-live="polite"></div>'
   +'<p id="poolFormError" class="bad" role="alert"></p>'
@@ -318,6 +336,9 @@ function openPoolWizard(){
   const sizes=picks.map(p=>Number(p.dataset.size)||0);
   const level=form.level.value;
   const need=poolMinDevices(level);
+  // A self-healing mirror is a filesystem of its own.
+  $('#poolFilesystem').hidden=level==='healing';
+  if(healing)$('#poolLevelHint').hidden=level!=='healing';
   if(picks.length<need){
    preview.innerHTML='<p class="muted">'+esc(t('pool.needMore',need-picks.length))+'</p>';
    return;
@@ -367,7 +388,7 @@ function openPoolReplace(poolId){
  if(!pool)return;
  const free=(poolSnapshot.devices||[]).filter(d=>d.eligible);
  const members=(pool.members||[]);
- const memberOptions=members.map(m=>'<option value="'+esc(m.device)+'">'+esc(m.device)+' · '+esc(t('pool.role.'+m.role))+'</option>').join('');
+ const memberOptions=members.map(m=>'<option value="'+esc(m.device)+'">'+esc(poolDisk(m.device))+' · '+esc(t('pool.role.'+m.role))+'</option>').join('');
  const freeOptions=free.length?free.map(d=>'<option value="'+esc(d.name)+'">'+esc(d.name)+' · '+esc(fmt(d.size_bytes))+'</option>').join(''):'<option value="" disabled selected>'+esc(t('pool.noFreeDisk'))+'</option>';
  modal('<h2 id="modalTitle">'+esc(t('pool.replaceTitle',pool.name))+'</h2><form id="poolReplaceForm" class="form">'
   +'<label>'+esc(t('pool.failMember'))+'<select name="member">'+memberOptions+'</select></label>'

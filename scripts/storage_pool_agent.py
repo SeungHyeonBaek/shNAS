@@ -25,21 +25,19 @@ import re
 import secrets
 import shutil
 import sqlite3
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
+import storage_pool_btrfs as healing
+from storage_pool_host import (ATTACH_PREFIX, DEFAULT_DATA_ROOT, DEFAULT_MOUNT_BASE, DEVICE_PATTERN, POOL_KEYS, SHARED_KEYS, Refused,
+                               attach_target, block_size, drop_fstab, flatten, guard, host_data_root, in_fstab, key_file, lsblk_tree,
+                               persist_fstab, read_key, require_device, root_backing_devices, run, write_key)
+
 VERSION = 1
-DEFAULT_DATA_ROOT = Path(os.environ.get("SHNAS_DATA_ROOT", "/srv/shnas-data"))
 DEFAULT_DB = DEFAULT_DATA_ROOT / ".shnas.db"
 DEFAULT_INVENTORY = DEFAULT_DATA_ROOT / ".storage-health/device-inventory.json"
-DEFAULT_MOUNT_BASE = Path("/srv/shnas-pools")
-# The key of an encrypted pool. The copy in the data folder is for the recovery kit, which the web
-# page makes, and is where scripts/setup.py --recover puts the keys on a new server.
-POOL_KEYS = Path("/etc/shnas/pool-keys")
-SHARED_KEYS = DEFAULT_DATA_ROOT / ".shnas-pool-keys"
 
 LEVEL_MIN_DEVICES = {
     "linear": 2,
@@ -51,115 +49,8 @@ LEVEL_MIN_DEVICES = {
 }
 ALLOWED_OPERATIONS = {"create", "add-spare", "fail-device", "remove-device", "scrub", "delete", "attach", "detach", "grow"}
 ALLOWED_FILESYSTEMS = {"ext4", "xfs", "btrfs"}
-DEVICE_PATTERN = re.compile(r"^/dev/(sd[a-z]{1,2}[0-9]{0,3}|nvme[0-9]+n[0-9]+(p[0-9]+)?|vd[a-z]{1,2}[0-9]{0,3}|loop[0-9]{1,3})$")
 POOL_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 MD_PATTERN = re.compile(r"^/dev/md[0-9]{1,3}$")
-
-
-class Refused(Exception):
-    """Raised when an intent must not be executed. Message becomes the detail."""
-
-
-def run(argv: list[str], timeout: int = 600) -> tuple[int, str]:
-    try:
-        proc = subprocess.run(
-            argv,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except FileNotFoundError:
-        return 127, "tool-missing:" + argv[0]
-    except subprocess.TimeoutExpired:
-        return 124, "timeout:" + argv[0]
-    except OSError as exc:
-        return 1, "exec-failed:" + str(exc)
-    return proc.returncode, (proc.stdout or "").strip()
-
-
-def lsblk_tree() -> list[dict[str, Any]]:
-    code, out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,MOUNTPOINT,FSTYPE,PKNAME,ROTA"], timeout=30)
-    if code != 0:
-        return []
-    try:
-        payload = json.loads(out)
-    except json.JSONDecodeError:
-        return []
-    devices = payload.get("blockdevices")
-    return devices if isinstance(devices, list) else []
-
-
-def flatten(nodes: list[dict[str, Any]], parent: str | None = None) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for node in nodes:
-        if not isinstance(node, dict):
-            continue
-        node = dict(node)
-        node["_parent"] = parent
-        rows.append(node)
-        children = node.get("children")
-        if isinstance(children, list):
-            rows.extend(flatten(children, node.get("path")))
-    return rows
-
-
-def managed_mount_prefixes() -> tuple[str, ...]:
-    """Directories where this agent mounts arrays it created.
-
-    Attach (r172) adds a second location: a pool is also mounted under the data
-    root at teams/<name> so team folders can live on it. Listing only the pool
-    base made fail-device report system-device for a healthy member, because
-    lsblk shows the array members as parents of the mounted attach path. That is
-    the same class of bug fixed in r171 for the pool base, reappearing at the
-    attach path.
-    """
-    prefixes = [str(DEFAULT_MOUNT_BASE) + "/"]
-    attach_base = Path(DEFAULT_DATA_ROOT) / "teams"
-    prefixes.append(str(attach_base) + "/")
-    return tuple(prefixes)
-
-
-def root_backing_devices() -> set[str]:
-    """Every device path the host itself depends on.
-
-    Only mountpoints outside the shNAS-managed pool base count. A pool we built
-    is mounted too, and walking its parent chain would mark its own members as
-    system devices, which would make failing or replacing a disk impossible.
-    That was a real bug: fail-device on a healthy member returned
-    "system-device" because /dev/md0 was mounted and lsblk reports the members
-    as its parents.
-
-    The root filesystem, /boot, and anything else the operator mounted are still
-    refused along their whole chain, because handing a parent disk to mdadm
-    destroys its partitions.
-    """
-    protected: set[str] = set()
-    rows = flatten(lsblk_tree())
-    by_path = {row.get("path"): row for row in rows if row.get("path")}
-    managed = managed_mount_prefixes()
-    for row in rows:
-        mount = row.get("mountpoint")
-        if not mount:
-            continue
-        # A pool this agent created is not part of the host's own storage.
-        if mount == str(DEFAULT_MOUNT_BASE) or any(mount.startswith(prefix) for prefix in managed):
-            continue
-        path = row.get("path")
-        if not path:
-            continue
-        protected.add(path)
-        cursor = row
-        seen: set[str] = set()
-        while cursor is not None:
-            parent_path = cursor.get("_parent")
-            if not parent_path or parent_path in seen:
-                break
-            seen.add(parent_path)
-            protected.add(parent_path)
-            cursor = by_path.get(parent_path)
-    return protected
 
 
 def md_members() -> dict[str, str]:
@@ -248,50 +139,6 @@ def pool_row(conn: sqlite3.Connection, intent: sqlite3.Row) -> sqlite3.Row | Non
     return conn.execute("SELECT * FROM storage_pools WHERE id=?", (intent["pool_id"],)).fetchone()
 
 
-def read_key(folder: Path, pool_id: str) -> str:
-    try:
-        with os.fdopen(os.open(folder / f"{pool_id}.key", os.O_RDONLY | os.O_NOFOLLOW), encoding="ascii") as handle:
-            key = handle.read(65)
-    except (OSError, UnicodeDecodeError):
-        return ""
-    return key if re.fullmatch(r"[0-9a-f]{64}", key) else ""
-
-
-def write_key(folder: Path, pool_id: str, key: str, owner: tuple[int, int]) -> None:
-    """Containers can write to the data folder, so nothing on the way may be a link they put there."""
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    home = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fchown(home, *owner)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-        with os.fdopen(os.open(f"{pool_id}.key", flags, 0o600, dir_fd=home), "w") as handle:
-            os.fchown(handle.fileno(), *owner)
-            handle.write(key)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.fsync(home)
-    finally:
-        os.close(home)
-
-
-def key_file(pool_id: str) -> Path:
-    """The key of a pool, with both copies in place."""
-    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", pool_id):
-        raise Refused("pool-id-rejected")
-    key = read_key(POOL_KEYS, pool_id)
-    if not key:
-        key = read_key(SHARED_KEYS, pool_id)
-        if not key:
-            raise Refused("pool-key-missing")
-        (POOL_KEYS / f"{pool_id}.key").unlink(missing_ok=True)
-        write_key(POOL_KEYS, pool_id, key, (0, 0))
-    if read_key(SHARED_KEYS, pool_id) != key:
-        about = os.stat(DEFAULT_DATA_ROOT)
-        (SHARED_KEYS / f"{pool_id}.key").unlink(missing_ok=True)
-        write_key(SHARED_KEYS, pool_id, key, (about.st_uid, about.st_gid))
-    return POOL_KEYS / f"{pool_id}.key"
-
-
 def open_volume(pool_id: str, name: str, array: str) -> str:
     volume = "/dev/mapper/shnas-" + name
     key = key_file(pool_id)
@@ -321,18 +168,6 @@ def next_md_device() -> str:
     raise Refused("no-free-md-device")
 
 
-def require_device(path: str, protected: set[str], claims: dict[str, str], allow_claimed_by: str | None = None) -> None:
-    if not DEVICE_PATTERN.match(path):
-        raise Refused("device-name-rejected:" + path)
-    if path in protected:
-        raise Refused("system-device:" + path)
-    if not Path(path).exists():
-        raise Refused("device-missing:" + path)
-    claimed = claims.get(path)
-    if claimed and claimed != allow_claimed_by:
-        raise Refused("device-claimed:" + path)
-
-
 def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
     name = str(payload.get("name") or "")
     level = str(payload.get("level") or "")
@@ -355,6 +190,7 @@ def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     if level == "raid10" and len(devices) % 2 != 0:
         raise Refused("odd-members")
 
+    pool = pool_row(conn, intent)
     protected = root_backing_devices()
     claims = pool_claims(conn)
     for device in devices:
@@ -365,6 +201,8 @@ def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         if code == 0 and out.strip():
             raise Refused("device-mounted:" + device)
 
+    if healing.is_healing(pool):
+        return {"dry_run": True} if dry_run else healing.create(pool, devices)
     md = next_md_device()
     mount_point = str(DEFAULT_MOUNT_BASE / name)
     steps: list[dict[str, Any]] = []
@@ -436,13 +274,19 @@ def fill_array(pool_id: str, name: str, md: str, mount_point: str, filesystem: s
 def op_member_change(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], operation: str, dry_run: bool) -> dict[str, Any]:
     array = str(payload.get("array") or "")
     device = str(payload.get("device") or "")
+    pool = pool_row(conn, intent)
+    if healing.is_healing(pool):
+        if operation == "add-spare":
+            require_device(device, root_backing_devices(), pool_claims(conn))
+            return {"dry_run": True} if dry_run else healing.add_disk(conn, pool, device)
+        # A disk that is marked stays in use, as a second copy, until the new one has taken its place.
+        return {"device": device, "kept": True}
     if not MD_PATTERN.match(array):
         raise Refused("array-name-rejected:" + array)
     if not Path(array).exists():
         raise Refused("array-missing:" + array)
     protected = root_backing_devices()
     claims = pool_claims(conn)
-    pool_id = intent["pool_id"] if "pool_id" in intent.keys() else None
 
     if operation == "add-spare":
         require_device(device, protected, claims)
@@ -470,7 +314,10 @@ def op_member_change(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dic
     return {"array": array, "device": device, "output": out[-2000:]}
 
 
-def op_scrub(payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
+def op_scrub(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
+    pool = pool_row(conn, intent)
+    if healing.is_healing(pool):
+        return {"dry_run": True} if dry_run else healing.check(pool)
     array = str(payload.get("array") or "")
     if not MD_PATTERN.match(array):
         raise Refused("array-name-rejected:" + array)
@@ -492,6 +339,9 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     array = str(payload.get("array") or "")
     mount_point = str(payload.get("mount_point") or "")
     wipe = bool(payload.get("wipe"))
+    pool = pool_row(conn, intent)
+    if healing.is_healing(pool):
+        return {"dry_run": True} if dry_run else healing.delete(pool, wipe)
     if not MD_PATTERN.match(array):
         raise Refused("array-name-rejected:" + array)
     protected = root_backing_devices()
@@ -509,7 +359,6 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         steps.append({"step": "umount", "code": code, "output": out[-1000:]})
         if code != 0:
             raise Refused("umount-failed:" + out[-500:])
-    pool = pool_row(conn, intent)
     encrypted = volume_of(pool, array) != array
     if encrypted:
         close_volume(pool["name"])
@@ -531,51 +380,6 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
             for folder in (POOL_KEYS, SHARED_KEYS):
                 (folder / f"{pool['id']}.key").unlink(missing_ok=True)
     return {"array": array, "members": members, "steps": steps}
-
-
-ATTACH_PREFIX = "teams/"
-
-
-def host_data_root(requested: object) -> Path:
-    """Resolve the data root as seen from the host.
-
-    A container-local path such as /data is reported by the API but is not
-    reachable here, so it is discarded in favour of the configured host path.
-    Only an existing absolute directory is accepted.
-    """
-    candidate = str(requested or "").strip()
-    if candidate:
-        path = Path(candidate)
-        if path.is_absolute() and path.is_dir() and path != Path("/data"):
-            return path
-    return Path(DEFAULT_DATA_ROOT)
-
-
-def attach_target(data_root: Path, relative: str) -> Path:
-    """Resolve an attach path under the data root, refusing anything that escapes.
-
-    The API validates the path too, but this is the component that actually calls
-    mount, so it re-derives the target instead of trusting the string. A symlink
-    planted inside the data root must not be able to redirect a mount.
-    """
-    if not relative.startswith(ATTACH_PREFIX):
-        raise Refused("attach-path-rejected:" + relative)
-    name = relative[len(ATTACH_PREFIX):]
-    if not name or "/" in name or name in (".", "..") or name.startswith("."):
-        raise Refused("attach-path-rejected:" + relative)
-    if not re.match(r"^[a-z0-9][a-z0-9_-]*$", name):
-        raise Refused("attach-path-rejected:" + relative)
-    base = data_root / "teams"
-    target = base / name
-    # Resolve without requiring existence, then confirm containment. A symlink at
-    # teams/<name> pointing elsewhere would otherwise become the mount target.
-    resolved_base = base.resolve() if base.exists() else base
-    resolved_parent = target.parent.resolve() if target.parent.exists() else target.parent
-    if resolved_parent != resolved_base:
-        raise Refused("attach-path-escapes-data-root:" + str(target))
-    if target.is_symlink():
-        raise Refused("attach-path-is-symlink:" + str(target))
-    return target
 
 
 def container_visible(target: Path) -> bool:
@@ -606,74 +410,6 @@ def container_visible(target: Path) -> bool:
             pass
 
 
-def write_fstab(change: Any) -> bool:
-    """Rewrite /etc/fstab in one step, or leave it as it is. `change` gets and returns the lines."""
-    path = Path("/etc/fstab")
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        wanted = change(list(lines))
-        if wanted == lines:
-            return True
-        fresh = path.with_name(".fstab.shnas")
-        with open(fresh, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), path.stat().st_mode & 0o777)
-            handle.write("".join(wanted))
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(fresh, path)
-    except (OSError, UnicodeDecodeError):
-        return False
-    run(["systemctl", "daemon-reload"], timeout=60)
-    return True
-
-
-def mounted_at(line: str, target: Path) -> bool:
-    fields = line.split()
-    return len(fields) >= 2 and not fields[0].startswith("#") and fields[1] == str(target)
-
-
-def in_fstab(target: Path) -> bool:
-    try:
-        return any(mounted_at(line, target) for line in Path("/etc/fstab").read_text(encoding="utf-8").splitlines())
-    except (OSError, UnicodeDecodeError):
-        return False
-
-
-def persist_fstab(device: str, target: Path, filesystem: str) -> bool:
-    """Record the mount in /etc/fstab so a reboot does not silently lose the pool.
-
-    Without this the array reassembles on boot but nothing mounts it, and the API
-    would serve an empty directory where a team folder used to be. That is worse
-    than an obvious failure, so persistence is part of attaching rather than an
-    optional extra.
-
-    The filesystem is named by its UUID: /dev/md0 is /dev/md127 after a reboot. Containers do not see
-    what is mounted after they started, so Docker waits for it, but no longer than a minute.
-    """
-    code, out = run(["blkid", "-o", "value", "-s", "UUID", device], timeout=30)
-    source = "UUID=" + out.strip() if code == 0 and re.fullmatch(r"[0-9A-Fa-f-]{8,64}", out.strip()) else device
-    options = "defaults,nofail,x-systemd.device-timeout=60s,x-systemd.before=docker.service"
-
-    def change(lines: list[str]) -> list[str]:
-        kept = [line for line in lines if not mounted_at(line, target)]
-        if kept and not kept[-1].endswith("\n"):
-            kept[-1] += "\n"
-        return kept + [f"{source} {target} {filesystem} {options} 0 2\n"]
-
-    return write_fstab(lambda lines: lines if [x.split()[0] for x in lines if mounted_at(x, target)] == [source] else change(lines))
-
-
-def drop_fstab(target: Path) -> bool:
-    return write_fstab(lambda lines: [line for line in lines if not mounted_at(line, target)])
-
-
-def guard(target: Path, on: bool) -> None:
-    """The bare folder under a mount takes no files: if the pool is not there, writing has to fail
-    instead of filling the system disk. Not every filesystem can do this, and it is only a safeguard."""
-    if target.is_dir() and not os.path.ismount(target):
-        run(["chattr", "+i" if on else "-i", str(target)], timeout=20)
-
-
 def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
     """Mount a pool under the data root so it can hold served data."""
     array = str(payload.get("array") or "")
@@ -684,10 +420,19 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     # the host path itself and ignores a container-local one. Trusting the
     # payload here made every attach fail with data-root-missing:/data.
     data_root = host_data_root(payload.get("data_root"))
-    if not MD_PATTERN.match(array):
-        raise Refused("array-name-rejected:" + array)
-    if not Path(array).exists():
-        raise Refused("array-missing:" + array)
+    pool = pool_row(conn, intent)
+    if healing.is_healing(pool):
+        parts = healing.volumes(pool)
+        if not parts:
+            raise Refused("array-missing:" + array)
+        volume, attach = parts[0], lambda place: healing.mount(pool, place)
+    else:
+        if not MD_PATTERN.match(array):
+            raise Refused("array-name-rejected:" + array)
+        if not Path(array).exists():
+            raise Refused("array-missing:" + array)
+        volume = volume_of(pool, array)
+        attach = lambda place: run(["mount", volume, place], timeout=180)
     if filesystem not in ALLOWED_FILESYSTEMS:
         raise Refused("filesystem-rejected:" + filesystem)
     if not data_root.is_dir():
@@ -704,7 +449,6 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         if existing:
             raise Refused("attach-target-not-empty:" + str(target))
 
-    volume = volume_of(pool_row(conn, intent), array)
     if dry_run:
         return {"dry_run": True, "target": str(target), "argv": ["mount", volume, str(target)]}
 
@@ -713,7 +457,7 @@ def op_attach(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     else:
         target.mkdir(parents=True, exist_ok=True)
         guard(target, True)
-        code, out = run(["mount", volume, str(target)], timeout=180)
+        code, out = attach(str(target))
         steps = [{"step": "mount", "code": code, "output": out[-1000:]}]
         if code != 0:
             guard(target, False)
@@ -887,7 +631,7 @@ def apply_pool_result(conn: sqlite3.Connection, intent: sqlite3.Row, payload: di
             "UPDATE storage_pool_members SET role='failed' WHERE pool_id=? AND device=?",
             (pool_id, str(payload.get("device") or "")),
         )
-    elif operation == "remove-device" and pool_id:
+    elif operation == "remove-device" and pool_id and not result.get("kept"):
         conn.execute(
             "DELETE FROM storage_pool_members WHERE pool_id=? AND device=?",
             (pool_id, str(payload.get("device") or "")),
@@ -1009,10 +753,12 @@ def op_grow(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, An
     """
     array = str(payload.get("array") or "")
     devices = payload.get("devices")
-    if not MD_PATTERN.match(array):
-        raise Refused("array-name-rejected:" + array)
-    if not Path(array).exists():
-        raise Refused("array-missing:" + array)
+    pool = pool_row(conn, intent)
+    if not healing.is_healing(pool):
+        if not MD_PATTERN.match(array):
+            raise Refused("array-name-rejected:" + array)
+        if not Path(array).exists():
+            raise Refused("array-missing:" + array)
     if not isinstance(devices, list) or not devices:
         raise Refused("devices-required")
     protected = root_backing_devices()
@@ -1027,6 +773,9 @@ def op_grow(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, An
         if code == 0 and out.strip():
             raise Refused("device-mounted:" + path)
         paths.append(path)
+
+    if healing.is_healing(pool):
+        return {"dry_run": True} if dry_run else healing.grow(pool, paths)
 
     # Re-read array state rather than trusting the API: a member may have failed
     # between the request being recorded and this run of the agent.
@@ -1075,11 +824,6 @@ def op_grow(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, An
         "reshape_percent": after.get("percent"),
     }
 
-def block_size(device: str) -> int:
-    code, out = run(["blockdev", "--getsize64", device], timeout=30)
-    text = out.strip()
-    return int(text) if code == 0 and text.isdigit() else 0
-
 
 def filesystem_size(device: str) -> int:
     """Size the filesystem currently believes it has, in bytes."""
@@ -1102,7 +846,7 @@ def pending_filesystem_growth(conn: sqlite3.Connection) -> int:
     """
     try:
         rows = conn.execute(
-            "SELECT * FROM storage_pools WHERE state IN ('active','degraded') AND device!=''"
+            "SELECT * FROM storage_pools WHERE state IN ('active','degraded') AND device LIKE '/dev/md%'"
         ).fetchall()
     except sqlite3.Error:
         return 0
@@ -1165,6 +909,15 @@ def member_roles() -> dict[str, dict[str, str]]:
     return out
 
 
+def healing_progress(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    try:
+        pools = conn.execute("SELECT * FROM storage_pools WHERE state IN ('active','degraded')").fetchall()
+    except sqlite3.Error:
+        return {}
+    places = {pool["device"]: healing.place_of(pool) for pool in pools if healing.is_healing(pool)}
+    return {device: {**healing.progress(place), "damage": healing.damage(place)} for device, place in places.items() if place}
+
+
 def own_arrays() -> dict[str, str]:
     """Pool name -> array, for every array op_create made, wherever Linux has put it.
 
@@ -1196,6 +949,16 @@ def follow_arrays(conn: sqlite3.Connection, marker: Path = Path("/run/shnas-stor
     restarted = not marker.exists()
     changed = 0
     for pool in pools:
+        if healing.is_healing(pool):
+            try:
+                healing.follow(pool)
+                parts = healing.volumes(pool)
+                if parts:
+                    changed += follow_attachment(conn, pool, parts[0], lambda place, pool=pool: healing.mount(pool, place))
+                changed += healing.look_after(conn, pool)
+            except (Refused, OSError) as exc:
+                print(f"pool-not-mounted: {pool['name']}: {exc}", file=sys.stderr)
+            continue
         device = arrays.get(pool["name"])
         if not device:
             continue
@@ -1239,7 +1002,7 @@ def follow_arrays(conn: sqlite3.Connection, marker: Path = Path("/run/shnas-stor
     return changed
 
 
-def follow_attachment(conn: sqlite3.Connection, pool: sqlite3.Row, device: str) -> int:
+def follow_attachment(conn: sqlite3.Connection, pool: sqlite3.Row, device: str, mount: Any = None) -> int:
     """Mount a pool again where it was attached. Only what is in fstab was ever attached."""
     if not pool["attach_path"] or pool["attach_state"] not in ("visible", "awaiting-restart", "failed"):
         return 0
@@ -1256,7 +1019,7 @@ def follow_attachment(conn: sqlite3.Connection, pool: sqlite3.Row, device: str) 
             guard(target, False)
             target.mkdir(parents=True, exist_ok=True)
             guard(target, True)
-            if run(["mount", device, str(target)], timeout=180)[0] != 0:
+            if (mount(str(target)) if mount else run(["mount", device, str(target)], timeout=180))[0] != 0:
                 return 0
     except (Refused, OSError):
         return 0
@@ -1338,7 +1101,7 @@ def sync_pool_states(conn: sqlite3.Connection) -> int:
                 rebuilding[current] = True
     changed = 0
     try:
-        rows = conn.execute("SELECT id, device, state FROM storage_pools WHERE state IN ('active','degraded','failed')").fetchall()
+        rows = conn.execute("SELECT id, device, state FROM storage_pools WHERE state IN ('active','degraded','failed') AND device LIKE '/dev/md%'").fetchall()
     except sqlite3.Error:
         return 0
     for row in rows:
@@ -1405,7 +1168,7 @@ def process(conn: sqlite3.Connection, dry_run: bool, limit: int) -> list[dict[st
             elif operation in ("add-spare", "fail-device", "remove-device"):
                 result = op_member_change(conn, intent, payload, operation, dry_run)
             elif operation == "scrub":
-                result = op_scrub(payload, dry_run)
+                result = op_scrub(conn, intent, payload, dry_run)
             elif operation == "delete":
                 result = op_delete(conn, intent, payload, dry_run)
             elif operation == "grow":
@@ -1470,13 +1233,14 @@ def main(argv: list[str] | None = None) -> int:
             "v": VERSION,
             "observed": int(time.time()),
             "devices": devices,
-            "arrays": array_progress(),
+            "arrays": {**array_progress(), **healing_progress(conn)},
             "tools": {
                 "mdadm": bool(shutil.which("mdadm")),
                 "lsblk": bool(shutil.which("lsblk")),
                 "wipefs": bool(shutil.which("wipefs")),
                 "mkfs_ext4": bool(shutil.which("mkfs.ext4")),
                 "encryption": bool(shutil.which("cryptsetup")),
+                "healing": bool(shutil.which("btrfs") and shutil.which("mkfs.btrfs") and shutil.which("systemd-run")),
             },
         }
         write_json_atomic(args.inventory_output, observation)
@@ -1495,6 +1259,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dry_run and results:
             drifted += sync_pool_states(conn)
             drifted += sync_member_roles(conn)
+            drifted += follow_arrays(conn)
         # Re-probe attachments every cycle. A pool sitting in awaiting-restart
         # becomes visible as soon as the containers are recreated, and the
         # operator should not have to trigger anything for the UI to notice.
