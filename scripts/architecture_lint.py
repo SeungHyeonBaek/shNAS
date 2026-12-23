@@ -230,15 +230,19 @@ def main() -> None:
     _, common_scope_code = dav_production_function(common_auth, "scope_root")
     _, checked_scope_code = dav_production_function(common_auth, "scope_root_checked")
     authorized_text, authorized_code = dav_production_function(common_auth, "scope_root_authorized")
+    # The one rule for team folder rights, shared with the network drive.
+    team_text, team_code = dav_production_function(common_auth, "team_access")
     scope_chain = all(("dav_scope_root(config,user,&scope)" in resource_code,
                        scope_code[scope_code.find("{"):] == "{auth::scope_root(config,user,scope)}",
                        "scope_root_checked(&conn,config,user,scope,false)" in common_scope_code,
                        "scope_root_authorized(conn,config,user,scope,write)?" in checked_scope_code,
                        "namespace_move::resolve_root(conn,config," in checked_scope_code))
-    single_readonly = common_scope_code.count("db::open") == 1 and "db::open_readonly(&config.db)?" in common_scope_code and not any("db::open" in code for code in (scope_code, resource_code, checked_scope_code, authorized_code))
+    single_readonly = common_scope_code.count("db::open") == 1 and "db::open_readonly(&config.db)?" in common_scope_code and not any("db::open" in code for code in (scope_code, resource_code, checked_scope_code, authorized_code, team_code))
     live_acl = all(token in re.sub(r"\s+", "", authorized_text) for token in (
         "WHEREid=?ANDstate='active'ANDmust_change_password=0ANDsession_epoch=?",
-        "params![user.id,user.session_epoch]", "FROMfolder_grants", "FROMgroup_members"))
+        "params![user.id,user.session_epoch]"))
+    live_acl = live_acl and "letaccess=team_access(conn,folder,&user.id)?;" in authorized_code
+    live_acl = live_acl and all(token in re.sub(r"\s+", "", team_text) for token in ("FROMfolder_grants", "FROMgroup_members", "params![user_id,folder]"))
     live_acl = live_acl and "current.context(" in authorized_code and "ifguest!=user.guest" in authorized_code
     live_acl = live_acl and 'if!matches!(access.as_deref(),Some("read"|"write"|"manage"))||(write&&!matches!(access.as_deref(),Some("write"|"manage"))){bail!("forbidden")}' in re.sub(r"\s+", "", authorized_text)
     check("webdav-scope-resolution-avoids-redundant-rw-db", scope_chain and single_readonly and live_acl, {"current_authorizer_chain": scope_chain, "single_readonly_checkout": single_readonly, "current_principal_epoch_and_grants": live_acl})
