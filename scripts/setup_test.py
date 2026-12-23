@@ -51,6 +51,9 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(setup.disks_supported(str(disks), str(info)))
         self.assertFalse(setup.disks_supported(str(disks), str(info) + '-missing'))
 
+    def test_the_installer_can_be_run_as_it_comes(self):
+        self.assertTrue(os.access(REPO / 'install.sh', os.X_OK))
+
     def test_install_steps_start_the_background_services(self):
         shown = self.run_setup().stdout
         # Schedules, thumbnails and notifications run outside the web container.
@@ -220,7 +223,10 @@ class SetupTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))}
         shown = subprocess.run(['docker', 'compose', 'config', '--format', 'json'], cwd=self.repo, env=env, capture_output=True, text=True)
         self.assertEqual(shown.returncode, 0, shown.stderr)
-        services = json.loads(shown.stdout)['services']
+        config = json.loads(shown.stdout)
+        self.assertEqual([name for name, volume in config['volumes'].items() if volume.get('external')], [], 'a new machine has no volumes yet')
+        services = config['services']
+        self.assertIn('clamav', services)
         built = {s.get('image') for s in services.values() if s.get('build')}
         for name, service in services.items():
             image = service.get('image')

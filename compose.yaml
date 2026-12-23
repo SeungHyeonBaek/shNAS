@@ -535,8 +535,6 @@ volumes:
   pdf-engine-pipeline:
   pdf-engine-config:
   clamav-db:
-    name: shnas-clamav-db
-    external: true
 
 networks:
   document-engine:
