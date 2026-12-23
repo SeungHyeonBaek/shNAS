@@ -232,15 +232,15 @@ def heal(encrypted):
     same = lambda: hashlib.sha256((TARGET / 'film.bin').read_bytes()).hexdigest() == want
     forget = lambda: sudo('sh', '-c', 'sync; echo 3 > /proc/sys/vm/drop_caches')
 
-    # Part of one disk turns to rubbish without any error from the disk.
+    # Nearly all of one disk turns to rubbish without any error from the disk: wherever the file is, a copy of it is hit.
     forget()
-    sudo('dd', 'if=/dev/urandom', f"of={DISKS / 'j'}", 'bs=1M', 'seek=120', 'count=150', 'conv=notrunc')
+    sudo('dd', 'if=/dev/urandom', f"of={DISKS / 'j'}", 'bs=1M', 'seek=20', 'count=700', 'conv=notrunc')
     forget()
     assert same(), 'the good copy is read'
     ask('scrub', array=device)
     seen = idle('check')
     assert seen['damage']['found'] > 0 and seen['damage']['lost'] == 0, seen
-    print('ok   150 MB of rubbish on one disk: the file is right, and the check repaired it:', seen['damage'])
+    print('ok   700 MB of rubbish on one disk: the file is right, and the check repaired it:', seen['damage'])
 
     shut_down()
     second = plug('b', 'j', 'i', 'h')[1:]
