@@ -90,6 +90,7 @@ public final class ShellActivity extends FragmentActivity {
     private long backSequence;
     private ValueCallback<Uri[]> fileCallback;
     private volatile boolean trustedPage;
+    private PageFiles pageFiles;
     private volatile String browserCookies = "";
     private volatile String preparedVaultId = "";
     private volatile String preparedVaultKey = "";
@@ -175,6 +176,7 @@ public final class ShellActivity extends FragmentActivity {
         s.setUserAgentString(s.getUserAgentString() + " shNAS-Android/0.2");
         s.setSafeBrowsingEnabled(true);
 
+        pageFiles = new PageFiles(this);
         web.addJavascriptInterface(new NativeBridge(), "ShNASAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
@@ -1376,6 +1378,25 @@ public final class ShellActivity extends FragmentActivity {
             return UploadScheduler.removeFailed(ShellActivity.this, id);
         }
 
+        // web/save-file-r272.js: a file made in the page, in pieces of base64.
+        @JavascriptInterface public String beginSave(String name, String mime) {
+            return trustedPage ? pageFiles.begin(name, mime) : "";
+        }
+
+        @JavascriptInterface public boolean appendSave(String id, String piece) {
+            if (!trustedPage || piece == null || piece.length() > 4 * 1024 * 1024) return false;
+            try { return pageFiles.append(id, android.util.Base64.decode(piece, android.util.Base64.DEFAULT)); }
+            catch (IllegalArgumentException error) { return false; }
+        }
+
+        @JavascriptInterface public boolean finishSave(String id) {
+            String name = trustedPage ? pageFiles.finish(id) : null;
+            if (name != null) runOnUiThread(() -> Toast.makeText(ShellActivity.this, ShnasApp.text(R.string.download_saved, name), Toast.LENGTH_LONG).show());
+            return name != null;
+        }
+
+        @JavascriptInterface public void cancelSave(String id) { pageFiles.cancel(id); }
+
         @JavascriptInterface public int clearFailedUploads() {
             if (!trustedPage) return 0;
             return UploadScheduler.clearFailed(ShellActivity.this);
@@ -2104,6 +2125,7 @@ public final class ShellActivity extends FragmentActivity {
         if (mediaFullscreen != null) mediaFullscreen.hide(false);
         if (passkeySignal != null) passkeySignal.cancel();
         passkeyIo.shutdownNow();
+        if (pageFiles != null) pageFiles.cancelAll();
         clearNativeSecrets();
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (web != null) {

@@ -281,6 +281,8 @@ legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 /* ───────────────────────── Splash & sign-in ───────────────────────── */
 .splash{position:fixed;inset:0;z-index:900;display:grid;place-items:center;background:var(--paper);transition:opacity .2s var(--ease)}
 .splash-mark{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:750}
+.splash{align-content:center;gap:18px}
+.splash-retry{display:grid;justify-items:center;gap:12px;padding:0 24px;text-align:center}
 .splash-mark img{width:40px;height:40px;border-radius:11px;animation:shnas-pulse 1.4s var(--ease) infinite}
 @keyframes shnas-pulse{50%{opacity:.55}}
 .brand-app-icon{display:block;width:36px;height:36px;border-radius:10px;object-fit:cover}
@@ -831,7 +833,7 @@ tr:last-child td{border-bottom:0}
 .recovery-state{padding:2px 9px;border:1px solid currentColor;border-radius:99px;font-size:12px;font-weight:600}
 .recovery-card{display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
 .recovery-stats{display:flex;flex-wrap:wrap;gap:12px;font-size:13px}
-.recovery-codes{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;padding:14px;border-radius:var(--r-sm);background:var(--sunken);font-family:var(--mono);font-size:13px}
+.recovery-codes{columns:2;line-height:1.7;padding:14px;border-radius:var(--r-sm);background:var(--sunken);font-family:var(--mono);font-size:13px}
 .recovery-error{color:var(--danger)}
 .recovery-disclaimer,.recovery-next,.recovery-evidence{font-size:12.5px;color:var(--muted)}
 .totp-handoff{display:grid;gap:12px;margin-bottom:18px}

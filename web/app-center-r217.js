@@ -60,7 +60,7 @@ function modal(title){
 }
 function labelled(label,value){const div=el('div','ac-fact'),key=el('dt','',label),val=el('dd','',value);div.append(key,val);return div;}
 function checkbox(text,checked){const label=el('label','ac-permission'),input=document.createElement('input');input.type='checkbox';input.checked=checked;label.append(input,el('span','',text));return {label,input};}
-function downloadManifest(value){const blob=new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=value.id+'-'+value.version+'.shnas.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function downloadManifest(value){shnasSaveFile(new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'}),value.id+'-'+value.version+'.shnas.json').catch(error=>notice(error.message,true));}
 async function importAddon(){
  if(!data?.can_manage||mutation)return;
  const c=capture(),{d,body}=modal(tr('로컬 애드온 가져오기','Import a local addon'));

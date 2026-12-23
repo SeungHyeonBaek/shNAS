@@ -3,7 +3,7 @@ const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,ar
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261223-r268-recovery-kit'};
+ const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261224-r272-save-files'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open})[name];
@@ -481,14 +481,14 @@ Object.assign(STRINGS.en,{
 });
 const LOCALES=['ko','en'];
 Object.assign(STRINGS.ko,{
- 'security.totpResume':'등록 다시 열기','security.totpRestart':'새 인증 앱 등록','security.totpDisable':'2단계 인증 해제','security.recoveryRemaining':(unused,total)=>`사용 가능한 복구 코드 ${unused}/${total}개`,
+ 'security.recoverySave':'파일로 저장','security.recoveryCopy':'복사','security.recoveryCopied':'복구 코드를 복사했습니다.','security.totpResume':'등록 다시 열기','security.totpRestart':'새 인증 앱 등록','security.totpDisable':'2단계 인증 해제','security.recoveryRemaining':(unused,total)=>`사용 가능한 복구 코드 ${unused}/${total}개`,
  'totp.qrAlt':'인증 앱 등록 QR 코드','totp.qrHint':'인증 앱으로 QR 코드를 스캔하세요.','totp.disabled2':'2단계 인증을 해제했습니다.',
  'admin.totpReset':'인증 앱 초기화','admin.totpResetDone':'인증 앱을 초기화했습니다.','admin.confirmTotpReset':name=>`${name} 계정의 인증 앱과 복구 코드를 초기화할까요? 사용자는 다시 등록해야 합니다.`,
  'error.totp-enrollment-missing':'진행 중인 인증 앱 등록이 없습니다.','error.totp-enrollment-expired':'인증 앱 등록 시간이 지났습니다. 다시 시작하세요.','error.totp-not-enabled':'인증 앱이 활성화되어 있지 않습니다.',
  'guest.filePasswordTitle':'파일 비밀번호 입력','guest.filePasswordHint':name=>`${name}을(를) 편집하거나 변경할 때 설정한 4자리 숫자 비밀번호를 입력하세요.`,'guest.filePasswordCreateTitle':'파일 비밀번호 설정','guest.filePasswordCreateHint':name=>`${name}을(를) 나중에 편집하거나 변경할 때 사용할 4자리 숫자 비밀번호를 설정하세요.`,'guest.filePassword':'4자리 숫자 비밀번호','guest.filePasswordSet':'확인','guest.filePasswordCreate':'설정','guest.filePasswordCancel':'취소','guest.filePasswordInvalid':'4자리 숫자를 입력하세요.','guest.folderForbidden':'게스트는 폴더를 만들거나 이동할 수 없습니다.','menu.fileRequest':'파일 요청 만들기','request.title':'파일 요청','request.subtitle':'이 폴더에 외부 사용자가 파일을 올릴 수 있는 링크를 만듭니다.','request.created':'파일 요청 링크를 만들었습니다.','request.password':'업로드 비밀번호 (선택)','error.invalid-guest-file-password':'파일 비밀번호는 4자리 숫자여야 합니다.','error.guest-file-password-invalid':'파일 비밀번호가 올바르지 않습니다.','error.guest-file-password-throttled':'시도가 너무 많습니다. 잠시 후 다시 시도하세요.','error.guest-folder-forbidden':'게스트는 폴더를 만들거나 이동할 수 없습니다.','error.shared-owner-required':'이 파일은 올린 사용자 또는 관리자만 변경할 수 있습니다.'
 });
 Object.assign(STRINGS.en,{
- 'security.totpResume':'Open enrollment again','security.totpRestart':'Start new enrollment','security.totpDisable':'Disable two-factor','security.recoveryRemaining':(unused,total)=>`${unused}/${total} recovery codes available`,
+ 'security.recoverySave':'Save as a file','security.recoveryCopy':'Copy','security.recoveryCopied':'Recovery codes copied.','security.totpResume':'Open enrollment again','security.totpRestart':'Start new enrollment','security.totpDisable':'Disable two-factor','security.recoveryRemaining':(unused,total)=>`${unused}/${total} recovery codes available`,
  'totp.qrAlt':'Authenticator enrollment QR code','totp.qrHint':'Scan this QR code with your authenticator app.','totp.disabled2':'Two-factor authentication disabled.',
  'admin.totpReset':'Reset authenticator','admin.totpResetDone':'Authenticator reset.','admin.confirmTotpReset':name=>`Reset the authenticator and recovery codes for ${name}? They will need to enroll again.`,
  'error.totp-enrollment-missing':'There is no pending authenticator enrollment.','error.totp-enrollment-expired':'The authenticator enrollment expired. Start again.','error.totp-not-enabled':'The authenticator is not enabled.',
@@ -2386,7 +2386,7 @@ function backfillVaultThumbnail(item,meta,{repair=false}={}){
 async function downloadVaultItem(item,{key=vaultKey,silent=false}={}){
  if(!item||!key)return false;
  try{
-  const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key),url=URL.createObjectURL(data.blob),anchor=document.createElement('a');anchor.href=url;anchor.download=(meta.name||'secure-file').split(/[\\/]/).pop()||'secure-file';anchor.rel='noopener';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);await new Promise(resolve=>setTimeout(resolve,350));return true;
+  const meta=await vaultItemMetadata(item,key),data=await readVaultPlainFile(item,meta,key);await shnasSaveFile(data.blob,meta.name||'secure-file');await new Promise(resolve=>setTimeout(resolve,350));return true;
  }catch(error){if(!silent)toast(error.message,true);return false}
 }
 function requestVaultKey(folder){
@@ -2432,7 +2432,7 @@ async function downloadVaultFolder(folder,key=vaultKey){
    const base=vaultArchiveOutputName(meta.name,`secure-${item.id}`),count=used.get(base)||0;used.set(base,count+1);const dot=base.lastIndexOf('.'),name=count?`${dot>0?base.slice(0,dot):base} (${count})${dot>0?base.slice(dot):''}`:base;entries.push({name,blob:data.blob});
   }
   if(!entries.length)return false;
-  const blob=await createVaultStoredZip(entries),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`${vaultArchiveOutputName(folder.name,'secure-folder')}.zip`.split('/').pop();document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);return true;
+  await shnasSaveFile(await createVaultStoredZip(entries),`${vaultArchiveOutputName(folder.name,'secure-folder')}.zip`);return true;
  }catch(error){if(error.message==='vault-download-too-large')toast(t('vault.downloadFolderTooLarge'),true);else toast(error.message,true);return false}
 }
 async function deleteVaultItem(item){
@@ -7583,7 +7583,10 @@ async function requestStepUp(purpose,target='',options={}){
 function securityStatusDto(d){return exactEnvelope(d,['totp_enabled','totp_pending','totp_available','recovery_unused','recovery_total'])&&typeof d.totp_enabled==='boolean'&&typeof d.totp_pending==='boolean'&&typeof d.totp_available==='boolean'&&Number.isInteger(d.recovery_unused)&&Number.isInteger(d.recovery_total)&&d.recovery_unused>=0&&d.recovery_total>=d.recovery_unused}
 function totpSetupDto(d){if(!exactEnvelope(d,['secret','otpauth_uri','enrollment_id'])||typeof d.enrollment_id!=='string'||!/^[A-Za-z0-9_-]{20,128}$/.test(d.enrollment_id)||typeof d.secret!=='string'||!/^[A-Z2-7]{16,128}$/.test(d.secret)||typeof d.otpauth_uri!=='string')return false;try{const uri=new URL(d.otpauth_uri);return uri.protocol==='otpauth:'&&uri.hostname==='totp'&&uri.pathname.length>1&&uri.searchParams.get('secret')===d.secret&&uri.searchParams.get('issuer')==='shNAS'}catch{return false}}
 function recoveryDto(d,fields=['recovery_codes']){return exactEnvelope(d,fields)&&Array.isArray(d.recovery_codes)&&d.recovery_codes.length>0&&d.recovery_codes.every(code=>typeof code==='string'&&code.length>0)}
-function showRecoveryCodes(codes){modal(`<h2 id="modalTitle">${esc(t('security.recovery'))}</h2><p class="muted">${esc(t('security.recoveryOnce'))}</p><pre id="transientCodes" class="recovery-codes"></pre>`);$('#transientCodes').textContent=codes.join('\n')}
+function showRecoveryCodes(codes){modal(`<h2 id="modalTitle">${esc(t('security.recovery'))}</h2><p class="muted">${esc(t('security.recoveryOnce'))}</p><pre id="transientCodes" class="recovery-codes"></pre><div class="card-actions"><button type="button" id="saveCodes" class="lime">${esc(t('security.recoverySave'))}</button><button type="button" id="copyCodes">${esc(t('security.recoveryCopy'))}</button></div>`);
+ const list=codes.join('\n'),work=(button,action)=>{$(button).onclick=async()=>{try{await action()}catch(error){toast(error.message,true)}}};$('#transientCodes').textContent=list;
+ work('#saveCodes',()=>shnasSaveFile(new Blob([`shNAS ${t('security.recovery')}\n${location.host} · ${me?.username||''}\n\n${list}\n`],{type:'text/plain'}),'shnas-recovery-codes.txt'));
+ work('#copyCodes',async()=>{try{await navigator.clipboard.writeText(list)}catch{throw Error(t('totp.secretCopyFailed'))}toast(t('security.recoveryCopied'))})}
 function showTotpSetup(uri,secret,enrollmentId){modal(`<h2 id="modalTitle">${esc(t('totp.setupTitle'))}</h2><p class="muted">${esc(t('totp.setupHint'))}</p><div class="totp-handoff"><figure class="totp-qr"><img id="totpQr" alt="${esc(t('totp.qrAlt'))}" width="212" height="212"><figcaption class="muted">${esc(t('totp.qrHint'))}</figcaption></figure><a id="totpAppLink" class="button-link lime">${esc(t('totp.openApp'))}</a><label>${esc(t('totp.secret'))}<input id="totpSecret" readonly autocomplete="off" spellcheck="false"></label><button id="copyTotpSecret" type="button">${esc(t('totp.copySecret'))}</button></div><form id="totpVerify" class="form"><label>${esc(t('totp.code'))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label><button class="lime">${esc(t('totp.verify'))}</button></form>`);totpHandoffActive=true;totpEnrollmentId=enrollmentId;$('#totpAppLink').href=uri;$('#totpSecret').value=secret;const qr=qrDataUri(uri),qrImage=$('#totpQr');if(qr)qrImage.src=qr;else qrImage.closest('.totp-qr').classList.add('hidden');$('#copyTotpSecret').onclick=async()=>{try{await navigator.clipboard.writeText(secret);toast(t('totp.secretCopied'))}catch{toast(t('totp.secretCopyFailed'),true)}}}
 async function revokeAccess(kind,id){
  if(!await confirmAction(t(kind==='session'?'security.confirmRevokeSession':'security.confirmRevokeDevice')))return;

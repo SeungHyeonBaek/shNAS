@@ -53,7 +53,23 @@ def main():
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 shot = lambda name: a.shots and page.screenshot(path=str(a.shots / f'{width}-{name}.png'))
                 try:
-                    page.goto(f'http://127.0.0.1:{port}/')
+                    # A connection that breaks while the page loads: it loads again by itself, once.
+                    lost, address = [2], f'http://127.0.0.1:{port}/'
+                    broken = lambda route: (lost.__setitem__(0, lost[0] - 1), route.abort('connectionreset')) if lost[0] else route.continue_()
+                    context.route('**/assets/app-ui-r217.js*', broken)
+                    page.goto(address)
+                    page.locator('.splash-retry button').wait_for()
+                    shot('not-loaded')
+                    page.click('.splash-retry button')
+                    page.wait_for_selector('#loginForm [name=username]')
+                    check(f'{label}: a page that loaded in part can be loaded again', page.locator('#splash:not(.hidden)').count() == 0)
+                    page.evaluate('sessionStorage.clear()')
+                    lost[0] = 1
+                    page.goto(address)
+                    page.wait_for_selector('#loginForm [name=username]')
+                    check(f'{label}: the first time it does so by itself', lost[0] == 0)
+                    context.unroute('**/assets/app-ui-r217.js*')
+                    errors.clear()
                     page.fill('#loginForm [name=username]', 'root1')
                     page.fill('#loginForm [name=password]', f.PASSWORD)
                     page.click('#loginForm button[type=submit]')
