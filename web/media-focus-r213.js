@@ -66,6 +66,12 @@ function fileActions(target){
  const fileRow=document.createElement('div');fileRow.className='mf-pair';content.append(fileRow);
  action(fileRow,'details',label('파일 정보','File information'),()=>{closeMenu(false);const info=$('#viewerInfo');if(info)info.click();else activate('[data-viewer-tab="details"]');queueSync();});
  action(fileRow,'download',label('다운로드','Download'),()=>{closeMenu(true);activate('#viewerDownload');},!!$('#viewerDownload')?.disabled);
+ const files=window.ShNASViewerActions;
+ if(files?.file()){
+  // After this click has finished, or it would count as a click outside the new menu.
+  action(fileRow,'file-menu',label('이름 변경·이동·공유…','Rename, move, share…'),()=>{closeMenu(false);setTimeout(()=>files.open(more),0);});
+  if(files.writable())action(fileRow,'delete',label('삭제','Delete'),()=>{closeMenu(true);void files.remove();}).classList.add('mf-danger');
+ }
  if(target.classList.contains('sp-settings'))target.querySelector('.sp-settings-head').after(content);else target.append(content);
  return content;
 }
@@ -158,6 +164,7 @@ document.addEventListener('keydown',event=>{
 },true);
 const priorBack=window.shnasHandleMediaBack;
 window.shnasHandleMediaBack=()=>{
+ if(document.getElementById('rowMenu')){closeRowMenu();return true;}
  if(panel){closeMenu(true);return true;}
  if(visible()&&player()?.closeSettings?.())return true;
  if(typeof priorBack==='function')return priorBack();

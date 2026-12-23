@@ -63,7 +63,7 @@ async function transferFiles(mode,paths,destination,retry=false){
  if(!current(origin)||scope!==origin.scope)return false;pendingBatch=true;const failed=[];let completed=0;
  try{
   for(const filePath of paths){if(!current(origin)||scope!==origin.scope)return false;
-   try{await post('/api/v2/files/'+mode,guestFileMutationBody({scope:origin.scope,path:filePath,destination},''),{sessionGeneration:origin.generation});if(!current(origin))return false;completed++;}
+   try{await post('/api/v2/files/'+mode,guestFileMutationBody({scope:origin.scope,path:filePath,destination},''),{sessionGeneration:origin.generation});if(!current(origin))return false;completed++;if(mode==='move'&&window.ShNASViewerActions?.file()?.path===filePath)applyLocalDelete(window.ShNASViewerActions.file());}
    catch(error){if(!current(origin))return false;failed.push({path:filePath,error:error.message});}
   }
   if(!current(origin))return false;selected.clear();if(scope===origin.scope){void loadFiles();void loadQuota();}
