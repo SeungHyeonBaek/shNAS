@@ -32,6 +32,12 @@ def main():
         print('ok  ' if ok else 'FAIL', name, '' if ok else detail, flush=True)
         failed.extend([] if ok else [name])
 
+    def explain(page, traffic, errors):
+        """What was on the screen and which requests had no answer when a step did not finish."""
+        print('STATE', page.evaluate('''() => ({viewer: document.querySelector('#viewer')?.className, title: document.querySelector('#viewerTitle')?.textContent, menu: document.querySelector('#rowMenu')?.innerText,
+            modal: document.querySelector('#modal')?.open && document.querySelector('#modal').innerText.slice(0, 300), toast: document.querySelector('#toast')?.textContent, focus: document.activeElement?.id || document.activeElement?.tagName})'''))
+        print('ERRORS', errors, *traffic[-40:], sep='\n  ', flush=True)
+
     with tempfile.TemporaryDirectory(prefix='shnas-gallery-') as temp, sync_playwright() as pw:
         # Without compressed copies a working folder may hold from an earlier build.
         web = Path(temp) / 'web'
@@ -57,6 +63,11 @@ def main():
             with f.server(a.binary.resolve(), root, web, port):
                 context = browser.new_context(viewport={'width': width, 'height': height}, has_touch=touch, is_mobile=touch, locale='ko-KR', service_workers='block', bypass_csp=True)
                 page, errors = context.new_page(), []
+                traffic, begun = [], time.monotonic()
+                note = lambda kind, request: '/api/' in request.url and traffic.append(f"{time.monotonic() - begun:7.2f} {kind} {request.method} {request.url.split('/', 3)[3][:110]}")
+                page.on('request', lambda request: note('sent    ', request))
+                page.on('requestfinished', lambda request: note('answered', request))
+                page.on('requestfailed', lambda request: note('failed  ', request))
                 page.set_default_timeout(12000)
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 label = f'{width}px'
@@ -74,126 +85,130 @@ def main():
                         page.locator('#viewerActions').click()
                     page.wait_for_selector('#rowMenu')
 
-                page.goto(f'http://127.0.0.1:{port}/')
-                page.locator('#username').fill('ann')
-                page.locator('#password').fill(f.PASSWORD)
-                page.locator('#loginForm button[type=submit], #loginForm button.lime').first.click()
                 try:
+                    page.goto(f'http://127.0.0.1:{port}/')
+                    page.locator('#username').fill('ann')
+                    page.locator('#password').fill(f.PASSWORD)
+                    page.locator('#loginForm button[type=submit], #loginForm button.lime').first.click()
+                    try:
+                        page.wait_for_selector('#fileList .file-row')
+                    except Exception:
+                        shot('sign-in')
+                        print(page.locator('#loginError').text_content(), errors)
+                        raise
+
+                    # The folder an old mistake left behind is an ordinary folder.
+                    page.evaluate(f"path='__shnas_secure_folder__/{VAULT}';syncRoute(true);loadFiles()")
+                    page.wait_for_function("items.length===1&&items[0].name==='left.png'")
+                    check(f'{label} a real folder with the old name can be opened', page.evaluate('path').endswith(VAULT))
+                    page.evaluate("path='';syncRoute(true);loadFiles()")
+                    page.wait_for_function("items.some(x=>x.name==='trip')")
+
+                    # The gallery lists what the folder lists.
+                    toggle = lambda: page.evaluate("document.querySelector('#galleryToggle').click()")
+                    toggle()
+                    page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length>=3")
+                    check(f'{label} gallery shows only this folder', sorted(cards()) == ['one.png', 'three.png', 'two.png'], cards())
+                    check(f'{label} gallery shows its folders', sorted(folders()) == ['__shnas_secure_folder__', 'trip'], folders())
+                    shot('gallery')
+                    page.evaluate("path='';galleryLibrary=me.id+'\\0'+scope;loadFiles()")
+                    page.wait_for_selector('#galleryLeaveLibrary')
+                    shot('library')
+                    page.evaluate("path='trip';syncRoute(true);loadFiles()")
+                    page.wait_for_function("document.querySelector('.media-card[data-media-path]')?.dataset.mediaPath==='trip/inside.png'")
+                    check(f'{label} opening a folder ends the photo library', page.locator('#galleryLeaveLibrary').count() == 0)
+                    page.evaluate("path='';syncRoute(true);loadFiles()")
+                    page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length===3")
+                    check(f'{label} and it stays ended', sorted(cards()) == ['one.png', 'three.png', 'two.png'], cards())
+
+                    # Actions on the open photo.
+                    page.locator('.media-card[data-media-path="one.png"]').click()
+                    page.wait_for_function("document.querySelector('#viewerTitle').textContent==='one.png'")
+                    page.wait_for_timeout(400)
+                    menu()
+                    shot('menu')
+                    check(f'{label} the menu is on screen', page.evaluate("()=>{const r=document.querySelector('#rowMenu').getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+30);return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&!!e.closest('#rowMenu')}"))
+                    page.keyboard.press('Escape')
+                    check(f'{label} Escape closes the menu, not the photo', page.locator('#rowMenu').count() == 0 and title() == 'one.png' and page.evaluate('viewerOpen()'))
+                    menu()
+                    page.locator('#rowMenu #rename').click()
+                    page.locator('#prompt input').fill('uno.png')
+                    page.locator('#prompt button.lime').click()
+                    page.wait_for_function("document.querySelector('#viewerTitle').textContent==='uno.png'")
+                    check(f'{label} renamed while open', (home / 'uno.png').is_file() and page.evaluate('viewerOpen()'))
+                    page.wait_for_function("!document.querySelector('#modal').open")
+                    menu()
+                    page.locator('#rowMenu #delete').click()
+                    page.locator('[data-confirm-accept]').click()
+                    page.wait_for_function("viewerOpen()&&document.querySelector('#viewerTitle').textContent!=='uno.png'")
+                    check(f'{label} deleted while open, the next photo follows', not (home / 'uno.png').exists() and title() in ('two.png', 'three.png'), title())
+                    rest = {'two.png', 'three.png'} - {title()}
+                    page.wait_for_timeout(300)
+                    if touch:
+                        page.evaluate("document.querySelector('#viewerMore').click()")
+                        shot('sheet')
+                        page.locator('[data-focus-action="delete"]').click()
+                    else:
+                        page.keyboard.press('Delete')
+                    page.locator('[data-confirm-accept]').click()
+                    page.wait_for_function('name=>document.querySelector("#viewerTitle").textContent===name', arg=[*rest][0])
+                    page.wait_for_timeout(300)
+                    page.evaluate('closeViewer()')
+                    page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length===1")
+                    check(f'{label} the gallery shows what is left', set(cards()) == rest, cards())
+                    toggle()
                     page.wait_for_selector('#fileList .file-row')
+
+                    # A document from the list: move it away.
+                    page.evaluate("openViewer(items.find(x=>x.name==='note.txt'))")
+                    page.wait_for_function("document.querySelector('#viewerTitle').textContent==='note.txt'")
+                    page.locator('#viewerActions').click()
+                    page.locator('#rowMenu #move').click()
+                    page.locator('#pickerList [data-open="trip"]').click()
+                    page.wait_for_function("document.querySelector('#pickerStatus').textContent.includes('trip')||document.querySelectorAll('#pickerList [data-open]').length===0")
+                    page.locator('#pickerConfirm').click()
+                    page.wait_for_function("document.querySelector('#viewer').classList.contains('hidden')||document.querySelector('#viewerTitle').textContent!=='note.txt'")
+                    check(f'{label} moved while open', (home / 'trip/note.txt').is_file() and not (home / 'note.txt').exists())
+                    page.evaluate('viewerOpen()&&closeViewer()')
+                    page.wait_for_function("!items.some(x=>x.name==='note.txt')")
+
+                    # A file dropped on an encrypted folder.
+                    page.evaluate('createVaultFromHome()')
+                    for name, value in (('name', 'secret'), ('passphrase', 'a long passphrase'), ('confirm', 'a long passphrase')):
+                        page.locator(f'#vaultCreateForm [name={name}]').fill(value)
+                    page.locator('#vaultCreateForm button[type=submit], #vaultCreateForm button.lime').first.click()
+                    page.wait_for_function("vaultFolders.length===1&&!document.querySelector('#modal').open", timeout=15000)
+                    if page.evaluate('!vaultBrowsePath()'):
+                        page.evaluate("document.querySelector('#modal').open&&document.querySelector('#modal').close()")
+                        page.wait_for_function('items.some(x=>x.encrypted_vault)')
+                        page.evaluate('openItem(items.find(x=>x.encrypted_vault))')
+                        page.locator('#vaultUnlockForm [name=passphrase]').fill('a long passphrase')
+                        page.locator('#vaultUnlockForm button.lime').click()
+                    page.wait_for_function('!!vaultKey&&!!vaultBrowsePath()', timeout=15000)
+                    page.wait_for_timeout(500)
+                    plain = [*png(77)]
+                    page.evaluate(DROP, ['hidden.png', plain])
+                    page.wait_for_function("items.some(x=>x.encrypted_vault_item&&x.name==='hidden.png')", timeout=15000)
+                    stored = [path for path in root.rglob('*') if path.is_file() and bytes(plain) in path.read_bytes()]
+                    check(f'{label} a file dropped on an encrypted folder is stored encrypted', not stored, stored)
+                    toggle()
+                    page.wait_for_selector('[data-vault-gallery]')
+                    page.locator('[data-vault-gallery]').first.click()
+                    page.wait_for_function("viewerOpen()&&document.querySelector('#viewerTitle').textContent==='hidden.png'")
+                    page.wait_for_timeout(500)
+                    menu()
+                    shot('vault')
+                    page.locator('#rowMenu #delete').click()
+                    page.locator('[data-confirm-accept]').click()
+                    page.wait_for_function('!viewerOpen()&&!vaultMeta.items.length')
+                    check(f'{label} deleted from the encrypted folder while open', page.locator('[data-vault-gallery]').count() == 0)
+                    create = """async path=>{const r=await fetch('/api/v2/uploads/resumable',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({v:1,scope:'home',path,name:'x.png',total_bytes:4,idempotency_key:crypto.randomUUID()})});return [r.status,await r.text()]}"""
+                    usual, former = (page.evaluate(create, path) for path in ('trip', f'__shnas_secure_folder__/{VAULT}'))
+                    check(f'{label} the server refuses an unencrypted upload from an old page', usual[0] in (200, 201) and former[0] in (400, 403), [usual, former])
+                    check(f'{label} no script errors', not errors, errors)
                 except Exception:
-                    shot('sign-in')
-                    print(page.locator('#loginError').text_content(), errors)
+                    explain(page, traffic, errors)
                     raise
-
-                # The folder an old mistake left behind is an ordinary folder.
-                page.evaluate(f"path='__shnas_secure_folder__/{VAULT}';syncRoute(true);loadFiles()")
-                page.wait_for_function("items.length===1&&items[0].name==='left.png'")
-                check(f'{label} a real folder with the old name can be opened', page.evaluate('path').endswith(VAULT))
-                page.evaluate("path='';syncRoute(true);loadFiles()")
-                page.wait_for_function("items.some(x=>x.name==='trip')")
-
-                # The gallery lists what the folder lists.
-                toggle = lambda: page.evaluate("document.querySelector('#galleryToggle').click()")
-                toggle()
-                page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length>=3")
-                check(f'{label} gallery shows only this folder', sorted(cards()) == ['one.png', 'three.png', 'two.png'], cards())
-                check(f'{label} gallery shows its folders', sorted(folders()) == ['__shnas_secure_folder__', 'trip'], folders())
-                shot('gallery')
-                page.evaluate("path='';galleryLibrary=me.id+'\\0'+scope;loadFiles()")
-                page.wait_for_selector('#galleryLeaveLibrary')
-                shot('library')
-                page.evaluate("path='trip';syncRoute(true);loadFiles()")
-                page.wait_for_function("document.querySelector('.media-card[data-media-path]')?.dataset.mediaPath==='trip/inside.png'")
-                check(f'{label} opening a folder ends the photo library', page.locator('#galleryLeaveLibrary').count() == 0)
-                page.evaluate("path='';syncRoute(true);loadFiles()")
-                page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length===3")
-                check(f'{label} and it stays ended', sorted(cards()) == ['one.png', 'three.png', 'two.png'], cards())
-
-                # Actions on the open photo.
-                page.locator('.media-card[data-media-path="one.png"]').click()
-                page.wait_for_function("document.querySelector('#viewerTitle').textContent==='one.png'")
-                page.wait_for_timeout(400)
-                menu()
-                shot('menu')
-                check(f'{label} the menu is on screen', page.evaluate("()=>{const r=document.querySelector('#rowMenu').getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+30);return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&!!e.closest('#rowMenu')}"))
-                page.keyboard.press('Escape')
-                check(f'{label} Escape closes the menu, not the photo', page.locator('#rowMenu').count() == 0 and title() == 'one.png' and page.evaluate('viewerOpen()'))
-                menu()
-                page.locator('#rowMenu #rename').click()
-                page.locator('#prompt input').fill('uno.png')
-                page.locator('#prompt button.lime').click()
-                page.wait_for_function("document.querySelector('#viewerTitle').textContent==='uno.png'")
-                check(f'{label} renamed while open', (home / 'uno.png').is_file() and page.evaluate('viewerOpen()'))
-                page.wait_for_function("!document.querySelector('#modal').open")
-                menu()
-                page.locator('#rowMenu #delete').click()
-                page.locator('[data-confirm-accept]').click()
-                page.wait_for_function("viewerOpen()&&document.querySelector('#viewerTitle').textContent!=='uno.png'")
-                check(f'{label} deleted while open, the next photo follows', not (home / 'uno.png').exists() and title() in ('two.png', 'three.png'), title())
-                rest = {'two.png', 'three.png'} - {title()}
-                page.wait_for_timeout(300)
-                if touch:
-                    page.evaluate("document.querySelector('#viewerMore').click()")
-                    shot('sheet')
-                    page.locator('[data-focus-action="delete"]').click()
-                else:
-                    page.keyboard.press('Delete')
-                page.locator('[data-confirm-accept]').click()
-                page.wait_for_function('name=>document.querySelector("#viewerTitle").textContent===name', arg=[*rest][0])
-                page.wait_for_timeout(300)
-                page.evaluate('closeViewer()')
-                page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length===1")
-                check(f'{label} the gallery shows what is left', set(cards()) == rest, cards())
-                toggle()
-                page.wait_for_selector('#fileList .file-row')
-
-                # A document from the list: move it away.
-                page.evaluate("openViewer(items.find(x=>x.name==='note.txt'))")
-                page.wait_for_function("document.querySelector('#viewerTitle').textContent==='note.txt'")
-                page.locator('#viewerActions').click()
-                page.locator('#rowMenu #move').click()
-                page.locator('#pickerList [data-open="trip"]').click()
-                page.wait_for_function("document.querySelector('#pickerStatus').textContent.includes('trip')||document.querySelectorAll('#pickerList [data-open]').length===0")
-                page.locator('#pickerConfirm').click()
-                page.wait_for_function("document.querySelector('#viewer').classList.contains('hidden')||document.querySelector('#viewerTitle').textContent!=='note.txt'")
-                check(f'{label} moved while open', (home / 'trip/note.txt').is_file() and not (home / 'note.txt').exists())
-                page.evaluate('viewerOpen()&&closeViewer()')
-                page.wait_for_function("!items.some(x=>x.name==='note.txt')")
-
-                # A file dropped on an encrypted folder.
-                page.evaluate('createVaultFromHome()')
-                for name, value in (('name', 'secret'), ('passphrase', 'a long passphrase'), ('confirm', 'a long passphrase')):
-                    page.locator(f'#vaultCreateForm [name={name}]').fill(value)
-                page.locator('#vaultCreateForm button[type=submit], #vaultCreateForm button.lime').first.click()
-                page.wait_for_function("vaultFolders.length===1&&!document.querySelector('#modal').open", timeout=15000)
-                if page.evaluate('!vaultBrowsePath()'):
-                    page.evaluate("document.querySelector('#modal').open&&document.querySelector('#modal').close()")
-                    page.wait_for_function('items.some(x=>x.encrypted_vault)')
-                    page.evaluate('openItem(items.find(x=>x.encrypted_vault))')
-                    page.locator('#vaultUnlockForm [name=passphrase]').fill('a long passphrase')
-                    page.locator('#vaultUnlockForm button.lime').click()
-                page.wait_for_function('!!vaultKey&&!!vaultBrowsePath()', timeout=15000)
-                page.wait_for_timeout(500)
-                plain = [*png(77)]
-                page.evaluate(DROP, ['hidden.png', plain])
-                page.wait_for_function("items.some(x=>x.encrypted_vault_item&&x.name==='hidden.png')", timeout=15000)
-                stored = [path for path in root.rglob('*') if path.is_file() and bytes(plain) in path.read_bytes()]
-                check(f'{label} a file dropped on an encrypted folder is stored encrypted', not stored, stored)
-                toggle()
-                page.wait_for_selector('[data-vault-gallery]')
-                page.locator('[data-vault-gallery]').first.click()
-                page.wait_for_function("viewerOpen()&&document.querySelector('#viewerTitle').textContent==='hidden.png'")
-                page.wait_for_timeout(500)
-                menu()
-                shot('vault')
-                page.locator('#rowMenu #delete').click()
-                page.locator('[data-confirm-accept]').click()
-                page.wait_for_function('!viewerOpen()&&!vaultMeta.items.length')
-                check(f'{label} deleted from the encrypted folder while open', page.locator('[data-vault-gallery]').count() == 0)
-                create = """async path=>{const r=await fetch('/api/v2/uploads/resumable',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({v:1,scope:'home',path,name:'x.png',total_bytes:4,idempotency_key:crypto.randomUUID()})});return [r.status,await r.text()]}"""
-                usual, former = (page.evaluate(create, path) for path in ('trip', f'__shnas_secure_folder__/{VAULT}'))
-                check(f'{label} the server refuses an unencrypted upload from an old page', usual[0] in (200, 201) and former[0] in (400, 403), [usual, former])
-                check(f'{label} no script errors', not errors, errors)
                 context.close()
         browser.close()
     print(json.dumps({'passed': not failed}))
