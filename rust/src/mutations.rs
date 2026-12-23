@@ -909,7 +909,7 @@ pub fn require_shared_owner(
     if scope != "shared" || user.role == "admin" || user.guest {
         return Ok(());
     }
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let owner = conn
         .query_row("SELECT owner_id FROM shared_path_owners WHERE path=?", params![path], |r| r.get::<_, String>(0))
         .optional()?;
@@ -1074,7 +1074,7 @@ fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
 }
 
 pub fn owned_trash(config: &Config, user: &SessionUser, scope: &str, ident: &str) -> Result<TrashRow> {
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     conn.query_row(
         "SELECT * FROM trash WHERE id=? AND owner_id=? AND scope=?",
         params![ident, user.id, scope],
