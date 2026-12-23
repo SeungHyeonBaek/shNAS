@@ -8,6 +8,7 @@ shNAS의 구현과 기능을 영역별로 정리한 문서입니다. 각 페이�
 | --- | --- |
 | [아키텍처](Architecture.md) | 컨테이너 구성, 요청 흐름, 데이터 위치 |
 | [설정](Configuration.md) | `NAS_*` 환경 변수와 기본값 |
+| [다른 NAS와 비교](Comparison.md) | Synology, TrueNAS와 다른 점과 아직 부족한 점 |
 | [개발과 테스트](Development.md) | 빌드, 테스트, CI, 기여 절차 |
 
 ## 기능

@@ -1,4 +1,5 @@
 use super::*;
+use crate::mutations;
 use std::{collections::HashMap, path::PathBuf};
 
 const ANN: &str = "a1b2c3d4-0000-4000-8000-000000000001";
@@ -205,7 +206,7 @@ fn rows_from_before_get_a_date_and_a_date_from_the_phone_stays() {
     nas.file(&format!("homes/{ANN}/phone.jpg"), &taken);
     let conn = nas.db();
     for (path, captured) in [("old.jpg", None), ("phone.jpg", Some(1_000_000_000i64))] {
-        conn.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,captured_at) VALUES(?,?,'home',?,'photo',1,1,5,?)",params![media::asset_id(ANN,"home",path),ANN,path,captured]).unwrap();
+        conn.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,captured_at) VALUES(?,?,'home',?,'photo',1,1,5,?)",params![media::new_asset_id(&conn,ANN,"home",path).unwrap(),ANN,path,captured]).unwrap();
     }
     nas.settle();
     let rows = nas.rows();
@@ -230,4 +231,57 @@ fn months_count_what_the_caller_may_see() {
     assert!(months(&nas.config, &user(ANN), "team:unknown", 0).is_err());
     let before_june = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000)).unwrap().0;
     assert_eq!(before_june.iter().map(|row| row["path"].as_str().unwrap()).collect::<Vec<_>>(), ["a.jpg"]);
+}
+
+#[test]
+fn a_new_photo_may_take_the_old_name_of_another() {
+    let mut nas = Nas::new();
+    let user = media::load_user(&nas.config, ANN).unwrap();
+    let root = auth::scope_root(&nas.config, &user, "home").unwrap();
+    let old = photo("2020:05:17 08:30:00", Some("+09:00"));
+    let new = photo("2021:05:17 08:30:00", Some("+09:00"));
+    nas.file(&format!("homes/{ANN}/a.jpg"), &old);
+    nas.settle();
+    let rename = |from: &str, to: &str| {
+        let journal = mutations::prepare_mutation(&nas.config, &user, "home", "rename", from, to, &root).unwrap();
+        fs::rename(root.join(from), root.join(to)).unwrap();
+        mutations::finalize_mutation(&nas.config, &journal).unwrap();
+    };
+    rename("a.jpg", "b.jpg");
+    let source = root.join("a.jpg");
+    fs::write(&source, &new).unwrap();
+    nas.settle();
+    let rows = nas.rows();
+    assert_eq!(rows["home/b.jpg"].1, Some(1_589_671_800));
+    assert_eq!(rows["home/a.jpg"].1, Some(1_621_207_800));
+    // An upload says which row it made, whatever its id is.
+    let (id, _) = media::index(&nas.config, &user, "home", &root, &source).unwrap();
+    assert_eq!(media::asset(&nas.config, &user, &id).unwrap().0, source);
+}
+
+#[test]
+fn a_photo_comes_back_from_the_trash_though_its_id_is_in_use() {
+    let mut nas = Nas::new();
+    let user = media::load_user(&nas.config, ANN).unwrap();
+    let root = auth::scope_root(&nas.config, &user, "home").unwrap();
+    let picture = photo("2020:05:17 08:30:00", Some("+09:00"));
+    fs::write(root.join("a.jpg"), &picture).unwrap();
+    nas.settle();
+    let trashed = mutations::move_to_trash(&nas.config, &user, "home", &root, &root.join("a.jpg")).unwrap();
+    // Another a.jpg gets the free id and keeps it under a new name; what was at that name is gone.
+    for name in ["a.jpg", "b.jpg"] {
+        fs::write(root.join(name), &picture).unwrap();
+    }
+    nas.settle();
+    fs::remove_file(root.join("b.jpg")).unwrap();
+    let journal = mutations::prepare_mutation(&nas.config, &user, "home", "rename", "a.jpg", "b.jpg", &root).unwrap();
+    fs::rename(root.join("a.jpg"), root.join("b.jpg")).unwrap();
+    mutations::finalize_mutation(&nas.config, &journal).unwrap();
+    let row = mutations::owned_trash(&nas.config, &user, "home", &trashed).unwrap();
+    mutations::restore_from_trash(&nas.config, &user, "home", &root, &row).unwrap();
+    assert!(root.join("a.jpg").exists());
+    nas.settle();
+    let mut names = nas.rows().into_keys().collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["home/a.jpg", "home/b.jpg"]);
 }

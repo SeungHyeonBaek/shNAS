@@ -202,7 +202,7 @@ fn add(conn: &Connection, root: &Path, namespace: &str, scope: &str, path: &str,
         let Some(owner) = owner_of(conn, namespace, path)? else { return Ok(()) };
         conn.execute(
             "INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,mime,dated) VALUES(?,?,?,?,?,?,?,?,?,1)",
-            params![media::asset_id(&owner, scope, path), owner, scope, path, kind, size, modified, auth::now(), mime],
+            params![media::new_asset_id(conn, &owner, scope, path)?, owner, scope, path, kind, size, modified, auth::now(), mime],
         )?;
     }
     // A date the uploading device gave stays, until the file is another one.
@@ -251,7 +251,16 @@ pub fn follow(config: &Config, state: &mut Follow, limit: usize) -> Result<usize
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (path, mime) in &rows {
-        add(&conn, &root, &namespace, scope, path, mime)?;
+        if let Err(error) = add(&conn, &root, &namespace, scope, path, mime) {
+            // A busy database is tried again; one photo that cannot be added must not hold up the others.
+            use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+            if let Some(rusqlite::Error::SqliteFailure(cause, _)) = error.downcast_ref()
+                && matches!(cause.code, DatabaseBusy | DatabaseLocked)
+            {
+                return Err(error);
+            }
+            eprintln!("photo-library-skipped: {error}");
+        }
     }
     if rows.len() == limit {
         let last = rows.last().map(|row| row.0.clone()).unwrap_or_default();

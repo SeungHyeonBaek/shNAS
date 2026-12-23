@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, Mac};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -83,8 +83,14 @@ fn valid_sha256(value: &str) -> bool {
 pub fn index(config: &Config, user: &SessionUser, scope: &str, root: &Path, source: &Path) -> Result<(String, String)> {
     index_with_metadata(config, user, scope, root, source, None, None, "")
 }
-pub fn asset_id(owner: &str, scope: &str, relative: &str) -> String {
-    hex::encode(Sha256::digest(format!("{owner}\0{scope}\0{relative}").as_bytes()))
+/// The id of a new row. A renamed photo keeps the id it was given under its first name, so that
+/// one may be taken when another photo comes to the old name.
+pub fn new_asset_id(conn: &Connection, owner: &str, scope: &str, relative: &str) -> Result<String> {
+    let of = |text: String| hex::encode(Sha256::digest(text.as_bytes()));
+    let id = of(format!("{owner}\0{scope}\0{relative}"));
+    let taken: bool =
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM media_assets WHERE id=?)", params![id], |r| r.get(0))?;
+    Ok(if taken { of(uuid::Uuid::new_v4().to_string()) } else { id })
 }
 pub fn index_with_metadata(
     config: &Config,
@@ -105,7 +111,6 @@ pub fn index_with_metadata(
     require(config)?;
     let media_kind = kind(source)?.to_owned();
     let relative = files::rel(source, root)?;
-    let id = asset_id(&user.id, scope, &relative);
     let now = auth::now();
     let meta = source.metadata()?;
     let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
@@ -126,7 +131,8 @@ pub fn index_with_metadata(
         bail!("invalid-media-mime")
     }
     let conn = db::open(&config.db)?;
-    conn.execute("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET kind=excluded.kind,size=excluded.size,modified=excluded.modified,content_sha256=excluded.content_sha256,captured_at=COALESCE(excluded.captured_at,media_assets.captured_at),mime=CASE WHEN excluded.mime<>'' THEN excluded.mime ELSE media_assets.mime END",params![id,user.id,scope,relative,media_kind,size as i64,modified,now,digest,captured,mime])?;
+    let id = new_asset_id(&conn, &user.id, scope, &relative)?;
+    let id = conn.query_row("INSERT INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,scope,path) DO UPDATE SET kind=excluded.kind,size=excluded.size,modified=excluded.modified,content_sha256=excluded.content_sha256,captured_at=COALESCE(excluded.captured_at,media_assets.captured_at),mime=CASE WHEN excluded.mime<>'' THEN excluded.mime ELSE media_assets.mime END RETURNING id",params![id,user.id,scope,relative,media_kind,size as i64,modified,now,digest,captured,mime],|r|r.get::<_,String>(0))?;
     Ok((id, media_kind))
 }
 pub fn duplicate(config: &Config, user: &SessionUser, scope: &str, digest: &str, size: u64) -> Result<Option<String>> {

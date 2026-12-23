@@ -4,6 +4,8 @@
 
 shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 하나가 파일, 공유, 보안폴더, 캘린더·주소록, 백업, 스냅샷을 처리하고, 웹과 Android 앱이 같은 API를 사용합니다.
 
+Synology, TrueNAS와 무엇이 다르고 무엇이 부족한지는 [비교 문서](docs/wiki/Comparison.md)에 적었습니다.
+
 ## 구성
 
 | 경로 | 내용 |
