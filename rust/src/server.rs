@@ -1,7 +1,7 @@
 use crate::{
-    auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients, ldap,
-    lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, scheduler, security,
-    shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
+    albums, auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients,
+    ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, scheduler,
+    security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -2637,7 +2637,7 @@ async fn file_pdf_tool(State(state): State<AppState>, headers: HeaderMap, Json(b
 fn media_error(error: anyhow::Error) -> Response {
     let code = error.to_string();
     let status = match code.as_str() {
-        "feature-disabled" => StatusCode::FORBIDDEN,
+        "feature-disabled" | "forbidden" => StatusCode::FORBIDDEN,
         "not-found" => StatusCode::NOT_FOUND,
         "media-not-ready" => StatusCode::CONFLICT,
         "media-result-unavailable" => StatusCode::CONFLICT,
@@ -2659,12 +2659,63 @@ async fn media_gallery(
     let limit = query.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100).clamp(1, 200);
     let cursor = query.get("cursor").cloned().unwrap_or_default();
     let path = query.get("path").cloned().unwrap_or_default();
+    let album = query.get("album").cloned().unwrap_or_default();
     let before = query.get("before").and_then(|v| v.parse::<i64>().ok());
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || media::gallery(&config, &user, &scope, &path, limit, &cursor, before))
-        .await
+    match tokio::task::spawn_blocking(move || {
+        media::gallery(&config, &user, &scope, &path, limit, &cursor, before, &album)
+    })
+    .await
     {
         Ok(Ok((items, next))) => auth::v2_ok(json!({"v":1,"items":items,"next_cursor":next})),
+        Ok(Err(e)) => media_error(e),
+        Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+/// Albums: `GET` lists those of a space, the others change one.
+async fn albums(
+    State(state): State<AppState>,
+    method: Method,
+    id: Option<AxumPath<String>>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, method != Method::GET, true, "/api/v2/albums") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let config = Arc::clone(&state.config);
+    let work = move || -> Result<Value> {
+        if method == Method::GET {
+            let scope = query.get("scope").map_or("home", String::as_str);
+            return Ok(json!({"v":1,"albums":albums::list(&config, &user, scope)?}));
+        }
+        let id = id.map(|AxumPath(id)| id).unwrap_or_default();
+        if method == Method::DELETE {
+            return Ok(json!({"v":1,"id":albums::change(&config, &user, albums::Change::Delete { id: &id })?}));
+        }
+        let body: Value = serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("invalid-album-dto"))?;
+        let known = ["v", "scope", "name", "add", "remove"];
+        if body["v"].as_i64() != Some(1)
+            || !body.as_object().is_some_and(|o| o.keys().all(|k| known.contains(&k.as_str())))
+        {
+            bail!("invalid-album-dto")
+        }
+        let paths = |key: &str| match &body[key] {
+            Value::Null => Ok(Vec::new()),
+            Value::Array(all) => all.iter().map(|v| v.as_str().context("invalid-album-dto")).collect(),
+            _ => bail!("invalid-album-dto"),
+        };
+        let change = if method == Method::POST {
+            albums::Change::Create { scope: field_str(&body, "scope", "home"), name: field_str(&body, "name", "") }
+        } else {
+            albums::Change::Edit { id: &id, name: body["name"].as_str(), add: paths("add")?, remove: paths("remove")? }
+        };
+        Ok(json!({"v":1,"id":albums::change(&config, &user, change)?}))
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(e)) => media_error(e),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -2679,9 +2730,10 @@ async fn media_months(
         Err(r) => return r,
     };
     let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let album = query.get("album").cloned().unwrap_or_default();
     let offset = query.get("offset").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || photo_library::months(&config, &user, &scope, offset)).await {
+    match tokio::task::spawn_blocking(move || photo_library::months(&config, &user, &scope, offset, &album)).await {
         Ok(Ok(months)) => auth::v2_ok(json!({"v":1,"months":months})),
         Ok(Err(e)) => media_error(e),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
@@ -5182,6 +5234,8 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/extract", post(file_extract))
         .route("/api/v2/media/gallery", get(media_gallery))
         .route("/api/v2/media/months", get(media_months))
+        .route("/api/v2/albums", get(albums).post(albums))
+        .route("/api/v2/albums/{id}", axum::routing::patch(albums).delete(albums))
         .route("/api/v2/media/index", post(media_index))
         .route("/api/v2/media/derivatives", post(media_derivative_create))
         .route("/api/v2/media/assets/{id}", get(media_asset))

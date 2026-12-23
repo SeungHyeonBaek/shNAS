@@ -5,6 +5,7 @@
 //! library too, and it finds out when each one was taken. It never changes a file.
 
 use crate::{
+    albums,
     auth::{self, SessionUser},
     catalog,
     config::Config,
@@ -282,13 +283,17 @@ pub fn follow(config: &Config, state: &mut Follow, limit: usize) -> Result<usize
 }
 
 /// How many photos and videos each month has, newest first. `offset` is the caller's zone in minutes.
-pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64) -> Result<Vec<Value>> {
+pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64, album: &str) -> Result<Vec<Value>> {
     media::require(config)?;
     auth::scope_root(config, user, scope)?;
     let everyone = scope != "home" && !user.guest;
-    Ok(db::open_readonly(&config.db)?
-        .prepare("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?4*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE scope=?2 AND (owner_id=?1 OR ?3) GROUP BY month ORDER BY month DESC")?
-        .query_map(params![user.id, scope, everyone, offset.clamp(-1080, 1080)], |r| {
+    let conn = db::open_readonly(&config.db)?;
+    if !album.is_empty() {
+        albums::require_in(&conn, user, scope, album)?;
+    }
+    Ok(conn
+        .prepare("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?4*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE scope=?2 AND (owner_id=?1 OR ?3) AND (?5='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?5)) GROUP BY month ORDER BY month DESC")?
+        .query_map(params![user.id, scope, everyone, offset.clamp(-1080, 1080), album], |r| {
             Ok(json!({"month":r.get::<_,String>(0)?,"count":r.get::<_,i64>(1)?}))
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -296,4 +301,4 @@ pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64) -> 
 
 #[cfg(test)]
 #[path = "photo_library_tests.rs"]
-mod tests;
+pub(crate) mod tests;

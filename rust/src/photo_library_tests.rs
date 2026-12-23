@@ -2,11 +2,11 @@ use super::*;
 use crate::mutations;
 use std::{collections::HashMap, path::PathBuf};
 
-const ANN: &str = "a1b2c3d4-0000-4000-8000-000000000001";
-const BOB: &str = "a1b2c3d4-0000-4000-8000-000000000002";
+pub(crate) const ANN: &str = "a1b2c3d4-0000-4000-8000-000000000001";
+pub(crate) const BOB: &str = "a1b2c3d4-0000-4000-8000-000000000002";
 
 /// A small photo as a camera writes it: a TIFF block with the time taken, and the zone when known.
-fn photo(taken: &str, zone: Option<&str>) -> Vec<u8> {
+pub(crate) fn photo(taken: &str, zone: Option<&str>) -> Vec<u8> {
     let mut entries: Vec<(u16, String)> = vec![(0x9003, format!("{taken}\0"))];
     entries.extend(zone.map(|zone| (0x9011, format!("{zone}\0"))));
     let mut tiff = b"II*\0\x08\0\0\0\x01\0\x69\x87\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0".to_vec();
@@ -106,13 +106,13 @@ fn a_hostile_file_costs_little_and_breaks_nothing() {
     assert!(started.elapsed().as_secs() < 5);
 }
 
-struct Nas {
+pub(crate) struct Nas {
     _tmp: tempfile::TempDir,
-    config: Config,
+    pub(crate) config: Config,
     state: Follow,
 }
 impl Nas {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let config = Config::test(tmp.path());
         db::initialize(&config).unwrap();
@@ -129,19 +129,19 @@ impl Nas {
     fn db(&self) -> db::DbConnection {
         db::open(&self.config.db).unwrap()
     }
-    fn file(&self, path: &str, bytes: &[u8]) -> PathBuf {
+    pub(crate) fn file(&self, path: &str, bytes: &[u8]) -> PathBuf {
         let path = self.config.root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         path
     }
     /// What the workers do after files changed: the catalogue first, then the library.
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         catalog::reconcile_all(&self.config).unwrap();
         self.db().execute("UPDATE catalog_state SET change_seq=change_seq+1,applied_seq=change_seq+1", []).unwrap();
         while follow(&self.config, &mut self.state, 2).unwrap() > 0 {}
     }
-    fn rows(&self) -> HashMap<String, (String, Option<i64>)> {
+    pub(crate) fn rows(&self) -> HashMap<String, (String, Option<i64>)> {
         db::open_readonly(&self.config.db)
             .unwrap()
             .prepare("SELECT scope||'/'||path,owner_id,captured_at FROM media_assets")
@@ -224,12 +224,12 @@ fn months_count_what_the_caller_may_see() {
     nas.settle();
     let user = |id: &str| media::load_user(&nas.config, id).unwrap();
     // Half past eight in Seoul on the first of June is still May in UTC.
-    let seoul = months(&nas.config, &user(ANN), "home", 540).unwrap();
+    let seoul = months(&nas.config, &user(ANN), "home", 540, "").unwrap();
     assert_eq!(json!(seoul), json!([{"month":"2020-07","count":1},{"month":"2020-06","count":1}]));
-    let utc = months(&nas.config, &user(ANN), "home", 0).unwrap();
+    let utc = months(&nas.config, &user(ANN), "home", 0, "").unwrap();
     assert_eq!(json!(utc), json!([{"month":"2020-07","count":1},{"month":"2020-05","count":1}]));
-    assert!(months(&nas.config, &user(ANN), "team:unknown", 0).is_err());
-    let before_june = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000)).unwrap().0;
+    assert!(months(&nas.config, &user(ANN), "team:unknown", 0, "").is_err());
+    let before_june = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000), "").unwrap().0;
     assert_eq!(before_june.iter().map(|row| row["path"].as_str().unwrap()).collect::<Vec<_>>(), ["a.jpg"]);
 }
 

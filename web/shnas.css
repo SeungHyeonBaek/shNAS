@@ -496,6 +496,25 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 /* Photos: what belongs to folders steps aside, and more pictures fit. */
 .photo-library .archive>:first-child,.photo-library .toolbar-views,.photo-library #newFolder,.photo-library #crumbs{display:none}
 .photo-library .media-gallery{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px}
+.album-row{display:flex;align-items:center;gap:6px;padding:8px 12px 2px;overflow-x:auto;scrollbar-width:none}
+.album-chip{flex:none;min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink-2);font-size:13px;font-weight:600;white-space:nowrap}
+.album-chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.album-new{border-style:dashed}
+.album-manage{display:flex;flex:none;gap:2px;margin-left:auto}
+.album-choices{display:grid;gap:8px;margin-top:14px}
+.album-choices button{justify-content:flex-start;text-align:left}
+.gallery-bar>strong{margin-right:auto}
+.gallery-top:has(>.picking){position:sticky;top:0;z-index:6;border-radius:12px;background:var(--panel)}
+.gallery-bar.picking{padding-bottom:8px}
+.picking+.album-row{display:none}
+.picker-tools{display:none;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+.picker-tools>strong{margin-right:auto}
+.gallery-bar.picking>.picker-tools{display:flex}
+.gallery-bar.picking>:not(.picker-tools){display:none}
+@media(max-width:600px){.picker-tools>strong{flex:1 0 60%}.picker-tools>button{order:2}.picker-tools>button:last-child{order:1}}
+.media-card[aria-pressed]::after{content:"";position:absolute;top:8px;right:8px;width:22px;height:22px;border:2px solid #fff;border-radius:50%;background:rgb(0 0 0/.35);box-shadow:0 0 0 1px rgb(0 0 0/.25)}
+.media-card[aria-pressed=true]{outline:3px solid var(--lime);outline-offset:-3px}
+.media-card[aria-pressed=true]::after{background:var(--lime);box-shadow:inset 0 0 0 4px var(--lime),inset 0 0 0 12px var(--accent-ink)}
 .gallery-day{grid-column:1/-1;margin:14px 4px 4px;font-size:14px;font-weight:700}
 .media-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;color:var(--ink)}
 .media-card.media-folder>svg{width:34%;height:auto;max-width:72px;color:var(--accent-text)}

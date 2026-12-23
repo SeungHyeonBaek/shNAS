@@ -1,3 +1,4 @@
+mod albums;
 mod antivirus;
 mod app_center_proxy;
 mod apps;
