@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '26'
       - name: Install native build requirements
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config rclone python3-cryptography node-acorn
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config rclone python3-cryptography node-acorn
       - name: Check that the code is formatted
         run: cargo fmt --manifest-path rust/Cargo.toml --check
       - name: Check architecture and the architecture counter itself
@@ -93,9 +93,9 @@ jobs:
           for asset in web/*r215.js web/app-ui-r217.js; do node --check "$asset"; done
           node scripts/r215_unit_test.js
           node scripts/audit_label_test.js
-          node scripts/r215_admin_extraction_test.js
           node scripts/web_names_test.js
           node scripts/web_texts_test.js
+          node scripts/web_styles_test.js
           node scripts/r215_sw_cache_test.js
           python3 scripts/style_system_check.py
           (cd scripts && python3 test_style_system.py)
@@ -147,6 +147,7 @@ jobs:
           cd scripts && python3 gallery_viewer_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end
         run: python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas
       - name: Update a running install, and undo every kind of failed update

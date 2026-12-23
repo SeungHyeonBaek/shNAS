@@ -85,10 +85,10 @@
     const heading=typeof target==='string'?document.querySelector(target):target;if(!heading)return false;
     const page=heading.closest('#settingsPage,#adminPage');if(!page)return false;
     const railButton=available('#rail [data-page="'+(page.id==='settingsPage'?'settings':'admin')+'"]');if(!railButton)return false;
-    const holder=heading.closest('.setting-card,.admin-section')||heading,name=heading.textContent.trim();
+    const holder=heading.closest('.setting-card,.admin-section')||heading;
     if(page.classList.contains('hidden'))railButton.click();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const filter=page.querySelector('.ui-settings-search input');if(filter&&filter.value&&!name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())){filter.value='';filter.dispatchEvent(new Event('input',{bubbles:true}));}
+      window.ShNASUIDetails?.reveal(holder);
       heading.setAttribute('tabindex','-1');heading.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});heading.focus({preventScroll:true});stayAt(heading,page);
       holder.classList.remove('design-command-target');void holder.offsetWidth;holder.classList.add('design-command-target');setTimeout(()=>holder.classList.remove('design-command-target'),1600);
     }));

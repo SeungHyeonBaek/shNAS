@@ -2,46 +2,47 @@
 (function(root){
 'use strict';
 const labels={
- 'backup-restore-not-tested':'최신 백업의 실제 복원 검증 기록이 없습니다.',
- 'recovery-evidence-incomplete':'복구 검증 현황 일부만 확인했습니다.',
- 'backup-failed':'최근 예약 백업이 실패했습니다.',
- 'backup-recovery-point-stale':'최근 복구 지점이 오래되었습니다.',
- 'operator-notifications-unconfigured':'관리자 알림 채널이 설정되지 않았습니다.',
- 'notification-delivery-failed':'운영 알림 전송이 실패했습니다.',
- 'jobs-not-progressing':'오랫동안 진행되지 않은 작업이 있습니다.',
- 'disk-space-low':'저장 공간 사용률이 높습니다.',
- 'disk-status-unavailable':'저장 공간 상태를 확인하지 못했습니다.'
+ 'backup-restore-not-tested':['최신 백업의 실제 복원 검증 기록이 없습니다.','No restore of the latest backup has been tested.'],
+ 'recovery-evidence-incomplete':['복구 검증 현황 일부만 확인했습니다.','Only part of the recovery checks could be read.'],
+ 'backup-failed':['최근 예약 백업이 실패했습니다.','A recent scheduled backup failed.'],
+ 'backup-recovery-point-stale':['최근 복구 지점이 오래되었습니다.','The latest recovery point is old.'],
+ 'operator-notifications-unconfigured':['관리자 알림 채널이 설정되지 않았습니다.','No notification channel is set up for administrators.'],
+ 'notification-delivery-failed':['운영 알림 전송이 실패했습니다.','Sending an alert failed.'],
+ 'jobs-not-progressing':['오랫동안 진행되지 않은 작업이 있습니다.','Some jobs have made no progress for a long time.'],
+ 'disk-space-low':['저장 공간 사용률이 높습니다.','Storage is almost full.'],
+ 'disk-status-unavailable':['저장 공간 상태를 확인하지 못했습니다.','The storage status could not be read.']
 };
 // Each warning names where it is fixed. Targets are headings that already exist.
 const fixes={
- 'backup-restore-not-tested':['#backupHeading','복원 검증 실행'],
- 'recovery-evidence-incomplete':['#backupHeading','백업 확인'],
- 'backup-failed':['#backupHeading','백업 예약 확인'],
- 'backup-recovery-point-stale':['#backupHeading','백업 예약 확인'],
- 'operator-notifications-unconfigured':['#notificationCard h3','알림 설정'],
- 'notification-delivery-failed':['#notificationCard h3','알림 설정'],
- 'jobs-not-progressing':['#monitorHeading','시스템 상태 보기'],
- 'disk-space-low':['#diskHeading','디스크 보기'],
- 'disk-status-unavailable':['#diskHeading','디스크 보기']
+ 'backup-restore-not-tested':['#backupHeading','복원 검증 실행','Test a restore'],
+ 'recovery-evidence-incomplete':['#backupHeading','백업 확인','Check backups'],
+ 'backup-failed':['#backupHeading','백업 예약 확인','Check schedules'],
+ 'backup-recovery-point-stale':['#backupHeading','백업 예약 확인','Check schedules'],
+ 'operator-notifications-unconfigured':['#notificationCard h3','알림 설정','Set up notifications'],
+ 'notification-delivery-failed':['#notificationCard h3','알림 설정','Set up notifications'],
+ 'jobs-not-progressing':['#monitorHeading','시스템 상태 보기','Show system status'],
+ 'disk-space-low':['#diskHeading','디스크 보기','Show disks'],
+ 'disk-status-unavailable':['#diskHeading','디스크 보기','Show disks']
 };
 // Job kind to the compose service that claims it.
 const workerFor={'catalog.reconcile':'catalog-worker','quota.observe':'catalog-worker','fulltext.extract':'catalog-worker','media.derivative':'media-worker','media.index':'media-worker','antivirus.scan':'catalog-worker','archive.dedup':'archive-dedup-worker'};
-function warningItems(value){
+function warningItems(value,korean=true){
  if(!value||value.v!==1||!Array.isArray(value.warnings))return [];
  const seen=new Set(),items=[];
- for(const code of value.warnings){if(!Object.hasOwn(labels,code)||seen.has(labels[code]))continue;seen.add(labels[code]);items.push({code,text:labels[code],target:fixes[code]?.[0]||'',action:fixes[code]?.[1]||''});}
+ for(const code of value.warnings){if(!Object.hasOwn(labels,code)||seen.has(code))continue;seen.add(code);items.push({code,text:labels[code][korean?0:1],target:fixes[code]?.[0]||'',action:fixes[code]?.[korean?1:2]||''});}
  const kinds=value.stale_job_kinds&&typeof value.stale_job_kinds==='object'?Object.entries(value.stale_job_kinds).filter(([k,n])=>/^[a-z0-9._-]{1,64}$/.test(k)&&Number.isInteger(n)&&n>0):[];
  const jobs=items.find(item=>item.code==='jobs-not-progressing');
  if(jobs&&kinds.length){
   const workers=[...new Set(kinds.map(([k])=>workerFor[k]||'worker'))];
-  jobs.text+=' '+kinds.map(([k,n])=>k+' '+n+'건').join(', ')+'. '+workers.join(', ')+' 컨테이너가 실행 중인지 확인하세요.';
+  const list=kinds.map(([k,n])=>k+' '+n+(korean?'건':'')).join(', ')+'. ',names=workers.join(', ');
+  jobs.text+=' '+list+(korean?names+' 컨테이너가 실행 중인지 확인하세요.':'Check that these containers are running: '+names+'.');
  }
  return items;
 }
-function warningText(value){
+function warningText(value,korean=true){
  if(!value||value.v!==1||!Array.isArray(value.warnings))return '';
- const messages=warningItems(value).map(item=>item.text);
- return messages.length?'운영 점검 필요: '+messages.join(' '):'';
+ const messages=warningItems(value,korean).map(item=>item.text);
+ return messages.length?(korean?'운영 점검 필요: ':'Needs attention: ')+messages.join(' '):'';
 }
 // A backup that has produced nothing for days is a data-loss risk, so it is shown on the
 // first screen instead of only inside the admin page.
@@ -96,7 +97,7 @@ async function refresh(force){
   if(!eligible()||requestEpoch!==epoch)return;
   if([401,403,404].includes(response.status)){hide();return;}
   if(!response.ok)return;
-  const value=await response.json(),text=warningText(value);
+  const value=await response.json(),korean=document.documentElement.lang.startsWith('ko'),text=warningText(value,korean);
   if(!eligible()||requestEpoch!==epoch)return;
   if(!text){hide();return;}
   const host=document.getElementById('adminPage');if(!host)return;
@@ -104,9 +105,9 @@ async function refresh(force){
   element.textContent=text;
   if(typeof element.replaceChildren==='function'){
    // Built from fixed strings above; server codes only select which ones appear.
-   const title=document.createElement('b');title.className='ops-warning-title';title.textContent='운영 점검 필요';
+   const title=document.createElement('b');title.className='ops-warning-title';title.textContent=korean?'운영 점검 필요':'Needs attention';
    const list=document.createElement('ul');list.className='ops-warning-list';
-   for(const item of warningItems(value)){const li=document.createElement('li'),span=document.createElement('span');span.textContent=item.text;li.append(span);
+   for(const item of warningItems(value,korean)){const li=document.createElement('li'),span=document.createElement('span');span.textContent=item.text;li.append(span);
     if(item.target){const b=document.createElement('button');b.type='button';b.className='ops-warning-fix';b.dataset.opsTarget=item.target;b.textContent=item.action;li.append(b);}list.append(li);}
    element.replaceChildren(title,list);
   }
@@ -117,6 +118,7 @@ async function refresh(force){
 }
 function syncSession(){const next=eligible();if(next!==wasEligible){wasEligible=next;invalidate();if(next)refresh(true);}}
 function start(){
+ new MutationObserver(()=>refresh(true)).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
  const observer=new MutationObserver(syncSession);
  for(const id of ['app','adminNav']){const target=document.getElementById(id);if(target)observer.observe(target,{attributes:true,attributeFilter:['class']});}
  syncSession();

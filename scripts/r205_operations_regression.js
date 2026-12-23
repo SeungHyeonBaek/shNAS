@@ -8,7 +8,7 @@ function fixture(signedIn=false,admin=false){
  for(const id of ['app','adminNav','adminPage','body'])nodes[id]=element(id);
  nodes.app.hidden=!signedIn;nodes.adminNav.hidden=!admin;
  const context=vm.createContext({console,AbortController,setTimeout,clearTimeout,setInterval:()=>0,Date,
- document:{hidden:false,readyState:'complete',getElementById:id=>nodes[id]||null,createElement:()=>element(''),body:nodes.body,addEventListener:(k,fn)=>listeners[k]=fn},window:{addEventListener:()=>{}},
+ document:{documentElement:{lang:'ko'},hidden:false,readyState:'complete',getElementById:id=>nodes[id]||null,createElement:()=>element(''),body:nodes.body,addEventListener:(k,fn)=>listeners[k]=fn},window:{addEventListener:()=>{}},
  MutationObserver:class{constructor(fn){mutation=fn}observe(){}},
  fetch:(url,opts)=>new Promise(resolve=>requests.push({resolve,opts,url}))});
  vm.runInContext(source,context);

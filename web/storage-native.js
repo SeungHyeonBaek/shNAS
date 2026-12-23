@@ -158,7 +158,7 @@ async function refresh(){
  }catch(failure){if(live(generation)&&failure.name!=='AbortError'){loaded=null;snapshots=[];renderFeatures();renderSnapshots();updateOperations();message(messageFor(failure),true);}}
 }
 function build(){
- const anchor=document.getElementById('diskHeading')?.closest('section');if(!anchor)return;
+ const anchor=document.getElementById('retentionHeading')?.closest('section');if(!anchor)return;
  section=node('section',undefined,'admin-section native-storage');section.id='nativeStorage';section.setAttribute('aria-labelledby','nativeStorageHeading');
  const top=node('div',undefined,'admin-top'),titles=node('div'),heading=node('h3',tr('title'));heading.id='nativeStorageHeading';titles.append(heading,node('p',tr('subtitle'),'muted'));const refreshButton=node('button',tr('refresh'));refreshButton.type='button';refreshButton.onclick=refresh;top.append(titles,refreshButton);section.append(top);
  const scopeLabel=node('label',tr('scope')),select=node('select');select.dataset.nativeScope='';select.append(new Option(tr('home'),'home'),new Option(tr('shared'),'shared'));
