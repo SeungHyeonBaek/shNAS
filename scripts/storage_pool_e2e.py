@@ -105,13 +105,14 @@ def main():
 
 def restart(encrypted):
     print('== encrypted' if encrypted else '== plain')
+    text = 'locked-away' if encrypted else 'in-the-open'  # not the same: the disks still hold what the run before wrote
     first = plug('a', 'b')
     db("INSERT INTO storage_pools(id,name,level,state,created,encrypted) VALUES('p1',?,'raid1','creating',?,?)", POOL, int(time.time()), encrypted)
     ask('create', name=POOL, level='raid1', devices=first, filesystem='ext4', encrypted=encrypted)
     before = pool()[0]
     ask('attach', array=before, attach_path=f'teams/{POOL}', filesystem='ext4')
     assert os.path.ismount(TARGET), 'attached'
-    sudo('sh', '-c', f'echo keep-me > {TARGET}/letter.txt && sync')
+    sudo('sh', '-c', f'echo {text} > {TARGET}/letter.txt && sync')
     settle()
     print('ok   made and attached as', before, members())
 
@@ -119,7 +120,7 @@ def restart(encrypted):
     shut_down()
     assert sudo('touch', TARGET / 'lost.txt', ok=False).returncode, 'writing to the bare folder has to fail'
     print('ok   without the pool nothing can be written to its folder')
-    seen = b'keep-me' in (DISKS / 'a').read_bytes()
+    seen = text.encode() in (DISKS / 'a').read_bytes()
     assert seen != encrypted, 'the text on the disk itself'
     print('ok   on the disk itself the text', 'can be read' if seen else 'cannot be read')
     if encrypted:
@@ -133,7 +134,7 @@ def restart(encrypted):
     print('     after the restart Linux calls it', arrays(), 'on', second)
     said = agent('--start')
     now = pool()
-    assert (TARGET / 'letter.txt').read_text() == 'keep-me\n', (now, said.stdout, said.stderr, Path('/proc/mdstat').read_text())
+    assert (TARGET / 'letter.txt').read_text() == text + '\n', (now, said.stdout, said.stderr, Path('/proc/mdstat').read_text())
     assert now[0] == '/dev/' + arrays()[0] and now[1] == 'active', now
     assert members() == sorted(second), (members(), second)
     print('ok   after a restart the files are there, on', now[0], members())
@@ -150,7 +151,7 @@ def restart(encrypted):
     sudo('mdadm', '--incremental', alone[0], ok=False)
     print('     with one disk Linux leaves it', Path('/proc/mdstat').read_text().splitlines()[1:3])
     said = agent('--start')
-    assert (TARGET / 'letter.txt').read_text() == 'keep-me\n', (pool(), said.stdout, said.stderr, Path('/proc/mdstat').read_text())
+    assert (TARGET / 'letter.txt').read_text() == text + '\n', (pool(), said.stdout, said.stderr, Path('/proc/mdstat').read_text())
     assert pool()[1] == 'degraded', pool()
     print('ok   with one disk dead the files are there and the pool says degraded')
 

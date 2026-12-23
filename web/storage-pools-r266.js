@@ -50,7 +50,7 @@ Object.assign(STRINGS.ko,{
   'pool.error.storage-pool-agent-stale':'디스크 정보가 오래되었습니다. 호스트 에이전트를 확인하세요.', 'pool.error.storage-pool-confirmation-mismatch':'입력한 이름이 풀 이름과 다릅니다.',
   'pool.error.storage-pool-not-ready':'풀이 아직 준비되지 않았습니다.', 'pool.error.storage-pool-not-found':'풀을 찾을 수 없습니다.',
   'pool.encrypt':'디스크 암호화', 'pool.encrypted':'암호화됨',
-  'pool.encryptHint':'디스크를 빼 가거나 버리거나 수리를 맡겨도 내용을 읽을 수 없습니다. 이 서버에서는 자동으로 열립니다. 만든 뒤에는 켜거나 끌 수 없습니다.',
+  'pool.encryptHint':'디스크를 빼 가거나 버리거나 수리를 맡겨도 내용을 읽을 수 없습니다. 이 서버에서는 자동으로 열립니다. 만든 뒤에는 켜거나 끌 수 없습니다. 쓰던 디스크에 있던 옛 내용은 새 파일로 덮일 때까지 남습니다.',
   'pool.encryptKit':'풀을 만든 뒤 복구 파일을 새로 만드세요. 서버가 고장 나면 복구 파일에 든 키로만 풀을 열 수 있습니다.',
   'pool.encryptMissing':'암호화하려면 서버에 cryptsetup을 설치하고 sudo python3 scripts/install_host_services.py를 다시 실행하세요.',
   'pool.error.storage-pool-encryption-unavailable':'이 서버는 아직 풀을 암호화할 수 없습니다. cryptsetup을 설치하고 호스트 서비스를 다시 설치하세요.',
@@ -116,7 +116,7 @@ Object.assign(STRINGS.en,{
   'pool.error.storage-pool-agent-stale':'The disk information is stale. Check the host agent.',
   'pool.error.storage-pool-confirmation-mismatch':'The name you typed does not match.', 'pool.error.storage-pool-not-ready':'The pool is not ready yet.',
   'pool.encrypt':'Encrypt the disks', 'pool.encrypted':'Encrypted',
-  'pool.encryptHint':'Nobody can read the disks after they are stolen, thrown away or sent for repair. This server opens them by itself. This cannot be changed later.',
+  'pool.encryptHint':'Nobody can read the disks after they are stolen, thrown away or sent for repair. This server opens them by itself. This cannot be changed later. What a used disk held before stays on it until new files cover it.',
   'pool.encryptKit':'Make a new recovery kit after the pool is made. If this server breaks, only the key in the kit opens the pool.',
   'pool.encryptMissing':'To encrypt a pool, install cryptsetup on the server and run sudo python3 scripts/install_host_services.py again.',
   'pool.error.storage-pool-encryption-unavailable':'This server cannot encrypt pools yet. Install cryptsetup and install the host services again.',
@@ -322,7 +322,7 @@ function openPoolWizard(){
   +'<label>'+esc(t('pool.levelLabel'))+'<select name="level">'+levelOptions+'</select></label>'
   +'<p class="muted" id="poolLevelHint">'+esc(t(healing?'pool.level.healingHint':'pool.healingMissing'))+'</p>'
   +'<label id="poolFilesystem">'+esc(t('pool.filesystem'))+'<select name="filesystem"><option value="ext4">ext4</option><option value="xfs">xfs</option><option value="btrfs">btrfs</option></select></label>'
-  +(poolSnapshot.agent?.encryption?'<label class="pool-encrypt"><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
+  +(poolSnapshot.agent?.encryption?'<label><input type="checkbox" name="encrypted"> '+esc(t('pool.encrypt'))+'</label><p class="muted">'+esc(t('pool.encryptHint'))+'</p><p class="warn-text" id="poolEncryptKit" hidden>'+esc(t('pool.encryptKit'))+'</p>':'<p class="muted">'+esc(t('pool.encryptMissing'))+'</p>')
   +'<div id="poolPreview" class="pool-preview" aria-live="polite"></div>'
   +'<p id="poolFormError" class="bad" role="alert"></p>'
   +'<div class="card-actions"><button type="submit" class="lime">'+esc(t('pool.confirmCreate'))+'</button></div></form>');

@@ -105,9 +105,15 @@ def main():
                 page.wait_for_selector('#vaultModalStatus.error')
                 check(f'{label}: a wrong passphrase stays outside', page.evaluate("path===''&&!vaultKey"))
                 shot('unlock')
+                if touch:  # what the phone app offers the page; it uploads in the background with the key it gets here
+                    page.evaluate('()=>{window.handed=[];window.ShNASAndroid={prepareVault:(id,key)=>window.handed.push([id,atob(key).length])}}')
                 unlock(PASSPHRASE)
                 page.wait_for_function('vaultBrowsePath()&&vaultKey')
                 listed()
+                if touch:
+                    handed = page.evaluate('[window.handed.at(-1),String(vaultFolderId())]')
+                    check(f'{label}: the phone app gets the key of this folder', handed[0] == [handed[1], 32], handed)
+                    page.evaluate('()=>{delete window.ShNASAndroid}')
 
                 page.set_input_files('#fileInput', [
                     {'name': 'hidden-picture.png', 'mimeType': 'image/png', 'buffer': g.png(120)},

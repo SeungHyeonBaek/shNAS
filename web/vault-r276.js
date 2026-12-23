@@ -125,7 +125,9 @@ async function unlockVaultKey(folder,passphrase){
  if(!folder.key_nonce||!folder.key_ciphertext)throw Error('vault-key-missing');
  const raw=await vaultDecrypt(passwordKey,new Uint8Array([...b64Bytes(folder.key_nonce),...b64Bytes(folder.key_ciphertext)]),'keywrap');
  if(raw.length!==32)throw Error('vault-key-invalid');
- return importVaultDataKey(raw);
+ // The phone app uploads in the background and encrypts there, so it needs the key as well.
+ try{window.ShNASAndroid?.prepareVault?.(String(folder.id),bytesB64(raw))}catch{}
+ try{return await importVaultDataKey(raw)}finally{raw.fill(0)}
 }
 async function vaultEncrypt(key,plain,aad){
  const nonce=crypto.getRandomValues(new Uint8Array(12));const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:vaultAad(aad)},key,plain);const payload=new Uint8Array(nonce.length+encrypted.byteLength);payload.set(nonce);payload.set(new Uint8Array(encrypted),nonce.length);return payload;

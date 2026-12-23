@@ -16,7 +16,7 @@ shNAS is a self-hosted NAS for individuals and small teams. A single Rust backen
 | `android/` | Android client |
 | `clients/` | Sync CLI and desktop sync app |
 | `deploy/` | App catalog, systemd units, nginx config, release public key |
-| `docs/` | User and operator guides, starting at [docs/wiki/Home.md](docs/wiki/Home.md) (Korean) |
+| `docs/` | How to use, run and develop it, as a [wiki](https://shnas.cloud/wiki/) or starting at [docs/wiki/Home.md](docs/wiki/Home.md) (Korean) |
 
 ## Running it yourself
 
@@ -46,7 +46,7 @@ The installer also offers disk health (SMART), RAID pools, service alerts, the A
 
 ### Network drive
 
-Turn on "Network drive" under Features in the admin page and create a password for it in Settings. Your files and team folders then open in Windows Explorer or the Mac Finder, in your home network and VPN only. [Details](docs/wiki/Protocols.md#smb) (Korean)
+Turn on "Network drive" under Features in the admin page and create a password for it in Settings. Your files and team folders then open in Windows Explorer or the Mac Finder, in your home network and VPN only. [Details](docs/wiki/Network-Drive.md) (Korean)
 
 ### Using your own address
 

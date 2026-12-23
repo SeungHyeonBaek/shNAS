@@ -1,0 +1,24 @@
+name: Wiki
+on:
+  # Every pull request, because moving code can make a document wrong.
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shnas-wiki-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  wiki:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check links and code paths, and build the website with its diagrams
+        run: |
+          python3 scripts/wiki_site.py check
+          python3 -m venv /tmp/wiki && /tmp/wiki/bin/pip install --quiet markdown==3.10 playwright==1.65.3
+          /tmp/wiki/bin/playwright install --with-deps chromium >/dev/null
+          /tmp/wiki/bin/python scripts/wiki_site.py build /tmp/site

@@ -42,6 +42,7 @@ web/**/*.br
 !/docs/addons.en.md
 !/docs/examples/
 !/docs/third_party/
+!/docs/site/
 !/docs/wiki/
 /deploy/releases/*/validation.json
 

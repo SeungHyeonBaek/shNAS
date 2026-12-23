@@ -1085,18 +1085,21 @@ fn result_address(raw: &str, internal: &str, public: &str) -> Result<url::Url> {
 
 async fn fetch_result(url: &str) -> Result<Vec<u8>> {
     let parsed = result_address(url, &office_internal(), &office_public())?;
-    let res = http_clients::office().get(parsed).timeout(std::time::Duration::from_secs(60)).send().await?;
+    let mut res = http_clients::office().get(parsed).timeout(std::time::Duration::from_secs(60)).send().await?;
     if !res.status().is_success() {
         bail!("office-unreachable")
     };
-    let bytes = res.bytes().await?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        if bytes.len() + chunk.len() > office_save_max() {
+            bail!("office-result-too-large")
+        };
+        bytes.extend_from_slice(&chunk)
+    }
     if bytes.is_empty() {
         bail!("office-empty-result")
     };
-    if bytes.len() > office_save_max() {
-        bail!("office-result-too-large")
-    };
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 pub async fn office_callback(
     config: &Config,

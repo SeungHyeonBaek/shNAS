@@ -495,6 +495,11 @@ fn authentication_finish_inner(
             bail!("passkey-verification-failed")
         }
     };
+    // A passkey stands in for the password and the second factor, so its owner has to have unlocked it.
+    if !result.user_verified() {
+        record_failure(&rate, now);
+        bail!("passkey-verification-failed")
+    }
     drop(conn);
 
     let mut conn = db::open(&config.db)?;

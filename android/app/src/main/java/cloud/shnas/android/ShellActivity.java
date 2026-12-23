@@ -1536,21 +1536,6 @@ public final class ShellActivity extends FragmentActivity {
             try { uploads=current.filter(u=>!u.nativeId); return nativeOriginalSaveQueue(); }
             finally { uploads=current; }
           };
-          const nativeOriginalUnlockVaultKey = typeof unlockVaultKey === 'function' ? unlockVaultKey : null;
-          if (nativeOriginalUnlockVaultKey) unlockVaultKey = async function(folder, passphrase){
-            const key=await nativeOriginalUnlockVaultKey(folder, passphrase);
-            // PBKDF2 must stay asynchronous in the WebView. Calling the Java
-            // bridge here performs 600,000 iterations synchronously on the
-            // WebView/UI thread and makes a correct password look frozen.
-            // Export only the already verified WebCrypto data key for the
-            // native upload queue; this is a 32-byte operation.
-            let raw=null;
-            try{
-              if(folder?.id&&key)ShNASAndroid.prepareVault(String(folder.id),b64(raw=new Uint8Array(await crypto.subtle.exportKey('raw',key))));
-            }catch(_){ }
-            finally{if(raw)raw.fill(0)}
-            return key;
-          };
           const nativeOriginalLockVault = typeof lockVault === 'function' ? lockVault : null;
           if (nativeOriginalLockVault) lockVault = function(...args){
             try { ShNASAndroid.clearPreparedVault?.(); } catch (_) {}
@@ -1707,11 +1692,6 @@ public final class ShellActivity extends FragmentActivity {
           }, true);
           setInterval(syncNativeUploads,1000);
           syncNativeUploads();
-          try {
-            if (typeof importVaultDataKey === 'function') {
-              importVaultDataKey = raw => crypto.subtle.importKey('raw', raw, {name:'AES-GCM', length:256}, true, ['encrypt','decrypt']);
-            }
-          } catch (_) {}
           const b64 = bytes => {
             let out='', view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
             for (let i=0;i<view.length;i+=0x8000) out += String.fromCharCode(...view.subarray(i,i+0x8000));
@@ -1863,16 +1843,8 @@ public final class ShellActivity extends FragmentActivity {
           };
           const inNativeVault = input => input?.id === 'vaultFileInput' || input?.id === 'vaultFolderInput'
             || (typeof vaultBrowsePath === 'function' && !!vaultBrowsePath());
-          const prepareNativeVault = async () => {
-            let raw=null;
-            try {
-              if (!(typeof vaultKey !== 'undefined' && vaultKey && typeof vaultMeta === 'object' && vaultMeta?.id)) return false;
-              if (typeof ShNASAndroid.isVaultPrepared === 'function' && ShNASAndroid.isVaultPrepared(String(vaultMeta.id))) return true;
-              raw=new Uint8Array(await crypto.subtle.exportKey('raw',vaultKey));
-              return !!ShNASAndroid.prepareVault(String(vaultMeta.id),b64(raw));
-            } catch (_) { return false; }
-            finally { if(raw)raw.fill(0); }
-          };
+          // The page hands the key of a secure folder over when it is unlocked (web/vault-r276.js).
+          const prepareNativeVault = async () => nativeVaultReady();
           const nativeVaultReady = () => {
             try {
               return !!(typeof vaultMeta === 'object' && vaultMeta?.id && typeof ShNASAndroid.isVaultPrepared === 'function' && ShNASAndroid.isVaultPrepared(String(vaultMeta.id)));
