@@ -68,7 +68,7 @@ function show(view){
   if(startedHere&&s.updated&&now==='current')actions.push(button(L('새로고침','Reload'),'lime',()=>location.reload()));
   actions.push(button(L('지금 확인','Check now'),'quiet',check));
  }
- const facts=[s.current_date&&L('지금 버전 ','This version ')+s.current_date+' ('+String(s.current).slice(0,7)+')',s.checked&&L('마지막 확인 ','Last checked ')+when(s.checked)].filter(Boolean).join(' · ');
+ const facts=[view.version&&'shNAS '+view.version,s.current_date&&L('지금 버전 ','This version ')+s.current_date+' ('+String(s.current).slice(0,7)+')',s.checked&&L('마지막 확인 ','Last checked ')+when(s.checked)].filter(Boolean).join(' · ');
  const progress=busy?el('div',{className:'update-progress'}):null;progress?.setAttribute('role','progressbar');progress?.setAttribute('aria-label',L('업데이트 진행 중','Update in progress'));
  const opened=section.querySelector('details[open]')!==null;
  section.replaceChildren(el('div',{className:'admin-top'},el('div',{},el('h3',{id:'updateHeading',textContent:L('shNAS 업데이트','shNAS updates')}),facts?el('p',{className:'muted',textContent:facts}):null),actions.length?el('div',{className:'card-actions'},...actions):null),el('div',{className:'update-body',ariaLive:'polite'},progress,...body));
