@@ -64,7 +64,7 @@ def main():
                 context = browser.new_context(viewport={'width': width, 'height': height}, has_touch=touch, is_mobile=touch, locale='ko-KR', service_workers='block', bypass_csp=True)
                 page, errors = context.new_page(), []
                 traffic, begun = [], time.monotonic()
-                note = lambda kind, request: '/api/' in request.url and traffic.append(f"{time.monotonic() - begun:7.2f} {kind} {request.method} {request.url.split('/', 3)[3][:110]}")
+                note = lambda kind, request: '/api/' in request.url and '/media/derivatives/' not in request.url and traffic.append(f"{time.monotonic() - begun:7.2f} {kind} {request.method} {request.url.split('/', 3)[3][:110]}")
                 page.on('request', lambda request: note('sent    ', request))
                 page.on('requestfinished', lambda request: note('answered', request))
                 page.on('requestfailed', lambda request: note('failed  ', request))
@@ -145,6 +145,9 @@ def main():
                     page.keyboard.press('Escape')
                     press('.media-card[data-media-path="three.png"]')
                     page.locator('#rowMenu #rename').click()
+                    page.wait_for_timeout(100)
+                    seen = page.locator('#prompt input').evaluate('n=>[n===document.activeElement,n.value.slice(n.selectionStart,n.selectionEnd)]')
+                    check(f'{label} the name is selected without its ending', seen == [True, 'three'], seen)
                     page.locator('#prompt input').fill('drei.png')
                     page.locator('#prompt button.lime').click()
                     page.wait_for_selector('.media-card[data-media-path="drei.png"]')
