@@ -779,8 +779,11 @@ mod tests {
             assert_eq!(capacity(level, &[u64::MAX, 1]), Err(ERR_CAPACITY_OVERFLOW));
         }
         let support = support_matrix();
-        assert_eq!(support["engines"][1]["implemented"], false);
-        assert_eq!(support["engines"][0]["shr_allocator"], false);
+        let engine = |name: &str| {
+            support["engines"].as_array().unwrap().iter().find(|engine| engine["engine"] == name).unwrap().clone()
+        };
+        assert_eq!(engine("zfs")["implemented"], false);
+        assert_eq!(engine("mdadm")["shr_allocator"], false);
     }
 
     #[test]
