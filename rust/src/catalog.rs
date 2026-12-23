@@ -6,7 +6,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    fs::{self, File},
+    fs::{self},
     io::Read,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -1049,6 +1049,7 @@ pub(crate) fn search_candidates_in(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
+#[cfg(test)]
 pub fn search_paths(config: &Config, namespace: &str, root: &Path, query: &str, limit: usize) -> Result<Vec<String>> {
     if limit == 0 {
         return Ok(Vec::new());
@@ -1861,10 +1862,6 @@ pub fn reconcile_all(config: &Config) -> Result<Value> {
 
 pub fn namespace(user: &crate::auth::SessionUser, scope: &str) -> String {
     content_identity::namespace(&user.id, scope)
-}
-
-pub fn safe_catalog_path(root: &Path, raw: &str) -> Result<PathBuf> {
-    paths::user_path(root, raw)
 }
 
 #[cfg(test)]

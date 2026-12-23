@@ -230,12 +230,6 @@ pub fn seed_open_file(
     store(config, namespace, path_key, identity, digest)
 }
 
-pub fn invalidate(config: &Config, namespace: &str, path_key: &str) -> Result<()> {
-    let conn = db::open(&config.db)?;
-    conn.execute("DELETE FROM content_identities WHERE namespace=? AND path=?", params![namespace, path_key])?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

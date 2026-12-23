@@ -63,7 +63,6 @@ pub struct UploadSession {
     pub reservation_id: Option<String>,
     pub approved: bool,
     pub lease_token: Option<String>,
-    pub lease_expires: i64,
     pub quota_owner_id: Option<String>,
     pub generation: i64,
     pub finalizing: bool,
@@ -93,7 +92,6 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<UploadSession> 
         reservation_id: row.get("reservation_id")?,
         approved: row.get::<_, i64>("approved")? != 0,
         lease_token: row.get("lease_token")?,
-        lease_expires: row.get("lease_expires")?,
         quota_owner_id: row.get("quota_owner_id")?,
         generation: row.get("generation")?,
         finalizing: row.get::<_, i64>("finalizing")? != 0,
@@ -1929,7 +1927,9 @@ fn metadata_ns(seconds: i64, nanos: i64) -> i64 {
 }
 #[path = "uploads_sync.rs"]
 mod sync_impl;
-pub use sync_impl::{complete_sync, complete_sync_scoped};
+#[cfg(test)]
+pub use sync_impl::complete_sync;
+pub use sync_impl::complete_sync_scoped;
 
 fn release_finalizer(config: &Config, id: &str, owner: &str, generation: i64, token: &str, fence: i64) -> Result<bool> {
     let mut conn = db::open(&config.db)?;
@@ -1978,10 +1978,6 @@ pub fn cancel(config: &Config, user: &SessionUser, id: &str) -> Result<Value> {
     Ok(json!({"v":1,"cancelled":true}))
 }
 
-fn artifact_identity(path: &Path) -> Result<(u64, String, u64, u64)> {
-    let file = open_nofollow(path, true, false, false, false, 0)?;
-    descriptor_identity(&file)
-}
 fn reconcile_scope_root(config: &Config, conn: &Connection, scope: &str, owner: &str) -> Result<PathBuf> {
     crate::namespace_move::namespace_root_in(conn, config, &content_identity::namespace(owner, scope), true)
 }
@@ -2817,7 +2813,10 @@ mod crash_recovery_tests {
         let row = conn.query_row("SELECT * FROM upload_sessions WHERE id=?", params![id], session_from_row).unwrap();
         assert_eq!(row.received_bytes, partial);
         assert!(row.lease_token.is_none());
-        assert_eq!(row.lease_expires, 0);
+        let lease: i64 = conn
+            .query_row("SELECT lease_expires FROM upload_sessions WHERE id=?", params![id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lease, 0);
         assert_eq!(row.state, "uploading");
         assert_eq!(conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
     }

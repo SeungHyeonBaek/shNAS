@@ -19,17 +19,17 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Instant, UNIX_EPOCH},
 };
 
 const URL_QUOTE_SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
-const DISPLAY_USAGE_CACHE_TTL: Duration = Duration::from_secs(2);
 static DISPLAY_QUOTA_USAGE: Lazy<Mutex<HashMap<PathBuf, (Instant, u64)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static DISPLAY_RAW_USAGE: Lazy<Mutex<HashMap<PathBuf, (Instant, u64)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static DISPLAY_LOGICAL_SCOPE_USAGE: Lazy<Mutex<HashMap<PathBuf, (Instant, u64)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Fresh, fail-closed usage for admission. Never use a display TTL here.
+#[cfg(test)]
 pub fn enforcement_quota_usage(root: &Path) -> u64 {
     // A process-local TTL is not an admission authority: another process may
     // publish a file and retire its reservation before this process sees it.
@@ -158,6 +158,7 @@ pub fn usage(root: &Path) -> u64 {
 /// encrypted-vault payloads under `.parts`. Those files are already covered
 /// by their database quota reservation. Counting them here as well would
 /// charge an in-flight upload twice.
+#[cfg(test)]
 pub fn quota_usage(root: &Path) -> u64 {
     let mut total = 0u64;
     let walker = walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|entry| {
@@ -177,6 +178,7 @@ pub fn quota_usage(root: &Path) -> u64 {
 /// User-visible payload bytes in a scope. Hidden shNAS working trees are
 /// excluded because uploads, trash, versions, and staging are protected by
 /// their own reservations/retention plus the appliance-wide capacity guard.
+#[cfg(test)]
 pub fn logical_scope_usage(root: &Path) -> u64 {
     const INTERNAL_ROOT_DIRS: [&str; 5] = [".uploads", ".trash", ".versions", ".thumbs", ".previews"];
     let mut total = 0u64;
@@ -193,11 +195,6 @@ pub fn logical_scope_usage(root: &Path) -> u64 {
         }
     }
     total
-}
-
-pub fn vault_usage(config: &Config, user_id: &str) -> u64 {
-    let root = config.root.join(".vaults").join(user_id);
-    if root.is_dir() { quota_usage(&root) } else { 0 }
 }
 
 /// Fresh vault bytes for quota enforcement; an absent vault is valid.
@@ -224,34 +221,6 @@ pub fn checked_enforcement_vault_usage(config: &Config, user_id: &str) -> Result
     }
 }
 
-fn cached_display_usage(cache: &Mutex<HashMap<PathBuf, (Instant, u64)>>, root: &Path, scan: fn(&Path) -> u64) -> u64 {
-    let now = Instant::now();
-    if let Some((at, value)) = cache.lock().unwrap().get(root).copied() {
-        if now.duration_since(at) < DISPLAY_USAGE_CACHE_TTL {
-            return value;
-        }
-    }
-    let value = scan(root);
-    let mut cache = cache.lock().unwrap();
-    if cache.len() > 256 {
-        cache.retain(|_, (at, _)| now.duration_since(*at) < Duration::from_secs(30));
-    }
-    cache.insert(root.to_path_buf(), (now, value));
-    value
-}
-fn cached_quota_usage(root: &Path) -> u64 {
-    cached_display_usage(&DISPLAY_QUOTA_USAGE, root, quota_usage)
-}
-fn cached_usage(root: &Path) -> u64 {
-    cached_display_usage(&DISPLAY_RAW_USAGE, root, usage)
-}
-fn cached_logical_scope_usage(root: &Path) -> u64 {
-    cached_display_usage(&DISPLAY_LOGICAL_SCOPE_USAGE, root, logical_scope_usage)
-}
-fn cached_vault_usage(config: &Config, user_id: &str) -> u64 {
-    let root = config.root.join(".vaults").join(user_id);
-    if root.is_dir() { cached_quota_usage(&root) } else { 0 }
-}
 
 /// Read size for application-streamed file responses.
 ///
@@ -320,6 +289,7 @@ fn item_with_entry_count(path: &Path, root: &Path, count_entries: bool) -> Resul
 pub fn item(path: &Path, root: &Path) -> Result<Value> {
     item_with_entry_count(path, root, true)
 }
+#[cfg(test)]
 fn listing_item(path: &Path, root: &Path) -> Result<Value> {
     item_with_entry_count(path, root, false)
 }
@@ -580,22 +550,12 @@ pub fn capabilities_me(config: &Config, user: &SessionUser) -> Result<Value> {
     )
 }
 
-pub fn total_usage_with_connection(config: &Config, conn: &Connection) -> Result<u64> {
-    let reserved: i64 = conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations", [], |r| r.get(0))?;
-    Ok(quota_usage(&config.root).saturating_add(reserved.max(0) as u64))
-}
-
 /// Fresh logical bytes plus outstanding reservations. The private backup batch
 /// staging area contains duplicate encrypted chunks, not user payload. Physical
 /// capacity is checked separately, so staging cannot consume the disk unchecked.
 pub fn enforcement_total_usage_with_connection(config: &Config, conn: &Connection) -> Result<u64> {
     let reserved: i64 = conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM quota_reservations", [], |r| r.get(0))?;
     Ok(checked_usage_tree(&config.root, QuotaTree::Appliance)?.saturating_add(reserved.max(0) as u64))
-}
-
-pub fn total_usage(config: &Config) -> Result<u64> {
-    let conn = db::open(&config.db)?;
-    total_usage_with_connection(config, &conn)
 }
 
 pub fn shared_quota_limit_with_connection(conn: &Connection) -> Result<u64> {
@@ -608,11 +568,6 @@ pub fn shared_quota_limit_with_connection(conn: &Connection) -> Result<u64> {
         bail!("invalid-shared-quota-setting")
     };
     Ok(value)
-}
-
-pub fn shared_quota_limit(config: &Config) -> Result<u64> {
-    let conn = db::open(&config.db)?;
-    shared_quota_limit_with_connection(&conn)
 }
 
 fn team_folder_quota(config: &Config, scope: &str) -> Result<u64> {
@@ -975,12 +930,6 @@ fn statvfs(path: &Path) -> Result<(u64, u64)> {
     };
     let s = unsafe { s.assume_init() };
     Ok(((s.f_blocks as u64) * (s.f_frsize as u64), (s.f_bavail as u64) * (s.f_frsize as u64)))
-}
-
-pub fn ensure_cooperative_mode(path: &Path, is_dir: bool) -> Result<()> {
-    let mode = if is_dir { 0o770 } else { 0o660 };
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-    Ok(())
 }
 
 #[cfg(test)]

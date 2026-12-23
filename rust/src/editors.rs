@@ -109,9 +109,6 @@ fn guest_ttl() -> i64 {
 fn office_ttl() -> i64 {
     std::env::var("NAS_OFFICE_GRANT_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(3600).max(60)
 }
-fn hwp_source_max() -> u64 {
-    std::env::var("NAS_HWP_SOURCE_MAX").ok().and_then(|v| v.parse().ok()).unwrap_or(256 * 1024 * 1024)
-}
 fn hwp_save_max() -> usize {
     std::env::var("NAS_HWP_SAVE_MAX").ok().and_then(|v| v.parse().ok()).unwrap_or(512 * 1024 * 1024)
 }
@@ -178,7 +175,6 @@ fn editor_grant(
 pub struct EditorGrant {
     pub mtime_ns: i64,
     pub size: u64,
-    pub expires: i64,
 }
 fn parse_editor_grant(
     config: &Config,
@@ -204,7 +200,7 @@ fn parse_editor_grant(
     if !bool::from(mac[..40].as_bytes().ct_eq(p[4].as_bytes())) {
         return None;
     }
-    Some(EditorGrant { mtime_ns: mtime, size, expires })
+    Some(EditorGrant { mtime_ns: mtime, size })
 }
 fn meta_mtime_ns(m: &fs::Metadata) -> i64 {
     m.mtime().saturating_mul(1_000_000_000).saturating_add(m.mtime_nsec())

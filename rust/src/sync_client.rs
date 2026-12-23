@@ -4,7 +4,7 @@ use chrono::Local;
 use futures_util::StreamExt;
 use reqwest::{
     Client, Method, Response,
-    header::{ACCEPT, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH, SET_COOKIE},
+    header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, IF_MATCH, SET_COOKIE},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

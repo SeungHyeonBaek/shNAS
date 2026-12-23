@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use std::{
     env, fmt,
     net::IpAddr,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -415,7 +415,7 @@ impl Config {
     }
 
     #[cfg(test)]
-    pub fn test(root: &Path) -> Self {
+    pub fn test(root: &std::path::Path) -> Self {
         Self {
             root: root.to_path_buf(),
             db: root.join(".shnas.db"),

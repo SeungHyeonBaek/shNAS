@@ -170,15 +170,30 @@ pub struct LoginRequest {
 pub(crate) struct LoginUser {
     pub(crate) id: String,
     pub(crate) username: String,
-    pub(crate) role: String,
     pub(crate) state: String,
     pub(crate) password_verifier: String,
-    pub(crate) quota_bytes: i64,
     pub(crate) must_change_password: bool,
     pub(crate) session_epoch: i64,
     pub(crate) guest: bool,
-    pub(crate) created: i64,
     pub(crate) password_changed: i64,
+}
+
+impl LoginUser {
+    /// What `from_row` reads from `users`.
+    pub(crate) const COLUMNS: &str = "users.id,users.username,users.state,users.password_verifier,users.must_change_password,users.session_epoch,users.guest,COALESCE(users.password_changed,0)";
+
+    pub(crate) fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            username: row.get(1)?,
+            state: row.get(2)?,
+            password_verifier: row.get(3)?,
+            must_change_password: row.get::<_, i64>(4)? != 0,
+            session_epoch: row.get(5)?,
+            guest: row.get::<_, i64>(6)? != 0,
+            password_changed: row.get(7)?,
+        })
+    }
 }
 
 pub fn now() -> i64 {
@@ -749,9 +764,10 @@ pub fn unprotect_totp(config: &Config, blob: &[u8], expected_version: Option<i64
     let key = keys.get(&version).context("totp-key-unavailable")?;
     let mut aad = b"shNAS-totp-v2\0".to_vec();
     aad.extend_from_slice(&blob[1..5]);
+    let nonce: [u8; 12] = blob[5..17].try_into()?;
     let cipher = Aes256Gcm::new_from_slice(key)?;
     cipher
-        .decrypt(Nonce::from_slice(&blob[5..17]), Payload { msg: &blob[17..], aad: &aad })
+        .decrypt(&Nonce::from(nonce), Payload { msg: &blob[17..], aad: &aad })
         .map_err(|_| anyhow::anyhow!("totp-secret-invalid"))
 }
 
@@ -811,7 +827,7 @@ fn login_inner(config: &Config, peer: SocketAddr, headers: &HeaderMap, req: Logi
         return Ok(response);
     }
     let conn = db::open(&config.db)?;
-    let user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username=? COLLATE NOCASE",params![username],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
+    let user=conn.query_row(&format!("SELECT {} FROM users WHERE username=? COLLATE NOCASE",LoginUser::COLUMNS),params![username],LoginUser::from_row).optional()?;
     let Some(user) = user else {
         // Pay the same normal KDF cost as an existing account, not an early
         // database-only return that discloses account existence by timing.
@@ -1080,7 +1096,7 @@ pub fn guest_login(config: &Config, peer: SocketAddr, headers: &HeaderMap) -> Re
         response.headers_mut().insert("retry-after", HeaderValue::from_static("300"));
         return Ok(response);
     }
-    let mut conn = db::open(&config.db)?;
+    let conn = db::open(&config.db)?;
     let enabled = conn
         .query_row("SELECT value FROM settings WHERE name='guest_access'", [], |r| r.get::<_, String>(0))
         .optional()?
@@ -1088,13 +1104,13 @@ pub fn guest_login(config: &Config, peer: SocketAddr, headers: &HeaderMap) -> Re
     if !enabled {
         return Ok(v2_error("guest-access-disabled", StatusCode::FORBIDDEN));
     }
-    let mut user=conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE username='guest'",[],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?})).optional()?;
+    let mut user=conn.query_row(&format!("SELECT {} FROM users WHERE username='guest'",LoginUser::COLUMNS),[],LoginUser::from_row).optional()?;
     if user.is_none() {
         let id = uuid::Uuid::new_v4().to_string();
         let pw = security::random_token(32);
         conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;
         fs::create_dir_all(config.root.join("homes").join(&id))?;
-        user=Some(conn.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,COALESCE(password_changed,0) FROM users WHERE id=?",params![id],|r|Ok(LoginUser{id:r.get(0)?,username:r.get(1)?,role:r.get(2)?,state:r.get(3)?,password_verifier:r.get(4)?,quota_bytes:r.get(5)?,must_change_password:r.get::<_,i64>(6)?!=0,session_epoch:r.get(7)?,guest:r.get::<_,i64>(8)?!=0,created:r.get(9)?,password_changed:r.get(10)?}))?)
+        user=Some(conn.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![id],LoginUser::from_row)?)
     }
     let user = user.unwrap();
     let cookies = parse_cookies(headers);
@@ -1280,7 +1296,7 @@ pub fn issue_upload_token(config: &Config, user: &SessionUser, requested_ttl: i6
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let raw = headers.get("authorization")?.to_str().ok()?;
-    let (mut parts) = raw.splitn(2, ' ');
+    let mut parts = raw.splitn(2, ' ');
     let scheme = parts.next()?;
     let token = parts.next()?.trim();
     if scheme.eq_ignore_ascii_case("bearer") && !token.is_empty() { Some(token) } else { None }
@@ -1532,7 +1548,7 @@ pub fn protect_totp(config: &Config, secret: &[u8], key_version: Option<i64>) ->
     aad.extend_from_slice(&version_bytes);
     let cipher = Aes256Gcm::new_from_slice(key)?;
     let encrypted = cipher
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: secret, aad: &aad })
+        .encrypt(&Nonce::from(nonce), Payload { msg: secret, aad: &aad })
         .map_err(|_| anyhow::anyhow!("totp-secret-invalid"))?;
     let mut out = Vec::with_capacity(1 + 4 + 12 + encrypted.len());
     out.push(2);
@@ -1694,14 +1710,11 @@ mod device_identity_tests {
         let user = LoginUser {
             id: "user-1".into(),
             username: "tester".into(),
-            role: "user".into(),
             state: "active".into(),
             password_verifier: "x".into(),
-            quota_bytes: 0,
             must_change_password: false,
             session_epoch: 0,
             guest: false,
-            created: 1,
             password_changed: 1,
         };
         (temporary, config, user)
@@ -1761,13 +1774,13 @@ mod device_identity_tests {
         let guest = SessionUser {
             id: user.id,
             username: user.username,
-            role: user.role,
+            role: "user".into(),
             state: user.state,
-            quota_bytes: user.quota_bytes,
+            quota_bytes: 0,
             must_change_password: user.must_change_password,
             session_epoch: user.session_epoch,
             guest: true,
-            created: user.created,
+            created: 1,
             password_changed: user.password_changed,
             privacy_mode: false,
             csrf,

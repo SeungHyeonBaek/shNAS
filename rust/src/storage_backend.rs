@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     ffi::CString,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{self, Read, Seek, SeekFrom},
     os::{
         fd::AsRawFd,
@@ -76,7 +76,6 @@ pub struct PrivilegedPlan {
 
 pub trait StorageBackend {
     fn kind(&self) -> BackendKind;
-    fn capabilities(&self) -> Capabilities;
     fn snapshot_plan(&self, source: &Path, name: &str) -> Result<PrivilegedPlan>;
     fn scrub_plan(&self, target: &Path) -> Result<PrivilegedPlan>;
     fn quota_plan(&self, target: &Path, bytes: u64) -> Result<PrivilegedPlan>;
@@ -227,9 +226,6 @@ impl StorageBackend for Ext4Backend {
     fn kind(&self) -> BackendKind {
         BackendKind::Ext4
     }
-    fn capabilities(&self) -> Capabilities {
-        caps(self.kind())
-    }
     fn snapshot_plan(&self, _: &Path, _: &str) -> Result<PrivilegedPlan> {
         bail!("storage-native-snapshot-unsupported")
     }
@@ -248,9 +244,6 @@ impl StorageBackend for Ext4Backend {
 impl StorageBackend for BtrfsBackend {
     fn kind(&self) -> BackendKind {
         BackendKind::Btrfs
-    }
-    fn capabilities(&self) -> Capabilities {
-        caps(self.kind())
     }
     fn snapshot_plan(&self, source: &Path, name: &str) -> Result<PrivilegedPlan> {
         let dest = btrfs_snapshot_destination(source, name)?;
@@ -281,9 +274,6 @@ impl StorageBackend for BtrfsBackend {
 impl StorageBackend for ZfsBackend {
     fn kind(&self) -> BackendKind {
         BackendKind::Zfs
-    }
-    fn capabilities(&self) -> Capabilities {
-        caps(self.kind())
     }
     fn snapshot_plan(&self, source: &Path, name: &str) -> Result<PrivilegedPlan> {
         if !valid_name(name) {
@@ -319,9 +309,6 @@ impl StorageBackend for XfsBackend {
     fn kind(&self) -> BackendKind {
         BackendKind::Xfs
     }
-    fn capabilities(&self) -> Capabilities {
-        caps(self.kind())
-    }
     fn snapshot_plan(&self, _: &Path, _: &str) -> Result<PrivilegedPlan> {
         bail!("storage-native-snapshot-unsupported")
     }
@@ -340,9 +327,6 @@ impl StorageBackend for XfsBackend {
 impl StorageBackend for OtherBackend {
     fn kind(&self) -> BackendKind {
         self.0
-    }
-    fn capabilities(&self) -> Capabilities {
-        caps(self.kind())
     }
     fn snapshot_plan(&self, _: &Path, _: &str) -> Result<PrivilegedPlan> {
         bail!("storage-native-snapshot-unsupported")

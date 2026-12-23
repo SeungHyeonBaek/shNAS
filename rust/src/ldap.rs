@@ -192,22 +192,6 @@ async fn authenticate_entry(config: &LdapConfig, username: &str, password: &str)
     Ok(entry)
 }
 
-fn login_user_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoginUser> {
-    Ok(LoginUser {
-        id: row.get(0)?,
-        username: row.get(1)?,
-        role: row.get(2)?,
-        state: row.get(3)?,
-        password_verifier: row.get(4)?,
-        quota_bytes: row.get(5)?,
-        must_change_password: row.get::<_, i64>(6)? != 0,
-        session_epoch: row.get(7)?,
-        guest: row.get::<_, i64>(8)? != 0,
-        created: row.get(9)?,
-        password_changed: row.get(10)?,
-    })
-}
-
 fn auto_username(config: &LdapConfig, entry: &DirectoryEntry) -> String {
     let mut base = entry
         .username
@@ -246,9 +230,9 @@ fn resolve_user(
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut pending_home = PendingHome(None);
-    let existing=tx.query_row("SELECT u.id,u.username,u.role,u.state,u.password_verifier,u.quota_bytes,u.must_change_password,u.session_epoch,u.guest,u.created,u.password_changed FROM ldap_identities i JOIN users u ON u.id=i.user_id WHERE i.directory_id=? AND i.subject=?",params![ldap.directory_id,entry.subject],login_user_row).optional()?;
+    let existing=tx.query_row(&format!("SELECT {} FROM ldap_identities i JOIN users ON users.id=i.user_id WHERE i.directory_id=? AND i.subject=?",LoginUser::COLUMNS),params![ldap.directory_id,entry.subject],LoginUser::from_row).optional()?;
     let user = if let Some(link) = link_user_id {
-        let local=tx.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,password_changed FROM users WHERE id=?",params![link],login_user_row).optional()?.context("ldap-link-user-missing")?;
+        let local=tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![link],LoginUser::from_row).optional()?.context("ldap-link-user-missing")?;
         if local.guest || local.state != "active" || local.must_change_password {
             bail!("ldap-account-unavailable")
         }
@@ -289,7 +273,7 @@ fn resolve_user(
         builder.mode(0o700);
         builder.create(&home)?;
         pending_home.0 = Some(home);
-        tx.query_row("SELECT id,username,role,state,password_verifier,quota_bytes,must_change_password,session_epoch,guest,created,password_changed FROM users WHERE id=?",params![id],login_user_row)?
+        tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![id],LoginUser::from_row)?
     };
     tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'identity.ldap.resolved','',?,?)",params![user.id,json!({"directory_id":ldap.directory_id,"subject_sha256":hex::encode(security::sha256(entry.subject.as_bytes()))}).to_string(),now])?;
     tx.commit()?;
@@ -506,7 +490,11 @@ mod tests {
         let cfg = app.ldap.clone().unwrap();
         let directory = entry_from_search(&cfg, entry("cn=shnas,ou=groups,dc=example,dc=org")).unwrap();
         let user = resolve_user(&app, &cfg, &directory, None, true).unwrap();
-        assert_eq!(user.role, "user");
+        let role: String = db::open(&app.db)
+            .unwrap()
+            .query_row("SELECT role FROM users WHERE id=?", params![user.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(role, "user");
         assert_ne!(user.username, "alice");
         assert!(user.username.starts_with("alice-"));
         let again = resolve_user(&app, &cfg, &directory, None, true).unwrap();

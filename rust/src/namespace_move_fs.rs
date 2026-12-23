@@ -125,9 +125,6 @@ impl Root {
         let dev = file.metadata()?.dev();
         Ok(Self { file, dev, btrfs: backend == BackendKind::Btrfs })
     }
-    pub(super) fn metadata(&self) -> Result<fs::Metadata> {
-        Ok(self.file.metadata()?)
-    }
     pub(super) fn sync(&self) -> Result<()> {
         self.file.sync_all()?;
         Ok(())
@@ -766,6 +763,8 @@ pub(super) fn verify_trees(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::fs::OpenOptions;
     fn roots() -> (tempfile::TempDir, Root, Root, PathBuf, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source");

@@ -1,5 +1,6 @@
 use super::*;
 use crate::storage_backend::native::MountIdentity;
+use std::os::unix::fs::PermissionsExt;
 
 pub(super) struct Fixture {
     pub _temp: tempfile::TempDir,

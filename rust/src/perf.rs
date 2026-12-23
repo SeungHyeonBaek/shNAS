@@ -80,9 +80,6 @@ pub fn db_group_commit(items: u64) {
 pub fn db_txn(committed: bool) {
     inc(if committed { &DB_TXN_COMMIT } else { &DB_TXN_ROLLBACK }, 1)
 }
-pub fn db_busy() {
-    inc(&DB_BUSY, 1)
-}
 pub fn db_slow() {
     inc(&DB_SLOW, 1)
 }
@@ -130,9 +127,6 @@ pub fn quota_usage_scanned() {
 }
 pub fn quota_usage_reused() {
     inc(&QUOTA_USAGE_REUSED, 1)
-}
-pub fn quota_fast_admit() {
-    inc(&QUOTA_FAST_ADMITS, 1)
 }
 pub fn antivirus_scanned() {
     inc(&ANTIVIRUS_SCANS, 1)

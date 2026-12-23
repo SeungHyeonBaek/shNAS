@@ -160,7 +160,7 @@ fn encrypt(key: &[u8; 32], plain: &[u8], aad: &[u8]) -> Result<([u8; 12], Vec<u8
     let nonce = rand::random::<[u8; 12]>();
     let cipher = Aes256Gcm::new_from_slice(key)?;
     let mut combined = cipher
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad })
+        .encrypt(&Nonce::from(nonce), Payload { msg: plain, aad })
         .map_err(|_| anyhow::anyhow!("backup-encryption-failed"))?;
     if combined.len() < TAG_BYTES {
         bail!("backup-encryption-failed")
@@ -171,14 +171,15 @@ fn encrypt(key: &[u8; 32], plain: &[u8], aad: &[u8]) -> Result<([u8; 12], Vec<u8
     Ok((nonce, combined, tag))
 }
 fn decrypt(key: &[u8; 32], nonce: &[u8], ciphertext: &[u8], tag: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
-    if nonce.len() != 12 || tag.len() != 16 {
+    let Ok(nonce) = <[u8; 12]>::try_from(nonce) else { bail!("backup-authentication-failed") };
+    if tag.len() != 16 {
         bail!("backup-authentication-failed")
     };
     let cipher = Aes256Gcm::new_from_slice(key)?;
     let mut combined = ciphertext.to_vec();
     combined.extend_from_slice(tag);
     cipher
-        .decrypt(Nonce::from_slice(nonce), Payload { msg: &combined, aad })
+        .decrypt(&Nonce::from(nonce), Payload { msg: &combined, aad })
         .map_err(|_| anyhow::anyhow!("backup-authentication-failed"))
 }
 fn manifest_aad(format: i64, snapshot: &str, repository: Option<&str>) -> Vec<u8> {
@@ -2089,6 +2090,7 @@ async fn read_manifest_at(
     };
     Ok(manifest)
 }
+#[cfg(test)]
 pub async fn read_manifest(target: &BackupTarget, id: &str, keyring: &BTreeMap<i64, Vec<u8>>) -> Result<Value> {
     read_manifest_at(target, None, id, keyring).await
 }
@@ -2743,6 +2745,7 @@ where
     )
     .await
 }
+#[cfg(test)]
 pub async fn create_repository_backup<F>(
     source: &Path,
     target_location: &str,
@@ -2774,6 +2777,7 @@ where
     )
     .await
 }
+#[cfg(test)]
 pub async fn create_scoped_repository_backup<F>(
     source: &Path,
     target_location: &str,
@@ -2807,6 +2811,7 @@ where
     )
     .await
 }
+#[cfg(test)]
 pub async fn create_scoped_repository_backup_with_metadata<F>(
     source: &Path,
     target_location: &str,
@@ -2841,6 +2846,7 @@ where
     )
     .await
 }
+#[cfg(test)]
 pub async fn create_scoped_repository_incremental_backup_with_metadata<F>(
     source: &Path,
     target_location: &str,
@@ -3265,7 +3271,7 @@ where
         let old_identity = old_signature.map(|v| (v.0, v.1));
         let staged_identity = staged_signature.map(|v| (v.0, v.1));
         if let Some((expected_root, expected_staged)) = journal_signatures(&record)? {
-            let expected_root_identity = (expected_root.0, expected_root.1);
+            let _expected_root_identity = (expected_root.0, expected_root.1);
             let expected_staged_identity = (expected_staged.0, expected_staged.1);
             match record["state"].as_str().unwrap() {
                 "prepared" => {
@@ -3794,6 +3800,7 @@ where
     unlock(&lock);
     result
 }
+#[cfg(test)]
 pub async fn restore_backup<F>(
     target_location: &str,
     id: &str,
@@ -4012,17 +4019,6 @@ pub async fn execute_repository_prune_plan(
     Ok(
         json!({"repository":repository,"stale_manifests":stale.len(),"retained_manifests":retained.len(),"protected_manifests":protected.len(),"deleted_manifests":deleted_manifests,"skipped_protected_manifests":skipped_protected_manifests,"candidate_chunks":chunks.len(),"deleted_chunks":deleted_chunks,"skipped_protected_chunks":skipped_protected_chunks,"plan_hash":plan["plan_hash"]}),
     )
-}
-pub async fn prune_repository_snapshots(
-    target_location: &str,
-    repository: &str,
-    stale_snapshot_ids: &[String],
-    retained_snapshot_ids: &[String],
-    keyring: &BTreeMap<i64, Vec<u8>>,
-) -> Result<Value> {
-    let plan =
-        plan_repository_prune(target_location, repository, stale_snapshot_ids, retained_snapshot_ids, keyring).await?;
-    execute_repository_prune_plan(target_location, &plan, retained_snapshot_ids, keyring).await
 }
 
 #[cfg(test)]

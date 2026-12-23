@@ -880,6 +880,7 @@ async fn run_claim(config: &Config, claim: &Claim) -> Result<Verdict> {
     }
 }
 /// Explicit scanning enters the same queue; it cannot bypass fencing.
+#[cfg(test)]
 pub async fn scan_one(config: &Config, namespace: &str, path: &str) -> Result<Verdict> {
     require_scanner(config)?;
     cleanup_artifacts(config)?;
@@ -919,6 +920,7 @@ pub async fn process_queue(config: &Config, limit: usize) -> Result<usize> {
 /// The upload is never renamed or removed here. Only a Clean result succeeds.
 /// Private copies use the same byte/count/concurrency budget as background scans
 /// and are released on success, error, and recovered process interruption.
+#[cfg(test)]
 pub fn require_clean_upload(config: &Config, path: &Path) -> Result<()> {
     scan_private_source_inner(config, path, false).map(|_| ()).map_err(|error| {
         if error.to_string().starts_with("antivirus-") { error } else { error.context("antivirus-scan-unavailable") }

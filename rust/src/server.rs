@@ -27,7 +27,7 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 use tokio::fs as tokio_fs;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::time::{self, Duration};
 use tokio_util::io::ReaderStream;
 
@@ -48,7 +48,7 @@ fn guest_file_password_header(headers: &HeaderMap) -> Result<Option<&str>> {
 }
 
 fn api_error(error: anyhow::Error) -> Response {
-    if (error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-")) {
+    if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
     if let Some(io) = error.downcast_ref::<std::io::Error>() {
@@ -1472,7 +1472,6 @@ async fn trash_purge_all(
                 scope: r.get("scope")?,
                 path: r.get("path")?,
                 storage: r.get("storage")?,
-                size: r.get::<_, i64>("size")?.max(0) as u64,
                 created: r.get("created")?,
             })
         }) {
@@ -1837,17 +1836,6 @@ async fn resumable_cancel(
     }
 }
 
-/// If-None-Match uses the weak comparison function, so a "W/" prefix on
-/// either side still matches and "*" matches any existing representation.
-fn etag_list_matches(raw: &str, current: &str) -> bool {
-    let normalize = |value: &str| value.trim().trim_start_matches("W/").trim().to_owned();
-    let target = normalize(current);
-    raw.split(',').any(|candidate| {
-        let candidate = candidate.trim();
-        candidate == "*" || normalize(candidate) == target
-    })
-}
-
 /// Open once: response validators and bytes refer to the same regular file.
 async fn private_file(
     path: &Path,
@@ -1925,7 +1913,7 @@ async fn managed_private_file(
 }
 
 fn document_error(error: anyhow::Error) -> Response {
-    if (error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-")) {
+    if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
     let code = error.to_string();
@@ -2252,7 +2240,7 @@ async fn file_extract(State(state): State<AppState>, headers: HeaderMap, Json(bo
 }
 
 fn editor_error(error: anyhow::Error) -> Response {
-    if (error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-")) {
+    if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
     let code = error.to_string();
@@ -2293,11 +2281,6 @@ fn attachment(mut r: Response, label: &str) -> Response {
         .unwrap(),
     );
     r
-}
-// ONLYOFFICE fetches these URLs directly from shnas-web:8080, bypassing the
-// front nginx. X-Accel-Redirect would therefore produce a successful empty body.
-async fn office_private_file(path: &Path, label: &str, headers: &HeaderMap, method: &Method) -> Response {
-    attachment(private_file(path, label, headers, method, None).await, label)
 }
 async fn editor_session_handler(kind: &'static str, state: AppState, headers: HeaderMap, body: Value) -> Response {
     let path = format!("/api/v2/files/{kind}-session");
@@ -5280,44 +5263,6 @@ mod tests {
         assert_eq!(guest_file_password_header(&malformed).unwrap_err().to_string(), "guest-file-password-invalid");
     }
 
-    #[test]
-    fn if_none_match_uses_weak_comparison_and_wildcard() {
-        let current = "\"18cfef98a9324bd6-25-18cfef98a95b968e\"";
-        assert!(etag_list_matches(current, current), "identical strong tags match");
-        assert!(etag_list_matches(&format!("W/{current}"), current), "weak client tag still matches");
-        assert!(etag_list_matches("*", current), "wildcard matches any representation");
-        assert!(etag_list_matches(&format!("\"other\", {current}"), current), "list membership matches");
-        assert!(!etag_list_matches("\"stale\"", current), "a different tag must not match");
-        assert!(!etag_list_matches("", current), "an empty header must not match");
-    }
-
-    #[tokio::test]
-    async fn office_private_file_streams_source_bytes_without_accel_redirect() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("source.docx");
-        let expected = b"PK\x03\x04office-source-body".to_vec();
-        std::fs::write(&path, &expected).unwrap();
-        let response = office_private_file(&path, "source.docx", &HeaderMap::new(), &Method::GET).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(response.headers().get("x-accel-redirect").is_none());
-        assert_eq!(
-            response
-                .headers()
-                .get("content-length")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<usize>().ok()),
-            Some(expected.len())
-        );
-        assert!(
-            response
-                .headers()
-                .get("content-disposition")
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.starts_with("attachment;"))
-        );
-        let body = axum::body::to_bytes(response.into_body(), expected.len() + 1).await.unwrap();
-        assert_eq!(body.as_ref(), expected.as_slice());
-    }
 }
 
 #[cfg(test)]
