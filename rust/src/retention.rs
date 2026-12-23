@@ -79,7 +79,7 @@ fn overdue(conn: &Connection, policy: Policy, now: i64) -> Result<Overdue> {
     let trash = if policy.trash_days == 0 {
         Vec::new()
     } else {
-        conn.prepare("SELECT id,owner_id,scope,path,storage,created FROM trash WHERE created<=? ORDER BY created")?
+        conn.prepare("SELECT id,owner_id,scope,path,storage FROM trash WHERE created<=? ORDER BY created")?
             .query_map([now - policy.trash_days * DAY], |row| {
                 Ok(mutations::TrashRow {
                     id: row.get(0)?,
@@ -87,7 +87,6 @@ fn overdue(conn: &Connection, policy: Policy, now: i64) -> Result<Overdue> {
                     scope: row.get(2)?,
                     path: row.get(3)?,
                     storage: row.get(4)?,
-                    created: row.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?

@@ -26,7 +26,6 @@ pub struct TrashRow {
     pub scope: String,
     pub path: String,
     pub storage: String,
-    pub created: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -1037,7 +1036,6 @@ fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
         scope: row.get("scope")?,
         path: row.get("path")?,
         storage: row.get("storage")?,
-        created: row.get("created")?,
     })
 }
 
@@ -1343,7 +1341,6 @@ mod authorization_tests {
             scope: scope.clone(),
             path: "from-trash.txt".into(),
             storage: ".trash/trash-one".into(),
-            created: 1,
         };
         let user = SessionUser {
             id: "history-user".into(),
