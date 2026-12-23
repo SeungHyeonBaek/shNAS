@@ -1,7 +1,7 @@
-name: Real install and update
+name: Real install, update and recovery
 on:
   pull_request:
-    paths: ['Dockerfile*', 'compose*.yaml', 'scripts/setup.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/workers.rs', 'rust/src/system_update.rs', '.github/workflows/install.yml']
+    paths: ['Dockerfile*', 'compose*.yaml', 'scripts/setup.py', 'scripts/recovery_kit.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/workers.rs', 'rust/src/system_update.rs', 'rust/src/recover.rs', 'rust/src/backup.rs', '.github/workflows/install.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-      - name: Install, use, update and undo an update as a new owner would
+      - name: Install, use, update, undo an update and recover on an empty server as an owner would
         run: python3 scripts/install_e2e.py
       - name: Show what went wrong
         if: failure()

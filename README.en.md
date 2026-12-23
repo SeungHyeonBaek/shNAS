@@ -28,7 +28,15 @@ docker compose build web      # builds the server; slow the first time
 docker compose up -d          # starts the web app, document engines, backups and background workers
 ```
 
-Keep a copy of `.env`: it holds the keys for your backups and two-factor sign-in. After installing, open **Admin → Backup schedules → Backup locations** to connect an external disk, another NAS, S3-compatible storage or Google Drive.
+After installing, open **Admin → Backup schedules → Backup locations** to connect an external disk, another NAS, S3-compatible storage or Google Drive.
+
+Once backups are on, make a **recovery kit** and keep it somewhere other than this server. Backups are encrypted: if the server is lost, they cannot be opened without it.
+
+```sh
+sudo python3 scripts/recovery_kit.py save my-nas.kit
+```
+
+If the server is ever lost, run `python3 scripts/setup.py --recover my-nas.kit` on a new one and follow the commands it shows. Accounts and files come back from the backup.
 
 The web UI is at `http://127.0.0.1:8080`.
 
