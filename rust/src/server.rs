@@ -1474,7 +1474,6 @@ async fn trash_purge_all(
                 scope: r.get("scope")?,
                 path: r.get("path")?,
                 storage: r.get("storage")?,
-                created: r.get("created")?,
             })
         }) {
             Ok(iter) => iter.filter_map(Result::ok).collect::<Vec<_>>(),
