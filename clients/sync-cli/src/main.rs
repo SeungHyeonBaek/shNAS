@@ -9,6 +9,7 @@ async fn main() {
     if let Err(error) = result {
         if error.to_string()=="help-requested"{return}
         eprintln!("shNAS Sync: {error}");
-        std::process::exit(1);
+        // The desktop app offers to delete them after all.
+        std::process::exit(if error.to_string().starts_with("sync-mass-deletion"){3}else{1});
     }
 }
