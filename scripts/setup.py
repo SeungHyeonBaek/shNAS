@@ -31,15 +31,20 @@ def render(template, values):
     return text
 
 
-def prepare(root, connections=''):
+def prepare(root, rclone='', connected=None):
     """Create the data root owned by the service account; return False if that needs root."""
     paths = [root, root / '.shnas-rclone']
     for path in paths:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if connections:
-        paths.append(paths[-1] / 'rclone.conf')
-        with os.fdopen(os.open(paths[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
-            file.write(connections)
+    files = {paths[-1] / 'rclone.conf': rclone} if rclone else {}
+    if connected:
+        paths.append(paths[-1] / 'connections')
+        paths[-1].mkdir(mode=0o700, exist_ok=True)
+        files.update({paths[-1] / name: text for name, text in connected.items()})
+    for path, text in files.items():
+        paths.append(path)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
+            file.write(text)
     for path in paths:
         if path.stat().st_uid != APP_ID:
             try:
@@ -126,9 +131,16 @@ def main():
     kit = {'settings': {}, 'rclone': '', 'locations': []}
     if a.recover:
         import recovery_kit
-        if connections.exists():
-            raise SystemExit(f'{connections} already exists; choose an empty --data-root')
+        if connections.exists() or recovery_kit.read_connections(connections.parent / 'connections'):
+            raise SystemExit(f'{connections.parent} already holds backup locations; choose an empty --data-root')
         kit = recovery_kit.unlock(a.recover.read_text(), recovery_kit.ask(a.password_file))
+        if not all(recovery_kit.CONNECTION.fullmatch(name) for name in kit.get('connections', {})):
+            raise SystemExit('this recovery kit names a file shNAS does not know')
+        for location in kit['locations']:
+            name = recovery_kit.managed(location)
+            if name and name + '.conf' not in kit.get('connections', {}):
+                print(f'This kit was made by an older shNAS and has no sign-in for {location}.\n'
+                      f'Before "recover restore", add it to {connections} under the name [{name}].')
     text = render((REPO / '.env.example').read_text(), {
         'COMPOSE_FILE': ':'.join(files), 'NAS_PUBLIC_ORIGIN': origin, 'NAS_NETWORK_PREFIX': net,
         'NAS_TRUSTED_PROXIES': f'127.0.0.1,::1,{net}.1,{net}.129' + f',{net}.2' * https,
@@ -144,7 +156,7 @@ def main():
         'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}, separators=(',', ':')).encode()).decode(),
         **kit['settings'],
     })
-    owned = prepare(root, kit['rclone'])
+    owned = prepare(root, kit['rclone'], kit.get('connections'))
     with os.fdopen(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as file:
         file.write(text)
     print(f'Wrote {env}.')

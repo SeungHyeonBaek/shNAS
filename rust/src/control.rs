@@ -2286,6 +2286,25 @@ mod referential_integrity_tests {
         assert_eq!(kit(), ["recovery-kit-outdated"]);
         db::open(&config.db).unwrap().execute("UPDATE backup_schedules SET enabled=0 WHERE id='second'", []).unwrap();
         assert!(kit().is_empty(), "a location that is switched off is not asked for");
+        // Connected in the web page: a kit counts only if it has the sign-in, and the current one.
+        let target = "rclone://c-0123456789/nas";
+        let mark = |text: &str| hex::encode(security::hmac_sha256(&config.secret, text.as_bytes()));
+        let write = |marks: Vec<String>| {
+            let locations = [vec![covers["locations"][0].as_str().unwrap().to_owned()], marks].concat();
+            std::fs::write(&note, json!({"v":1,"created":now,"locations":locations}).to_string()).unwrap()
+        };
+        let folder = root.join(".shnas-rclone/connections");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("c-0123456789.json"), r#"{"name":"c-0123456789","updated":77}"#).unwrap();
+        plan("web", "system", target);
+        write(vec![mark(&format!("shnas/recovery-kit/v1\0{target}"))]);
+        assert_eq!(kit(), ["recovery-kit-outdated"], "older kits lack the sign-in");
+        write(vec![mark(&format!("shnas/recovery-kit/v2\0{target}\x0077"))]);
+        assert!(kit().is_empty());
+        std::fs::write(folder.join("c-0123456789.json"), r#"{"name":"c-0123456789","updated":78}"#).unwrap();
+        assert_eq!(kit(), ["recovery-kit-outdated"], "the sign-in was replaced");
+        db::open(&config.db).unwrap().execute("UPDATE backup_schedules SET enabled=0 WHERE id='web'", []).unwrap();
+        std::fs::write(&note, covers.to_string()).unwrap();
         let mut other = test_config(&root);
         other.secret = Arc::new(b"a new secret".to_vec());
         assert!(
@@ -2863,7 +2882,7 @@ fn recovery_kit_finding(config: &Config, locations: &[String]) -> Option<(&'stat
     let signed = |location: &String| {
         hex::encode(security::hmac_sha256(
             config.secret.as_slice(),
-            &[b"shnas/recovery-kit/v1\0", location.as_bytes()].concat(),
+            &crate::backup_connections::recovery_mark(config, location),
         ))
     };
     let missing = locations.iter().filter(|location| !covered.contains(&signed(location).as_str())).count();

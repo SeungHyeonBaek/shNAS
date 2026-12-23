@@ -51,6 +51,23 @@ fn valid_name(name: &str) -> bool {
     name.strip_prefix("c-")
         .is_some_and(|id| id.len() == 10 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
+/// The name of the web-managed location a backup target is in.
+fn managed(target: &str) -> Option<&str> {
+    target.strip_prefix("rclone://")?.split_once('/').map(|(name, _)| name).filter(|name| valid_name(name))
+}
+/// What scripts/recovery_kit.py signs for a target. For a web-managed location it changes with
+/// the sign-in, and kits from before those were included in it do not count.
+pub fn recovery_mark(config: &Config, target: &str) -> Vec<u8> {
+    match managed(target) {
+        None => [b"shnas/recovery-kit/v1\0", target.as_bytes()].concat(),
+        Some(name) => {
+            let updated = read_meta(&data_dir(config).join(format!("{name}.json")))
+                .and_then(|v| v["updated"].as_i64())
+                .unwrap_or(0);
+            [b"shnas/recovery-kit/v2\0", target.as_bytes(), format!("\0{updated}").as_bytes()].concat()
+        }
+    }
+}
 fn runtime_dir() -> PathBuf {
     PathBuf::from(std::env::var("NAS_RCLONE_CONFIG").unwrap_or_else(|_| "/run/shnas-rclone/rclone.conf".into()))
         .parent()

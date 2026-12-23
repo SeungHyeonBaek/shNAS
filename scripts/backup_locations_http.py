@@ -2,6 +2,7 @@
 """Connect backup locations over HTTP to real local SFTP, WebDAV and S3 servers (rclone serve)."""
 import argparse, base64, contextlib, json, os, shutil, socket, sqlite3, subprocess, tempfile, time
 from pathlib import Path
+import recovery_kit, setup
 import r203_http_regression as f
 from r205_recovery_http import freeport
 
@@ -118,7 +119,8 @@ def main():
             for row in admin.request('GET', '/api/v2/admin/backups')[1]['schedules']:
                 check(f"backup of {row['scope']} is queued", admin.request('POST', '/api/v2/admin/backups/run', {'v': 1, 'id': row['id']})[0] in (200, 202))
             shared_temp = Path(tempfile.gettempdir()).stat().st_mode
-            with worker(wrapper, root, web):
+            keys = backup_keys()
+            with worker(wrapper, root, web, keys):
                 rows = wait(lambda: [r for r in admin.request('GET', '/api/v2/admin/backups')[1]['schedules'] if r.get('last_state') in ('succeeded', 'failed')], 3)
                 check('the worker really backs up to both servers', all(r['last_state'] == 'succeeded' for r in rows), rows)
                 check('stored data is encrypted', not any(b'keep this photo' in x.read_bytes() for x in store.rglob('*') if x.is_file()) and any(x.is_file() for x in store.rglob('repositories/**/*')))
@@ -137,6 +139,23 @@ def main():
             status, start = admin.request('POST', API + '/google/start', {'v': 1, 'client_id': '1-a.apps.googleusercontent.com', 'client_secret': 'GOCSPX-x'})
             check('google sign-in is limited to files shNAS creates', status == 200 and 'drive.file' in start['url'] and 'GOCSPX' not in start['url'], start)
             check('google sign-in needs the matching state', code_of(admin.request('POST', API + '/google/finish', {'v': 1, 'address': 'http://127.0.0.1:53682/?state=other&code=x'})[1]) == 'backup-connection-sign-in-expired')
+            settings, secret, kit = temp / 'env', temp / 'kit-password', temp / 'nas.kit'
+            settings.write_text(''.join(f'{name}={value}\n' for name, value in {**keys, 'NAS_TOTP_KEYRING': "'{}'", 'NAS_DATA_ROOT': root}.items()))
+            secret.write_text('correct horse battery\n')
+            recovery_kit.save(kit, settings, secret)
+            reminders = [x['code'] for x in admin.request('GET', '/api/v2/admin/security-advisor')[1]['findings'] if x['code'].startswith('recovery-kit')]
+            check('the admin screen is satisfied with the kit', reminders == [], reminders)
+            lost = temp / 'lost'
+            root.rename(lost)
+            held = recovery_kit.unlock(kit.read_text(), 'correct horse battery')
+            setup.prepare(root, held['rclone'], held['connections'])
+            back = subprocess.run([str(wrapper), 'recover', 'restore', ssh_made['target']], env=environment(root, web, {k: held['settings'][k] for k in keys}), capture_output=True, text=True)
+            check('with nothing but the kit, the accounts come back from the other server', back.returncode == 0, (back.stdout + back.stderr)[-1500:])
+            with sqlite3.connect(root / '.shnas.db') as db:
+                names = {row[0] for row in db.execute('SELECT username FROM users')}
+            check('the old users are there', {'loc-admin', 'loc-user'} <= names, names)
+            shutil.rmtree(root)
+            lost.rename(root)
             check('the shared temp folder keeps its permissions', Path(tempfile.gettempdir()).stat().st_mode == shared_temp)
         with sqlite3.connect(root / '.shnas.db') as db:
             audit = json.dumps(db.execute("SELECT action,path,detail FROM audit_log WHERE action LIKE 'backup.connection.%'").fetchall(), ensure_ascii=False)
@@ -154,15 +173,22 @@ def wait(read, count, seconds=75):
     raise AssertionError(f'timed out waiting for {count} result(s): {read()}')
 
 
-@contextlib.contextmanager
-def worker(binary, root, web):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))}
+def backup_keys():
     key = lambda: base64.b64encode(os.urandom(32)).decode()
+    return {'NAS_SECRET': f.SECRET, 'NAS_BACKUP_KEK': key(), 'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}).encode()).decode(), 'NAS_BACKUP_KEY_VERSION': '1'}
+
+
+def environment(root, web, keys):
     # The unusable Docker address keeps this test away from any real containers on the machine.
-    env.update(NAS_ROOT=str(root), NAS_DB=str(root / '.shnas.db'), NAS_STATIC=str(web), NAS_SECRET=f.SECRET, COMPOSE_PROJECT_NAME='shnas-locations-test', DOCKER_HOST='unix:///nonexistent/docker.sock',
-               NAS_BACKUP_KEK=key(), NAS_BACKUP_KEYRING=base64.b64encode(json.dumps({'1': key()}).encode()).decode(), NAS_BACKUP_KEY_VERSION='1', NAS_WORKER_POLL='1',
-        # As shipped: staging sits inside the data root, beside the state a full backup reads.
-        NAS_BACKUP_BATCH_DIR=str(root / '.backup-batches'))
+    # As shipped, staging sits inside the data root, beside the state a full backup reads.
+    return {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))} | keys | {
+        'NAS_ROOT': str(root), 'NAS_DB': str(root / '.shnas.db'), 'NAS_STATIC': str(web), 'NAS_WORKER_POLL': '1', 'COMPOSE_PROJECT_NAME': 'shnas-locations-test',
+        'DOCKER_HOST': 'unix:///nonexistent/docker.sock', 'NAS_BACKUP_BATCH_DIR': str(root / '.backup-batches')}
+
+
+@contextlib.contextmanager
+def worker(binary, root, web, keys):
+    env = environment(root, web, keys)
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen([str(binary), 'maintenance'], env=env, stdout=log, stderr=log)
         try:

@@ -20,6 +20,10 @@ NEEDED = ('NAS_SECRET', 'NAS_TOTP_KEYRING', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRIN
 KEPT = re.compile(r'NAS_(SECRET|USER|TOTP_\w+|BACKUP_(KEK|KEYRING|KEY_VERSION)|OIDC_\w+|LDAP_\w+|GOOGLE_CALENDAR_\w+|VAPID_\w+|DEFAULT_QUOTA_BYTES|PASSWORD_MIN_LENGTH)')
 
 
+# Files of the locations connected in the web page (rust/src/backup_connections.rs).
+CONNECTION = re.compile(r'(c-[0-9a-f]{10})(\.conf|\.json|-[0-9a-f]{8}\.hosts)')
+
+
 def read_settings(path):
     """Values exactly as written, quotes included, so they can be written again unchanged."""
     lines = (line.split('=', 1) for line in path.read_text().splitlines() if re.match(r'[A-Z][A-Z0-9_]*=', line))
@@ -86,6 +90,16 @@ def ask(password_file, new=False):
     return password
 
 
+def read_connections(folder):
+    """Sign-ins of the locations connected in the web page, by file name."""
+    found = {}
+    for path in sorted(folder.iterdir()) if folder.is_dir() else ():
+        if CONNECTION.fullmatch(path.name):
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW)) as file:
+                found[path.name] = file.read(1 << 20)
+    return found
+
+
 def collect(env):
     settings = read_settings(env)
     missing = [name for name in NEEDED if not plain(settings.get(name, ''))]
@@ -94,19 +108,39 @@ def collect(env):
     root = Path(plain(settings.get('NAS_DATA_ROOT', '/srv/shnas-data')))
     connections = root / '.shnas-rclone' / 'rclone.conf'
     rclone = connections.read_text() if connections.exists() else ''
+    connected = read_connections(connections.parent / 'connections')
     locations = []
     if (root / '.shnas.db').exists():
         db = sqlite3.connect(f'file:{root}/.shnas.db?mode=ro', uri=True, timeout=10)
         # Only a location with a copy of the accounts can bring a NAS back.
         locations = [row[0] for row in db.execute("SELECT target FROM backup_schedules WHERE deleted=0 AND scope='system' GROUP BY target ORDER BY MAX(COALESCE(last_run,0)) DESC")]
         db.close()
-    return {'created': int(time.time()), 'settings': {name: value for name, value in settings.items() if KEPT.fullmatch(name)}, 'rclone': rclone, 'locations': locations}
+    for location in locations:
+        name = managed(location)
+        if name and name + '.conf' not in connected:
+            raise SystemExit(f'the sign-in for {location} is missing in {connections.parent}/connections')
+    return {'created': int(time.time()), 'settings': {name: value for name, value in settings.items() if KEPT.fullmatch(name)}, 'rclone': rclone, 'connections': connected, 'locations': locations}
+
+
+def managed(location):
+    match = re.match(r'rclone://(c-[0-9a-f]{10})/', location)
+    return match and match[1]
+
+
+def covered(content, location):
+    """What the note says about a location. For one connected in the web page it changes with the
+    sign-in; kits from before those were included do not count."""
+    name = managed(location)
+    if not name:
+        return b'shnas/recovery-kit/v1\0' + location.encode()
+    updated = json.loads(content['connections'].get(name + '.json', '{}')).get('updated', 0)
+    return b'shnas/recovery-kit/v2\0' + location.encode() + f'\0{updated}'.encode()
 
 
 def remember(root, content):
     """Leave a note for the admin screen: when the kit was made and what it covers, without any secret.
     The server secret signs each location, so the note says nothing to anyone else."""
-    sign = lambda location: hmac.new(plain(content['settings']['NAS_SECRET']).encode(), b'shnas/recovery-kit/v1\0' + location.encode(), 'sha256').hexdigest()
+    sign = lambda location: hmac.new(plain(content['settings']['NAS_SECRET']).encode(), covered(content, location), 'sha256').hexdigest()
     note, part = root / '.shnas-recovery-kit.json', root / f'.shnas-recovery-kit.{secrets.token_hex(16)}.part'
     try:
         with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as file:
