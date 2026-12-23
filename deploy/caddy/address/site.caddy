@@ -1,0 +1,5 @@
+{$NAS_SITE_HOST} {
+	{$NAS_SITE_TLS}
+	header Strict-Transport-Security max-age={$NAS_SITE_HSTS}
+	import shnas
+}

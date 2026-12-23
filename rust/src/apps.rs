@@ -445,7 +445,9 @@ fn adopt_one(config: &Config, id: &str, raw: &str) -> Result<bool> {
 }
 pub fn adopt_environment(config: &Config) -> Result<usize> {
     let mut adopted = 0;
-    for (id, key) in [("onlyoffice", "NAS_OFFICE_INTERNAL_URL"), ("rhwp", "NAS_DOCRENDER_URL")] {
+    for (id, key) in
+        [("onlyoffice", "NAS_OFFICE_INTERNAL_URL"), ("rhwp", "NAS_DOCRENDER_URL"), ("clamav", "NAS_ANTIVIRUS_URL")]
+    {
         if adopt_one(config, id, &std::env::var(key).unwrap_or_default())? {
             adopted += 1
         }
@@ -461,9 +463,15 @@ fn authority_of(raw: &str) -> Option<String> {
     {
         return None;
     }
-    let authority =
-        if let Some(rest) = raw.strip_prefix("http://") { rest.strip_suffix('/').unwrap_or(rest) } else { raw };
-    if valid_endpoint(authority) { Some(authority.to_owned()) } else { None }
+    let mut authority = raw.to_owned();
+    if let Some(rest) = raw.strip_prefix("http://") {
+        authority = rest.strip_suffix('/').unwrap_or(rest).to_owned();
+        // The shipped settings say "http://office". Refusing that left every new NAS without an editor.
+        if !authority.rsplit(']').next().unwrap_or_default().contains(':') {
+            authority.push_str(":80");
+        }
+    }
+    valid_endpoint(&authority).then_some(authority)
 }
 /// Compatibility hook. Connection/statement pooling remains in db.rs; unlike a
 /// TTL cache it cannot keep a revoked app permission alive in another process.
@@ -782,6 +790,18 @@ mod tests {
         assert!(!view.to_string().contains("renderer:8090"));
         assert!(!view.to_string().contains("internal diagnostic"));
         assert!(catalog_for(&c, &a).unwrap().to_string().contains("renderer:8090"));
+    }
+    #[test]
+    fn a_new_nas_has_the_editor_the_shipped_settings_name() {
+        let (_d, c, _a, _u) = fixture();
+        assert!(adopt_one(&c, "onlyoffice", "http://office").unwrap());
+        assert_eq!(active_endpoint(&c, "documents.edit").unwrap().as_deref(), Some("office:80"));
+        assert_eq!(authority_of("http://[fd00::1]/").as_deref(), Some("[fd00::1]:80"));
+        assert_eq!(authority_of("office"), None);
+        // Without the scanner nothing can be shared, so setup turns it on.
+        assert!(adopt_one(&c, "clamav", "http://clamav:3310").unwrap());
+        assert!(crate::antivirus::enabled(&c));
+        assert!(!adopt_one(&c, "clamav", "").unwrap());
     }
     #[test]
     fn qa10_authority_parser_never_downgrades_or_discards_url_parts() {

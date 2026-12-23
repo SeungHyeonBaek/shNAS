@@ -21,13 +21,17 @@ shNAS는 개인·소규모 팀용 자체 호스팅 NAS입니다. Rust 백엔드 
 
 ## 직접 실행
 
-Docker와 Docker Compose가 필요합니다.
+64비트 리눅스(x86 또는 ARM), Docker, 빈 디스크 공간 12GB가 필요합니다. 메모리는 4GB 이상이 좋습니다.
 
 ```sh
-python3 scripts/setup.py      # .env와 데이터 폴더를 만들고 첫 관리자 비밀번호를 한 번 보여 줍니다
-docker compose build web      # 서버 빌드. 처음에는 오래 걸립니다
-docker compose up -d          # 웹, 문서 엔진, 백업, 백그라운드 작업을 모두 시작합니다
+git clone https://github.com/SeungHyeonBaek/shNAS.git
+cd shNAS
+./install.sh
 ```
+
+어디에서 접속할지 물어보고 설정, 빌드, 실행을 끝낸 뒤 **열 주소와 첫 비밀번호**를 보여 줍니다. 그냥 Enter를 누르면 같은 집 안의 PC와 휴대폰에서 `https://192.168.0.10` 같은 주소로 열리게 설치됩니다. 중간에 멈춰도 다시 실행하면 이어서 합니다.
+
+집 안 주소는 이 NAS가 직접 만든 인증서를 쓰기 때문에 브라우저가 처음에 한 번 경고합니다. 설치할 때 나오는 인증서 파일을 기기에 넣으면 경고가 사라집니다. 인터넷에서는 열리지 않습니다.
 
 설치가 끝나면 **관리 → 백업 예약 → 백업 위치**에서 외장 디스크, 다른 NAS, S3 호환 저장소, Google Drive를 연결하세요.
 
@@ -39,9 +43,7 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 서버를 잃었을 때는 새 서버에서 `python3 scripts/setup.py --recover my-nas.kit`을 실행하고 화면에 나오는 명령을 따라 하면 계정과 파일이 돌아옵니다. 자세한 내용은 [복구 안내](docs/wiki/Recovery.md#새-서버에-되살리기)에 있습니다.
 
-웹 UI는 `http://127.0.0.1:8080`에서 열립니다.
-
-선택: `sudo python3 scripts/install_host_services.py`를 실행하면 디스크 상태(SMART), RAID 풀, 운영 경고, 앱 센터, 웹에서 누르는 업데이트 버튼이 추가됩니다. shNAS를 한 번 켠 뒤 실행하세요.
+디스크 상태(SMART), RAID 풀, 운영 경고, 앱 센터, 웹에서 누르는 업데이트 버튼은 설치할 때 물어봅니다. 나중에 추가하려면 `sudo python3 scripts/install_host_services.py`를 실행하세요.
 
 ### 네트워크 드라이브
 
@@ -49,12 +51,12 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 ### 내 주소로 접속하기
 
-집 밖에서 쓰려면 첫 단계에서 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.
+집 밖에서 쓰려면 설치할 때 2번을 고르거나 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.
 
 ```sh
-python3 scripts/setup.py --url https://nas.example.com                 # 공개 주소. 80·443 포트가 열려 있어야 함
-python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # 집 안에서만 쓰는 이름
-python3 scripts/setup.py --url https://nas.example.com --own-proxy     # 이미 쓰는 리버스 프록시나 터널이 있을 때
+./install.sh --url https://nas.example.com                 # 공개 주소. 80·443 포트가 열려 있어야 함
+./install.sh --url https://nas.home.arpa --self-signed     # 집 안에서만 쓰는 이름
+./install.sh --url https://nas.example.com --own-proxy     # 이미 쓰는 리버스 프록시나 터널이 있을 때
 ```
 
 앱 센터에서 설치한 앱은 `앱이름.apps.nas.example.com`처럼 앱마다 다른 주소로 열립니다. DNS에 `*.apps.nas.example.com`을 NAS와 같은 주소로 한 번만 추가하세요. 자세한 내용은 [앱 센터 문서](docs/wiki/App-Center.md#앱을-어디서나-열기)에 있습니다.

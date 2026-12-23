@@ -33,6 +33,11 @@ services:
     build:
       context: .
       dockerfile: deploy/samba/Dockerfile
+  clamav:
+    image: shnas-clamav:local
+    build:
+      context: .
+      dockerfile: Dockerfile.clamav
 
 # Fixed addresses let NAS_TRUSTED_PROXIES name exactly who may report a client address.
 networks:

@@ -20,13 +20,17 @@ shNAS is a self-hosted NAS for individuals and small teams. A single Rust backen
 
 ## Running it yourself
 
-You need Docker and Docker Compose.
+You need 64-bit Linux (x86 or ARM), Docker and 12 GB of free disk space. 4 GB of memory or more is recommended.
 
 ```sh
-python3 scripts/setup.py      # writes .env, prepares the data folder and shows the first admin password once
-docker compose build web      # builds the server; slow the first time
-docker compose up -d          # starts the web app, document engines, backups and background workers
+git clone https://github.com/SeungHyeonBaek/shNAS.git
+cd shNAS
+./install.sh
 ```
+
+It asks where you will open the NAS from, then does the settings, the build and the start, and shows **the address to open and the first password**. Press Enter and it opens from every PC and phone in your home at an address such as `https://192.168.0.10`. If it stops half way, run it again and it goes on.
+
+At home the NAS uses a certificate it made itself, so browsers warn once. Install the certificate file named at the end on your devices to stop the warning. This address does not open from the internet.
 
 After installing, open **Admin → Backup schedules → Backup locations** to connect an external disk, another NAS, S3-compatible storage or Google Drive.
 
@@ -38,9 +42,7 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 If the server is ever lost, run `python3 scripts/setup.py --recover my-nas.kit` on a new one and follow the commands it shows. Accounts and files come back from the backup.
 
-The web UI is at `http://127.0.0.1:8080`.
-
-Optional: `sudo python3 scripts/install_host_services.py` adds disk health (SMART), RAID pools, service alerts, the App Center and an update button in the web page. Run it after the first start.
+The installer also offers disk health (SMART), RAID pools, service alerts, the App Center and an update button in the web page. To add them later, run `sudo python3 scripts/install_host_services.py`.
 
 ### Network drive
 
@@ -48,12 +50,12 @@ Turn on "Network drive" under Features in the admin page and create a password f
 
 ### Using your own address
 
-To reach the NAS from outside, give the address in the first step. Certificates, the Office editor, WebDAV and passkeys are all set up for it.
+To reach the NAS from outside, choose 2 in the installer or give the address right away. Certificates, the Office editor, WebDAV and passkeys are all set up for it.
 
 ```sh
-python3 scripts/setup.py --url https://nas.example.com                 # public address; ports 80 and 443 must be open
-python3 scripts/setup.py --url https://nas.home.arpa --self-signed     # a name used only on your home network
-python3 scripts/setup.py --url https://nas.example.com --own-proxy     # you already run a reverse proxy or tunnel
+./install.sh --url https://nas.example.com                 # public address; ports 80 and 443 must be open
+./install.sh --url https://nas.home.arpa --self-signed     # a name used only on your home network
+./install.sh --url https://nas.example.com --own-proxy     # you already run a reverse proxy or tunnel
 ```
 
 Each app installed from the App Center opens at its own address, such as `photos.apps.nas.example.com`. Add one DNS record, `*.apps.nas.example.com`, with the same address as the NAS. Details are in the [App Center guide](docs/wiki/App-Center.md#앱을-어디서나-열기) (Korean).

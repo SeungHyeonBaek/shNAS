@@ -48,4 +48,6 @@ r236부터 공식 카탈로그(`deploy/app-center/catalog.json`)는 비어 있�
 
 ## 기능 앱
 
-`apps.rs`는 문서 편집기, 백신 같은 선택 기능을 "앱"으로 등록하고 엔드포인트를 연결합니다. 백신은 ClamAV 컨테이너의 clamd INSTREAM 프로토콜을 쓰며, `antivirus.rs`가 검사 대기열, 판정 저장, 격리를 맡습니다. 스캐너가 없어져도 파일 기능은 계속 동작하고 검사만 멈춥니다.
+`apps.rs`는 문서 편집기, 백신 같은 선택 기능을 "앱"으로 등록하고 엔드포인트를 연결합니다. 백신은 ClamAV 컨테이너의 clamd INSTREAM 프로토콜을 쓰며, `antivirus.rs`가 검사 대기열, 판정 저장, 격리를 맡습니다. 스캐너가 없어져도 내 파일을 다루는 기능은 계속 동작합니다. 다만 검사하지 않은 파일은 밖으로 내보내지 않으므로 공유 링크, 게스트 다운로드, 문서 편집은 멈춥니다.
+
+`./install.sh`는 메모리가 넉넉하면 백신을 함께 설치합니다(`.env`의 `COMPOSE_PROFILES=apps`, `NAS_ANTIVIRUS_URL=http://clamav:3310`). 처음 켤 때 검사 목록을 내려받느라 몇 분 걸립니다. 백신 없이 설치한 NAS에 추가하려면 `.env`에 이 두 줄을 넣고 `docker compose up -d --build`를 실행합니다.

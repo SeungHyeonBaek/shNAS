@@ -32,6 +32,7 @@ services:
       NAS_HTTP_OFFLOAD_ARTIFACTS: ${NAS_HTTP_OFFLOAD_ARTIFACTS:-}
       NAS_HTTP_OFFLOAD_SHARE: ${NAS_HTTP_OFFLOAD_SHARE:-}
       NAS_DOCRENDER_URL: http://docrender:8090
+      NAS_ANTIVIRUS_URL: ${NAS_ANTIVIRUS_URL:-}
       NAS_DOCRENDER_SECRET: ${NAS_DOCRENDER_SECRET:?set NAS_DOCRENDER_SECRET in .env}
       NAS_OFFICE_PUBLIC_URL: ${NAS_OFFICE_PUBLIC_URL:?set NAS_OFFICE_PUBLIC_URL in .env}
       NAS_OFFICE_INTERNAL_URL: ${NAS_OFFICE_INTERNAL_URL:-http://office}
@@ -534,8 +535,6 @@ volumes:
   pdf-engine-pipeline:
   pdf-engine-config:
   clamav-db:
-    name: shnas-clamav-db
-    external: true
 
 networks:
   document-engine:

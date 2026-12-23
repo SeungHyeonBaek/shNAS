@@ -69,12 +69,10 @@ def main():
 
     started = time.monotonic()
     # Not printed through run(): it shows the first password.
-    shown = subprocess.run(['python3', 'scripts/setup.py'], cwd=nas, text=True, capture_output=True, check=True).stdout
-    owner = re.search(r'sudo chown -R \S+ \S+', shown)
-    if owner:  # shown when the person installing is not uid 1000
-        run(*owner[0].split(), cwd=nas)
-    run('docker', 'compose', 'build', 'web', cwd=nas)
-    run('docker', 'compose', 'up', '-d', cwd=nas)
+    done = subprocess.run(['./install.sh', '--yes'], cwd=nas, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    shown = done.stdout
+    assert done.returncode == 0, re.sub(r'(password +)\S+', r'\1***', shown)[-4000:]
+    home = re.search(r'^  (https://[\d.]+)$', shown, re.M)[1]
     print(f'     installed in {time.monotonic() - started:.0f} s', flush=True)
 
     boss = Client(URL)
@@ -89,11 +87,13 @@ def main():
         if ready():
             break
         time.sleep(1)
-    check('the page opens after the documented steps', ready(), services())
+    check('the page opens after the documented step', ready(), services())
+    seen = subprocess.run(['curl', '-ks', '-m', '10', home], capture_output=True).stdout
+    check('and at the address for the other devices at home', b'loginForm' in seen, home)
     time.sleep(10)
     check('every service stays up', set(services().values()) == {'running'}, services())
 
-    user, password = (re.search(rf'{name}:\s+(\S+)', shown)[1] for name in ('user', 'password'))
+    user, password = (re.search(rf'^  {name} +(\S+)$', shown, re.M)[1] for name in ('user', 'password'))
 
     def sign_in(secret):
         status, body = boss.request('POST', '/api/v2/login', {'username': user, 'password': secret})
@@ -123,6 +123,15 @@ def main():
             return hashlib.sha256(reply.read()).digest() == hashlib.sha256(photo).digest()
 
     check('and comes back unchanged', intact())
+
+    # The scanner fetches its list first; nothing unscanned is handed out until then.
+    status, body = boss.request('POST', '/api/v2/shares', {'v': 1, 'scope': 'home', 'path': 'photo.bin', 'expires_in': 86400})
+    assert status == 201, (status, body)
+    link, seen, until = home + body['url'], b'', time.monotonic() + 600
+    while seen != photo and time.monotonic() < until:
+        time.sleep(3)
+        seen = subprocess.run(['curl', '-ks', '-m', '20', link], capture_output=True).stdout
+    check('a share link hands out the file once it is scanned', seen == photo, seen[:300])
 
     # The network drive: off at first, then the same files under a password of its own.
     drive = '/api/v2/me/network-drive'

@@ -1,0 +1,45 @@
+# The certificate is made here, so a browser warns once until it is installed on the device:
+# http://<address>/shnas-home.crt
+(at_home) {
+	# Home networks, VPNs and nobody else, also when a router forwards the port by mistake. The
+	# first address of the container network stands for visitors whose real address is unknown.
+	@outside {
+		not remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10
+	}
+	abort @outside
+	@unknown remote_ip {$NAS_NETWORK_PREFIX}.1
+	abort @unknown
+	# A web site elsewhere must not be able to point its own name at this machine.
+	@stranger not header_regexp Host ^([0-9.]+|\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9-]+|[a-zA-Z0-9.-]+\.(local|lan|home|internal|home\.arpa|ts\.net))(:[0-9]+)?$
+	abort @stranger
+
+	# Only the public half; the key beside it is never served.
+	handle /shnas-home.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=shnas-home.crt"
+		file_server
+	}
+}
+
+https:// {
+	tls internal {
+		on_demand
+	}
+	header Strict-Transport-Security max-age=0
+	# In this order: refuse first, then answer.
+	route {
+		import at_home
+		import shnas
+	}
+}
+
+http:// {
+	route {
+		import at_home
+		handle {
+			redir https://{host}{uri} 308
+		}
+	}
+}

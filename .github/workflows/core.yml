@@ -56,6 +56,7 @@ jobs:
       - name: Check that a fresh clone can be set up
         run: |
           python3 scripts/setup_test.py
+          python3 scripts/install_test.py
           python3 scripts/host_services_test.py
       - name: Check App Center addon manifests and security boundaries
         run: |
@@ -149,7 +150,9 @@ jobs:
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end
-        run: python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas
+        run: |
+          python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas
+          python3 scripts/home_front_end_test.py --binary rust/target/debug/shnas
       - name: Update a running install, and undo every kind of failed update
         run: |
           python3 scripts/update_test.py

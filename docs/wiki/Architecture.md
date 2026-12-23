@@ -38,7 +38,7 @@ flowchart LR
   K --> FS
 ```
 
-게이트웨이는 `compose.https.yaml`의 Caddy(`deploy/caddy/Caddyfile`)나 직접 운영하는 프록시입니다. shnas.cloud가 쓰는 nginx 설정은 `deploy/nginx/shnas-gateway.conf`에 있습니다. 서버는 `NAS_TRUSTED_PROXIES`에 적힌 프록시가 보낸 전달 헤더만 신뢰합니다.
+게이트웨이는 `compose.https.yaml`의 Caddy(`deploy/caddy/`)나 직접 운영하는 프록시입니다. shnas.cloud가 쓰는 nginx 설정은 `deploy/nginx/shnas-gateway.conf`에 있습니다. 서버는 `NAS_TRUSTED_PROXIES`에 적힌 프록시가 보낸 전달 헤더만 신뢰합니다.
 
 ## 데이터
 

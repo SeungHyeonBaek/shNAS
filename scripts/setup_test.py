@@ -51,6 +51,9 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(setup.disks_supported(str(disks), str(info)))
         self.assertFalse(setup.disks_supported(str(disks), str(info) + '-missing'))
 
+    def test_the_installer_can_be_run_as_it_comes(self):
+        self.assertTrue(os.access(REPO / 'install.sh', os.X_OK))
+
     def test_install_steps_start_the_background_services(self):
         shown = self.run_setup().stdout
         # Schedules, thumbnails and notifications run outside the web container.
@@ -86,6 +89,30 @@ class SetupTests(unittest.TestCase):
         for args in (('--app-domain', 'apps.example.com'), ('--url', 'https://nas.example.com', '--app-domain', 'nas.example.com'),
                      ('--url', 'https://nas.example.com', '--app-domain', 'example.com'), ('--url', 'https://nas.example.com', '--app-domain', 'a b')):
             self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
+
+    def test_home_opens_at_the_address_of_this_machine_for_the_home_only(self):
+        done = self.run_setup('--home', '192.168.0.7')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        env = self.settings()
+        self.assertEqual((env['NAS_SITE_KIND'], env['NAS_SITE_HOST'], env['NAS_PUBLIC_ORIGIN'], env['NAS_APP_DOMAIN']), ('home', '192.168.0.7', '', ''))
+        # Docker hides who comes in over IPv6, so only IPv4 is opened.
+        self.assertEqual((env['NAS_HTTP_PORT'], env['NAS_HTTPS_PORT']), ('0.0.0.0:80', '0.0.0.0:443'))
+        self.assertEqual(env['NAS_OFFICE_PUBLIC_URL'], '/office-server')
+        self.assertIn('compose.https.yaml', env['COMPOSE_FILE'])
+        self.assertNotIn('compose.apps.yaml', env['COMPOSE_FILE'])
+        self.assertIn('open https://192.168.0.7\n', done.stdout)
+        (self.repo / '.env').unlink()
+        for args in (('--home', '8.8.8.8'), ('--home', '127.0.0.1'), ('--home', 'nas.local'), ('--home', 'fd00::1'), ('--home', '192.168.0.7', '--url', 'https://nas.example.com')):
+            self.assertNotEqual(self.run_setup(*args).returncode, 0, args)
+        self.assertFalse((self.repo / '.env').exists())
+
+    def test_the_scanner_comes_along_because_unscanned_files_are_never_handed_out(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        env = self.settings()
+        self.assertEqual((env['COMPOSE_PROFILES'], env['NAS_ANTIVIRUS_URL']), ('apps', 'http://clamav:3310'))
+        (self.repo / '.env').unlink()
+        self.assertEqual(self.run_setup('--no-antivirus').returncode, 0)
+        self.assertNotIn('COMPOSE_PROFILES', self.settings())
 
     def test_no_url_leaves_the_address_empty_instead_of_using_another_site(self):
         self.assertEqual(self.run_setup().returncode, 0)
@@ -196,7 +223,10 @@ class SetupTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))}
         shown = subprocess.run(['docker', 'compose', 'config', '--format', 'json'], cwd=self.repo, env=env, capture_output=True, text=True)
         self.assertEqual(shown.returncode, 0, shown.stderr)
-        services = json.loads(shown.stdout)['services']
+        config = json.loads(shown.stdout)
+        self.assertEqual([name for name, volume in config['volumes'].items() if volume.get('external')], [], 'a new machine has no volumes yet')
+        services = config['services']
+        self.assertIn('clamav', services)
         built = {s.get('image') for s in services.values() if s.get('build')}
         for name, service in services.items():
             image = service.get('image')

@@ -3,7 +3,7 @@
 
 Never touches an existing .env. The first administrator's password is printed once.
 """
-import argparse, base64, ipaddress, json, os, re, secrets, shlex, sys
+import argparse, base64, ipaddress, json, os, re, secrets, shlex, socket, sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -78,6 +78,25 @@ def public_host(url):
     return host
 
 
+def home_address(wanted=''):
+    """Address of this machine in the home network. Nothing is sent to find it."""
+    found = wanted
+    if not found:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.connect(('192.0.2.1', 9))  # reserved for documentation; only picks the route
+                found = probe.getsockname()[0]
+            except OSError:
+                raise SystemExit('--home: this machine has no network address yet; connect it first')
+    try:
+        address = ipaddress.IPv4Address(found)
+    except ValueError:
+        raise SystemExit('--home: use an address such as 192.168.0.10')
+    if not any(address in ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10')):
+        raise SystemExit(f'--home: {address} is not an address of a home network. For a machine on the internet use --url with a name of your own.')
+    return str(address)
+
+
 def free_network(routes='/proc/net/route'):
     """First unused 10.231.x prefix, so container addresses are known before they start."""
     used = []
@@ -100,11 +119,13 @@ def main():
     p.add_argument('--user', default='owner', help='first administrator (default: owner)')
     p.add_argument('--data-root', type=Path, default=REPO / 'data')
     p.add_argument('--port', type=int, default=8080)
+    p.add_argument('--home', nargs='?', const='', metavar='ADDRESS', help='open it from every device in the home network at this machine\'s address (found by itself when left out)')
     p.add_argument('--url', help='address people will use, e.g. https://nas.example.com; turns on automatic HTTPS')
     p.add_argument('--own-proxy', action='store_true', help='with --url: you already run a reverse proxy or tunnel')
     p.add_argument('--self-signed', action='store_true', help='with --url: home-network name, no public certificate')
     p.add_argument('--app-domain', help='with --url: App Center apps open at <app>.APP_DOMAIN (default: apps.<your address>)')
     p.add_argument('--office-url', help='address browsers use to reach the Office editor (default: under --url)')
+    p.add_argument('--no-antivirus', action='store_true', help='leave out the virus scanner (1 GB of memory); share links and Office editing then stay off, because unscanned files are never handed out')
     p.add_argument('--recover', type=Path, metavar='KIT', help='bring a lost NAS back: the file made by scripts/recovery_kit.py')
     p.add_argument('--password-file', help='with --recover: read the password of the kit from this file')
     a = p.parse_args()
@@ -113,17 +134,20 @@ def main():
         raise SystemExit('.env already exists; it holds the keys to your data, so setup will not replace it.')
     if not re.fullmatch(r'[a-z][a-z0-9_-]{2,31}', a.user) or a.user == 'admin':
         raise SystemExit('--user: 3-32 characters, a-z 0-9 _ -, starting with a letter, and not "admin"')
+    if a.home is not None and a.url:
+        raise SystemExit('--home and --url do not go together')
     if (a.own_proxy or a.self_signed) and not a.url or a.own_proxy and a.self_signed:
         raise SystemExit('--own-proxy or --self-signed goes with --url, one at a time')
     if a.app_domain and not a.url:
         raise SystemExit('--app-domain goes with --url')
     host = public_host(a.url) if a.url else ''
-    origin, https, net = f'https://{host}' if host else '', bool(host) and not a.own_proxy, free_network()
+    home = home_address(a.home) if a.home is not None else ''
+    origin, https, net = f'https://{host}' if host else '', bool(home or host and not a.own_proxy), free_network()
     # Our front end answers for the apps too; someone's own proxy only if they say so.
-    apps = public_host('https://' + a.app_domain) if a.app_domain else f'apps.{host}' if https else ''
+    apps = public_host('https://' + a.app_domain) if a.app_domain else f'apps.{host}' if https and host else ''
     if apps and (apps == host or host.endswith('.' + apps)):
         raise SystemExit('--app-domain: choose a name that does not contain the NAS address, such as apps.' + host)
-    files = ['compose.yaml', 'compose.build.yaml'] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml', 'compose.apps.yaml'] * https
+    files = ['compose.yaml', 'compose.build.yaml'] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml'] * https + ['compose.apps.yaml'] * bool(https and host)
     root, password, kek = a.data_root.resolve(), secrets.token_urlsafe(18), key()
     if root.exists() and any(entry.name != '.shnas-rclone' for entry in root.iterdir()):
         raise SystemExit(f'{root} is not empty; choose another --data-root')
@@ -145,13 +169,17 @@ def main():
         'COMPOSE_FILE': ':'.join(files), 'NAS_PUBLIC_ORIGIN': origin, 'NAS_NETWORK_PREFIX': net,
         'NAS_TRUSTED_PROXIES': f'127.0.0.1,::1,{net}.1,{net}.129' + f',{net}.2' * https,
         'NAS_DAV_TRUSTED_PROXIES': f'127.0.0.1/32,::1/128,{net}.0/25',
+        **({'NAS_SITE_KIND': 'home', 'NAS_SITE_HOST': home,
+            # IPv4 only: Docker hides the real address of IPv6 visitors, so they could not be told apart.
+            'NAS_HTTP_PORT': '0.0.0.0:80', 'NAS_HTTPS_PORT': '0.0.0.0:443'} if home else {}),
         **({'NAS_SITE_HOST': host, 'NAS_SITE_TLS': 'tls internal' if a.self_signed else '',
             # A browser that remembers HSTS cannot open a site whose certificate it does not know.
-            'NAS_SITE_HSTS': 0 if a.self_signed else 31536000} if https else {}),
+            'NAS_SITE_HSTS': 0 if a.self_signed else 31536000} if https and host else {}),
+        **({} if a.no_antivirus else {'COMPOSE_PROFILES': 'apps', 'NAS_ANTIVIRUS_URL': 'http://clamav:3310'}),
         'NAS_APP_DOMAIN': apps, 'NAS_APP_ISSUER': 'internal' if a.self_signed else '',
         'NAS_WEB_PORT': a.port, 'NAS_DATA_ROOT': root, 'NAS_USER': a.user, 'NAS_PASSWORD': password,
         'NAS_SECRET': key(), 'NAS_BOOTSTRAP_TOKEN': key(), 'NAS_DOCRENDER_SECRET': key(),
-        'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host else 'http://127.0.0.1:56533'),
+        'NAS_OFFICE_JWT_SECRET': key(), 'NAS_OFFICE_PUBLIC_URL': a.office_url or (f'{origin}/office-server' if host or home else 'http://127.0.0.1:56533'),
         'NAS_TOTP_KEYRING': "'" + json.dumps({'1': key()}) + "'", 'NAS_BACKUP_KEK': kek,
         'NAS_BACKUP_KEYRING': base64.b64encode(json.dumps({'1': key()}, separators=(',', ':')).encode()).decode(),
         **kit['settings'],
@@ -175,9 +203,11 @@ def main():
         print(f'  docker compose run --rm --no-deps maintenance-controller shnas recover restore {location}')
         for other in kit['locations'][1:]:
             print(f'    (there is also a backup at {other})')
-    print(f'  docker compose up -d\n  open {origin or f"http://127.0.0.1:{a.port}"}')
+    print(f'  docker compose up -d\n  open {origin or (f"https://{home}" if home else f"http://127.0.0.1:{a.port}")}')
     print('\nOptional, after the first start: disk health, RAID pools, alerts, updates and the App Center\n  sudo python3 scripts/install_host_services.py')
-    if https and not a.self_signed:
+    if home:
+        print(f'\nIt answers in the home network and VPNs only. The browser warns once that it does not know the\ncertificate, because this machine made it. To stop the warning, install http://{home}/shnas-home.crt\non your devices. Give this machine a fixed address in the router.')
+    if https and host and not a.self_signed:
         print(f'\n{host} must point to this machine, with ports 80 and 443 open, before the last step.')
         print(f'Apps from the App Center open at names like photos.{apps}: add one more DNS record, *.{apps}, to the same machine.')
     if a.own_proxy:
