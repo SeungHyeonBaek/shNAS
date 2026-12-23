@@ -3,7 +3,7 @@ const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,ar
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r269-lost-styles',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261223-r268-recovery-kit'};
+ const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261223-r266-split',kit:'recovery-kit-r268.js?v=20261223-r268-recovery-kit'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open})[name];
@@ -7686,7 +7686,7 @@ Object.assign(STRINGS.ko,{
  'apps.health.unknown':'상태 미확인','apps.health.ok':'정상','apps.health.degraded':'불안정','apps.health.down':'응답 없음',
  'apps.capabilities':'권한','apps.installed':'앱을 설치했습니다.','apps.uninstalled':'앱을 제거했습니다.','apps.stateChanged':'앱 상태를 변경했습니다.',
  'apps.confirmUninstall':name=>name+' 앱을 제거할까요? 설정이 삭제되며 관련 기능이 꺼집니다.',
- 'apps.cap.scan.files':'파일 검사','apps.cap.quarantine.write':'격리 저장','apps.cap.documents.preview':'문서 미리보기','apps.cap.documents.edit':'문서 편집','apps.cap.documents.convert':'문서 변환','apps.cap.search.enrich':'검색 보강','apps.cap.calendar.google.sync':'Google 캘린더 동기화','apps.coreIntegration':'내장 연동 · 별도 사이드카 불필요',
+ 'apps.summary.clamav':'올린 파일과 저장된 파일에서 악성 코드를 찾아 격리합니다.','apps.summary.onlyoffice':'Word, Excel, PowerPoint 문서를 여럿이 함께 편집합니다.','apps.summary.rhwp':'한글 문서(HWP, HWPX)를 미리 보고 변환합니다.','apps.summary.google-calendar':'Google 캘린더와 shNAS 캘린더의 일정을 맞춥니다.','apps.cap.scan.files':'파일 검사','apps.cap.quarantine.write':'격리 저장','apps.cap.documents.preview':'문서 미리보기','apps.cap.documents.edit':'문서 편집','apps.cap.documents.convert':'문서 변환','apps.cap.search.enrich':'검색 보강','apps.cap.calendar.google.sync':'Google 캘린더 동기화','apps.coreIntegration':'내장 연동 · 별도 사이드카 불필요',
  'av.title':'백신 검사','av.subtitle':'파일을 검사하고 감염 증거를 별도 보관합니다. 검사가 끝나지 않았거나 감염된 파일은 공개 공유와 게스트 다운로드에서 차단됩니다.',
  'av.disabled':'백신 검사가 연결되지 않았습니다. 관리의 기능·앱 탭에서 ClamAV를 연결하세요.',
  'av.engine':'검사 엔진','av.queued':'대기 중','av.scanned':'검사 완료','av.infected':'감염 탐지','av.quarantined':'격리됨',
@@ -7715,7 +7715,7 @@ Object.assign(STRINGS.en,{
  'apps.health.unknown':'Not checked','apps.health.ok':'Healthy','apps.health.degraded':'Degraded','apps.health.down':'Unreachable',
  'apps.capabilities':'Permissions','apps.installed':'App installed.','apps.uninstalled':'App removed.','apps.stateChanged':'App state changed.',
  'apps.confirmUninstall':name=>'Remove '+name+'? Its settings are deleted and the features it provides turn off.',
- 'apps.cap.scan.files':'Scan files','apps.cap.quarantine.write':'Write quarantine','apps.cap.documents.preview':'Preview documents','apps.cap.documents.edit':'Edit documents','apps.cap.documents.convert':'Convert documents','apps.cap.search.enrich':'Enrich search','apps.cap.calendar.google.sync':'Sync Google Calendar','apps.coreIntegration':'Built-in integration · no sidecar required',
+ 'apps.summary.clamav':'Finds malware in uploaded and stored files and quarantines it.','apps.summary.onlyoffice':'Edit Word, Excel and PowerPoint documents together.','apps.summary.rhwp':'Preview and convert Hangul documents (HWP, HWPX).','apps.summary.google-calendar':'Keeps Google Calendar and the shNAS calendar in step.','apps.cap.scan.files':'Scan files','apps.cap.quarantine.write':'Write quarantine','apps.cap.documents.preview':'Preview documents','apps.cap.documents.edit':'Edit documents','apps.cap.documents.convert':'Convert documents','apps.cap.search.enrich':'Enrich search','apps.cap.calendar.google.sync':'Sync Google Calendar','apps.coreIntegration':'Built-in integration · no sidecar required',
  'av.title':'Virus scanning','av.subtitle':'Scans files and retains separate evidence of detections. Public sharing and guest downloads require a completed clean scan.',
  'av.disabled':'No virus scanner is connected. Connect ClamAV in the Features & apps tab.',
  'av.engine':'Engine','av.queued':'Queued','av.scanned':'Scanned','av.infected':'Detections','av.quarantined':'Quarantined',

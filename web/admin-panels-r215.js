@@ -468,6 +468,8 @@ async function loadAudit(){bindAudit();const status=$('#auditStatus'),q=($('#aud
 function bindAudit(){const input=$('#auditSearch'),button=$('#verifyAudit');if(!input||input.dataset.bound)return;input.dataset.bound='1';let timer=0;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(loadAudit,250)});if(button)button.addEventListener('click',verifyAudit)}
 async function verifyAudit(){const box=$('#auditChain'),button=$('#verifyAudit');if(!box)return;const ko=locale==='ko';box.dataset.state='busy';box.textContent=ko?'무결성을 확인하는 중입니다.':'Checking integrity.';if(button)button.disabled=true;try{const d=await json('/api/v2/audit/verify');if(d.ok){box.dataset.state='ok';box.textContent=ko?`변조 없음 · ${d.sealed.toLocaleString()}개 기록 확인`:`Intact · ${d.sealed.toLocaleString()} events verified`;box.title=d.head||''}else{box.dataset.state='bad';box.textContent=ko?`변조 감지 · #${d.broken_at} (${d.reason})`:`Tampering detected · #${d.broken_at} (${d.reason})`;box.title=''}}catch(e){box.dataset.state='bad';box.textContent=e.message}finally{if(button)button.disabled=false}}
 
+// The server stores one description; the apps it ships with have theirs in each language here.
+function appSummary(app){const key='apps.summary.'+app.id,text=t(key);return text===key?app.summary||'':text}
 async function loadApps(){
  if(!ensureAppsSection())return;
  const status=$('#appsStatus'),account=me,generation=++appsLoadGeneration;
@@ -482,11 +484,11 @@ async function loadApps(){
    const health=installed?' · '+esc(t('apps.health.'+(app.health||'unknown'))):'';
    return '<article class="app-card app-'+esc(state)+'">'+
     '<header><div><b>'+esc(app.name)+'</b><small>'+esc(t('apps.kind.'+app.kind)||app.kind)+' · v'+esc(app.version)+health+'</small></div><span class="app-state">'+esc(t('apps.state.'+state))+'</span></header>'+
-    '<p class="muted">'+esc(app.summary||'')+'</p>'+capabilityChips(app.capabilities)+
+    '<p class="muted">'+esc(appSummary(app))+'</p>'+capabilityChips(app.capabilities)+
     (app.runtime==='core'?'<p class="muted">'+esc(t('apps.coreIntegration'))+'</p>':'')+
     (app.last_error?'<p class="error">'+esc(app.last_error)+'</p>':'')+
     '<form class="app-form" data-app-install="'+esc(app.id)+'" data-app-runtime="'+esc(app.runtime||'sidecar')+'">'+
-    (app.runtime==='core'?'':'<label><span>'+esc(t('apps.endpoint'))+'</span><input name="endpoint" maxlength="512" placeholder="shnas-clamav:3310" value="'+esc(app.endpoint||'')+'" required></label>')+
+    (app.runtime==='core'?'':'<label><span>'+esc(t('apps.endpoint'))+'</span><input name="endpoint" maxlength="512" placeholder="'+(app.id==='clamav'?'shnas-clamav:3310':'host:port')+'" value="'+esc(app.endpoint||'')+'" required></label>')+
     appPermissionControls(app)+
     '<div class="app-actions">'+(!installed?'<button class="lime" type="submit">'+esc(t('apps.install'))+'</button>':(app.runtime==='core'?'':'<button class="lime" type="submit">'+esc(t('apps.update'))+'</button>'))+
     (installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+'</div></form></article>';
