@@ -1089,6 +1089,32 @@ mod referential_integrity_tests{
         assert!(!codes.contains(&"backup-schedules-failing".to_owned()),"{codes:?}");
     }
 
+    #[test]
+    fn security_advisor_asks_for_a_recovery_kit_that_covers_every_backup(){
+        let temporary=tempfile::tempdir().unwrap();let root=temporary.path().join("data");std::fs::create_dir(&root).unwrap();
+        let config=test_config(&root);db::initialize(&config).unwrap();let now=auth::now();
+        let kit=||finding_codes(&security_advisor(&config).unwrap()).into_iter().filter(|code|code.starts_with("recovery-kit-")).collect::<Vec<_>>();
+        let plan=|id:&str,scope:&str,target:&str|{db::open(&config.db).unwrap().execute("INSERT INTO backup_schedules(id,scope,target,interval_seconds,keep_count,enabled,last_state,next_run,created) VALUES(?,?,?,3600,3,1,'succeeded',?,?)",params![id,scope,target,now,now]).unwrap();};
+        let note=root.join(".shnas-recovery-kit.json");
+        // The value scripts/recovery_kit.py writes for this location and this secret.
+        let covers=json!({"v":1,"created":now,"locations":["ae450e055d8f58c66d4b860b816b8f3f940d667471e2a136c96d37a08dcaa80e"]});
+
+        plan("part","home","rclone://drive/part");
+        assert!(kit().is_empty(),"a backup without the accounts cannot bring a NAS back");
+        plan("whole","system","rclone://drive/my nas");
+        assert_eq!(kit(),["recovery-kit-missing"]);
+        std::fs::write(&note,"not json").unwrap();
+        assert_eq!(kit(),["recovery-kit-missing"]);
+        std::fs::write(&note,covers.to_string()).unwrap();
+        assert!(kit().is_empty());
+        plan("second","system","rclone://other/nas");
+        assert_eq!(kit(),["recovery-kit-outdated"]);
+        db::open(&config.db).unwrap().execute("UPDATE backup_schedules SET enabled=0 WHERE id='second'",[]).unwrap();
+        assert!(kit().is_empty(),"a location that is switched off is not asked for");
+        let mut other=test_config(&root);other.secret=Arc::new(b"a new secret".to_vec());
+        assert!(finding_codes(&security_advisor(&other).unwrap()).contains(&"recovery-kit-outdated".to_owned()),"the kit holds the old secret");
+    }
+
     fn finding_codes(value:&Value)->Vec<String>{
         value["findings"].as_array().map(|list|list.iter().filter_map(|item|item["code"].as_str().map(ToOwned::to_owned)).collect()).unwrap_or_default()
     }
@@ -1413,7 +1439,26 @@ mod referential_integrity_tests{
     }
 }
 
-fn security_advisor(config:&Config)->Result<Value>{let now=auth::now();let conn=db::open(&config.db)?;let users={let mut s=conn.prepare("SELECT id,username,role,state,guest,password_changed,last_seen FROM users")?;s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?!=0,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?)))?.filter_map(Result::ok).collect::<Vec<_>>()};let totp={let mut s=conn.prepare("SELECT user_id FROM security_credentials WHERE totp_secret IS NOT NULL")?;s.query_map([],|r|r.get::<_,String>(0))?.filter_map(Result::ok).collect::<BTreeSet<_>>()};let weak:i64=conn.query_row("SELECT count(*) FROM users WHERE state='password_change_required'",[],|r|r.get(0))?;let dav:i64=conn.query_row("SELECT count(*) FROM dav_passwords WHERE revoked=0",[],|r|r.get(0))?;let stale:i64=conn.query_row("SELECT count(*) FROM shares WHERE revoked=0 AND expires=0 AND upload_only=0",[],|r|r.get(0))?;let open:i64=conn.query_row("SELECT count(*) FROM shares WHERE revoked=0 AND password_verifier IS NULL AND (expires=0 OR expires>?)",params![now],|r|r.get(0))?;let failing_backups:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE deleted=0 AND enabled=1 AND last_state='failed'",[],|r|r.get(0))?;let last_backup_ok:i64=conn.query_row("SELECT COALESCE(MAX(finished),0) FROM backup_runs WHERE state='succeeded'",[],|r|r.get(0)).unwrap_or(0);let enabled_backups:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE deleted=0 AND enabled=1",[],|r|r.get(0))?;drop(conn);let mut findings=Vec::new();let mut add=|code:&str,severity:&str,detail:Value|findings.push(json!({"code":code,"severity":severity,"detail":detail}));if weak>0{add("default-password","critical",json!({"accounts":weak}))};let admins=users.iter().filter(|u|u.2=="admin"&&u.3!="retired").collect::<Vec<_>>();let humans=users.iter().filter(|u|!u.4).count();let no_totp=admins.iter().filter(|u|!totp.contains(&u.0)).map(|u|u.1.clone()).collect::<Vec<_>>();if !no_totp.is_empty(){add("admin-without-2fa","warning",json!({"accounts":no_totp.iter().take(10).collect::<Vec<_>>(),"count":no_totp.len()}))};let idle=admins.iter().filter(|u|u.6>0&&u.6<now-90*86400).map(|u|u.1.clone()).collect::<Vec<_>>();if !idle.is_empty(){add("idle-admin","warning",json!({"accounts":idle,"days":90}))};let active_admins=admins.iter().filter(|u|u.3=="active").count();if humans>2&&active_admins>std::cmp::max(1,humans/2){add("too-many-admins","warning",json!({"admins":active_admins,"users":humans}))};if guest_enabled(config)?{add("guest-enabled","notice",json!({}))};if password_policy(config)["max_age_days"].as_i64().unwrap_or(0)==0{add("no-password-expiry","notice",json!({}))};if retention_policy(config)?["trash_days"].as_i64().unwrap_or(0)==0{add("trash-never-purged","notice",json!({}))};if stale>0{add("shares-without-expiry","notice",json!({"count":stale}))};if open>0{add("shares-without-password","notice",json!({"count":open}))};if feature_enabled(config,"webdav")?&&dav==0{add("webdav-without-credentials","notice",json!({}))};if failing_backups>0{add("backup-schedules-failing","critical",json!({"schedules":failing_backups}))};if enabled_backups>0{let age=if last_backup_ok>0{now.saturating_sub(last_backup_ok)}else{-1};if age<0{add("no-successful-backup","critical",json!({"schedules":enabled_backups}))}else if age>7*86400{add("backup-stale","critical",json!({"days":age/86400}))}else if age>2*86400{add("backup-stale","warning",json!({"days":age/86400}))}};{
+/// Whether the recovery kit (scripts/recovery_kit.py) can bring this NAS back from every place
+/// that holds a backup of it. The kit is not on this server; the script leaves a note about it.
+fn recovery_kit_finding(config: &Config, locations: &[String]) -> Option<(&'static str, Value)> {
+    if locations.is_empty() { return None }
+    let mut text = Vec::new();
+    let note = std::fs::File::open(config.root.join(".shnas-recovery-kit.json")).ok()
+        .and_then(|file| std::io::Read::read_to_end(&mut std::io::Read::take(file, 64 * 1024), &mut text).ok())
+        .and_then(|_| serde_json::from_slice::<Value>(&text).ok());
+    let Some(note) = note else { return Some(("recovery-kit-missing", json!({}))) };
+    let covered = note["locations"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default();
+    let signed = |location: &String| hex::encode(security::hmac_sha256(config.secret.as_slice(), &[b"shnas/recovery-kit/v1\0", location.as_bytes()].concat()));
+    let missing = locations.iter().filter(|location| !covered.contains(&signed(location).as_str())).count();
+    (missing > 0).then(|| ("recovery-kit-outdated", json!({"locations": missing, "created": note["created"].as_i64().unwrap_or(0)})))
+}
+
+fn security_advisor(config:&Config)->Result<Value>{let now=auth::now();let conn=db::open(&config.db)?;let users={let mut s=conn.prepare("SELECT id,username,role,state,guest,password_changed,last_seen FROM users")?;s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?!=0,r.get::<_,i64>(5)?,r.get::<_,i64>(6)?)))?.filter_map(Result::ok).collect::<Vec<_>>()};let totp={let mut s=conn.prepare("SELECT user_id FROM security_credentials WHERE totp_secret IS NOT NULL")?;s.query_map([],|r|r.get::<_,String>(0))?.filter_map(Result::ok).collect::<BTreeSet<_>>()};let weak:i64=conn.query_row("SELECT count(*) FROM users WHERE state='password_change_required'",[],|r|r.get(0))?;let dav:i64=conn.query_row("SELECT count(*) FROM dav_passwords WHERE revoked=0",[],|r|r.get(0))?;let stale:i64=conn.query_row("SELECT count(*) FROM shares WHERE revoked=0 AND expires=0 AND upload_only=0",[],|r|r.get(0))?;let open:i64=conn.query_row("SELECT count(*) FROM shares WHERE revoked=0 AND password_verifier IS NULL AND (expires=0 OR expires>?)",params![now],|r|r.get(0))?;let failing_backups:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE deleted=0 AND enabled=1 AND last_state='failed'",[],|r|r.get(0))?;let last_backup_ok:i64=conn.query_row("SELECT COALESCE(MAX(finished),0) FROM backup_runs WHERE state='succeeded'",[],|r|r.get(0)).unwrap_or(0);let enabled_backups:i64=conn.query_row("SELECT count(*) FROM backup_schedules WHERE deleted=0 AND enabled=1",[],|r|r.get(0))?;
+    // Only a location with a copy of the accounts can bring a NAS back.
+    let whole={let mut s=conn.prepare("SELECT DISTINCT target FROM backup_schedules WHERE deleted=0 AND enabled=1 AND scope='system'")?;s.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
+    drop(conn);let mut findings=Vec::new();let mut add=|code:&str,severity:&str,detail:Value|findings.push(json!({"code":code,"severity":severity,"detail":detail}));if weak>0{add("default-password","critical",json!({"accounts":weak}))};let admins=users.iter().filter(|u|u.2=="admin"&&u.3!="retired").collect::<Vec<_>>();let humans=users.iter().filter(|u|!u.4).count();let no_totp=admins.iter().filter(|u|!totp.contains(&u.0)).map(|u|u.1.clone()).collect::<Vec<_>>();if !no_totp.is_empty(){add("admin-without-2fa","warning",json!({"accounts":no_totp.iter().take(10).collect::<Vec<_>>(),"count":no_totp.len()}))};let idle=admins.iter().filter(|u|u.6>0&&u.6<now-90*86400).map(|u|u.1.clone()).collect::<Vec<_>>();if !idle.is_empty(){add("idle-admin","warning",json!({"accounts":idle,"days":90}))};let active_admins=admins.iter().filter(|u|u.3=="active").count();if humans>2&&active_admins>std::cmp::max(1,humans/2){add("too-many-admins","warning",json!({"admins":active_admins,"users":humans}))};if guest_enabled(config)?{add("guest-enabled","notice",json!({}))};if password_policy(config)["max_age_days"].as_i64().unwrap_or(0)==0{add("no-password-expiry","notice",json!({}))};if retention_policy(config)?["trash_days"].as_i64().unwrap_or(0)==0{add("trash-never-purged","notice",json!({}))};if stale>0{add("shares-without-expiry","notice",json!({"count":stale}))};if open>0{add("shares-without-password","notice",json!({"count":open}))};if feature_enabled(config,"webdav")?&&dav==0{add("webdav-without-credentials","notice",json!({}))};if failing_backups>0{add("backup-schedules-failing","critical",json!({"schedules":failing_backups}))};if enabled_backups>0{let age=if last_backup_ok>0{now.saturating_sub(last_backup_ok)}else{-1};if age<0{add("no-successful-backup","critical",json!({"schedules":enabled_backups}))}else if age>7*86400{add("backup-stale","critical",json!({"days":age/86400}))}else if age>2*86400{add("backup-stale","warning",json!({"days":age/86400}))}};{
+        if let Some((code,detail))=recovery_kit_finding(config,&whole){add(code,"warning",detail)}
         // Storage pool health. A degraded array still serves reads, so nothing
         // else in the product would tell the operator that redundancy is gone.
         let mut degraded=Vec::new();let mut failed=Vec::new();

@@ -103,6 +103,21 @@ def collect(env):
     return {'created': int(time.time()), 'settings': {name: value for name, value in settings.items() if KEPT.fullmatch(name)}, 'rclone': rclone, 'locations': locations}
 
 
+def remember(root, content):
+    """Leave a note for the admin screen: when the kit was made and what it covers, without any secret.
+    The server secret signs each location, so the note says nothing to anyone else."""
+    sign = lambda location: hmac.new(plain(content['settings']['NAS_SECRET']).encode(), b'shnas/recovery-kit/v1\0' + location.encode(), 'sha256').hexdigest()
+    note, part = root / '.shnas-recovery-kit.json', root / f'.shnas-recovery-kit.{secrets.token_hex(16)}.part'
+    try:
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as file:
+            json.dump({'v': 1, 'created': content['created'], 'locations': [sign(location) for location in content['locations']]}, file)
+        os.chmod(part, 0o644)
+        os.replace(part, note)
+    except OSError as error:
+        part.unlink(missing_ok=True)
+        print(f'The admin screen will keep asking for a recovery kit: {note} could not be written ({error.strerror}).')
+
+
 def save(path, env, password_file):
     if path.exists() or path.is_symlink():
         raise SystemExit(f'{path} already exists')
@@ -116,6 +131,7 @@ def save(path, env, password_file):
     if os.geteuid() == 0 and os.environ.get('SUDO_UID', '').isdigit() and os.environ.get('SUDO_GID', '').isdigit():
         os.chown(path, int(os.environ['SUDO_UID']), int(os.environ['SUDO_GID']))
     print(f'Wrote {path}. Keep it and its password away from this server.')
+    remember(Path(plain(read_settings(env).get('NAS_DATA_ROOT', '/srv/shnas-data'))), content)
     show(content)
 
 

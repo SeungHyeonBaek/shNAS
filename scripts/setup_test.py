@@ -141,8 +141,13 @@ class SetupTests(unittest.TestCase):
         done = self.kit('save', file)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        note = data / '.shnas-recovery-kit.json'
+        self.assertEqual(note.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(len(json.loads(note.read_text())['locations']), 2)
+        self.assertNotIn('rclone', note.read_text())
+        self.assertEqual([p.name for p in data.glob('.shnas-recovery-kit.*')], [note.name])
         secrets = [old[name].strip("'") for name in ('NAS_SECRET', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRING', 'NAS_TOTP_KEYRING')]
-        for text in (file.read_text(), done.stdout + done.stderr):
+        for text in (file.read_text(), note.read_text(), done.stdout + done.stderr):
             for value in secrets + ['token = abc']:
                 self.assertNotIn(value, text)
         self.assertNotEqual(self.kit('save', file).returncode, 0, 'a kit is never overwritten')

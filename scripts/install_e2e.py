@@ -238,7 +238,10 @@ def main():
 
     secret, kit = base / 'kit-password', base / 'nas.kit'
     secret.write_text('a password only for this test')
+    reminders = lambda: [item['code'] for item in boss.request('GET', '/api/v2/admin/security-advisor')[1]['findings'] if item['code'].startswith('recovery-kit-')]
+    check('the admin screen asks for a recovery kit', reminders() == ['recovery-kit-missing'], reminders())
     run('sudo', 'python3', 'scripts/recovery_kit.py', 'save', str(kit), '--password-file', str(secret), cwd=nas)
+    check('and stops once there is one', reminders() == [], reminders())
 
     # The server is lost: the containers, the settings with the keys and every file.
     run('docker', 'compose', 'down', '-v', cwd=nas)

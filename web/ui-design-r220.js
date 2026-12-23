@@ -70,6 +70,17 @@
   ];
   // Jump to a settings or admin section: switch page, scroll, focus the heading and
   // pulse the card. Warnings use the same path as the palette so a fix is one click.
+  // The sections above fill in after the page opens and push the heading away. Follow it
+  // until they are done, or until the reader takes over.
+  let leave=()=>{};
+  function stayAt(heading,page){
+    leave();
+    const moves=['wheel','touchstart','pointerdown','keydown'],watch=new ResizeObserver(()=>{if(performance.now()-begun>50)heading.scrollIntoView({block:'start'});});
+    const begun=performance.now(),timer=setTimeout(()=>leave(),6000);
+    leave=()=>{watch.disconnect();clearTimeout(timer);for(const move of moves)removeEventListener(move,leave,true);leave=()=>{};};
+    for(const move of moves)addEventListener(move,leave,{capture:true,passive:true});
+    watch.observe(page);
+  }
   function goToSection(target){
     const heading=typeof target==='string'?document.querySelector(target):target;if(!heading)return false;
     const page=heading.closest('#settingsPage,#adminPage');if(!page)return false;
@@ -78,7 +89,7 @@
     if(page.classList.contains('hidden'))railButton.click();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       const filter=page.querySelector('.ui-settings-search input');if(filter&&filter.value&&!name.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())){filter.value='';filter.dispatchEvent(new Event('input',{bubbles:true}));}
-      heading.setAttribute('tabindex','-1');heading.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});heading.focus({preventScroll:true});
+      heading.setAttribute('tabindex','-1');heading.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});heading.focus({preventScroll:true});stayAt(heading,page);
       holder.classList.remove('design-command-target');void holder.offsetWidth;holder.classList.add('design-command-target');setTimeout(()=>holder.classList.remove('design-command-target'),1600);
     }));
     return true;

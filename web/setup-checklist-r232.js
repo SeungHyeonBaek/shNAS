@@ -23,6 +23,10 @@
       {id:'backup',done:s.backups>0,unknown:s.backups==null,title:L('백업 예약','Backup schedule'),detail:s.backups>0?L('예약 '+s.backups+'개가 실행 중입니다.',s.backups+' schedule(s) active.'):L('다른 디스크나 원격 대상으로 주기적으로 복사합니다.','Copy to another disk or remote target on a schedule.'),action:L('예약 추가','Add schedule'),run:()=>open2('#backupHeading','#createBackup')},
       {id:'notify',done:s.notify===true,unknown:s.notify==null,title:L('알림','Notifications'),detail:s.notify?L('디스크·백업 문제를 바로 받습니다.','You will hear about disk and backup problems.'):L('디스크 고장이나 백업 실패를 놓치지 않습니다.','Get told when a disk or backup fails.'),action:L('알림 설정','Configure'),run:()=>open2('#securityHeading','#notificationSettings')},
     ];
+    // Without the kit nobody can open the backups once this server is gone. It is asked for when there is a backup to open.
+    if(s.kit)rows.splice(rows.findIndex(row=>row.id==='backup')+1,0,
+      {id:'kit',done:s.kit==='ready',title:L('복구 파일','Recovery kit'),detail:s.kit==='ready'?L('서버가 고장 나도 백업으로 되살릴 수 있습니다.','The backups can be opened even if this server is lost.'):s.kit==='outdated'?L('파일을 만든 뒤 백업 위치나 비밀 키가 바뀌었습니다. 새로 만드세요.','A backup location or key changed after it was made. Make a new one.'):L('이 파일이 없으면 서버가 고장 났을 때 백업을 열 수 없습니다.','Without it nobody can open the backups if this server breaks.'),action:L('방법 보기','See how'),run:()=>{dialog.close('action');window.shnasGoToSection?.('#advisorHeading');}}
+    );
     // Pools need at least two free disks; most first installs have one, so it is only offered when it can work.
     if(s.pools>0||s.disks>=2)rows.push(
       {id:'storage',done:s.pools>0,unknown:s.pools==null,title:L('저장소 풀','Storage pool'),detail:s.pools>0?L('풀 '+s.pools+'개가 구성되어 있습니다.',s.pools+' pool(s) configured.'):L('비어 있는 디스크를 묶어 고장에 대비합니다.','Group the free disks to survive a failure.'),action:L('풀 만들기','Create pool'),run:()=>open2('#poolHeading','#createPool')}
@@ -45,11 +49,15 @@
     setTimeout(press,420);
   }
   async function status(){
-    const s={mfa:null,pools:null,disks:0,backups:null,notify:null,gated:false};
-    const [sec,keys,pools,backups,notify]=await Promise.allSettled([get('/api/v2/security/status'),get('/api/v2/passkeys'),get('/api/v2/admin/storage/pools'),get('/api/v2/admin/backups'),get('/api/v2/notifications/config')]);
+    const s={mfa:null,pools:null,disks:0,backups:null,notify:null,kit:'',gated:false};
+    const [sec,keys,pools,backups,notify,advisor]=await Promise.allSettled([get('/api/v2/security/status'),get('/api/v2/passkeys'),get('/api/v2/admin/storage/pools'),get('/api/v2/admin/backups'),get('/api/v2/notifications/config'),get('/api/v2/admin/security-advisor')]);
     if(sec.status==='fulfilled')s.mfa=!!sec.value.totp_enabled||keys.status==='fulfilled'&&keys.value.passkeys?.length>0;
     if(pools.status==='fulfilled'){s.pools=Array.isArray(pools.value.pools)?pools.value.pools.length:0;s.disks=Number(pools.value.eligible_devices)||0;}
     if(backups.status==='fulfilled')s.backups=Array.isArray(backups.value.schedules)?backups.value.schedules.length:0;
+    if(s.backups&&advisor.status==='fulfilled'&&backups.value.schedules.some(x=>x.scope==='system'&&x.enabled)){
+      const kit=(advisor.value.findings||[]).find(x=>x.code.startsWith('recovery-kit-'));
+      s.kit=!kit?'ready':kit.code==='recovery-kit-outdated'?'outdated':'missing';
+    }
     if(notify.status==='fulfilled')s.notify=!!notify.value.enabled;
     s.gated=[pools,backups].some(x=>x.status==='rejected'&&x.reason?.code==='admin-mfa-required');
     return s;
