@@ -1279,7 +1279,15 @@ async fn lock_resource(
             return Err(DavError::Bad);
         }
         OpenOptions::new().write(true).create_new(true).mode(0o660).open(&target).map_err(DavError::from)?;
-        created = true
+        created = true;
+        // The file is written next, which only its owner may do.
+        if scope == "shared" {
+            let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
+            if let Err(error) = mutations::register_shared_owner(&state.config, &user.id, &relative) {
+                let _ = fs::remove_file(&target);
+                return Err(DavError::Internal(error));
+            }
+        }
     }
     let supplied = lock_token(headers);
     if !supplied.is_empty() && !valid_token(&supplied) {

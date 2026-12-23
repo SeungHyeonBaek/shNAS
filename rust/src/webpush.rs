@@ -50,6 +50,16 @@ impl Subscription {
         if !endpoint.starts_with("https://") {
             bail!("invalid-push-endpoint");
         }
+        // A name is looked up when it is used; an address written out is not.
+        let address = match url::Url::parse(endpoint).ok().and_then(|url| url.host().map(|host| host.to_owned())) {
+            Some(url::Host::Ipv4(ip)) => Some(std::net::IpAddr::V4(ip)),
+            Some(url::Host::Ipv6(ip)) => Some(std::net::IpAddr::V6(ip)),
+            Some(url::Host::Domain(_)) => None,
+            None => bail!("invalid-push-endpoint"),
+        };
+        if address.is_some_and(|ip| !crate::federation::public_address(ip)) && !crate::http_clients::own_push_relay() {
+            bail!("invalid-push-endpoint");
+        }
         if endpoint.len() > 2048 {
             bail!("invalid-push-endpoint");
         }
@@ -516,6 +526,8 @@ mod tests {
         let cases: Vec<(&str, &str, &str, &str)> = vec![
             ("http://push.example.net/x", good_key, good_auth, "invalid-push-endpoint"),
             ("ftp://push.example.net/x", good_key, good_auth, "invalid-push-endpoint"),
+            ("https://192.168.0.1/x", good_key, good_auth, "invalid-push-endpoint"),
+            ("https://[::1]:8443/x", good_key, good_auth, "invalid-push-endpoint"),
             ("", good_key, good_auth, "invalid-push-endpoint"),
             ("https://push.example.net/a b", good_key, good_auth, "invalid-push-endpoint"),
             ("https://push.example.net/x", "AAAA", good_auth, "invalid-push-key"),

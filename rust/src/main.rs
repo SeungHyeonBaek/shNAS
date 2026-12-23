@@ -58,6 +58,8 @@ mod renderer_sandbox;
 mod resource_limits;
 mod scheduler;
 mod security;
+#[cfg(test)]
+mod security_boundary_tests;
 mod security_stepup;
 mod server;
 mod shares;

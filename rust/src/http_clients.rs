@@ -19,6 +19,25 @@ static OFFICE: Lazy<Client> = Lazy::new(|| client(Policy::limited(3)));
 static WEBHOOK: Lazy<Client> = Lazy::new(|| client(Policy::limited(3)));
 static GOOGLE: Lazy<Client> = Lazy::new(|| client(Policy::none()));
 
+/// Browsers name the address their notifications go to, so any account could have this server call
+/// another machine at home. Only addresses on the internet are answered, unless there is a push relay here.
+struct PublicOnly;
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
+            let public: Vec<_> = found.filter(|address| crate::federation::public_address(address.ip())).collect();
+            if public.is_empty() {
+                return Err("push-address-not-public".into());
+            }
+            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+pub fn own_push_relay() -> bool {
+    std::env::var("NAS_PUSH_CA_FILE").is_ok_and(|value| !value.is_empty())
+}
+
 // The client used for web push.
 //
 // reqwest is built with rustls-tls, which trusts the webpki bundle compiled into
@@ -36,6 +55,9 @@ static PUSH: Lazy<Client> = Lazy::new(|| {
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(16)
         .tcp_keepalive(Duration::from_secs(30));
+    if !own_push_relay() {
+        builder = builder.dns_resolver(std::sync::Arc::new(PublicOnly));
+    }
     if let Some(path) = std::env::var("NAS_PUSH_CA_FILE").ok().filter(|value| !value.is_empty()) {
         if let Ok(pem) = std::fs::read(&path) {
             // A malformed bundle is skipped rather than fatal: the public roots

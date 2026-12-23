@@ -186,6 +186,11 @@ fn global_address_with(ip: IpAddr, policy: PeerPolicy) -> bool {
     }
 }
 
+/// An address on the internet, whatever this server allows for other NAS.
+pub fn public_address(ip: IpAddr) -> bool {
+    global_address_with(ip, PeerPolicy { private: false, plaintext: false })
+}
+
 /// Resolve the target and refuse non-global addresses before connecting, so an
 /// allowlisted domain that resolves inward (DNS rebinding, split-horizon DNS)
 /// cannot be used to reach internal services. This narrows but cannot fully
@@ -510,7 +515,7 @@ pub async fn create_outgoing(config: &Config, user: &SessionUser, body: &Value) 
     }
 
     let root = auth::scope_root(config, user, scope)?;
-    let path = paths::safe_path(&root, raw_path)?;
+    let path = paths::user_path(&root, raw_path)?;
     let metadata = fs::symlink_metadata(&path).context("not-found")?;
     if metadata.file_type().is_symlink() {
         bail!("not-found")
@@ -623,6 +628,9 @@ pub struct OutgoingGrant {
     pub name: String,
     pub root: PathBuf,
     pub resource_type: String,
+    /// The folder of the owner this is in, and its name in the antivirus records.
+    pub scope_root: PathBuf,
+    pub namespace: String,
 }
 
 /// Authorize a peer pulling an outgoing share with its sharedSecret. Revoked
@@ -646,7 +654,7 @@ pub fn authorize_outgoing(config: &Config, provider_id: &str, secret: &str) -> R
     }
     let owner = load_owner(config, &owner_id)?;
     let root = auth::scope_root(config, &owner, &scope)?;
-    let target = paths::safe_path(&root, &path)?;
+    let target = paths::user_path(&root, &path)?;
     let metadata = fs::symlink_metadata(&target).context("federation-share-missing")?;
     if metadata.file_type().is_symlink() {
         bail!("federation-share-missing")
@@ -654,7 +662,8 @@ pub fn authorize_outgoing(config: &Config, provider_id: &str, secret: &str) -> R
     if (resource_type == "folder") != metadata.is_dir() {
         bail!("federation-share-missing")
     }
-    Ok(OutgoingGrant { id: provider_id.to_owned(), name, root: target, resource_type })
+    let namespace = crate::content_identity::namespace(&owner_id, &scope);
+    Ok(OutgoingGrant { id: provider_id.to_owned(), name, root: target, resource_type, scope_root: root, namespace })
 }
 
 /// Load the share owner so the peer's request is resolved against exactly the
@@ -708,6 +717,10 @@ pub fn resolve_in_grant(grant: &OutgoingGrant, relative: &str) -> Result<PathBuf
     }
     if trimmed.is_empty() {
         return Ok(grant.root.clone());
+    }
+    // The listing leaves these names out; asking for one directly must not get it either.
+    if paths::decode_path(trimmed)?.split('/').any(|segment| segment.starts_with('.')) {
+        bail!("federation-share-path-invalid")
     }
     let resolved = paths::safe_path(&grant.root, trimmed)?;
     if fs::symlink_metadata(&resolved).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
@@ -1206,6 +1219,8 @@ mod tests {
     #[test]
     fn grant_paths_cannot_escape_the_shared_subtree() {
         let folder = OutgoingGrant {
+            scope_root: PathBuf::new(),
+            namespace: String::new(),
             id: "share1".into(),
             name: "fedshare".into(),
             root: PathBuf::from("/data/homes/u1/fedshare"),
@@ -1216,6 +1231,8 @@ mod tests {
         }
         // A file share exposes exactly itself and nothing addressable below it.
         let file = OutgoingGrant {
+            scope_root: PathBuf::new(),
+            namespace: String::new(),
             id: "share2".into(),
             name: "hello.txt".into(),
             root: PathBuf::from("/data/homes/u1/hello.txt"),

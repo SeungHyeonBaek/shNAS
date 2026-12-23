@@ -384,6 +384,7 @@ pub fn delete_in(config: &Config, user: &SessionUser, scope: &str, file_id: &str
     drop(conn);
     let path = paths::user_path(&root, &object.path)?;
     checked_metadata(&path, &object)?;
+    mutations::require_shared_owner(config, user, scope, &object.path, false)?;
     let _ = mutations::move_to_trash(config, user, scope, &root, &path)?;
     observe_paths(config, user, scope, &[&object.path])?;
     object_in(config, user, scope, file_id)

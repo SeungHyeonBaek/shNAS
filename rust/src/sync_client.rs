@@ -309,13 +309,8 @@ fn now_epoch() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
 }
 fn clean_error(error: &anyhow::Error) -> String {
-    let mut s = error.to_string();
-    s.retain(|c| !c.is_control());
-    s.truncate(256);
-    if s.is_empty() {
-        s = "sync-error".into()
-    }
-    s
+    let s: String = error.to_string().chars().filter(|c| !c.is_control()).take(256).collect();
+    if s.is_empty() { "sync-error".into() } else { s }
 }
 fn retryable_error(error: &anyhow::Error) -> bool {
     if let Some(api) = error.downcast_ref::<ApiError>() {
