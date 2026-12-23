@@ -191,6 +191,7 @@ def grow():
     ask('detach', attach_path=f'teams/{POOL}')
     ask('delete', array=pool()[0], mount_point=f'/srv/shnas-pools/{POOL}', wipe=True)
     assert not arrays() and not sudo('ls', KEYS, SHARED).stdout.count('.key'), 'the key is gone'
+    db("DELETE FROM storage_pools")
     shut_down()
     print('ok   deleting it with its disks takes the key away')
 
