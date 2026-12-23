@@ -111,6 +111,8 @@ def main():
                     expect(page.locator('#backupHeading')).to_be_in_viewport()
                     check(f'{label}: a link to a section opens its tab', page.get_attribute('#adminPage [data-category=backup]', 'aria-current') == 'true')
 
+                    about = page.text_content('#appsList')
+                    check(f'{label}: apps are described in the language of the page', ('여럿이 함께' in about) if language == 'ko-KR' else ('documents together' in about), about[:300])
                     page.evaluate("setPage('settings')")
                     page.wait_for_selector('#settingsPage .ui-section-nav [data-category=connect]')
                     tabs = {}
