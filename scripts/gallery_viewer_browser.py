@@ -85,6 +85,19 @@ def main():
                         page.locator('#viewerActions').click()
                     page.wait_for_selector('#rowMenu')
 
+                def press(selector):
+                    """Right click, or what a phone reports after a long press."""
+                    page.locator(selector).first.scroll_into_view_if_needed()
+                    page.wait_for_timeout(250)  # scrolling closes a menu
+                    box = page.locator(selector).first.bounding_box()
+                    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                    if touch:
+                        page.evaluate("([x,y])=>document.elementFromPoint(x,y).dispatchEvent(new PointerEvent('contextmenu',{bubbles:true,cancelable:true,pointerType:'touch',clientX:x,clientY:y}))", [x, y])
+                    else:
+                        page.mouse.click(x, y, button='right')
+                    page.wait_for_selector('#rowMenu')
+                    return page.evaluate("([x,y])=>{const r=document.querySelector('#rowMenu').getBoundingClientRect(),near=Math.min(Math.abs(r.left-x),Math.abs(r.right-x))<=innerWidth/2;return [document.querySelector('.row-menu-title').textContent,near&&r.top>=0&&r.left>=0&&r.bottom<=innerHeight&&r.right<=innerWidth]}", [x, y])
+
                 try:
                     page.goto(f'http://127.0.0.1:{port}/')
                     page.locator('#username').fill('ann')
@@ -120,6 +133,26 @@ def main():
                     page.evaluate("path='';syncRoute(true);loadFiles()")
                     page.wait_for_function("document.querySelectorAll('.media-card[data-media-path]').length===3")
                     check(f'{label} and it stays ended', sorted(cards()) == ['one.png', 'three.png', 'two.png'], cards())
+
+                    # The menu of an item without opening it.
+                    seen = press('.media-card[data-media-path="two.png"]')
+                    shot('card-menu')
+                    check(f'{label} a photo in the gallery has a menu', seen == ['two.png', True], seen)
+                    page.locator('.media-card[data-media-path="two.png"]').click(position={'x': 5, 'y': 5})
+                    check(f'{label} a click beside the menu only closes it', page.locator('#rowMenu').count() == 0 and not page.evaluate('viewerOpen()'))
+                    seen = press('.media-folder[data-folder-path="trip"]')
+                    check(f'{label} a folder in the gallery has one too', seen == ['trip', True], seen)
+                    page.keyboard.press('Escape')
+                    press('.media-card[data-media-path="three.png"]')
+                    page.locator('#rowMenu #rename').click()
+                    page.locator('#prompt input').fill('drei.png')
+                    page.locator('#prompt button.lime').click()
+                    page.wait_for_selector('.media-card[data-media-path="drei.png"]')
+                    check(f'{label} renamed from the gallery', (home / 'drei.png').is_file() and sorted(cards()) == ['drei.png', 'one.png', 'two.png'], cards())
+                    page.wait_for_function("!document.querySelector('#modal').open")
+                    (home / 'drei.png').rename(home / 'three.png')
+                    page.evaluate('loadFiles()')
+                    page.wait_for_selector('.media-card[data-media-path="three.png"]')
 
                     # Actions on the open photo.
                     page.locator('.media-card[data-media-path="one.png"]').click()
@@ -159,6 +192,11 @@ def main():
                     toggle()
                     page.wait_for_selector('#fileList .file-row')
 
+                    seen = press('.file-row[data-path="note.txt"]')
+                    shot('row-menu')
+                    check(f'{label} and so does a row of the list', seen == ['note.txt', True], seen)
+                    page.keyboard.press('Escape')
+
                     # A document from the list: move it away.
                     page.evaluate("openViewer(items.find(x=>x.name==='note.txt'))")
                     page.wait_for_function("document.querySelector('#viewerTitle').textContent==='note.txt'")
@@ -193,6 +231,9 @@ def main():
                     check(f'{label} a file dropped on an encrypted folder is stored encrypted', not stored, stored)
                     toggle()
                     page.wait_for_selector('[data-vault-gallery]')
+                    seen = press('[data-vault-gallery]')
+                    check(f'{label} an encrypted photo has its menu', seen == ['hidden.png', True], seen)
+                    page.keyboard.press('Escape')
                     page.locator('[data-vault-gallery]').first.click()
                     page.wait_for_function("viewerOpen()&&document.querySelector('#viewerTitle').textContent==='hidden.png'")
                     page.wait_for_timeout(500)

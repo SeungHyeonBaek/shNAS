@@ -2,7 +2,7 @@ async function dispatchAdminUI(name,args){const generation=sessionGeneration,own
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261223-r256-gallery-viewer',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r256-gallery-viewer',admin:'admin-panels-r215.js?v=20261030-r233-a11y'};
+ const files={gallery:'gallery-r215.js?v=20261223-r265-item-menu',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r256-gallery-viewer',admin:'admin-panels-r215.js?v=20261030-r233-a11y'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers})[name];
@@ -3268,6 +3268,7 @@ function bindFileRows(nodes){
   checkbox.onchange=event=>{event.target.checked?selected.add(x.path):selected.delete(x.path);lastPicked=x.path;syncSelectionUi()};
   row.querySelector('.file-name').onclick=()=>{if(x.encrypted_vault)return openVaultFolder(x);if(secureFolder){path=x.path;syncRoute(true);return loadFiles()}if(secureItem)return openVaultListItem(x);return openItem(x)};
   row.querySelector('.more').onclick=event=>actions(x,event.currentTarget);
+  shnasItemMenu.set(row,x);
   if(secureItem||secureFolder)bindVaultRowDrag(row,x);else if(!x.encrypted_vault)bindRowDrag(row,x);else row.draggable=false;
  }
 }
@@ -3506,7 +3507,7 @@ function renderVaultGalleryWindow(state,force=false){
  const cards=[...template.content.querySelectorAll('.media-card')];cards.forEach((card,index)=>{
   const absolute=start+index,row=Math.floor(absolute/metrics.columns),column=absolute%metrics.columns;
   card.style.left=`${Math.round(column*(metrics.cardWidth+metrics.gap))}px`;card.style.top=`${Math.round(row*metrics.rowHeight)}px`;card.style.width=`${Math.floor(metrics.cardWidth)}px`;card.style.height=`${metrics.cardHeight}px`;
-  const entry=state.rows[absolute];card.onclick=()=>openItem(entry);bindVaultRowDrag(card,entry);fragment.append(card);
+  const entry=state.rows[absolute];card.onclick=()=>openItem(entry);shnasItemMenu.set(card,entry);bindVaultRowDrag(card,entry);fragment.append(card);
  });
  track.append(fragment);host.classList.add('media-gallery-virtual');host.replaceChildren(track);
  // Every card in the window was just built from markup, so any thumbnail this

@@ -475,6 +475,8 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 .media-card>img,.media-card>video,.media-card>.media-loading,.media-card>.media-error{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .media-card>b{display:none}
 .media-card:hover{background:var(--sunken);filter:brightness(.94)}
+/* A long press opens the menu of the item, not that of the browser. */
+@media (pointer:coarse){.file-row,.media-card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .media-card:focus-visible{outline:3px solid var(--focus);outline-offset:-3px;z-index:2}
 .media-loading,.media-error{display:grid;place-items:center;padding:12px;text-align:center;color:var(--muted);font-size:12px}
 .media-card>.media-loading{background:linear-gradient(100deg,var(--sunken) 30%,var(--panel-2) 50%,var(--sunken) 70%) 0 0/300% 100%;animation:shnas-shimmer 1.4s linear infinite}
