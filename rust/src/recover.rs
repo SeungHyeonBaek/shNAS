@@ -254,7 +254,7 @@ mod tests {
         let config = empty_nas(temporary.path(), "new");
         let result = restore(&config, location, i64::MAX, &keys).await.unwrap();
         assert_eq!((result["accounts"].as_u64(), result["parts"].as_u64()), (Some(3), Some(3)), "ann, ben and the first administrator");
-        assert_eq!(result["without_backup"], json!(["home:ben-name", "home:admin", "team:Family", "vaults"]), "what is lost has to be said");
+        assert_eq!(result["without_backup"], json!(["home:admin", "home:ben-name", "team:Family", "vaults"]), "what is lost has to be said");
         assert_eq!(result["left_out"][0]["owner_id"], "gone");
         assert_eq!(fs::read(config.root.join("homes/ann/own.txt")).unwrap(), b"of ann");
         assert_eq!(fs::read(config.root.join("shared/photos/a.jpg")).unwrap(), b"picture");
