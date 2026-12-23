@@ -722,7 +722,7 @@ fn spawn_snapshot_scheduler(config:Config)->Result<()> {
 }
 
 async fn maintenance_once(config:&Config,owner:&str)->Result<bool>{lifecycle::require_writable(config)?;
-    let now=auth::now();let _=snapshots::recover_expired_backup_runs(config,now)?;if !maintenance_pending(config,now)?{return Ok(false)}
+    let now=auth::now();snapshots::prepare_backup_schedules(config,now)?;if !maintenance_pending(config,now)?{return Ok(false)}
     let mut worked=false;
     if !snapshots::pending_backup_prunes(config,now)?.is_empty(){let _=process_backup_prunes(config,now).await?;worked=true;}
     if !snapshots::due_backups(config,now)?.is_empty(){let _=due_backups_once(config,owner,now).await?;worked=true;}
