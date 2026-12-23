@@ -105,32 +105,39 @@ fn put(folder: &Path, name: &str, data: &[u8], mode: u32) -> Result<()> {
 /// The maintenance service: answers questions for the backup keys until the process ends.
 pub fn serve(config: &Config) {
     loop {
-        if let Err(error) = answer(config, |name| std::env::var(name).ok()) {
-            eprintln!("recovery kit: {error:#}");
-        }
+        answer(config, |name| std::env::var(name).ok());
         std::thread::sleep(Duration::from_secs(1));
     }
 }
-fn answer(config: &Config, key_of: impl Fn(&str) -> Option<String>) -> Result<()> {
+fn answer(config: &Config, key_of: impl Fn(&str) -> Option<String>) {
     let folder = config.root.join(DESK);
-    let Ok(entries) = fs::read_dir(&folder) else { return Ok(()) };
-    for entry in entries.flatten() {
-        let (path, old) = (entry.path(), entry.metadata()?.modified()?.elapsed().is_ok_and(|age| age > STALE));
-        let name = entry.file_name().into_string().unwrap_or_default();
-        let Some(id) = name.strip_suffix(".ask").filter(|id| uuid::Uuid::parse_str(id).is_ok() && !old) else {
-            if old {
-                fs::remove_file(path)?;
-            }
-            continue;
-        };
-        let question = read(&path);
-        fs::remove_file(&path)?;
-        let Ok(once) = <[u8; 32]>::try_from(open(&desk_key(config), id, &question?)?.as_slice()) else { continue };
-        let keys = BACKUP_KEYS.iter().filter_map(|name| Some((name.to_string(), json!(key_of(name)?))));
-        let body = Zeroizing::new(Value::Object(keys.collect()).to_string());
-        put(&folder, &format!("{id}.answer"), &seal(&once, id, body.as_bytes())?, 0o600)?;
+    for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+        // One that cannot be answered must not keep the next one waiting.
+        if let Err(error) = answer_one(config, &folder, &entry, &key_of) {
+            eprintln!("recovery kit: {error:#}");
+        }
     }
-    Ok(())
+}
+fn answer_one(
+    config: &Config,
+    folder: &Path,
+    entry: &fs::DirEntry,
+    key_of: impl Fn(&str) -> Option<String>,
+) -> Result<()> {
+    // Files come and go here, and only regular ones are ever ours.
+    let Some(about) = entry.metadata().ok().filter(fs::Metadata::is_file) else { return Ok(()) };
+    let (path, name) = (entry.path(), entry.file_name().into_string().unwrap_or_default());
+    if about.modified()?.elapsed().is_ok_and(|age| age > STALE) {
+        return Ok(fs::remove_file(path)?);
+    }
+    let Some(id) = name.strip_suffix(".ask").filter(|id| uuid::Uuid::parse_str(id).is_ok()) else { return Ok(()) };
+    let question = read(&path);
+    fs::remove_file(&path)?;
+    let once = open(&desk_key(config), id, &question?)?;
+    let once = <&[u8; 32]>::try_from(once.as_slice())?;
+    let keys = BACKUP_KEYS.iter().filter_map(|name| Some((name.to_string(), json!(key_of(name)?))));
+    let body = Zeroizing::new(Value::Object(keys.collect()).to_string());
+    put(folder, &format!("{id}.answer"), &seal(once, id, body.as_bytes())?, 0o600)
 }
 async fn backup_keys(config: &Config, patience: Duration) -> Result<Map<String, Value>> {
     let folder = config.root.join(DESK);
@@ -264,6 +271,10 @@ pub async fn make(config: &Config, admin: &SessionUser, password: Zeroizing<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
 
     #[test]
     fn settings_of_the_nas_are_written_so_that_an_env_file_reads_them_back() {
@@ -300,29 +311,28 @@ mod tests {
         assert_eq!(fs::metadata(&desk).unwrap().mode() & 0o777, 0o700);
         assert_eq!(fs::read_dir(&desk).unwrap().count(), 0);
 
-        let service = config.clone();
+        let (service, stop) = (config.clone(), Arc::new(AtomicBool::new(false)));
+        let stopped = stop.clone();
         let seen = std::thread::spawn(move || {
             let desk = service.root.join(DESK);
             let mut seen = Vec::new();
-            for _ in 0..200 {
+            while !stopped.load(Ordering::SeqCst) {
                 for entry in fs::read_dir(&desk).unwrap().flatten() {
-                    seen.extend(fs::read(entry.path()).unwrap_or_default());
+                    seen.extend(read(&entry.path()).unwrap_or_default());
                 }
-                // Not ours to read, and never followed.
+                // Neither is ours to answer, and neither may hold up the one that is.
                 let _ = std::os::unix::fs::symlink("/etc/passwd", desk.join(format!("{}.ask", uuid::Uuid::nil())));
-                let done = seen.len() > 100;
-                let _ = answer(&service, |name| Some(format!("value-of-{name}")));
-                if done {
-                    break;
-                }
+                let _ = fs::write(desk.join(format!("{}.ask", uuid::Uuid::new_v4())), "not sealed with the secret");
+                answer(&service, |name| Some(format!("value-of-{name}")));
                 std::thread::sleep(Duration::from_millis(20));
             }
             seen
         });
-        let keys = backup_keys(&config, Duration::from_secs(5)).await.unwrap();
+        let keys = backup_keys(&config, Duration::from_secs(30)).await;
+        stop.store(true, Ordering::SeqCst);
+        let (keys, seen) = (keys.unwrap(), seen.join().unwrap());
         assert_eq!(keys["NAS_BACKUP_KEK"], "value-of-NAS_BACKUP_KEK");
         assert_eq!(keys.len(), 3);
-        let seen = seen.join().unwrap();
         assert!(!seen.windows(8).any(|part| part == b"value-of"), "keys are never on the disk in the clear");
         assert!(
             !fs::read_dir(&desk)
@@ -340,7 +350,7 @@ mod tests {
         fs::create_dir(&desk).unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         fs::write(desk.join(format!("{id}.ask")), seal(&[7; 32], &id, &[1; 32]).unwrap()).unwrap();
-        assert!(answer(&config, |_| Some("key".into())).is_err());
+        answer(&config, |_| Some("key".into()));
         assert_eq!(fs::read_dir(&desk).unwrap().count(), 0);
     }
 
