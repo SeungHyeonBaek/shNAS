@@ -19,6 +19,14 @@ btrfs·zfs 명령은 미리 정해진 인자 형태만 허용하는 계획(`Priv
 
 `storage_pools.rs`는 RAID 0, 1, 5, 6, 10 구성을 검증하고 계획만 기록합니다. 블록 장치를 직접 다루는 것은 호스트의 `storage_pool_agent.py`뿐이며 mdadm을 실행합니다. `shnas-storage-pool.timer`가 주기적으로 실행합니다. 설치는 아래 "호스트 서비스 설치"를 따릅니다.
 
+### 서버를 다시 켤 때
+
+리눅스는 켤 때마다 배열 번호(`/dev/md0`)와 디스크 이름(`/dev/sdb`)을 새로 붙입니다. 그래서 에이전트는 디스크에 적힌 풀 이름으로 배열을 찾고, `/etc/fstab`에는 파일시스템 UUID를 적습니다. `shnas-storage-pool-boot.service`가 Docker보다 먼저 풀을 켜고 붙입니다. 디스크가 하나 빠진 배열도 켭니다.
+
+풀이 붙지 않으면 그 자리의 빈 폴더는 쓰기가 막힙니다(`chattr +i`). 예전 버전에서 풀이 빠진 동안 시스템 디스크에 저장된 파일이 있으면 에이전트는 풀을 붙이지 않고 `pool-not-mounted`를 기록합니다. 그 파일을 다른 곳으로 옮기면 30초 안에 풀이 붙습니다. 붙은 뒤 컨테이너를 다시 시작하세요.
+
+`scripts/storage_pool_e2e.py`가 CI에서 실제 mdadm 배열로 이 과정을 확인합니다.
+
 ## 디스크 상태
 
 `shnas-storage-health.timer`가 SMART와 mdadm 상태를 모으고, `storage_health.rs`가 경고를 만듭니다. 설치는 아래 "호스트 서비스 설치"를 따릅니다.
