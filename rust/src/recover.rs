@@ -174,6 +174,7 @@ async fn restore(config: &Config, location: &str, until: i64, keys: &Keys) -> Re
     for (id, name) in &accounts.users { if !restored.contains(&("home".into(), id.clone())) { missing.push(format!("home:{name}")) } }
     for (id, (name, _)) in &accounts.teams { if !restored.contains(&(format!("team:{id}"), String::new())) { missing.push(format!("team:{name}")) } }
     for scope in ["shared", "vaults"] { if !restored.contains(&(scope.into(), String::new())) { missing.push(scope.into()) } }
+    missing.sort();
 
     for parent in ["homes", "teams"] { let path = work.join(parent); private_dir(&path)?; own_like(&path, &database)?; }
     // An account or folder without a backup gets an empty folder, so that it can be used.
