@@ -315,7 +315,8 @@ fn basic_auth(config: &Config, peer: SocketAddr, headers: &HeaderMap) -> std::re
                 .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
         })
         .unwrap_or_default();
-    let accepted = security::verify_account_password(password, &primary)
+    let alone = auth::password_alone_allowed(&conn, &id).map_err(|_| empty(StatusCode::SERVICE_UNAVAILABLE))?;
+    let accepted = alone && security::verify_account_password(password, &primary)
         || credentials.iter().any(|verifier| security::verify_password(password, verifier));
     if !accepted {
         return Err(fail());
@@ -2298,8 +2299,7 @@ mod tests {
 #[cfg(test)]
 mod password_protocol_security_tests {
     use super::*;
-    #[test]
-    fn valid_sync_is_not_charged_and_failed_passwords_share_the_web_budget() {
+    fn fixture() -> (tempfile::TempDir, Config, HeaderMap) {
         let temporary = tempfile::tempdir().unwrap();
         let mut config = Config::test(temporary.path());
         config.trusted_proxies = Arc::new(vec!["127.0.0.1".into()]);
@@ -2320,6 +2320,32 @@ mod password_protocol_security_tests {
             ))
             .unwrap(),
         );
+        (temporary, config, headers)
+    }
+    #[test]
+    fn a_second_factor_closes_calendars_to_the_account_password() {
+        let (_temporary, config, headers) = fixture();
+        let peer = "127.0.0.1:4000".parse().unwrap();
+        assert!(basic_auth(&config, peer, &headers).is_ok());
+        // With a second factor only a password made for this protocol opens it.
+        let conn = db::open(&config.db).unwrap();
+        conn.execute(
+            "INSERT INTO security_credentials(user_id,totp_secret,created) VALUES('protocol-security-user',x'00',1)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO dav_passwords(id,owner_id,verifier,created,revoked) VALUES('app','protocol-security-user',?,1,0)", params![security::password_hash("Synthetic-App-Password!")]).unwrap();
+        assert_eq!(basic_auth(&config, peer, &headers).unwrap_err().status(), StatusCode::UNAUTHORIZED);
+        let mut app = headers.clone();
+        let basic = format!("Basic {}", B64.encode("protocol-security-user:Synthetic-App-Password!"));
+        app.insert("authorization", HeaderValue::from_str(&basic).unwrap());
+        assert!(basic_auth(&config, peer, &app).is_ok());
+        conn.execute("DELETE FROM security_credentials", []).unwrap();
+        drop(conn);
+    }
+    #[test]
+    fn valid_sync_is_not_charged_and_failed_passwords_share_the_web_budget() {
+        let (_temporary, config, headers) = fixture();
         let peer = "127.0.0.1:4000".parse().unwrap();
 
         for _ in 0..40 {

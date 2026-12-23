@@ -19,6 +19,7 @@ use ipnet::IpNet;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -298,6 +299,7 @@ fn dav_credentials(
     let primary = conn
         .query_row("SELECT password_verifier FROM users WHERE id=?", params![user.id], |r| r.get::<_, String>(0))
         .optional()?;
+    let primary = if auth::password_alone_allowed(conn, &user.id)? { primary } else { None };
     let credentials = conn
         .prepare("SELECT verifier FROM dav_passwords WHERE owner_id=? AND revoked=0 ORDER BY id")?
         .query_map(params![user.id], |r| r.get::<_, String>(0))?
@@ -431,6 +433,22 @@ fn authenticate(
         },
     );
     Ok(dav.user)
+}
+
+/// The folders a person can open, each with its address below the site.
+pub fn folders(conn: &rusqlite::Connection, user: &SessionUser) -> Result<Vec<Value>> {
+    let mut out = vec![json!({"name":user.username,"path":"/dav/home/","write":true})];
+    let teams = conn
+        .prepare("SELECT id,name FROM team_folders ORDER BY created,id")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, name) in teams {
+        if let Some(access) = auth::team_access(conn, &id, &user.id)? {
+            out.push(json!({"name":name,"path":format!("/dav/team/{id}/"),"write":access != "read"}));
+        }
+    }
+    out.push(json!({"name":"shared","path":"/dav/shared/","write":true}));
+    Ok(out)
 }
 
 fn dav_scope_root(config: &Config, user: &SessionUser, scope: &str) -> Result<PathBuf> {
@@ -2341,6 +2359,52 @@ mod authorization_contract_tests {
                 .unwrap(),
             0
         );
+    }
+    #[test]
+    fn a_second_factor_closes_webdav_to_the_account_password_at_once() {
+        let _guard = AUTH_TEST_LOCK.lock().unwrap();
+        AUTH_CACHE.clear();
+        let (_tmp, c, _u, state) = fixture();
+        let run = |sql: &str| {
+            db::open(&c.db).unwrap().execute(sql, []).unwrap();
+        };
+        run("UPDATE feature_flags SET enabled=1 WHERE name='webdav'");
+        for (sql, secret) in [
+            ("UPDATE users SET password_verifier=?2 WHERE id=?1", "account-password"),
+            ("INSERT INTO dav_passwords(id,owner_id,verifier,created,revoked) VALUES('app',?1,?2,1,0)", "app-password"),
+        ] {
+            db::open(&c.db).unwrap().execute(sql, params![USER, security::password_hash(secret)]).unwrap();
+        }
+        let peer = "127.0.0.1:1234".parse().unwrap();
+        let opens = |secret: &str, fast: bool| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+            let basic = format!("Basic {}", B64.encode(format!("acl-member:{secret}")));
+            headers.insert("authorization", HeaderValue::from_str(&basic).unwrap());
+            authenticate(&state, peer, &headers, fast).is_ok()
+        };
+        let account = |expected: bool| {
+            for fast in [true, false] {
+                assert_eq!(opens("account-password", fast), expected);
+                assert!(opens("app-password", fast));
+            }
+        };
+        account(true);
+        run(
+            "INSERT INTO security_credentials(user_id,totp_secret,created) SELECT id,x'00',1 FROM users WHERE username='acl-member'",
+        );
+        // The sign-in above is still in the cache.
+        account(false);
+        run("UPDATE security_credentials SET totp_secret=NULL");
+        account(true);
+        // An administrator who must have a second factor is held to it here as well.
+        run(
+            "INSERT INTO settings(name,value) VALUES('admin_mfa_required','1') ON CONFLICT(name) DO UPDATE SET value='1'",
+        );
+        account(true);
+        run("UPDATE users SET role='admin' WHERE username='acl-member'");
+        account(false);
+        AUTH_CACHE.clear();
     }
     #[test]
     fn revoked_dav_app_password_is_rejected_before_auth_cache_expiry() {

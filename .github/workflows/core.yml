@@ -165,7 +165,7 @@ jobs:
           node scripts/storage_native_ui_test.js
           node scripts/storage_moves_ui_test.js
           python3 deploy/samba/network_drive_test.py
-          node scripts/network_drive_ui_test.js
+          node scripts/connect_ui_test.js
           python3 -m py_compile scripts/sec05_renderer_contract.py scripts/native_storage_contract.py scripts/namespace_move_contract.py
       - name: Verify fresh authentication and passkey admission over HTTP
         run: python3 scripts/r210_security_http.py --binary rust/target/debug/shnas --web web --output stepup-http.json
