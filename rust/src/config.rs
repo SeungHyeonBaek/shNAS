@@ -1,10 +1,5 @@
 use anyhow::{Context, Result, bail};
-use std::{
-    env, fmt,
-    net::IpAddr,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{env, fmt, net::IpAddr, path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct OidcConfig {

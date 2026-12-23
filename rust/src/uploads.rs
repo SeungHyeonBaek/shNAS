@@ -2813,9 +2813,8 @@ mod crash_recovery_tests {
         let row = conn.query_row("SELECT * FROM upload_sessions WHERE id=?", params![id], session_from_row).unwrap();
         assert_eq!(row.received_bytes, partial);
         assert!(row.lease_token.is_none());
-        let lease: i64 = conn
-            .query_row("SELECT lease_expires FROM upload_sessions WHERE id=?", params![id], |r| r.get(0))
-            .unwrap();
+        let lease: i64 =
+            conn.query_row("SELECT lease_expires FROM upload_sessions WHERE id=?", params![id], |r| r.get(0)).unwrap();
         assert_eq!(lease, 0);
         assert_eq!(row.state, "uploading");
         assert_eq!(conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");

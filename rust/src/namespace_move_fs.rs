@@ -763,8 +763,8 @@ pub(super) fn verify_trees(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::fs::OpenOptions;
+    use std::os::unix::fs::PermissionsExt;
     fn roots() -> (tempfile::TempDir, Root, Root, PathBuf, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source");

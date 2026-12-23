@@ -5262,7 +5262,6 @@ mod tests {
         malformed.insert("x-shnas-guest-file-password", HeaderValue::from_bytes(&[0xff]).unwrap());
         assert_eq!(guest_file_password_header(&malformed).unwrap_err().to_string(), "guest-file-password-invalid");
     }
-
 }
 
 #[cfg(test)]

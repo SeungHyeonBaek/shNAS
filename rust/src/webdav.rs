@@ -32,10 +32,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    fs as tokio_fs,
-    io::AsyncWriteExt,
-};
+use tokio::{fs as tokio_fs, io::AsyncWriteExt};
 
 const DAV_PREFIX: &str = "/dav/";
 const MAX_XML: usize = 65_536;

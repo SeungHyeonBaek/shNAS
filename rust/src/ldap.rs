@@ -232,7 +232,14 @@ fn resolve_user(
     let mut pending_home = PendingHome(None);
     let existing=tx.query_row(&format!("SELECT {} FROM ldap_identities i JOIN users ON users.id=i.user_id WHERE i.directory_id=? AND i.subject=?",LoginUser::COLUMNS),params![ldap.directory_id,entry.subject],LoginUser::from_row).optional()?;
     let user = if let Some(link) = link_user_id {
-        let local=tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![link],LoginUser::from_row).optional()?.context("ldap-link-user-missing")?;
+        let local = tx
+            .query_row(
+                &format!("SELECT {} FROM users WHERE id=?", LoginUser::COLUMNS),
+                params![link],
+                LoginUser::from_row,
+            )
+            .optional()?
+            .context("ldap-link-user-missing")?;
         if local.guest || local.state != "active" || local.must_change_password {
             bail!("ldap-account-unavailable")
         }
@@ -273,7 +280,7 @@ fn resolve_user(
         builder.mode(0o700);
         builder.create(&home)?;
         pending_home.0 = Some(home);
-        tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![id],LoginUser::from_row)?
+        tx.query_row(&format!("SELECT {} FROM users WHERE id=?", LoginUser::COLUMNS), params![id], LoginUser::from_row)?
     };
     tx.execute("INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'identity.ldap.resolved','',?,?)",params![user.id,json!({"directory_id":ldap.directory_id,"subject_sha256":hex::encode(security::sha256(entry.subject.as_bytes()))}).to_string(),now])?;
     tx.commit()?;

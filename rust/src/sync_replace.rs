@@ -1044,8 +1044,8 @@ pub fn reconcile(config: &Config) -> Result<RecoveryReport> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::io::Write;
+    use std::path::PathBuf;
     const OWNER: &str = "sync-preserve-user";
     const NAMESPACE: &str = "home:sync-preserve-user";
     const RELATIVE: &str = "folder/report.txt";

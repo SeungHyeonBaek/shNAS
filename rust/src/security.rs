@@ -156,9 +156,7 @@ pub fn aes_gcm_encrypt(key: &[u8; 32], aad: &[u8], plain: &[u8]) -> Result<(Vec<
 pub fn aes_gcm_decrypt(key: &[u8; 32], nonce: &[u8], aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
     let Ok(nonce) = <[u8; 12]>::try_from(nonce) else { bail!("invalid-nonce") };
     let cipher = Aes256Gcm::new_from_slice(key)?;
-    cipher
-        .decrypt(&Nonce::from(nonce), Payload { msg: ciphertext, aad })
-        .map_err(|_| anyhow::anyhow!("decrypt-failed"))
+    cipher.decrypt(&Nonce::from(nonce), Payload { msg: ciphertext, aad }).map_err(|_| anyhow::anyhow!("decrypt-failed"))
 }
 
 #[cfg(test)]

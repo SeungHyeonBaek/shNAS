@@ -221,7 +221,6 @@ pub fn checked_enforcement_vault_usage(config: &Config, user_id: &str) -> Result
     }
 }
 
-
 /// Read size for application-streamed file responses.
 ///
 /// `ReaderStream::new` defaults to an 8 KiB buffer, which turns a 256 MiB

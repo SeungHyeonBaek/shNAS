@@ -3457,7 +3457,14 @@ pub fn claim_backup_run(
         params![now, now + fresh.interval, fresh.id],
     )?;
     tx.commit()?;
-    Ok(Some(ClaimedBackupRun { run_id, snapshot_id, due: fresh, owner: owner.to_owned(), #[cfg(test)] lease_expires }))
+    Ok(Some(ClaimedBackupRun {
+        run_id,
+        snapshot_id,
+        due: fresh,
+        owner: owner.to_owned(),
+        #[cfg(test)]
+        lease_expires,
+    }))
 }
 pub fn heartbeat_backup_run(config: &Config, run_id: &str, owner: &str, lease_seconds: i64) -> Result<bool> {
     let now = auth::now();

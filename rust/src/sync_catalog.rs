@@ -395,8 +395,8 @@ pub fn delete(config: &Config, user: &SessionUser, file_id: &str, expected: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::params;
     use rusqlite::Connection;
+    use rusqlite::params;
     use std::{
         collections::BTreeMap,
         net::{IpAddr, Ipv4Addr},

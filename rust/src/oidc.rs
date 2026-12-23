@@ -551,9 +551,25 @@ fn resolve_user(config: &Config, oidc: &OidcConfig, claims: &Claims, link_user_i
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut pending_home = PendingHome(None);
-    let existing=tx.query_row(&format!("SELECT {} FROM oidc_identities i JOIN users ON users.id=i.user_id WHERE i.issuer=? AND i.subject=?",LoginUser::COLUMNS),params![oidc.issuer,claims.sub],LoginUser::from_row).optional()?;
+    let existing = tx
+        .query_row(
+            &format!(
+                "SELECT {} FROM oidc_identities i JOIN users ON users.id=i.user_id WHERE i.issuer=? AND i.subject=?",
+                LoginUser::COLUMNS
+            ),
+            params![oidc.issuer, claims.sub],
+            LoginUser::from_row,
+        )
+        .optional()?;
     let user = if let Some(link) = link_user_id {
-        let local=tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![link],LoginUser::from_row).optional()?.context("oidc-link-user-missing")?;
+        let local = tx
+            .query_row(
+                &format!("SELECT {} FROM users WHERE id=?", LoginUser::COLUMNS),
+                params![link],
+                LoginUser::from_row,
+            )
+            .optional()?
+            .context("oidc-link-user-missing")?;
         if local.guest || local.state != "active" || local.must_change_password {
             bail!("oidc-account-unavailable")
         }
@@ -598,7 +614,7 @@ fn resolve_user(config: &Config, oidc: &OidcConfig, claims: &Claims, link_user_i
         builder.mode(0o700);
         builder.create(&home)?;
         pending_home.0 = Some(home);
-        tx.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![id],LoginUser::from_row)?
+        tx.query_row(&format!("SELECT {} FROM users WHERE id=?", LoginUser::COLUMNS), params![id], LoginUser::from_row)?
     };
     tx.execute(
         "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'login.oidc','',?,?)",

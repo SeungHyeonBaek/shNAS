@@ -827,7 +827,13 @@ fn login_inner(config: &Config, peer: SocketAddr, headers: &HeaderMap, req: Logi
         return Ok(response);
     }
     let conn = db::open(&config.db)?;
-    let user=conn.query_row(&format!("SELECT {} FROM users WHERE username=? COLLATE NOCASE",LoginUser::COLUMNS),params![username],LoginUser::from_row).optional()?;
+    let user = conn
+        .query_row(
+            &format!("SELECT {} FROM users WHERE username=? COLLATE NOCASE", LoginUser::COLUMNS),
+            params![username],
+            LoginUser::from_row,
+        )
+        .optional()?;
     let Some(user) = user else {
         // Pay the same normal KDF cost as an existing account, not an early
         // database-only return that discloses account existence by timing.
@@ -1104,13 +1110,19 @@ pub fn guest_login(config: &Config, peer: SocketAddr, headers: &HeaderMap) -> Re
     if !enabled {
         return Ok(v2_error("guest-access-disabled", StatusCode::FORBIDDEN));
     }
-    let mut user=conn.query_row(&format!("SELECT {} FROM users WHERE username='guest'",LoginUser::COLUMNS),[],LoginUser::from_row).optional()?;
+    let mut user = conn
+        .query_row(&format!("SELECT {} FROM users WHERE username='guest'", LoginUser::COLUMNS), [], LoginUser::from_row)
+        .optional()?;
     if user.is_none() {
         let id = uuid::Uuid::new_v4().to_string();
         let pw = security::random_token(32);
         conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,must_change_password,session_epoch,created,guest) VALUES(?,'guest','user',?,0,'active',0,0,?,1)",params![id,security::password_hash(&pw),timestamp])?;
         fs::create_dir_all(config.root.join("homes").join(&id))?;
-        user=Some(conn.query_row(&format!("SELECT {} FROM users WHERE id=?",LoginUser::COLUMNS),params![id],LoginUser::from_row)?)
+        user = Some(conn.query_row(
+            &format!("SELECT {} FROM users WHERE id=?", LoginUser::COLUMNS),
+            params![id],
+            LoginUser::from_row,
+        )?)
     }
     let user = user.unwrap();
     let cookies = parse_cookies(headers);
