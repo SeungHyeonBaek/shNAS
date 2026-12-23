@@ -10,6 +10,7 @@ test('scroll inside menu preserves active actions',()=>{listener({target:{closes
 test('scroll elsewhere dismisses stale positioned menu',()=>{listener({target:{closest:()=>null}});assert.equal(closed,1);});
 test('document scroll also dismisses menu without invoking missing closest',()=>{listener({target:{}});assert.equal(closed,2);});
 test('one design-system stylesheet drives the shell',()=>{const sheets=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1]);assert.equal(sheets.length,1);assert.ok(sheets[0].startsWith('/assets/shnas.css?v='));});
+test('no inline style that the security policy would ignore',()=>{for(const n of [...fs.readdirSync(web).filter(n=>/\.(js|html)$/.test(n)&&!n.startsWith('rhwp-studio'))])assert.ok(!/[\s"']style="|setAttribute\(['"]style/.test(read(n)),n+': set element.style.… or use a class');});
 test('media source entrypoints retained',()=>{for(const n of ['shnas-player-r215.js','shnas-image-viewer-r213.js','media-focus-r213.js','media-navigation-r215.js'])assert.ok(html.includes('/assets/'+n));});
 test('enhancement never fetches or persists private UI state',()=>{assert.ok(!/\b(fetch|XMLHttpRequest|localStorage|sessionStorage)\b/.test(details));});
 test('no new executable HTML built from user data',()=>assert.ok(!/innerHTML|insertAdjacentHTML|eval\(/.test(details)));

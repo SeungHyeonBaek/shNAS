@@ -781,11 +781,14 @@ tr:last-child td{border-bottom:0}
 .admin-mfa-gate b,.admin-mfa-gate strong{display:block;margin-bottom:2px}
 
 /* storage pools */
-.pool-bar{height:8px;border-radius:99px;background:var(--sunken);overflow:hidden}
-.pool-bar>*{display:block;height:100%;background:var(--lime)}
+.pool-bar{display:flex;height:8px;border-radius:99px;background:var(--sunken);overflow:hidden}
+.pool-bar>*{height:100%;background:var(--lime)}
+.pool-bar>.redundancy{background:var(--muted)}
+.pool-bar>.wasted{background:var(--warn)}
+.pool-pick>span{display:inline-flex;align-items:baseline;gap:8px}
 .pool-chips{display:flex;flex-wrap:wrap;gap:6px}
 .pool-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:99px;font-size:12.5px;background:var(--panel)}
-.pool-preview,.pool-grow-result{padding:12px;border-radius:var(--r-sm);background:var(--panel-2);border:1px solid var(--line);font-size:13px}
+.pool-preview,.pool-grow-result{display:grid;gap:4px;padding:12px;border-radius:var(--r-sm);background:var(--panel-2);border:1px solid var(--line);font-size:13px}
 
 /* backup bundles */
 .backup-bundle-main{flex:1;min-width:0;display:grid;gap:2px}
@@ -866,11 +869,11 @@ html[data-theme=dark] .calendar-event{background:color-mix(in srgb,var(--lime) 2
 .calendar-day-panel-head h3{font-size:17px}
 .calendar-selected-count{font-size:12px;color:var(--muted)}
 .pim-agenda-list,.calendar-day-event-list{display:grid;gap:6px}
-.calendar-agenda-item,.pim-agenda-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel-2)}
+.calendar-agenda-item,.pim-agenda-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel-2)}
 .calendar-agenda-time{font-size:12px;font-weight:650;color:var(--accent-text);font-variant-numeric:tabular-nums}
 .calendar-agenda-copy{display:grid;gap:2px;min-width:0}
 .calendar-agenda-location{font-size:12px;color:var(--muted)}
-.calendar-agenda-open{justify-content:flex-start;border:0;background:transparent;padding:0;min-height:0;text-align:left;white-space:normal}
+.calendar-agenda-open{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:baseline;width:100%;border:0;background:transparent;padding:0;min-height:0;text-align:left;white-space:normal}
 .calendar-agenda-delete{width:30px;height:30px;min-height:30px;padding:0}
 .calendar-day-empty{padding:24px 8px}
 .calendar-day-add-cta{width:100%;border-style:dashed;color:var(--muted)}

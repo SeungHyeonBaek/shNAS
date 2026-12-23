@@ -120,7 +120,7 @@ function create(host,image,options={}){
   destroy(){
    if(dead)return;dead=true;abort.abort();observer?.disconnect();if(frame)cancelAnimationFrame(frame);
    for(const id of points.keys())try{if(viewport.hasPointerCapture(id))viewport.releasePointerCapture(id)}catch{}points.clear();
-   if(savedStyle===null)image.removeAttribute('style');else image.setAttribute('style',savedStyle);
+   if(savedStyle===null)image.removeAttribute('style');else image.style.cssText=savedStyle;
    if(savedDrag===null)image.removeAttribute('draggable');else image.setAttribute('draggable',savedDrag);
    image.remove();viewport.remove();tools.remove();host.classList.remove('viewer-image-stage');shell?.classList.remove('viewer-image-active','viewer-image-zoomed');
   }
