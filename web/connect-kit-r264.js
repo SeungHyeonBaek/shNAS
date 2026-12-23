@@ -18,7 +18,7 @@ function row(label,text,secret){
  return element('div',{className:'drive-value'},element('span',{textContent:label}),code,copy);
 }
 /** Keeps one section of the settings page up to date. `id` is the start of its element ids. */
-function section(id,{api,title,lead,view,text,actions}){
+function section(id,{api,title,lead,view,text,actions,folderName=folder=>folder.name}){
  const kit={last:null,refresh,draw};
  async function refresh(){try{kit.last=await json(api)}catch(error){kit.last={error:error.message}}draw()}
  function draw(){
@@ -36,7 +36,7 @@ function section(id,{api,title,lead,view,text,actions}){
    button.addEventListener('click',async()=>{button.disabled=true;try{await action.run(kit.last)}catch(error){if(error.name!=='AbortError')toast(error.message,true)}finally{button.disabled=false}});
    buttons.append(button);
   }
-  if(d.enabled&&(d.issued||shown.actions.includes('how')))for(const folder of d.folders)folders.append(element('li',{},element('b',{textContent:folder.name}),element('small',{textContent:folder.write?L('읽기·쓰기','Read and write'):L('읽기 전용','Read only')})));
+  if(d.enabled&&(d.issued||shown.actions.includes('how')))for(const folder of d.folders)folders.append(element('li',{},element('b',{textContent:folderName(folder)}),element('small',{textContent:folder.write?L('읽기·쓰기','Read and write'):L('읽기 전용','Read only')})));
  }
  new MutationObserver(draw).observe(page.documentElement,{attributes:true,attributeFilter:['lang']});
  draw();

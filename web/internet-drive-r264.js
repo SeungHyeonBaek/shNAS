@@ -31,8 +31,9 @@ const ACTIONS={
  issue:{label:d=>d.issued?L('새 비밀번호','New password'):L('비밀번호 만들기','Create password'),primary:d=>!d.issued,run:issue},
  revoke:{label:()=>L('비밀번호 없애기','Remove password'),danger:true,run:revoke},
 };
+const folderName=folder=>folder.path==='/dav/home/'?L('내 파일','My files'):folder.path==='/dav/shared/'?L('공유 폴더','Shared folder'):folder.name;
 const secure=()=>root.location.protocol==='https:';
-const drive=kit.section('internetDrive',{api:'/api/v2/me/dav-password',view:(d,admin)=>view(d,admin,secure()),text:TEXT,actions:ACTIONS,
+const drive=kit.section('internetDrive',{api:'/api/v2/me/dav-password',view:(d,admin)=>view(d,admin,secure()),text:TEXT,actions:ACTIONS,folderName,
  title:()=>L('인터넷 드라이브 (WebDAV)','Internet drive (WebDAV)'),
  lead:()=>L('집 밖에서도 앱이나 컴퓨터로 이 NAS의 폴더를 엽니다. 캘린더와 연락처 앱에도 같은 비밀번호를 씁니다.','Open the folders of this NAS from anywhere with an app or a computer. Calendar and contact apps use the same password.')});
 async function enable(){await post('/api/v2/admin/features',{name:'webdav',enabled:true});toast(L('WebDAV를 켰습니다.','WebDAV is on.'));await drive.refresh()}
@@ -57,8 +58,9 @@ function guide(d,password){
   note:password?L('이 비밀번호는 지금만 볼 수 있습니다. 앱에 저장해 두세요. 이전에 만든 비밀번호는 쓸 수 없게 됩니다.','This password is shown only now. Save it in the app. One created earlier stops working.'):d.issued?L('비밀번호를 잊었다면 새로 만드세요. 이전 것은 바로 쓸 수 없게 됩니다.','Forgot the password? Create a new one; the old one stops working at once.'):L('로그인할 때 쓰는 사용자 이름과 비밀번호를 넣습니다.','Use the user name and password you sign in with.'),
   reach:L('폴더마다 주소가 다릅니다. 연결할 폴더의 주소를 넣으세요.','Each folder has its own address. Enter that of the folder you want.'),
   steps:system=>STEPS[system](),
-  rows:system=>[...d.folders.map(folder=>row(folder.name,address(system,root.location.origin,folder.path))),
-   row(L('사용자 이름','User name'),d.username),...(password?[row(L('비밀번호','Password'),password,true)]:[])],
+  // The password first: it is shown once, and the list of folders may be long.
+  rows:system=>[...(password?[row(L('비밀번호','Password'),password,true)]:[]),row(L('사용자 이름','User name'),d.username),
+   ...d.folders.map(folder=>row(folderName(folder),address(system,root.location.origin,folder.path)))],
  });
 }
 root.shnasInternetDrive=drive;
