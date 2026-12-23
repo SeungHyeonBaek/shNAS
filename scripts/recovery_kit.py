@@ -4,8 +4,8 @@
     python3 scripts/recovery_kit.py save my-nas.kit      write it (keep it away from this server)
     python3 scripts/recovery_kit.py check my-nas.kit     see that the password opens it
 
-It holds the backup keys, the two-factor keys, the server secret, the sign-ins to the backup
-locations and where those locations are. It holds no files. On the new server:
+It holds the backup keys, the two-factor keys, the server secret, the keys of encrypted storage
+pools, the sign-ins to the backup locations and where those locations are. It holds no files. On the new server:
 
     python3 scripts/setup.py --recover my-nas.kit
 """
@@ -22,6 +22,10 @@ KEPT = re.compile(r'NAS_(SECRET|USER|TOTP_\w+|BACKUP_(KEK|KEYRING|KEY_VERSION)|O
 
 # Files of the locations connected in the web page (rust/src/backup_connections.rs).
 CONNECTION = re.compile(r'(c-[0-9a-f]{10})(\.conf|\.json|-[0-9a-f]{8}\.hosts)')
+
+# Keys of encrypted storage pools (scripts/storage_pool_agent.py), by the id of the pool.
+POOL_KEYS = '.shnas-pool-keys'
+POOL_KEY = (re.compile(r'[A-Za-z0-9-]{1,64}'), re.compile(r'[0-9a-f]{64}'))
 
 
 def read_settings(path):
@@ -100,6 +104,23 @@ def read_connections(folder):
     return found
 
 
+def read_pool_keys(root, db):
+    try:
+        pools = [row[0] for row in db.execute("SELECT id FROM storage_pools WHERE encrypted=1 AND state NOT IN ('creating','removed') ORDER BY id")]
+    except sqlite3.OperationalError:  # a database from before there were encrypted pools
+        return {}
+    found = {}
+    for pool in pools:
+        try:
+            with os.fdopen(os.open(root / POOL_KEYS / f'{pool}.key', os.O_RDONLY | os.O_NOFOLLOW)) as file:
+                found[pool] = file.read(65)
+        except FileNotFoundError:
+            found[pool] = ''
+        if not POOL_KEY[1].fullmatch(found[pool]):
+            raise SystemExit(f'the key of storage pool {pool} is missing in {root / POOL_KEYS}')
+    return found
+
+
 def collect(env):
     settings = read_settings(env)
     missing = [name for name in NEEDED if not plain(settings.get(name, ''))]
@@ -109,17 +130,18 @@ def collect(env):
     connections = root / '.shnas-rclone' / 'rclone.conf'
     rclone = connections.read_text() if connections.exists() else ''
     connected = read_connections(connections.parent / 'connections')
-    locations = []
+    locations, pool_keys = [], {}
     if (root / '.shnas.db').exists():
         db = sqlite3.connect(f'file:{root}/.shnas.db?mode=ro', uri=True, timeout=10)
         # Only a location with a copy of the accounts can bring a NAS back.
         locations = [row[0] for row in db.execute("SELECT target FROM backup_schedules WHERE deleted=0 AND scope='system' GROUP BY target ORDER BY MAX(COALESCE(last_run,0)) DESC")]
+        pool_keys = read_pool_keys(root, db)
         db.close()
     for location in locations:
         name = managed(location)
         if name and name + '.conf' not in connected:
             raise SystemExit(f'the sign-in for {location} is missing in {connections.parent}/connections')
-    return {'created': int(time.time()), 'settings': {name: value for name, value in settings.items() if KEPT.fullmatch(name)}, 'rclone': rclone, 'connections': connected, 'locations': locations}
+    return {'created': int(time.time()), 'settings': {name: value for name, value in settings.items() if KEPT.fullmatch(name)}, 'rclone': rclone, 'connections': connected, 'locations': locations, 'pool_keys': pool_keys}
 
 
 def managed(location):
@@ -140,11 +162,13 @@ def covered(content, location):
 def remember(root, content):
     """Leave a note for the admin screen: when the kit was made and what it covers, without any secret.
     The server secret signs each location, so the note says nothing to anyone else."""
-    sign = lambda location: hmac.new(plain(content['settings']['NAS_SECRET']).encode(), covered(content, location), 'sha256').hexdigest()
+    sign = lambda what: hmac.new(plain(content['settings']['NAS_SECRET']).encode(), what, 'sha256').hexdigest()
+    marks = [sign(covered(content, location)) for location in content['locations']]
+    marks += [sign(b'shnas/recovery-kit/pool/v1\0' + pool.encode()) for pool in content['pool_keys']]
     note, part = root / '.shnas-recovery-kit.json', root / f'.shnas-recovery-kit.{secrets.token_hex(16)}.part'
     try:
         with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as file:
-            json.dump({'v': 1, 'created': content['created'], 'locations': [sign(location) for location in content['locations']]}, file)
+            json.dump({'v': 1, 'created': content['created'], 'locations': marks}, file)
         os.chmod(part, 0o644)
         os.replace(part, note)
     except OSError as error:
@@ -173,6 +197,8 @@ def show(content):
     print('made:', time.strftime('%Y-%m-%d %H:%M', time.localtime(content['created'])))
     for location in content['locations']:
         print('backup location:', location)
+    if content.get('pool_keys'):
+        print('keys of encrypted storage pools:', len(content['pool_keys']))
     if not content['locations']:
         print('No backup of the whole NAS is set up yet. Turn it on under Admin > Backup schedules, then save a new kit.')
 

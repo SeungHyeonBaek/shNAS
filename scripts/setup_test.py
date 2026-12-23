@@ -176,6 +176,8 @@ class SetupTests(unittest.TestCase):
         with sqlite3.connect(data / '.shnas.db') as db:
             db.execute('CREATE TABLE backup_schedules(target,scope,deleted,last_run)')
             db.executemany('INSERT INTO backup_schedules VALUES(?,?,?,?)', [('rclone://old/a', 'system', 0, 5), ('rclone://c-0123456789/nas', 'system', 0, 7), ("rclone://drive/my nas", 'system', 0, 9), ('rclone://gone/x', 'system', 1, 99), ('rclone://part/x', 'home', 0, 99)])
+            db.execute('CREATE TABLE storage_pools(id,encrypted,state)')
+            db.executemany('INSERT INTO storage_pools VALUES(?,?,?)', [('p1', 1, 'active'), ('p2', 0, 'active'), ('p3', 1, 'removed')])
         # A location connected in the web page keeps its sign-in in files of its own.
         connected = data / '.shnas-rclone/connections'
         connected.mkdir(mode=0o700)
@@ -183,6 +185,9 @@ class SetupTests(unittest.TestCase):
         for name, text in {**parts, '.c-0123456789.x.staged': 'half', 'notes.txt': 'x'}.items():
             (connected / name).write_text(text)
         file = Path(self.tmp.name) / 'nas.kit'
+        self.assertIn('the key of storage pool p1 is missing', self.kit('save', file).stderr)
+        (data / '.shnas-pool-keys').mkdir(mode=0o700)
+        (data / '.shnas-pool-keys/p1.key').write_text('ab' * 32)
         self.assertIn('the sign-in for rclone://c-0123456789/nas is missing', self.kit('save', file).stderr)
         parts['c-0123456789.conf'] = '[c-0123456789]\ntype = sftp\npass = abc-web\n'
         (connected / 'c-0123456789.conf').write_text(parts['c-0123456789.conf'])
@@ -194,13 +199,14 @@ class SetupTests(unittest.TestCase):
         note = data / '.shnas-recovery-kit.json'
         self.assertEqual(note.stat().st_mode & 0o777, 0o644)
         signed = json.loads(note.read_text())['locations']
-        self.assertEqual(len(signed), 3)
+        self.assertEqual(len(signed), 4)
+        self.assertIn(hmac.new(old['NAS_SECRET'].encode(), b'shnas/recovery-kit/pool/v1\0p1', 'sha256').hexdigest(), signed)
         self.assertIn(hmac.new(old['NAS_SECRET'].encode(), b'shnas/recovery-kit/v2\0rclone://c-0123456789/nas\x0077', 'sha256').hexdigest(), signed)
         self.assertNotIn('rclone', note.read_text())
         self.assertEqual([p.name for p in data.glob('.shnas-recovery-kit.*')], [note.name])
         secrets = [old[name].strip("'") for name in ('NAS_SECRET', 'NAS_BACKUP_KEK', 'NAS_BACKUP_KEYRING', 'NAS_TOTP_KEYRING')]
         for text in (file.read_text(), note.read_text(), done.stdout + done.stderr):
-            for value in secrets + ['token = abc', 'abc-web']:
+            for value in secrets + ['token = abc', 'abc-web', 'ab' * 32]:
                 self.assertNotIn(value, text)
         self.assertNotEqual(self.kit('save', file).returncode, 0, 'a kit is never overwritten')
         self.assertEqual(self.kit('check', file).returncode, 0)
@@ -227,6 +233,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual({path.name: path.read_text() for path in connected.iterdir()}, parts)
         self.assertEqual({path.stat().st_mode & 0o777 for path in connected.iterdir()}, {0o600})
         self.assertEqual(connected.stat().st_mode & 0o777, 0o700)
+        self.assertEqual({path.name: path.read_text() for path in (data / '.shnas-pool-keys').iterdir()}, {'p1.key': 'ab' * 32})
+        self.assertEqual((data / '.shnas-pool-keys/p1.key').stat().st_mode & 0o777, 0o600)
         self.assertIn("recover restore 'rclone://drive/my nas'\n", done.stdout)
         self.assertLess(done.stdout.index('recover restore'), done.stdout.index('compose up -d'))
         self.assertNotIn('password:', done.stdout)

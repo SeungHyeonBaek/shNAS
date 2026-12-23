@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 90;
+pub const SCHEMA_VERSION: i64 = 91;
 pub const FEATURE_NAMES: [&str; 10] = [
     "backup",
     "restore",
@@ -1472,6 +1472,17 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Whether the disks of a pool are encrypted. The key is never in the database.
+fn migrate_90_to_91(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "ALTER TABLE storage_pools ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1));",
+    )?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(91,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Albums. A photo in the trash loses its row and gets it back with the same id, so `asset_id` does not
 /// point at the row by a foreign key: the photo is in its albums again when it is restored. Leaving the
 /// trash without a restore is what takes it out of them, whichever way the trash was emptied.
@@ -1616,6 +1627,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             87 => migrate_87_to_88(conn)?,
             88 => migrate_88_to_89(conn)?,
             89 => migrate_89_to_90(conn)?,
+            90 => migrate_90_to_91(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

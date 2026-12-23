@@ -192,7 +192,7 @@ def main():
         systemctl('enable', '--now', 'shnas-updater.path', 'shnas-updater.timer')
         print(f"  {'updater':15} {SERVICES['updater'][1]}")
     print(f'Installed for {root}.')
-    for tool, need in (('smartctl', 'smartmontools: disk health'), ('mdadm', 'mdadm: RAID pools')):
+    for tool, need in (('smartctl', 'smartmontools: disk health'), ('mdadm', 'mdadm: RAID pools'), ('cryptsetup', 'cryptsetup-bin (Debian, Ubuntu) or cryptsetup: encrypted pools')):
         if not a.dest and not shutil.which(tool):
             print(f'note: {tool} is missing; install {need}')
 

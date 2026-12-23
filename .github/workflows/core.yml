@@ -145,7 +145,7 @@ jobs:
           python3 scripts/backup_locations_http.py --binary rust/target/debug/shnas --web web
       - name: Keep the files of a RAID pool through a restart of the server
         run: |
-          sudo apt-get install -y --no-install-recommends mdadm >/dev/null
+          sudo apt-get install -y --no-install-recommends mdadm cryptsetup-bin >/dev/null
           python3 scripts/storage_pool_e2e.py --binary rust/target/debug/shnas --web web
       - name: Browse, open and encrypt files in a real browser
         run: |
