@@ -1447,10 +1447,6 @@ pub fn scope_root_checked(
     )
 }
 
-/// Current principal/ACL decision without applying a namespace's I/O barrier.
-/// Only privileged migration recovery uses this independently: it must validate
-/// its own signed policy, generation and target identity before storage access.
-/// Ordinary file APIs must use scope_root_checked/scope_root/scope_write_root.
 /// The best right a person has in a team folder: `read`, `write`, `manage` or none.
 pub fn team_access(conn: &rusqlite::Connection, folder: &str, user_id: &str) -> Result<Option<String>> {
     Ok(conn
@@ -1463,6 +1459,10 @@ pub fn team_access(conn: &rusqlite::Connection, folder: &str, user_id: &str) -> 
         .flatten())
 }
 
+/// Current principal/ACL decision without applying a namespace's I/O barrier.
+/// Only privileged migration recovery uses this independently: it must validate
+/// its own signed policy, generation and target identity before storage access.
+/// Ordinary file APIs must use scope_root_checked/scope_root/scope_write_root.
 pub fn scope_root_authorized(
     conn: &rusqlite::Connection,
     config: &Config,
