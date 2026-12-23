@@ -143,7 +143,8 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    /// A Docker engine that remembers what it was asked and runs every writer of "nas".
+    /// A Docker engine that remembers what it was asked and runs every writer of "nas". Like the
+    /// real one can, its list goes on calling a stopped container running.
     fn nas() -> (tempfile::TempDir, PathBuf, Arc<Mutex<Vec<String>>>) {
         let folder = tempfile::tempdir().unwrap();
         let (docker, socket) = (folder.path().join("docker.sock"), folder.path().join("helper.sock"));
@@ -161,7 +162,11 @@ mod tests {
             let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.0").to_owned();
             let reply = if line.starts_with("GET /containers/json?") {
                 json!(WRITERS.iter().map(|service| json!({"Id": format!("id-{service}"), "State": "running", "Labels": {"com.docker.compose.service": service}})).collect::<Vec<_>>())
-            } else if line.ends_with("/json") { json!({"HostConfig": {"Memory": 1024}}) } else { json!({}) };
+            } else if let Some(path) = line.strip_suffix("/json") {
+                let path = path.trim_start_matches("GET ");
+                let last = log.lock().unwrap().iter().rev().find_map(|line: &String| line.strip_prefix(&format!("POST {path}/")).map(str::to_owned));
+                json!({"HostConfig": {"Memory": 1024}, "State": {"Status": if last.as_deref() == Some("stop") { "exited" } else { "running" }}})
+            } else { json!({}) };
             log.lock().unwrap().push(format!("{line} {}", String::from_utf8(body).unwrap()).trim_end().to_owned());
             let _ = write!(stream, "HTTP/1.0 200 OK\r\n\r\n{reply}");
         });
@@ -184,10 +189,13 @@ mod tests {
             json!({"do": "set-memory", "service": "pdf", "bytes": 4096}), json!({"do": "set-memory", "service": "pdf", "bytes": 1u64 << 50}), json!([]), json!("x")] {
             assert!(ask(bad.clone()).is_err(), "{bad}");
         }
-        assert!(seen.lock().unwrap().iter().all(|line| line.starts_with("GET /containers/json?")), "a refused request reaches nothing: {:?}", seen.lock().unwrap());
+        assert!(seen.lock().unwrap().iter().all(|line| line.starts_with("GET ")), "a refused request reaches nothing: {:?}", seen.lock().unwrap());
         seen.lock().unwrap().clear();
+        let running = |service: &str| ask(json!({"do": "writers"})).unwrap()[service]["running"].as_bool().unwrap();
         ask(json!({"do": "stop", "services": ["web", "samba"]})).unwrap();
+        assert_eq!((running("web"), running("samba"), running("worker")), (false, false, true));
         ask(json!({"do": "start", "services": ["samba"]})).unwrap();
+        assert_eq!((running("web"), running("samba")), (false, true));
         let mut changes = seen.lock().unwrap().iter().filter(|line| line.starts_with("POST")).cloned().collect::<Vec<_>>();
         changes.sort();
         assert_eq!(changes, ["POST /containers/id-samba/start", "POST /containers/id-samba/stop", "POST /containers/id-web/stop"]);

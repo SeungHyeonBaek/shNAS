@@ -76,17 +76,22 @@ pub fn set_memory(host: &str, name: &str, bytes: u64) -> Result<()> {
 #[derive(Clone, Debug)]
 pub struct Container { pub id: String, pub service: String, pub running: bool }
 
-/// The containers of one Compose project that are marked as writing files.
+/// The containers of one Compose project that are marked as writing files. Each one is asked for
+/// its state: the list may still call a container running that has just been stopped.
 pub fn writers(host: &str, project: &str) -> Result<Vec<Container>> {
     let filters = json!({"label": [format!("com.docker.compose.project={project}"), "com.shnas.writer=true"]}).to_string();
     let query = url::form_urlencoded::byte_serialize(filters.as_bytes()).collect::<String>();
     let rows = request(host, "GET", &format!("/containers/json?all=1&filters={query}"), None)?;
-    rows.as_array().context("docker-reply-invalid")?.iter().map(|row| Ok(Container {
-        id: row["Id"].as_str().context("docker-reply-invalid")?.into(),
-        service: row["Labels"]["com.docker.compose.service"].as_str().unwrap_or_default().into(),
-        // Paused and restarting services come back by themselves: only an ended one is stopped.
-        running: !matches!(row["State"].as_str().context("docker-reply-invalid")?, "exited" | "created" | "dead"),
-    })).collect()
+    rows.as_array().context("docker-reply-invalid")?.iter().map(|row| {
+        let id = row["Id"].as_str().context("docker-reply-invalid")?;
+        let now = request(host, "GET", &container_path(id, "json")?, None)?;
+        Ok(Container {
+            id: id.into(),
+            service: row["Labels"]["com.docker.compose.service"].as_str().unwrap_or_default().into(),
+            // Paused and restarting services come back by themselves: only an ended one is stopped.
+            running: !matches!(now["State"]["Status"].as_str().context("docker-reply-invalid")?, "exited" | "created" | "dead"),
+        })
+    }).collect()
 }
 
 /// Starts or stops one container. Docker answers 304 when it already is what was asked for.
