@@ -456,8 +456,8 @@ const STRINGS={
  }};
 
 Object.assign(STRINGS.ko,{'page.appcenter':'앱 센터'});Object.assign(STRINGS.en,{'page.appcenter':'App Center'});
-Object.assign(STRINGS.ko,{'upload.vault':'보안'});
-Object.assign(STRINGS.en,{'upload.vault':'Secure'});
+Object.assign(STRINGS.ko,{'upload.vault':'보안','upload.vaultFile':'보안 파일'});
+Object.assign(STRINGS.en,{'upload.vault':'Secure','upload.vaultFile':'Secure file'});
 Object.assign(STRINGS.ko,{
  'viewer.comments':'댓글','comments.loading':'댓글을 불러오는 중입니다.','comments.empty':'아직 댓글이 없습니다.','comments.placeholder':'댓글을 입력하세요. @사용자이름으로 멘션할 수 있습니다.','comments.send':'등록','comments.reply':'답글','comments.edit':'수정','comments.delete':'삭제','comments.deleted':'삭제된 댓글입니다.','comments.edited':'수정됨','comments.editPrompt':'댓글을 수정하세요.','comments.deleteConfirm':'이 댓글을 삭제할까요? 답글 흐름은 유지됩니다.','comments.failed':'댓글을 처리하지 못했습니다.','mentions.title':'내 멘션','mentions.empty':'새 멘션이 없습니다.','mentions.markAll':'모두 읽음','mentions.open':'파일 위치 열기','mentions.account':n=>n?`읽지 않은 멘션 ${n}개`:'내 멘션'
 });
@@ -1942,8 +1942,9 @@ async function transferVaultItems(mode,entries,targetId,targetPath=''){
  if(!sourceFolder||!sourceKey||!targetFolder)throw Error(t('error.vault-not-found'));
  if(mode==='move'&&targetFolder.id===sourceFolder.id)return moveVaultEntriesWithinFolder(entries,cleanTarget);
  const targetKey=targetFolder.id===sourceFolder.id?sourceKey:await requestVaultKey(targetFolder);if(!targetKey)return;
- const plan=[];
- for(const entry of entries){const sourceItem=sourceFolder.items?.find(item=>item.id===entry.vault_item_id);if(!sourceItem)throw Error(t('error.vault-item-not-found'));const meta=vaultNames.get(sourceItem.id)||await vaultItemMetadata(sourceItem,sourceKey),leaf=mode==='copy'&&targetFolder.id===sourceFolder.id?vaultCopyName(vaultLeafName(meta.name)):vaultLeafName(meta.name),logicalName=vaultJoinMovePath(cleanTarget,leaf);plan.push({entry,sourceItem,meta,logicalName})}
+ // A copy gets another name only where its own is taken already.
+ const plan=[],taken=new Set(targetFolder.id===sourceFolder.id?[...vaultNames.values()].map(meta=>vaultLogicalPath(meta.name)):[]);
+ for(const entry of entries){const sourceItem=sourceFolder.items?.find(item=>item.id===entry.vault_item_id);if(!sourceItem)throw Error(t('error.vault-item-not-found'));const meta=vaultNames.get(sourceItem.id)||await vaultItemMetadata(sourceItem,sourceKey),leaf=vaultLeafName(meta.name);let logicalName=vaultJoinMovePath(cleanTarget,leaf);while(taken.has(logicalName))logicalName=vaultCopyName(logicalName);taken.add(logicalName);plan.push({entry,sourceItem,meta,logicalName})}
  if(mode==='move'&&targetFolder.id!==sourceFolder.id){
   const failed=[],stream=[];
   for(const row of plan){
@@ -2458,7 +2459,7 @@ async function deleteVaultItem(item){
   setVaultStatus(error.message,true);toast(error.message,true)
  }
 }
-function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';cancelVaultBrowse();cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';cancelVaultBrowse();cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;clearVaultThumbnailUrls();clearVaultViewerUrls();clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={ttl_max:86400,ttl_default:1800};
@@ -4857,7 +4858,7 @@ function closeViewer(){
  $('#viewer').classList.add('hidden');
  $('#viewer').classList.remove('viewer-details','viewer-player-active','viewer-chrome-on','viewer-chrome-hidden','viewer-edge-left-on','viewer-edge-right-on');
  setViewerScrollLock(false);
- $('#viewerBody').replaceChildren();
+ $('#viewerTitle').textContent='';$('#viewerBody').replaceChildren();
  $('#viewerBody').style.backgroundImage='';
  $('#viewerPrev').classList.remove('hidden');$('#viewerNext').classList.remove('hidden');
  viewerCache.clear();
@@ -5950,7 +5951,7 @@ function renderUploads(){
  const cancelAll=$('#uploadPanelCancelAll');
  if(cancelAll){const available=uploads.some(u=>u&&!u.terminal&&!UPLOAD_SETTLED.has(u.status));cancelAll.hidden=!available;cancelAll.disabled=!available;cancelAll.textContent=t('upload.cancelAll');cancelAll.setAttribute('aria-label',t('upload.cancelAll'))}
  queue.innerHTML=uploadRenderIndexes().map(i=>{const u=uploads[i];
-  const action=uploadAction(u),label=action==='pause'?t('upload.action.pause'):action==='check'?t('upload.action.check'):(u.status==='paused'||u.status==='offline'?t('upload.action.resume'):t('upload.action.retry')),name=u.file?.name||u.name,kind=u.kind==='vault'?`${t('upload.vault')} · `:'',cancellable=!u.canceling&&!u.terminal&&!UPLOAD_SETTLED.has(u.status);
+  const action=uploadAction(u),label=action==='pause'?t('upload.action.pause'):action==='check'?t('upload.action.check'):(u.status==='paused'||u.status==='offline'?t('upload.action.resume'):t('upload.action.retry')),locked=u.kind==='vault'&&!vaultKey,name=locked?t('upload.vaultFile'):u.file?.name||u.name,kind=u.kind==='vault'&&!locked?`${t('upload.vault')} · `:'',cancellable=!u.canceling&&!u.terminal&&!UPLOAD_SETTLED.has(u.status);
   return `<article class="upload-row" data-upload-index="${i}" data-kind="${u.kind==='vault'?'vault':'file'}" data-state="${esc(u.status)}">`
    +uploadStateGlyph(u.status)
    +`<b title="${esc(name)}">${esc(name)}</b>`
