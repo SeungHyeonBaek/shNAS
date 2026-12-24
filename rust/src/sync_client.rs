@@ -123,7 +123,7 @@ struct SyncArgs {
     remote_path: String,
     local: PathBuf,
     direction: String,
-    delete: bool,
+    delete: Deletion,
     dry_run: bool,
     insecure: bool,
     once: bool,
@@ -134,6 +134,15 @@ struct SyncArgs {
     status: bool,
     includes: Vec<String>,
     ignores: Vec<String>,
+}
+
+/// Whether a file that is gone on one side is deleted on the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Deletion {
+    Never,
+    /// Not when most of the folder would go.
+    Careful,
+    Any,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -789,6 +798,16 @@ impl ShnasClient {
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             bail!("--server must be an http(s) URL");
         }
+        let here = parsed.host_str().is_some_and(|host| {
+            let host = host.trim_matches(['[', ']']);
+            host.eq_ignore_ascii_case("localhost")
+                || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
+        });
+        if parsed.scheme() == "http" && !here && !insecure {
+            bail!(
+                "http:// sends the password and the files readable to everyone on the way; use https://, or --insecure to do it anyway"
+            );
+        }
         let user_agent = if cfg!(target_os = "windows") {
             "shNAS Sync/1 Windows"
         } else if cfg!(target_os = "macos") {
@@ -1016,7 +1035,7 @@ async fn run_sync(
     root: &Path,
     scope: &str,
     direction: &str,
-    delete: bool,
+    delete: Deletion,
     dry_run: bool,
     remote_root: &str,
     includes: &[String],
@@ -1043,6 +1062,7 @@ fn print_help() {
     println!("                  [--password-env NAME] [--totp-env NAME]");
     println!("                  [--scope SCOPE] [--remote-path PATH]");
     println!("                  [--direction pull|push|two-way] [--delete] [--dry-run]");
+    println!("                  [--allow-mass-delete]");
     println!("                  [--include RULE]... [--ignore RULE]...");
     println!("                  [--insecure] [--once] [--interval SECONDS]");
     println!("                  [--bandwidth-kbps KILOBITS_PER_SECOND]");
@@ -1051,6 +1071,8 @@ fn print_help() {
         "credentials: prefer SHNAS_SYNC_TOKEN or --token-env; password/TOTP environment variables remain a fallback"
     );
     println!("plaintext --token, --password and --totp arguments are rejected");
+    println!("--delete stops when most of the folder would go, as with a disk that is not plugged in;");
+    println!("--allow-mass-delete does it anyway. Use it for one run");
 }
 
 fn parse_args(args: Vec<String>) -> Result<Option<SyncArgs>> {
@@ -1064,7 +1086,7 @@ fn parse_args(args: Vec<String>) -> Result<Option<SyncArgs>> {
         remote_path: String::new(),
         local: PathBuf::new(),
         direction: "two-way".into(),
-        delete: false,
+        delete: Deletion::Never,
         dry_run: false,
         insecure: false,
         once: false,
@@ -1129,7 +1151,9 @@ fn parse_args(args: Vec<String>) -> Result<Option<SyncArgs>> {
             parsed.bandwidth_kbps = value.parse().map_err(|_| anyhow!("invalid --bandwidth-kbps"))?;
         } else {
             match raw.as_str() {
-                "--delete" => parsed.delete = true,
+                "--delete" if parsed.delete == Deletion::Never => parsed.delete = Deletion::Careful,
+                "--delete" => {}
+                "--allow-mass-delete" => parsed.delete = Deletion::Any,
                 "--dry-run" => parsed.dry_run = true,
                 "--insecure" => parsed.insecure = true,
                 "--once" => parsed.once = true,
@@ -1586,6 +1610,23 @@ mod state_file_tests {
         let mut expected = b"shnas-sync-keyring-account/v1\0".to_vec();
         expected.extend_from_slice(pair.as_bytes());
         assert_eq!(first.account, B64URL.encode(Sha256::digest(expected)));
+    }
+
+    #[test]
+    fn nothing_is_sent_unencrypted_to_another_machine_unless_that_is_asked_for() {
+        let open = |url: &str, insecure| {
+            ShnasClient::new(url, "user".into(), "password".into(), None, insecure, 0).map(|_| ()).is_ok()
+        };
+        for (url, plain, insecure) in [
+            ("https://nas.example", true, true),
+            ("http://127.0.0.1:8000", true, true),
+            ("http://localhost", true, true),
+            ("http://[::1]:8000", true, true),
+            ("http://192.168.0.10", false, true),
+            ("http://nas.example", false, true),
+        ] {
+            assert_eq!((open(url, false), open(url, true)), (plain, insecure), "{url}");
+        }
     }
 
     #[test]

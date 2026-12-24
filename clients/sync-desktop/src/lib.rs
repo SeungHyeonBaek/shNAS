@@ -200,7 +200,8 @@ impl SyncProfile {
         })
     }
 
-    pub fn sync_args(&self) -> Vec<String> {
+    /// `any_deletion`: also when most of the folder would go. Only for the one run that was asked for.
+    pub fn sync_args(&self, any_deletion: bool) -> Vec<String> {
         let mut args = vec![
             "--server".into(),
             self.server.clone(),
@@ -216,7 +217,14 @@ impl SyncProfile {
             args.extend(["--remote-path".into(), self.remote_path.clone()]);
         }
         if self.delete {
-            args.push("--delete".into());
+            args.push(
+                if any_deletion {
+                    "--allow-mass-delete"
+                } else {
+                    "--delete"
+                }
+                .into(),
+            );
         }
         if self.bandwidth_kbps > 0 {
             args.extend(["--bandwidth-kbps".into(), self.bandwidth_kbps.to_string()]);
@@ -590,7 +598,22 @@ mod tests {
         let encoded = serde_json::to_string(&profile).unwrap();
         assert!(!encoded.contains("token"));
         assert!(!encoded.contains("password"));
-        assert!(profile.sync_args().contains(&"--once".to_owned()));
+        assert!(profile.sync_args(false).contains(&"--once".to_owned()));
+        let once = SyncProfile {
+            delete: true,
+            ..profile.clone()
+        };
+        assert!(once.sync_args(false).contains(&"--delete".to_owned()));
+        assert!(
+            once.sync_args(true)
+                .contains(&"--allow-mass-delete".to_owned())
+        );
+        assert!(
+            !profile
+                .sync_args(true)
+                .iter()
+                .any(|arg| arg.contains("delete"))
+        );
         assert!(profile.pair_args().contains(&"pair".to_owned()));
     }
 

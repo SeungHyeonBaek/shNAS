@@ -801,7 +801,7 @@ mod tests {
         let old_cursor = fs::read(state.join(CURSOR_NAME)).unwrap();
         let mut client = client(&base, &state);
         client.bearer_token = Some("st1.test_token_id.test_token_secret".into());
-        run_sync(&mut client, root.path(), "home", "two-way", true, false, "", &[], &[]).await.unwrap();
+        run_sync(&mut client, root.path(), "home", "two-way", Deletion::Careful, false, "", &[], &[]).await.unwrap();
         assert_eq!(fs::read(&local).unwrap(), b"RMTE");
         let conflicts = local_files(root.path())
             .unwrap()
@@ -819,11 +819,77 @@ mod tests {
             current.files["a"].remote.as_ref().unwrap().file_id.as_deref(),
             Some(qualified("home", "stable_file").as_str())
         );
-        let error = run_sync(&mut client, root.path(), "home", "two-way", true, false, "", &[], &[]).await.unwrap_err();
+        let error = run_sync(&mut client, root.path(), "home", "two-way", Deletion::Careful, false, "", &[], &[])
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("account or namespace changed"));
         assert_eq!(fs::read(state.join(CHECKPOINT)).unwrap(), checkpoint);
         assert_eq!(fs::read(&local).unwrap(), b"RMTE");
         assert_eq!(thread.join().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn a_few_deletions_are_normal_and_most_of_the_folder_is_not() {
+        for (deletions, pairs, stops) in [
+            (0, 0, false),
+            (2, 2, false),
+            (3, 3, true),
+            (9, 10, false),
+            (10, 20, false),
+            (11, 20, true),
+            (400, 1000, false),
+            (501, 1000, true),
+        ] {
+            assert_eq!(mass_deletion(deletions, pairs), stops, "{deletions} of {pairs}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_emptied_folder_does_not_empty_the_server_until_that_is_asked_for() {
+        let root = tempfile::tempdir().unwrap();
+        let state = ensure_state_dir(root.path()).unwrap();
+        let names = ["a", "b", "c"];
+        let as_file =
+            |text: String, name: &str| text.replace(&qualified("home", "stable_file"), &qualified("home", name));
+        let items = [("a", 1), ("b", 2), ("c", 3)].map(|(name, seq)| {
+            serde_json::from_str::<Value>(&as_file(object("home", name, seq, 1, 4).to_string(), name)).unwrap()
+        });
+        let look = |position: &str, items: Vec<Value>| {
+            [
+                Step::json("GET", "/api/v2/sync/capabilities", capabilities()),
+                Step::json(
+                    "GET",
+                    feed_url("home", position),
+                    page("home", "same", 3, position.is_empty(), false, items),
+                ),
+            ]
+        };
+        let mut steps = Vec::from(look("", items.to_vec()));
+        for name in names {
+            let url = as_file(download_url("home", 1), name);
+            let mut head = Step::head("home", 1, 4);
+            head.target = url.clone();
+            steps.extend([Step::bytes(url, 1, b"text"), head]);
+        }
+        steps.extend(look(&cursor("same"), vec![]));
+        steps.extend(look(&cursor("same"), vec![]));
+        let (base, thread) = mock(steps);
+        let mut client = client(&base, &state);
+        run_sync(&mut client, root.path(), "home", "two-way", Deletion::Careful, false, "", &[], &[]).await.unwrap();
+        for name in names {
+            assert_eq!(fs::read(root.path().join(name)).unwrap(), b"text");
+            fs::remove_file(root.path().join(name)).unwrap();
+        }
+        let checkpoint = fs::read(state.join(CHECKPOINT)).unwrap();
+        // A look at it lists them; a real run stops before the first one.
+        run_sync(&mut client, root.path(), "home", "two-way", Deletion::Careful, true, "", &[], &[]).await.unwrap();
+        let error = run_sync(&mut client, root.path(), "home", "two-way", Deletion::Careful, false, "", &[], &[])
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("sync-mass-deletion: 3 of 3"), "{error}");
+        assert_eq!(fs::read(state.join(CHECKPOINT)).unwrap(), checkpoint);
+        assert_eq!(thread.join().unwrap().len(), 12);
     }
 
     #[tokio::test]
@@ -839,7 +905,7 @@ mod tests {
         ]);
         let mut client = client(&base, &state);
         assert!(
-            run_sync(&mut client, root.path(), "home", "pull", true, false, "", &[], &[])
+            run_sync(&mut client, root.path(), "home", "pull", Deletion::Careful, false, "", &[], &[])
                 .await
                 .unwrap_err()
                 .to_string()
@@ -935,7 +1001,7 @@ mod tests {
             ),
         ]);
         let mut client = client(&base, &state);
-        run(&mut client, directory.path(), "shared", "pull", false, false, "", &[], &[]).await.unwrap();
+        run(&mut client, directory.path(), "shared", "pull", Deletion::Never, false, "", &[], &[]).await.unwrap();
         assert_eq!(thread.join().unwrap().len(), 2);
         assert!(state.join(CHECKPOINT).is_file());
     }
@@ -996,7 +1062,7 @@ mod tests {
         let (base, thread) = mock(vec![Step::json("GET", "/api/v2/sync/capabilities", json!({"v":1}))]);
         let mut client = client(&base, &state);
         assert!(
-            run(&mut client, dir.path(), "shared", "two-way", true, false, "", &[], &[])
+            run(&mut client, dir.path(), "shared", "two-way", Deletion::Careful, false, "", &[], &[])
                 .await
                 .unwrap_err()
                 .to_string()
@@ -1124,12 +1190,12 @@ mod tests {
         ];
         let (base, thread) = mock(steps);
         let mut client = client(&base, &state);
-        run(&mut client, dir.path(), "shared", "two-way", true, false, "", &[], &[]).await.unwrap();
+        run(&mut client, dir.path(), "shared", "two-way", Deletion::Careful, false, "", &[], &[]).await.unwrap();
         let first = load_checkpoint(&state.join(CHECKPOINT), &base, "shared", "").unwrap().unwrap();
         assert_eq!(first.cursor, cursor("first"));
         assert_eq!(first.remote["a"].revision, Some(1));
         assert_eq!(first.files["a"].local.as_ref().unwrap().sha256, digest_hex(&Sha256::digest(b"A")));
-        run(&mut client, dir.path(), "shared", "two-way", true, false, "", &[], &[]).await.unwrap();
+        run(&mut client, dir.path(), "shared", "two-way", Deletion::Careful, false, "", &[], &[]).await.unwrap();
         let second = load_checkpoint(&state.join(CHECKPOINT), &base, "shared", "").unwrap().unwrap();
         assert_eq!(second.cursor, cursor("second"));
         assert_eq!(second.remote["a"].revision, Some(2));
@@ -1731,12 +1797,41 @@ fn check_bound_resume_states(client: &ShnasClient, state_dir: &Path, scope: &str
     Ok(())
 }
 
+/// An unplugged disk or a folder emptied by mistake looks as if everybody had deleted everything.
+fn mass_deletion(deletions: usize, pairs: usize) -> bool {
+    deletions >= 3 && deletions == pairs || deletions >= 10 && deletions * 2 > pairs
+}
+
+/// How many files `--delete` would delete, and how many are in step now.
+fn planned_deletions(
+    baselines: &BTreeMap<String, Baseline>,
+    local: &BTreeMap<String, LocalFingerprint>,
+    remote: &BTreeMap<String, RemoteInfo>,
+    direction: &str,
+    counted: impl Fn(&str) -> bool,
+) -> (usize, usize) {
+    let (mut deletions, mut pairs) = (0, 0);
+    for (name, old) in baselines {
+        let (Some(old_local), Some(old_remote)) = (old.local.as_ref(), old.remote.as_ref()) else { continue };
+        if !counted(name) {
+            continue;
+        }
+        pairs += 1;
+        deletions += usize::from(match (local.get(name), remote.get(name)) {
+            (Some(local), None) => direction != "push" && same_content(old_local, local),
+            (None, Some(remote)) => direction != "pull" && remote == old_remote,
+            _ => false,
+        });
+    }
+    (deletions, pairs)
+}
+
 pub(super) async fn run(
     client: &mut ShnasClient,
     root: &Path,
     scope: &str,
     direction: &str,
-    delete: bool,
+    deletion: Deletion,
     dry_run: bool,
     remote_root: &str,
     includes: &[String],
@@ -1749,6 +1844,7 @@ pub(super) async fn run(
     if !root.is_dir() {
         bail!("local sync folder is not a directory")
     }
+    let delete = deletion != Deletion::Never;
     let remote_root = normalize_remote_path(remote_root)?;
     if !remote_root.is_empty() {
         strict_path(&remote_root)?;
@@ -1824,6 +1920,8 @@ pub(super) async fn run(
     let remote_name =
         |relative: &str| if remote_root.is_empty() { relative.to_owned() } else { format!("{remote_root}/{relative}") };
 
+    // What a dry run only says, so that it is not counted as deleted below.
+    let mut renamed_away = BTreeSet::new();
     // Apply unambiguous remote renames by stable ID, independent of --delete.
     // Moving locally edited bytes is safe; the normal conflict rules below then
     // preserve them if the remote object also changed contents/revision.
@@ -1847,6 +1945,7 @@ pub(super) async fn run(
         for (old_name, new_name, old) in moves {
             let Some(info) = local.get(&old_name).cloned() else { continue };
             println!("{:>8} {} -> {}", "RENAME", old_name, new_name);
+            renamed_away.insert(old_name.clone());
             if !dry_run {
                 let moved = move_local(&root, &old_name, &new_name, &info)?;
                 local.remove(&old_name);
@@ -1889,6 +1988,7 @@ pub(super) async fn run(
                 continue;
             }
             println!("{:>8} {} -> {}", "RENAME", old_name, new_name);
+            renamed_away.insert(old_name.clone());
             if !dry_run {
                 let original = local.get(&new_name).context("local rename source disappeared")?.clone();
                 verify_local(&local_target(&root, &new_name)?, &original)?;
@@ -1898,6 +1998,20 @@ pub(super) async fn run(
                 baselines.remove(&old_name);
                 baselines.insert(new_name, Baseline { local: Some(original), remote: Some(renamed) });
             }
+        }
+    }
+    if deletion == Deletion::Careful {
+        let (deletions, pairs) = planned_deletions(&baselines, &local, &remote, direction, |name| {
+            selected_path(name, includes, ignores) && !renamed_away.contains(name)
+        });
+        if mass_deletion(deletions, pairs) {
+            let said = format!(
+                "sync-mass-deletion: {deletions} of {pairs} files would be deleted. Nothing was deleted. Check that the disk is plugged in and the folder is the right one; --allow-mass-delete deletes them"
+            );
+            if !dry_run {
+                bail!(said)
+            }
+            println!("{:>8} {said}", "STOP");
         }
     }
     let all: BTreeSet<String> = local

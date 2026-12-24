@@ -38,12 +38,18 @@ struct ProfileStatus {
     last_started: Option<DateTime<Utc>>,
     last_finished: Option<DateTime<Utc>>,
     last_error: Option<String>,
+    /// Most of the folder would be deleted, so nothing was done.
+    held: bool,
 }
 
 enum WorkerCommand {
     Reload(DesktopConfig),
     SyncNow(Uuid),
+    SyncDeleting(Uuid),
 }
+
+/// What the sync client answers when `--delete` would take most of the folder.
+const MASS_DELETION: i32 = 3;
 
 struct SyncWorker {
     tx: Sender<WorkerCommand>,
@@ -102,6 +108,10 @@ impl SyncWorker {
 
     fn sync_now(&self, id: Uuid) {
         let _ = self.tx.send(WorkerCommand::SyncNow(id));
+    }
+
+    fn sync_deleting(&self, id: Uuid) {
+        let _ = self.tx.send(WorkerCommand::SyncDeleting(id));
     }
 
     fn snapshot(&self) -> HashMap<Uuid, ProfileStatus> {
@@ -164,12 +174,13 @@ fn run_sync_process(
     log_file: &Path,
     shutdown: &AtomicBool,
     cancelled: &Mutex<HashSet<Uuid>>,
-) -> Result<()> {
+    any_deletion: bool,
+) -> Result<bool> {
     let mut log = rotate_log(log_file)?;
     append_log_header(&mut log, profile);
     let stdout = log.try_clone()?;
     let stderr = log.try_clone()?;
-    let mut child = command_for(cli, &profile.sync_args())
+    let mut child = command_for(cli, &profile.sync_args(any_deletion))
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
@@ -186,8 +197,8 @@ fn run_sync_process(
             return Err(anyhow!("앱 종료로 동기화를 중지했습니다"));
         }
         if let Some(status) = child.try_wait()? {
-            if status.success() {
-                return Ok(());
+            if status.success() || status.code() == Some(MASS_DELETION) {
+                return Ok(!status.success());
             }
             return Err(anyhow!("동기화 프로세스가 실패했습니다 ({status})"));
         }
@@ -206,6 +217,7 @@ fn worker_loop(
     active: Arc<Mutex<Option<Uuid>>>,
 ) {
     let mut due = HashMap::<Uuid, Instant>::new();
+    let mut deleting = HashSet::<Uuid>::new();
     for profile in &config.profiles {
         due.insert(profile.id, Instant::now() + Duration::from_secs(2));
     }
@@ -226,6 +238,10 @@ fn worker_loop(
                 WorkerCommand::SyncNow(id) => {
                     due.insert(id, Instant::now());
                 }
+                WorkerCommand::SyncDeleting(id) => {
+                    deleting.insert(id);
+                    due.insert(id, Instant::now());
+                }
             }
         }
         let now = Instant::now();
@@ -244,18 +260,35 @@ fn worker_loop(
             status.phase = "동기화 중".into();
             status.last_started = Some(Utc::now());
             status.last_error = None;
+            status.held = false;
         });
         if let Ok(mut current) = active.lock() {
             *current = Some(profile.id);
         }
-        let result = run_sync_process(&cli, &profile, &log_file, &shutdown, &cancelled);
+        let any_deletion = deleting.remove(&profile.id);
+        let result = run_sync_process(
+            &cli,
+            &profile,
+            &log_file,
+            &shutdown,
+            &cancelled,
+            any_deletion,
+        );
         if let Ok(mut current) = active.lock() {
             *current = None;
         }
         update_status(&statuses, profile.id, |status| {
             status.last_finished = Some(Utc::now());
             match result {
-                Ok(()) => {
+                Ok(true) => {
+                    status.phase = "확인 필요".into();
+                    status.held = true;
+                    status.last_error = Some(
+                        "폴더의 파일이 대부분 지워질 상황이라 멈췄습니다. 아무것도 지우지 않았습니다. 외장 디스크가 연결돼 있는지, 폴더가 맞는지 확인하세요."
+                            .into(),
+                    );
+                }
+                Ok(false) => {
                     status.phase = "최신 상태".into();
                     status.last_error = None;
                 }
@@ -814,6 +847,13 @@ impl DesktopApp {
                         if let Some(error) = &status.last_error {
                             ui.colored_label(egui::Color32::from_rgb(225, 90, 90), error);
                         }
+                        if status.held
+                            && ui
+                                .button("정말 지운 것이 맞음: 반대편에서도 삭제")
+                                .clicked()
+                        {
+                            self.worker.sync_deleting(profile.id);
+                        }
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui
@@ -1020,6 +1060,7 @@ mod tests {
                 &log,
                 &shutdown_task,
                 &cancelled_task,
+                false,
             )
         });
         thread::sleep(Duration::from_millis(250));
@@ -1027,5 +1068,44 @@ mod tests {
         let result = handle.join().unwrap();
         assert!(result.is_err());
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_run_that_would_empty_the_folder_is_held_until_it_is_allowed() {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("fake-sync");
+        std::fs::write(
+            &script,
+            b"#!/bin/sh\ncase \" $* \" in *' --allow-mass-delete '*) exit 0;; *' --delete '*) exit 3;; esac\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let profile = |delete| {
+            SyncProfile::new(
+                "held",
+                "https://nas.example",
+                temp.path(),
+                "",
+                "two-way",
+                delete,
+                60,
+                0,
+            )
+            .unwrap()
+        };
+        let log = temp.path().join("sync.log");
+        let run = |delete, any| {
+            run_sync_process(
+                &script,
+                &profile(delete),
+                &log,
+                &AtomicBool::new(false),
+                &Mutex::new(HashSet::new()),
+                any,
+            )
+        };
+        assert!(run(true, false).unwrap());
+        assert!(!run(true, true).unwrap());
+        assert!(run(false, true).is_err());
     }
 }
