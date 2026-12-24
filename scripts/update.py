@@ -380,7 +380,7 @@ def component(desk, request, state, wait):
         if request['name'] not in components.ALL:
             raise Failed('this version does not know that feature')
         if recover(state, wait):
-            raise Failed('an update that was cut off has been undone', 'interrupted')
+            raise Failed('an update that was cut off has been undone', 'rolled-back')
         components.change(request['name'], request['installed'], wait, tell=tell)
     except Failed as failure:
         error = failure

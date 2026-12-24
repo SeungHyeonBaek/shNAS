@@ -250,7 +250,8 @@ mod tests {
         assert_eq!(asked, "office, antivirus");
         // Without a choice everything is there, but a scanner only where one is connected.
         let parts = view(&config, true)["parts"].as_array().unwrap().clone();
-        let missing = parts.iter().filter(|part| part["installed"] == false).map(|part| &part["name"]).collect::<Vec<_>>();
+        let missing =
+            parts.iter().filter(|part| part["installed"] == false).map(|part| &part["name"]).collect::<Vec<_>>();
         assert_eq!(missing, ["antivirus"]);
     }
 
