@@ -40,7 +40,8 @@ const MAX_XML: usize = 65_536;
 static AUTH_CACHE: Lazy<DashMap<[u8; 32], AuthCacheEntry>> = Lazy::new(DashMap::new);
 type PropfindKey = crate::webdav_propfind_cache::Key;
 static PROPFIND_FLIGHTS: Lazy<DashMap<PropfindKey, Arc<tokio::sync::OnceCell<Bytes>>>> = Lazy::new(DashMap::new);
-static POSIX_LOCKS: Lazy<Mutex<HashMap<String, File>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+/// The files that are locked for other programs on the server too, such as Samba, and until when.
+static POSIX_LOCKS: Lazy<Mutex<HashMap<String, (File, i64)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static LOCK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"<opaquelocktoken:([A-Za-z0-9_-]{20,128})>").unwrap());
 static LARGE_PUT_SLOT: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
 
@@ -207,7 +208,7 @@ fn source_identity(m: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64, u32)
 }
 fn own_posix_lock(meta: &fs::Metadata) -> bool {
     let wanted = (meta.dev(), meta.ino());
-    POSIX_LOCKS.lock().unwrap().values().any(|f| f.metadata().ok().is_some_and(|m| (m.dev(), m.ino()) == wanted))
+    POSIX_LOCKS.lock().unwrap().values().any(|(f, _)| f.metadata().ok().is_some_and(|m| (m.dev(), m.ino()) == wanted))
 }
 fn foreign_write_lock(file: &File) -> bool {
     let mut lock =
@@ -1231,7 +1232,8 @@ async fn copy_move(
     Ok(empty(StatusCode::CREATED))
 }
 
-fn posix_claim(token: &str, path: &Path) -> bool {
+fn posix_claim(token: &str, path: &Path, expires: i64) -> bool {
+    posix_expire(now());
     if POSIX_LOCKS.lock().unwrap().contains_key(token) {
         return true;
     }
@@ -1245,11 +1247,15 @@ fn posix_claim(token: &str, path: &Path) -> bool {
         let e = io::Error::last_os_error();
         return !matches!(e.raw_os_error(), Some(libc::EAGAIN | libc::EACCES));
     }
-    POSIX_LOCKS.lock().unwrap().insert(token.to_owned(), file);
+    POSIX_LOCKS.lock().unwrap().insert(token.to_owned(), (file, expires));
     true
 }
+/// Closing the file gives the lock back.
+fn posix_expire(now: i64) {
+    POSIX_LOCKS.lock().unwrap().retain(|_, (_, expires)| *expires > now);
+}
 fn posix_release(token: &str) {
-    if let Some(file) = POSIX_LOCKS.lock().unwrap().remove(token) {
+    if let Some((file, _)) = POSIX_LOCKS.lock().unwrap().remove(token) {
         let mut lock =
             libc::flock { l_type: libc::F_UNLCK as _, l_whence: libc::SEEK_SET as _, l_start: 0, l_len: 0, l_pid: 0 };
         unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &mut lock) };
@@ -1328,7 +1334,7 @@ async fn lock_resource(
             return Err(DavError::Locked);
         }
         let token = security::random_token(32);
-        if !posix_claim(&token, &target) {
+        if !posix_claim(&token, &target, timestamp + state.lock_ttl) {
             if created {
                 let _ = fs::remove_file(&target);
             }
@@ -1349,6 +1355,15 @@ async fn lock_resource(
         token
     };
     tx.commit().map_err(|e| DavError::Internal(e.into()))?;
+    if let Some((_, expires)) = POSIX_LOCKS.lock().unwrap().get_mut(&token) {
+        *expires = timestamp + state.lock_ttl;
+    }
+    // A program that was closed without unlocking must not keep the file from the others.
+    let wait = u64::try_from(state.lock_ttl).unwrap_or(0) + 1;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        posix_expire(now());
+    });
     let xml = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktoken><D:href>opaquelocktoken:{token}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
     );
@@ -1470,6 +1485,22 @@ mod tests {
     use super::*;
     use std::net::IpAddr;
     use std::time::Duration;
+    #[test]
+    fn a_lock_nobody_gave_back_ends_for_other_programs_too() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("report.docx");
+        fs::write(&path, b"text").unwrap();
+        let other = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        let token = security::random_token(32);
+        assert!(posix_claim(&token, &path, now() + 60));
+        assert!(foreign_write_lock(&other));
+        posix_expire(now());
+        assert!(foreign_write_lock(&other), "it has not ended yet");
+        posix_expire(now() + 61);
+        assert!(!foreign_write_lock(&other));
+        posix_release(&token);
+    }
+
     #[test]
     fn large_put_space_admission_has_exact_boundary() {
         let gib = 1024u64 * 1024 * 1024;

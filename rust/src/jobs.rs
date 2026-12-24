@@ -366,8 +366,12 @@ pub fn fail(config: &Config, job: &Job, owner: &str, error: &str) -> Result<Stri
 
 pub fn prune(config: &Config) -> Result<usize> {
     let conn = db::open(&config.db)?;
-    let cutoff = auth::now() - 7 * 86_400;
-    Ok(conn.execute("DELETE FROM core_jobs WHERE state IN ('succeeded','cancelled') AND updated<?", params![cutoff])?)
+    let now = auth::now();
+    // The reason why something failed is looked for later than the news that it worked.
+    Ok(conn.execute(
+        "DELETE FROM core_jobs WHERE (state IN ('succeeded','cancelled') AND updated<?) OR (state='failed' AND updated<?)",
+        params![now - 7 * 86_400, now - 30 * 86_400],
+    )?)
 }
 
 pub fn snapshot(config: &Config) -> Result<Value> {
@@ -394,6 +398,28 @@ mod tests {
         let config = Config::test(directory.path());
         db::initialize(&config).unwrap();
         (directory, config)
+    }
+
+    #[test]
+    fn what_failed_is_kept_longer_than_what_worked_but_not_forever() {
+        let (_directory, config) = fixture();
+        let conn = db::open(&config.db).unwrap();
+        for (state, days, kept) in [
+            ("succeeded", 6, true),
+            ("succeeded", 8, false),
+            ("cancelled", 8, false),
+            ("failed", 29, true),
+            ("failed", 31, false),
+            ("queued", 90, true),
+        ] {
+            let id = enqueue(&config, "catalog.reconcile", None, &json!({"namespace":state,"days":days}), 3).unwrap();
+            let then = auth::now() - days * 86_400;
+            conn.execute("UPDATE core_jobs SET state=?,updated=? WHERE id=?", params![state, then, id]).unwrap();
+            prune(&config).unwrap();
+            let left: i64 =
+                conn.query_row("SELECT count(*) FROM core_jobs WHERE id=?", params![id], |r| r.get(0)).unwrap();
+            assert_eq!(left == 1, kept, "{state} after {days} days");
+        }
     }
 
     #[test]
