@@ -538,7 +538,7 @@ services:
   # Photos, videos and music for televisions at home (DLNA). It can only read, and has no database,
   # no keys and no homes (rust/src/dlna_server.rs).
   dlna:
-    image: shnas-rust:r291-6adabc7
+    image: shnas-rust:r293-acc30f8
     container_name: shnas-dlna
     restart: unless-stopped
     # Televisions find it by calls that do not pass a container network. Nothing is listened on
