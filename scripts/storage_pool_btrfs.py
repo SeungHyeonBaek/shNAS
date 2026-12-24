@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,11 @@ from typing import Any
 
 from storage_pool_host import (ATTACH_ROOT, DEFAULT_MOUNT_BASE, POOL_KEYS, SHARED_KEYS, Refused,
                                block_size, key_file, read_key, run, write_key)
+
+MIB = 1024 * 1024
+# Btrfs only puts a new disk in the place of a dead one if the others have room for new blocks. In a full
+# pool they have none, so this much of every disk is kept back until then.
+KEPT_BACK = 4096 * MIB
 
 CHECK_EVERY = 30 * 24 * 3600
 CHECK_HOURS = range(1, 5)
@@ -108,13 +114,40 @@ def place_of(pool: sqlite3.Row) -> str:
 def members(place: str) -> list[dict[str, Any]]:
     _, out = run(["btrfs", "filesystem", "show", "--raw", place], timeout=60)
     found = re.findall(r"^\s*devid\s+(\d+)\s+size\s+(\d+)\s+used\s+(\d+)\s+path[ \t]*(.*)$", out, re.M)
-    return [{"id": int(number), "size": int(size), "path": path.split()[0] if path.startswith("/dev/") and "MISSING" not in path else ""}
-            for number, size, _, path in found]
+    return [{"id": int(number), "size": int(size), "used": int(used), "path": path.split()[0] if path.startswith("/dev/") and "MISSING" not in path else ""}
+            for number, size, used, path in found]
+
+
+def set_room(place: str) -> None:
+    """Use all of every disk but what is kept back."""
+    for part in members(place):
+        if not part["path"] or not part["id"]:
+            continue
+        size = block_size(part["path"])
+        wanted = (size - min(KEPT_BACK, size // 4)) // MIB * MIB
+        # What was written meanwhile may be in the way; moving it is work, so not twice a minute.
+        if abs(part["size"] - wanted) > 64 * MIB and (part["used"] <= wanted or datetime.now().minute == 0):
+            run(["btrfs", "filesystem", "resize", f"{part['id']}:{wanted}", place], timeout=600)
 
 
 # ── Long work: it goes on after the agent has ended ─────────────────────────
+def unit(pool: sqlite3.Row, what: str) -> str:
+    return f"shnas-pool-{what}-{pool['name']}.service"
+
+
 def background(pool: sqlite3.Row, what: str, argv: list[str]) -> None:
-    must(what, ["systemd-run", "--collect", "--quiet", f"--unit=shnas-pool-{what}-{pool['name']}", "--property=Nice=10", *argv], 60)
+    # systemd remembers one that failed until it is started again.
+    run(["systemctl", "reset-failed", unit(pool, what)], timeout=60)
+    must(what, ["systemd-run", "--quiet", "--unit=" + unit(pool, what), "--property=Nice=10", *argv], 60)
+
+
+def is_unit(pool: sqlite3.Row, state: str, *work: str) -> bool:
+    return any(run(["systemctl", "show", "-P", "ActiveState", unit(pool, what)], timeout=60)[1].strip() == state for what in work)
+
+
+def problem(pool: sqlite3.Row) -> str:
+    """The work that did not succeed. A check is not one: what it could not repair is counted."""
+    return next((what for what in ("replace", "balance") if is_unit(pool, "failed", what)), "")
 
 
 def progress(place: str) -> dict[str, Any]:
@@ -163,6 +196,7 @@ def create(pool: sqlite3.Row, disks: list[str]) -> dict[str, Any]:
         run(["btrfs", "device", "scan", *parts], timeout=60)
         target.mkdir(parents=True, exist_ok=True)
         must("mount", ["mount", "-t", "btrfs", parts[0], str(target)], 180)
+        set_room(str(target))
     except (Refused, OSError):
         # Leave the disks free, so that it can be tried again.
         close(pool)
@@ -193,14 +227,25 @@ def add_disk(conn: sqlite3.Connection, pool: sqlite3.Row, disk: str) -> dict[str
         if pool["encrypted"]:
             must("pool-lock", ["cryptsetup", "close", Path(part).name], 180)
         raise Refused("replacement-too-small")
-    # -r: read from the old disk only what no other disk has.
-    background(pool, "replace", ["btrfs", "replace", "start", "-B", "-f", "-r", str(old["id"]), part, place])
+    background(pool, "replace", [sys.executable, "-B", str(Path(__file__).resolve()), str(old["id"]), part, place])
     return {"device": disk, "replaces": old["id"]}
+
+
+def replace(old: str, part: str, place: str) -> int:
+    """Runs by itself, as long as it takes."""
+    for other in members(place):
+        if other["path"] and str(other["id"]) != old:
+            must("room", ["btrfs", "filesystem", "resize", f"{other['id']}:max", place])
+    # -r: read from the old disk only what no other disk has.
+    code, out = run(["btrfs", "replace", "start", "-B", "-f", "-r", old, part, place], timeout=30 * 24 * 3600)
+    print(out)
+    return code
 
 
 def grow(pool: sqlite3.Row, disks: list[str]) -> dict[str, Any]:
     place = mounted(pool)
     must("grow-add", ["btrfs", "device", "add", "-f", *prepare(pool, disks), place])
+    set_room(place)
     # Old files move over too; otherwise full old disks would leave the new one without a partner.
     background(pool, "balance", ["btrfs", "balance", "start", "--full-balance", place])
     return {"devices": disks, "target_count": len(members(place))}
@@ -253,7 +298,7 @@ def look_after(conn: sqlite3.Connection, pool: sqlite3.Row) -> int:
                          [(pool["id"], disk, role, block_size(disk) if disk.startswith("/dev/") else 0, int(time.time())) for disk, role in now.items()])
     conn.execute("UPDATE storage_pools SET state=?,usable_bytes=? WHERE id=?", (state, room.f_blocks * room.f_frsize, pool["id"]))
     conn.commit()
-    if not busy:
+    if not busy and not is_unit(pool, "active", "replace", "balance"):
         finish(pool, place, parts, came_back=any(disk.startswith("missing-") for disk in before) and "failed" not in now.values())
     return int(changed)
 
@@ -267,16 +312,16 @@ def finish(pool: sqlite3.Row, place: str, parts: list[dict[str, Any]], came_back
             if run(["cryptsetup", "close", Path(volume).name], timeout=180)[0] == 0:
                 run(["cryptsetup", "erase", "--batch-mode", disk], timeout=300)
                 run(["wipefs", "-a", disk], timeout=300)
-    for part in parts:
-        if part["path"] and block_size(part["path"]) - part["size"] > 64 * 1024 * 1024:
-            run(["btrfs", "filesystem", "resize", f"{part['id']}:max", place], timeout=600)
     if not all(part["path"] for part in parts):
         return
+    set_room(place)
     try:
         _, out = run(["btrfs", "filesystem", "df", "--raw", place], timeout=60)
         if re.search(r"^(Data|Metadata|System), (?!RAID1:)", out, re.M):
-            # Written while a disk was missing: there is one copy of it.
-            background(pool, "balance", ["btrfs", "balance", "start", "-f", "-dconvert=raid1,soft", "-mconvert=raid1,soft", "-sconvert=raid1,soft", place])
+            # Written while a disk was missing: there is one copy of it. If that did not work, there is no
+            # room, and trying it twice a minute would only wear the disks.
+            if not is_unit(pool, "failed", "balance") or datetime.now().minute == 0:
+                background(pool, "balance", ["btrfs", "balance", "start", "-f", "-dconvert=raid1,soft", "-mconvert=raid1,soft", "-sconvert=raid1,soft", place])
         elif came_back or check_due(place, pool["created"], datetime.now()):
             # A disk that was away has old copies of what was written meanwhile.
             background(pool, "check", ["btrfs", "scrub", "start", "-B", place])
@@ -290,3 +335,7 @@ def follow(pool: sqlite3.Row) -> None:
     if pool["mount_point"] and not os.path.ismount(pool["mount_point"]):
         Path(pool["mount_point"]).mkdir(parents=True, exist_ok=True)
         mount(pool, pool["mount_point"])
+
+
+if __name__ == "__main__":
+    sys.exit(replace(*sys.argv[1:]))
