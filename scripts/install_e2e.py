@@ -94,6 +94,8 @@ def main():
     check('and at the address for the other devices at home', b'loginForm' in seen, home)
     time.sleep(10)
     check('every service stays up', set(services().values()) == {'running'}, services())
+    optional = {part['service'] for part in json.loads((nas / 'rust/src/components.json').read_text())}
+    check('a new NAS is light', not optional & set(services()), services())
 
     user, password = (re.search(rf'^  {name} +(\S+)$', shown, re.M)[1] for name in ('user', 'password'))
 
@@ -126,10 +128,21 @@ def main():
 
     check('and comes back unchanged', intact())
 
-    # The scanner fetches its list first; nothing unscanned is handed out until then.
+    # Without a scanner a link leads to nothing. Then features are added, as the App Center does it.
     status, body = boss.request('POST', '/api/v2/shares', {'v': 1, 'scope': 'home', 'path': 'photo.bin', 'expires_in': 86400})
     assert status == 201, (status, body)
-    link, seen, until = home + body['url'], b'', time.monotonic() + 600
+    link = home + body['url']
+    seen = subprocess.run(['curl', '-ks', '-m', '20', link], capture_output=True).stdout
+    check('without the scanner a share link hands out nothing', photo[:4096] not in seen, len(seen))
+    for name in ('antivirus', 'nfs', 'smb'):
+        before = time.monotonic()
+        run('sudo', 'python3', 'scripts/components.py', 'add', name, cwd=nas)
+        print(f'     {name} added in {time.monotonic() - before:.0f} s', flush=True)
+    now = services()
+    check('features are added one by one', set(now.values()) == {'running'} and optional & set(now) == {'clamav', 'nfs', 'samba'}, now)
+    check('and the files are still there', ready() and intact())
+    # The scanner fetches its list first; nothing unscanned is handed out until then.
+    seen, until = b'', time.monotonic() + 600
     while seen != photo and time.monotonic() < until:
         time.sleep(3)
         seen = subprocess.run(['curl', '-ks', '-m', '20', link], capture_output=True).stdout
@@ -200,6 +213,22 @@ def main():
         time.sleep(1)
     check('the App Center opens', status == 200 and body['can_manage'], (status, body))
     seen = settle(lambda state: state.get('checked'), 5)
+
+    # The button in the App Center: the server only leaves a note, the host's service does the work.
+    parts = '/api/v2/admin/components'
+    status, body = boss.request('POST', parts, {'v': 1, 'name': 'nfs', 'installed': False})
+    check('a feature can be removed in the page', status == 202 and body['waiting'], (status, body))
+    until, body = time.monotonic() + 300, {}
+    while time.monotonic() < until:
+        time.sleep(3)
+        try:
+            status, body = boss.request('GET', parts)
+        except OSError:
+            continue
+        if status == 200 and not body['waiting'] and (body['status'] or {}).get('state') == 'idle':
+            break
+    left = [part['name'] for part in body['parts'] if part['installed']]
+    check('and is gone, while the others stay', left == ['smb', 'antivirus'] and not body['status'].get('error') and 'nfs' not in services() and intact(), (body, services()))
     check('the updater knows this is the newest version', (seen['current'], seen['count'], seen['error']) == (first, 0, None), seen)
     check('installing left the checkout clean', run('git', 'status', '--porcelain', cwd=nas) == '')
 

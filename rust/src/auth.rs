@@ -1590,7 +1590,7 @@ pub fn recovery_codes() -> Vec<String> {
 }
 
 pub fn capabilities(config: &Config) -> Result<Value> {
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let mut features = HashMap::new();
     let mut stmt = conn.prepare("SELECT name,enabled FROM feature_flags")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0)))? {

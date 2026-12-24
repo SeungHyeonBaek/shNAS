@@ -43,11 +43,15 @@ pub fn desk_ready(root: &Path) -> bool {
 pub fn waiting(root: &Path) -> bool {
     root.join(REQUEST).exists()
 }
+/// The host's service is stopped after three hours; a state older than that is nobody's any more.
+const LONGEST: i64 = 3 * 3600 + 600;
 /// One request at a time, whatever it is about.
 pub fn busy(root: &Path) -> bool {
+    let parts = report(root, "components.json");
+    let alive = parts["changed"].as_i64().is_none_or(|since| auth::now() - since < LONGEST);
     waiting(root)
         || matches!(status(root)["state"].as_str(), Some("building" | "switching"))
-        || matches!(report(root, "components.json")["state"].as_str(), Some("preparing" | "switching"))
+        || alive && matches!(parts["state"].as_str(), Some("preparing" | "switching"))
 }
 /// Leaves a request where the host's service finds it. `record` is who asked, for what and about
 /// what: it is written first, so nothing happens to this machine without a trace.

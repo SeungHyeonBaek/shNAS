@@ -5,10 +5,10 @@
 //! install from before it existed, everything is there. This server cannot install anything: like
 //! the update button it leaves a request, with a name from `components.json` and nothing else, for
 //! the host's updater service (`scripts/components.py`).
-use crate::{auth, system_update};
+use crate::{apps, auth, config::Config, system_update};
 use anyhow::{Context, Result, bail};
 use once_cell::sync::Lazy;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path};
@@ -46,9 +46,22 @@ fn parse(list: &str) -> BTreeSet<String> {
 pub fn has(name: &str) -> bool {
     chosen().is_none_or(|names| names.contains(name))
 }
+fn everything() -> BTreeSet<String> {
+    ALL.iter().map(|part| part.name.clone()).collect()
+}
 /// Is this service missing on purpose?
 pub fn left_out(service: &str) -> bool {
     ALL.iter().any(|part| part.service == service && !has(&part.name))
+}
+
+/// Our own container answers under the name of its service and under its container name.
+fn ours(part: &Component, endpoint: &str) -> bool {
+    let address = part.address.as_deref().and_then(apps::authority_of);
+    address.is_some_and(|address| endpoint.strip_prefix("shnas-").unwrap_or(endpoint) == address)
+}
+/// Would this app lead to a service that was left out?
+pub fn app_left_out(app: &str, endpoint: &str) -> bool {
+    ALL.iter().any(|part| part.app.as_deref() == Some(app) && !has(&part.name) && ours(part, endpoint))
 }
 
 /// The address each chosen part answers at. An address someone set for a server of their own stays.
@@ -59,7 +72,9 @@ fn addresses(names: &BTreeSet<String>, set: impl Fn(&str) -> Option<String>) -> 
             let now = set(variable).filter(|value| !value.is_empty());
             match (names.contains(&part.name), now) {
                 (true, None) => Some((variable, Some(address.to_owned()))),
-                (false, Some(value)) if value.trim_end_matches('/') == address => Some((variable, None)),
+                (false, Some(value)) if apps::authority_of(&value).is_some_and(|found| ours(part, &found)) => {
+                    Some((variable, None))
+                }
                 _ => None,
             }
         })
@@ -83,19 +98,49 @@ pub unsafe fn prepare_environment() {
     }
 }
 
+const SEEN: &str = "components:seen";
+
+/// An app someone removed from the catalogue stays away. But choosing its feature again is asking
+/// for it, so this forgets the removal. `names` is `None` where there is no choice.
+pub fn welcome_back(conn: &mut Connection, names: Option<&BTreeSet<String>>) -> Result<()> {
+    let names = names.cloned().unwrap_or_else(everything);
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let known: Option<String> =
+        tx.query_row("SELECT value FROM settings WHERE name=?", [SEEN], |row| row.get(0)).optional()?;
+    let list = names.iter().cloned().collect::<Vec<_>>().join(",");
+    let before = known.as_deref().map_or_else(|| names.clone(), parse);
+    for part in ALL.iter().filter(|part| names.contains(&part.name) && !before.contains(&part.name)) {
+        let Some(app) = &part.app else { continue };
+        tx.execute(
+            "DELETE FROM settings WHERE name=?1 AND NOT EXISTS(SELECT 1 FROM app_installs WHERE app_id=?2)",
+            params![format!("apps:managed:{app}"), app],
+        )?;
+    }
+    if known.as_deref() != Some(&list) {
+        tx.execute(
+            "INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+            params![SEEN, list],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// The catalogue remembers the address of an installed app. Follow the choice, but leave alone what
-/// an administrator turned off or pointed at a server of their own.
-pub fn follow(conn: &mut Connection, names: &BTreeSet<String>) -> Result<()> {
+/// an administrator turned off or pointed at a server of their own. Without a choice everything is
+/// there again, also what an earlier choice had left out.
+pub fn follow(conn: &mut Connection, names: Option<&BTreeSet<String>>) -> Result<()> {
+    let names = names.cloned().unwrap_or_else(everything);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     for part in ALL.iter() {
         let (Some(app), Some(address)) = (&part.app, &part.address) else { continue };
-        let endpoint = crate::apps::authority_of(address).context("invalid-component-address")?;
+        let endpoint = apps::authority_of(address).context("invalid-component-address")?;
         let change = if names.contains(&part.name) {
             "UPDATE app_installs SET state='installed',last_error='',updated=?1
-              WHERE app_id=?2 AND endpoint=?3 AND state='disabled' AND last_error=?4"
+              WHERE app_id=?2 AND endpoint IN(?3,'shnas-'||?3) AND state='disabled' AND last_error=?4"
         } else {
             "UPDATE app_installs SET state='disabled',last_error=?4,updated=?1
-              WHERE app_id=?2 AND endpoint=?3 AND state='installed'"
+              WHERE app_id=?2 AND endpoint IN(?3,'shnas-'||?3) AND state='installed'"
         };
         tx.execute(change, params![auth::now(), app, endpoint, LEFT_OUT])?;
     }
@@ -103,11 +148,17 @@ pub fn follow(conn: &mut Connection, names: &BTreeSet<String>) -> Result<()> {
     Ok(())
 }
 
-pub fn view(root: &Path, source_build: bool) -> Value {
+/// Before there was a choice, everything came along but the scanner.
+fn installed(config: &Config, name: &str) -> bool {
+    has(name) && (name != "antivirus" || chosen().is_some() || crate::antivirus::enabled(config))
+}
+
+pub fn view(config: &Config, source_build: bool) -> Value {
+    let root = config.root.as_path();
     let parts = ALL
         .iter()
         .map(|part| {
-            json!({"name": part.name, "installed": has(&part.name), "needs": part.needs,
+            json!({"name": part.name, "installed": installed(config, &part.name), "needs": part.needs,
                 "memory_mb": part.memory_mb, "disk_mb": part.disk_mb})
         })
         .collect::<Vec<_>>();
@@ -115,26 +166,30 @@ pub fn view(root: &Path, source_build: bool) -> Value {
         "waiting": system_update::waiting(root), "status": system_update::report(root, STATUS)})
 }
 
-pub fn request(root: &Path, database: &Path, actor: &str, body: &Value, source_build: bool) -> Result<Value> {
+pub fn request(config: &Config, actor: &str, body: &Value, source_build: bool) -> Result<Value> {
+    let root: &Path = &config.root;
     let fields = body.as_object().map_or(0, |fields| fields.len());
     let (Some(1), Some(name), Some(on), 3) =
         (body["v"].as_i64(), body["name"].as_str(), body["installed"].as_bool(), fields)
     else {
         bail!("invalid-request")
     };
-    if !ALL.iter().any(|part| part.name == name) {
-        bail!("invalid-request")
-    }
+    let Some(part) = ALL.iter().find(|part| part.name == name) else { bail!("invalid-request") };
     if !source_build || !system_update::desk_ready(root) {
         bail!("update-not-installed")
     }
     if system_update::busy(root) {
         bail!("update-busy")
     }
-    let action = if on { "component.added" } else { "component.removed" };
+    // What comes of it is up to the host, so this records who asked for what.
+    let (action, about) = if on {
+        ("component.add.requested", [&[part.name.clone()], &part.needs[..]].concat().join(", "))
+    } else {
+        ("component.remove.requested", part.name.clone())
+    };
     let message = json!({"action": "component", "name": name, "installed": on});
-    system_update::leave(root, database, Some((actor, action, name)), &message)?;
-    Ok(view(root, source_build))
+    system_update::leave(root, &config.db, Some((actor, action, &about)), &message)?;
+    Ok(view(config, source_build))
 }
 
 #[cfg(test)]
@@ -145,7 +200,7 @@ mod tests {
     fn only_the_chosen_parts_have_an_address() {
         let set = |name: &str| match name {
             "NAS_OFFICE_INTERNAL_URL" => Some("http://office".to_owned()),
-            "NAS_DOCRENDER_URL" => Some("http://docrender:8090/".to_owned()),
+            "NAS_DOCRENDER_URL" => Some("http://shnas-docrender:8090/".to_owned()),
             "NAS_PDF_ENGINE_URL" => Some("http://192.168.0.9:8080".to_owned()),
             "NAS_ANTIVIRUS_URL" => Some(String::new()),
             _ => None,
@@ -158,12 +213,10 @@ mod tests {
     #[test]
     fn a_request_names_a_known_part_and_nothing_else() {
         let tmp = tempfile::tempdir().unwrap();
-        let (root, database) = (tmp.path(), tmp.path().join(".shnas.db"));
-        rusqlite::Connection::open(&database)
-            .unwrap()
-            .execute_batch("CREATE TABLE audit_log(actor_id,action,path,detail,created)")
-            .unwrap();
-        let ask = |body: Value| request(root, &database, "boss", &body, true).map_err(|error| error.to_string());
+        let config = Config::test(tmp.path());
+        crate::db::initialize(&config).unwrap();
+        let root = config.root.as_path();
+        let ask = |body: Value| request(&config, "boss", &body, true).map_err(|error| error.to_string());
         let good = json!({"v":1,"name":"office","installed":true});
         assert_eq!(ask(good.clone()).unwrap_err(), "update-not-installed");
         std::fs::create_dir_all(root.join(".updater/inbox")).unwrap();
@@ -175,7 +228,7 @@ mod tests {
         ] {
             assert_eq!(ask(body).unwrap_err(), "invalid-request");
         }
-        assert_eq!(request(root, &database, "boss", &good, false).unwrap_err().to_string(), "update-not-installed");
+        assert_eq!(request(&config, "boss", &good, false).unwrap_err().to_string(), "update-not-installed");
         assert_eq!(ask(good.clone()).unwrap()["waiting"], true);
         let sent: Value =
             serde_json::from_slice(&std::fs::read(root.join(".updater/inbox/request.json")).unwrap()).unwrap();
@@ -183,7 +236,22 @@ mod tests {
         assert_eq!(ask(good.clone()).unwrap_err(), "update-busy");
         std::fs::remove_file(root.join(".updater/inbox/request.json")).unwrap();
         std::fs::write(root.join(".updater/components.json"), r#"{"v":1,"state":"preparing"}"#).unwrap();
-        assert_eq!(ask(good).unwrap_err(), "update-busy");
+        assert_eq!(ask(good.clone()).unwrap_err(), "update-busy");
+        // The host gives up after three hours, so nobody works on this any more.
+        let long_ago = json!({"v":1,"state":"preparing","changed":auth::now() - 4 * 3600});
+        std::fs::write(root.join(".updater/components.json"), long_ago.to_string()).unwrap();
+        ask(good).unwrap();
+        let conn = crate::db::open_readonly(&config.db).unwrap();
+        let asked: String = conn
+            .query_row("SELECT detail FROM audit_log WHERE action='component.add.requested' LIMIT 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(asked, "office, antivirus");
+        // Without a choice everything is there, but a scanner only where one is connected.
+        let parts = view(&config, true)["parts"].as_array().unwrap().clone();
+        let missing = parts.iter().filter(|part| part["installed"] == false).map(|part| &part["name"]).collect::<Vec<_>>();
+        assert_eq!(missing, ["antivirus"]);
     }
 
     #[test]

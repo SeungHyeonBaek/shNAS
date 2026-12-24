@@ -405,6 +405,9 @@ fn fields(op: &str, value: &Value) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
+pub fn available() -> bool {
+    engine().is_ok()
+}
 fn engine() -> Result<url::Url> {
     let raw = std::env::var("NAS_PDF_ENGINE_URL").unwrap_or_default();
     let url = url::Url::parse(raw.trim_end_matches('/')).map_err(|_| anyhow::anyhow!("pdf-tool-unavailable"))?;
@@ -578,6 +581,7 @@ pub async fn execute(config: &Config, user: &SessionUser, body: &Value) -> Resul
         bail!("destination-not-found")
     };
     let form = fields(op, &body["options"])?;
+    engine()?;
     let memory_bytes = resource_limits::pdf_request_bytes(total, op);
     let _memory_lease = resource_limits::acquire(config, resource_limits::PDF, memory_bytes, 420).await.ok();
     let (result, ct) = run_engine(rule, &sources, form).await?;

@@ -6,7 +6,7 @@ Removing one keeps its settings and never touches stored files, so it can be add
 
 The App Center in the web page leads here too, through `update.py --agent`.
 """
-import argparse, json, os, re, shutil, subprocess, sys
+import argparse, contextlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 import update
@@ -19,18 +19,21 @@ ROOM_MB = 1024  # stays free on the disk
 
 
 def parse(text):
-    return dict(line.split('=', 1) for line in text.splitlines() if '=' in line and not line.lstrip().startswith('#'))
+    pairs = (line.split('=', 1) for line in text.splitlines() if '=' in line and not line.lstrip().startswith('#'))
+    return {name.strip(): re.sub(r"""^(['"])(.*)\1$""", r'\2', value.strip()) for name, value in pairs}
 
 
 def words(value, separator):
-    return [word.strip() for word in (value or '').strip('\'"').split(separator) if word.strip()]
+    return [word.strip() for word in (value or '').split(separator) if word.strip()]
 
 
 def chosen(values):
-    """Names of the installed features. An install from before there was a choice has them all."""
+    """Names of the installed features. An install from before there was a choice has them all,
+    except that the scanner had a profile of its own; one elsewhere in the network is not ours."""
+    profiles = words(values.get('COMPOSE_PROFILES'), ',')
     if FILE in words(values.get('COMPOSE_FILE'), ':'):
-        return [name for name in ALL if name in words(values.get('COMPOSE_PROFILES'), ',')]
-    scanner = values.get('NAS_ANTIVIRUS_URL', '').strip('\'"')
+        return [name for name in ALL if name in profiles]
+    scanner = {'apps', '*'} & set(profiles) or values.get('NAS_ANTIVIRUS_URL', '').rstrip('/') == ALL.get('antivirus', {}).get('address', '-')
     return [name for name in ALL if name != 'antivirus' or scanner]
 
 
@@ -42,7 +45,10 @@ def with_needs(names):
 
 
 def rewrite(text, names):
-    """The same settings with this choice; every other line stays as it is."""
+    """The same settings with this choice; every other line stays as it is, and so do profiles of
+    the person who runs this NAS. `apps` was the scanner's before there was a choice."""
+    own = [word for word in words(parse(text).get('COMPOSE_PROFILES'), ',') if word not in ALL and word not in ('apps', '*')]
+    names = [*names, *own]
     files = words(parse(text).get('COMPOSE_FILE'), ':') or ['compose.yaml']
     if FILE not in files:
         # Before the files of the person who runs this NAS, so theirs still have the last word.
@@ -89,13 +95,29 @@ def room(parts, force):
         raise Failed(f'about {memory} MB of memory is needed and {available_mb()} MB is free', 'no-memory')
 
 
+def drop(values, services):
+    """Removes these containers. Compose leaves them running when only their profile is gone."""
+    if services:
+        compose({**values, 'COMPOSE_PROFILES': ','.join(ALL)}, 'rm', '--stop', '--force', *services)
+
+
+def settle(wait=180):
+    """Brings the containers in line with .env, in case a change was cut off after writing it."""
+    values = parse((update.REPO / '.env').read_text())
+    if FILE not in words(values.get('COMPOSE_FILE'), ':'):
+        return
+    drop(values, [part['service'] for name, part in ALL.items() if name not in chosen(values)])
+    update.run('docker', 'compose', 'up', '-d', '--no-build')
+    update.healthy(update.layout()['health'], wait)
+
+
 def change(name, on, wait=180, force=False, tell=lambda stage: None):
     """Returns the names that were added or removed, and nothing when there was nothing to do."""
     env = update.REPO / '.env'
     before = env.read_text()
     have = chosen(parse(before))
     if on:
-        want = with_needs([*have, name])
+        want = [part for part in ALL if part in have or part in with_needs([name])]
     else:
         users = [other for other in have if name in ALL[other].get('needs', [])]
         if users:
@@ -103,6 +125,7 @@ def change(name, on, wait=180, force=False, tell=lambda stage: None):
         want = [other for other in have if other != name]
     moved = [part for part in ALL if (part in have) != (part in want)]
     if not moved:
+        settle(wait)
         return []
     after = rewrite(before, want)
     values, parts = parse(after), [ALL[part] for part in moved]
@@ -136,6 +159,9 @@ def change(name, on, wait=180, force=False, tell=lambda stage: None):
         update.healthy(health, wait)
     except BaseException as error:
         save(env, before)
+        if on:
+            with contextlib.suppress(Failed):
+                drop(values, [part['service'] for part in parts])
         update.run('docker', 'compose', 'up', '-d', '--no-build')
         update.healthy(health, wait)
         if isinstance(error, Failed):
@@ -143,8 +169,10 @@ def change(name, on, wait=180, force=False, tell=lambda stage: None):
         raise
     used = {service.get('image') for service in services.values()}
     for image in set(images.values()) - used:
-        # Gives the space back. Docker refuses when something else still uses it.
-        subprocess.run(['docker', 'image', 'rm', image], capture_output=True)
+        # Gives the space back, also from the copy an update kept. Docker refuses when something
+        # else still uses it.
+        for tag in {image, image if '@' in image else image.rsplit(':', 1)[0] + ':before-update'}:
+            subprocess.run(['docker', 'image', 'rm', tag], capture_output=True)
     return moved
 
 
@@ -167,6 +195,8 @@ def main():
         p.error('which one? ' + ', '.join(ALL))
     try:
         with update.only_one(a.state):
+            if update.recover(a.state, a.wait):
+                raise Failed('an update that was cut off has been undone; run this again')
             moved = change(a.name, a.action == 'add', a.wait, a.force, lambda stage: print({'preparing': 'Preparing; the NAS keeps running.', 'switching': 'Switching over.'}[stage], flush=True))
     except Failed as error:
         raise SystemExit(str(error))

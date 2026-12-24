@@ -44,6 +44,10 @@ def main():
             fresh.write_text(json.dumps({'v': 1, 'changed': int(time.time()), **values}))
             fresh.replace(desk / 'components.json')
         # Addresses as compose.yaml gives them, whether the service is there or not.
+        # An app that was connected and lost its service when it was left out.
+        with sqlite3.connect(root / '.shnas.db') as db:
+            db.execute("INSERT INTO app_installs(app_id,state,version,settings,granted,endpoint,health,health_checked,last_error,installed_by,installed,updated) SELECT id,'installed',version,'{}',capabilities,'shnas-clamav:3310','unknown',0,'',NULL,1,1 FROM app_catalog WHERE id='clamav'")
+        db.close()
         settings = {'NAS_COMPONENTS': 'smb', 'NAS_SOURCE_BUILD': '1', 'NAS_DOCRENDER_URL': 'http://docrender:8090', 'NAS_DOCRENDER_SECRET': 'x' * 40, 'NAS_OFFICE_INTERNAL_URL': 'http://office',
                     'NAS_OFFICE_PUBLIC_URL': '/office-server', 'NAS_OFFICE_CALLBACK_BASE': 'http://shnas-web:8080', 'NAS_OFFICE_JWT_SECRET': 'y' * 40, 'NAS_PDF_ENGINE_URL': 'http://pdf-engine:8080'}
         browser = pw.chromium.launch(headless=True, channel=a.channel)
@@ -75,6 +79,19 @@ def main():
 
         with f.server(binary, root, web, port, settings):
             boss = signed_in('boss', BOSS)
+            # A new NAS wants two-step sign-in from its administrator before anything else.
+            with sqlite3.connect(root / '.shnas.db') as db:
+                db.execute("UPDATE settings SET value='1' WHERE name='admin_mfa_required'")
+            boss.evaluate("setPage('appcenter')")
+            boss.wait_for_function("()=>!document.querySelector('#components').hidden")
+            check('the page says that two-step sign-in comes first', boss.get_by_text('2단계 인증 설정하기').is_visible() and not boss.locator('#components .ac-card').count())
+            with sqlite3.connect(root / '.shnas.db') as db:
+                db.execute("UPDATE settings SET value='0' WHERE name='admin_mfa_required'")
+            db.close()
+            boss.evaluate("setPage('files')")
+            boss.wait_for_function("()=>currentPage==='files'&&items.length")
+            tools = "()=>availablePdfTools([{name:'a.pdf'}]).length"
+            check('PDF tools that are not there are not in the menu', boss.evaluate(tools) == 0)
             part = lambda name: boss.locator(f'#components [data-part={name}]')
             boss.evaluate("setPage('appcenter')")
             boss.wait_for_selector('#components .ac-card')
@@ -112,6 +129,10 @@ def main():
             boss.click('#shareScanner button')
             boss.wait_for_function("()=>document.activeElement?.dataset.part==='antivirus'")
             check('a share link says that it needs the scanner', True)
+            boss.evaluate("setPage('admin')")
+            boss.evaluate("loadApps()")
+            boss.wait_for_selector('[data-app-offer=antivirus]', state='attached')
+            check('the list of apps leads there too, without a code', 'component-left-out' not in boss.text_content('#appsList') and not boss.locator('[data-app-state=clamav]').count())
 
             ann = signed_in('ann', ANN)
             ann.evaluate("setPage('appcenter')")
@@ -139,14 +160,16 @@ def main():
             boss.wait_for_function('()=>capabilities.document_preview')
             check('and shows the feature when it is back', True)
             with sqlite3.connect(f'file:{root}/.shnas.db?mode=ro', uri=True) as db:
-                kept = db.execute("SELECT actor_id,detail FROM audit_log WHERE action='component.added' ORDER BY id").fetchall()
+                kept = db.execute("SELECT actor_id,detail FROM audit_log WHERE action='component.add.requested' ORDER BY id").fetchall()
             db.close()
-            check('what was asked for is recorded, with who asked', kept == [(BOSS, 'office'), (BOSS, 'documents')], kept)
+            check('what was asked for is recorded, with who asked', kept == [(BOSS, 'office, antivirus'), (BOSS, 'documents')], kept)
         # An install from before there was a choice has everything.
         with f.server(binary, root, web, port, {**{key: value for key, value in settings.items() if key != 'NAS_COMPONENTS'}, 'NAS_SOURCE_BUILD': '0'}):
             boss.reload()
             boss.wait_for_selector('#components .ac-card')
-            boss.wait_for_function("()=>[...document.querySelectorAll('#components .ac-state')].every(x=>x.textContent==='설치됨')")
+            states = boss.evaluate("()=>Object.fromEntries([...document.querySelectorAll('#components [data-part]')].map(x=>[x.dataset.part,x.querySelector('.ac-state').textContent]))")
+            check('an older install has everything it had', set(states.values()) == {'설치됨'}, states)
+            check('with its PDF tools', boss.evaluate(tools) > 0)
             check('without an installer the page shows the command', boss.is_visible('#components .update-command'))
         check('no errors in the page', not errors, errors)
         browser.close()

@@ -354,10 +354,12 @@ pub fn spawn_reconciler(config: Config) -> Result<()> {
             let _entered = runtime.enter();
             crate::jobs::WakeListener::new(&config)
         };
-        let mut services = [(PDF, Idle::default()), (OFFICE, Idle::default())];
+        // Their features have the same names. This process starts again when the choice changes.
+        let mut services = [PDF, OFFICE].map(|name| (name, Idle::default()));
+        let chosen = |name: &str| crate::components::has(name);
         loop {
             if !crate::lifecycle::is_read_only(&config) {
-                for (service, idle_state) in &mut services {
+                for (service, idle_state) in services.iter_mut().filter(|(name, _)| chosen(name)) {
                     if let Err(error) = reconcile_service(&config, service, idle_state) {
                         eprintln!("resource limit reconciliation failed for {service}: {error:#}")
                     }

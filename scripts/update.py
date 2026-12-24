@@ -363,16 +363,24 @@ class Desk:
         os.replace('status.new', file_name, src_dir_fd=self.folder, dst_dir_fd=self.folder)
 
 
+def features():
+    """`scripts/components.py`. It uses this very module, also when this one runs as a program."""
+    sys.modules.setdefault('update', sys.modules[__name__])
+    import components
+    return components
+
+
 def component(desk, request, state, wait):
     """Adds or removes a feature the App Center asked for; `scripts/components.py` knows how."""
-    import components
+    components = features()
     about, error = {'name': request['name'], 'installed': request['installed']}, None
     tell = lambda stage: desk.write('components.json', state=stage, **about)
     tell('preparing')
     try:
         if request['name'] not in components.ALL:
             raise Failed('this version does not know that feature')
-        recover(state, wait)
+        if recover(state, wait):
+            raise Failed('an update that was cut off has been undone', 'interrupted')
         components.change(request['name'], request['installed'], wait, tell=tell)
     except Failed as failure:
         error = failure
@@ -382,9 +390,29 @@ def component(desk, request, state, wait):
     desk.write('components.json', state='idle', error={'code': error.code, 'detail': str(error)[-600:]} if error else None, **about)
 
 
+def cut_off(desk, wait):
+    """Finishes or gives up a feature change that died, by a power cut for example. Only the owner of
+    the lock works on one, so whatever the file says is over. Nothing else could clear it."""
+    left = desk.read('components.json')
+    if left.get('state') not in ('preparing', 'switching'):
+        return
+    about, detail = {'name': left.get('name'), 'installed': left.get('installed')}, 'the work was cut off'
+    if left['state'] == 'switching':
+        try:
+            components = features()
+            components.settle(wait)
+            if (about['name'] in components.chosen(components.parse((REPO / '.env').read_text()))) == about['installed']:
+                detail = None
+        except Exception as failure:  # an update button that works matters more
+            traceback.print_exc()
+            detail = f'{detail}: {failure}'
+    desk.write('components.json', state='idle', error={'code': 'interrupted', 'detail': detail[-600:]} if detail else None, **about)
+
+
 def agent(data, state, wait):
     desk = Desk(data)
     with only_one(state, queue=True):
+        cut_off(desk, wait)
         request, last, error = desk.take() or {'action': 'check'}, desk.read(), None
         if request['action'] == 'component':
             component(desk, request, state, wait)

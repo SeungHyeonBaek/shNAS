@@ -313,6 +313,11 @@ pub fn set_state(config: &Config, actor: &SessionUser, id: &str, enabled: bool) 
     let state = if enabled { "installed" } else { "disabled" };
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let endpoint: Option<String> =
+        tx.query_row("SELECT endpoint FROM app_installs WHERE app_id=?", [id], |row| row.get(0)).optional()?;
+    if enabled && endpoint.is_some_and(|endpoint| crate::components::app_left_out(id, &endpoint)) {
+        bail!("component-not-installed")
+    }
     let changed = tx.execute(
         "UPDATE app_installs SET state=?,last_error='',updated=? WHERE app_id=?",
         params![state, auth::now(), id],
@@ -450,6 +455,7 @@ pub fn adopt_environment(config: &Config) -> Result<usize> {
 /// `chosen` are the features of this NAS, or `None` where all of them are installed.
 pub fn adopt_with(config: &Config, chosen: Option<&BTreeSet<String>>) -> Result<usize> {
     let mut conn = db::open(&config.db)?;
+    crate::components::welcome_back(&mut conn, chosen)?;
     let mut adopted = 0;
     for (id, key) in
         [("onlyoffice", "NAS_OFFICE_INTERNAL_URL"), ("rhwp", "NAS_DOCRENDER_URL"), ("clamav", "NAS_ANTIVIRUS_URL")]
@@ -458,10 +464,8 @@ pub fn adopt_with(config: &Config, chosen: Option<&BTreeSet<String>>) -> Result<
             adopted += 1
         }
     }
-    if let Some(names) = chosen {
-        crate::components::follow(&mut conn, names)?;
-        invalidate();
-    }
+    crate::components::follow(&mut conn, chosen)?;
+    invalidate();
     Ok(adopted)
 }
 
@@ -861,7 +865,7 @@ mod tests {
                 .unwrap()
         };
         install_for_test(&config, "clamav", "clamav:3310").unwrap();
-        install_for_test(&config, "onlyoffice", "office:80").unwrap();
+        install_for_test(&config, "onlyoffice", "shnas-office:80").unwrap();
         install_for_test(&config, "rhwp", "192.168.0.9:8090").unwrap();
         adopt_with(&config, Some(&names("smb"))).unwrap();
         assert_eq!([state("clamav"), state("onlyoffice"), state("rhwp")], ["disabled", "disabled", "installed"]);
@@ -873,5 +877,25 @@ mod tests {
         set_state(&config, &admin, "clamav", false).unwrap();
         adopt_with(&config, Some(&names("antivirus"))).unwrap();
         assert_eq!(state("clamav"), "disabled");
+
+        // Back to an install without a choice, as after a change that was undone: everything is there.
+        adopt_with(&config, None).unwrap();
+        assert_eq!([state("clamav"), state("onlyoffice")], ["disabled", "installed"]);
+        // Removed from the catalogue it stays away, until its feature is chosen anew.
+        uninstall(&config, &admin, "onlyoffice").unwrap();
+        let managed = || -> bool {
+            db::open_readonly(&config.db)
+                .unwrap()
+                .query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE name='apps:managed:onlyoffice')", [], |r| {
+                    r.get(0)
+                })
+                .unwrap()
+        };
+        adopt_with(&config, None).unwrap();
+        assert!(managed());
+        adopt_with(&config, Some(&names("antivirus"))).unwrap();
+        assert!(managed());
+        adopt_with(&config, Some(&names("antivirus,office"))).unwrap();
+        assert!(!managed());
     }
 }

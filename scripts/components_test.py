@@ -55,12 +55,17 @@ class Settings(unittest.TestCase):
         after = components.rewrite(before, ['smb', 'nfs'])
         self.assertEqual(after, '# keys\nNAS_SECRET=a=b\nCOMPOSE_FILE=compose.yaml:compose.build.yaml:compose.components.yaml:mine.yaml\nNAS_X="1 2"\nCOMPOSE_PROFILES=smb,nfs\n')
         self.assertEqual(components.rewrite(after, []), after.replace('smb,nfs', ''))
+        self.assertIn('\nCOMPOSE_PROFILES=pdf,media\n', components.rewrite('A=1\nCOMPOSE_PROFILES="apps,smb,media"\n', ['pdf']))
+        self.assertEqual(components.parse('A="x:y"\nB=\'z\'\nC=a"b\n'), {'A': 'x:y', 'B': 'z', 'C': 'a"b'})
         self.assertIn('COMPOSE_FILE=compose.yaml:compose.components.yaml\n', components.rewrite('A=1\n', []))
 
     def test_an_older_install_has_everything_it_had(self):
         old = {'COMPOSE_FILE': 'compose.yaml', 'COMPOSE_PROFILES': 'apps', 'NAS_ANTIVIRUS_URL': 'http://clamav:3310'}
         self.assertEqual(components.chosen(old), list(components.ALL))
         self.assertNotIn('antivirus', components.chosen({}))
+        # A scanner elsewhere in the network is not a container of ours; one without an address is.
+        self.assertNotIn('antivirus', components.chosen({'NAS_ANTIVIRUS_URL': 'http://192.168.0.5:3310'}))
+        self.assertIn('antivirus', components.chosen({'COMPOSE_PROFILES': 'apps'}))
         self.assertEqual(components.chosen({'COMPOSE_FILE': 'compose.yaml:' + components.FILE, 'COMPOSE_PROFILES': 'office,own,smb'}), ['smb', 'office'])
         self.assertEqual(components.with_needs(['office']), ['antivirus', 'office'])
 
@@ -122,8 +127,11 @@ class Changes(unittest.TestCase):
         return subprocess.run(['docker', 'compose', *args], cwd=self.repo, check=True, capture_output=True, text=True).stdout
 
     def program(self, *args, before='pass'):
-        code = f"import sys;sys.path.insert(0,'scripts');import components,update;{before};sys.argv=['x',*{[*args, '--state', str(self.state), '--wait', '6']}];(update if '--agent' in sys.argv else components).main()"
-        done = subprocess.run([sys.executable, '-B', '-c', code], cwd=self.repo, capture_output=True, text=True)
+        args = [*args, '--state', str(self.state), '--wait', '6']
+        code = f"import sys;sys.path.insert(0,'scripts');import components,update;{before};sys.argv=['x',*{args}];components.main()"
+        # The agent runs as the program the systemd service starts, which is not the same as importing it.
+        how = ['scripts/update.py', *args] if '--agent' in args else ['-c', code]
+        done = subprocess.run([sys.executable, '-B', *how], cwd=self.repo, capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
 
     def now(self):
@@ -175,18 +183,38 @@ class Changes(unittest.TestCase):
             choice.write_text(good.replace('NAS_COMPONENTS:', 'HEALTH: "${COMPOSE_PROFILES:+broken}", NAS_COMPONENTS:'))
             code, shown = self.program('add', 'drive')
             self.assertEqual((code, 'did not become healthy' in shown), (1, True), shown)
-            self.assertEqual(self.now()[1], '')
+            self.assertEqual(self.now(), (['web'], ''))
             choice.write_text(good)
         self.assertEqual(self.env.read_text(), before)
 
+    def test_a_change_that_was_cut_off_is_finished(self):
+        self.assertEqual(self.program('add', 'drive')[0], 0)
+        self.assertEqual(self.program('add', 'editor')[0], 0)
+        desk = self.data / '.updater'
+        (desk / 'inbox').mkdir(parents=True)
+        desk.chmod(0o755)
+        # The power went after the settings were written: one feature should be gone and one there.
+        self.env.write_text(self.env.read_text().replace('=drive,antivirus,editor', '=antivirus,editor'))
+        self.compose('--profile', 'editor', 'stop', '--timeout', '1', 'editor')
+        answer = desk / 'components.json'
+        answer.write_text(json.dumps({'v': 1, 'state': 'switching', 'name': 'drive', 'installed': False}))
+        self.program('--agent', str(self.data))
+        told = json.loads(answer.read_text())
+        self.assertEqual((told['state'], told['error'], self.now()), ('idle', None, (['editor', 'scanner', 'web'], 'antivirus,editor')))
+        answer.write_text(json.dumps({'v': 1, 'state': 'preparing', 'name': 'drive', 'installed': True}))
+        self.program('--agent', str(self.data))
+        told = json.loads(answer.read_text())
+        self.assertEqual((told['state'], told['error']['code'], told['name']), ('idle', 'interrupted', 'drive'))
+
     def test_an_install_without_a_choice_gets_one_when_something_is_removed(self):
         self.compose('down', '--timeout', '1')
-        self.env.write_text(f'NAS_WEB_PORT={self.port}\nNAS_DATA_ROOT={self.data}\nNAS_ANTIVIRUS_URL=http://scanner:1\n')
+        self.env.write_text(f'NAS_WEB_PORT={self.port}\nNAS_DATA_ROOT={self.data}\nCOMPOSE_PROFILES=apps\n')
         self.compose('build', 'drive')
         self.compose('up', '-d', '--no-build')
         self.assertEqual(self.now()[0], ['drive', 'editor', 'scanner', 'web'])
         code, shown = self.program('remove', 'drive')
         self.assertEqual((code, self.now()), (0, (['editor', 'scanner', 'web'], 'antivirus,editor')), shown)
+        self.assertFalse(self.image())
 
     def test_the_web_page_asks_through_the_inbox(self):
         desk = self.data / '.updater'

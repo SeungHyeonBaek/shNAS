@@ -107,6 +107,11 @@ fn supported(path: &str) -> bool {
 fn suffix_sql(column: &str, suffixes: impl Iterator<Item = &'static str>) -> String {
     format!("file_suffix({column}) IN ({})", suffixes.map(|ext| format!("'{ext}'")).collect::<Vec<_>>().join(","))
 }
+/// `converter`: without the document service only plain text can be read. The rest waits for it and
+/// is not tried in vain, because a file that failed too often is left alone for weeks.
+fn readable_sql(column: &str, converter: bool) -> String {
+    if converter { supported_sql(column) } else { suffix_sql(column, PLAIN_SUFFIXES.iter().copied()) }
+}
 fn supported_sql(column: &str) -> String {
     suffix_sql(
         column,
@@ -234,7 +239,7 @@ pub fn update_policy(
     policy(config, user, scope)
 }
 pub fn capabilities() -> Value {
-    json!({"protocol":2,"formats":{"plain":PLAIN_SUFFIXES,"office_pdf":OFFICE_SUFFIXES,"native":NATIVE_SUFFIXES,"ocr_images":IMAGE_SUFFIXES},"converter_configured":std::env::var("NAS_DOCRENDER_URL").is_ok()&&std::env::var("NAS_DOCRENDER_SECRET").is_ok(),"converter_readiness":"reported-by-docrender-health","ocr_default":false,"ocr_languages":["kor","eng","kor+eng","eng+kor"],"source_max_bytes":source_max(),"text_max_bytes":result_max(),"max_segments":crate::document_extract::MAX_SEGMENTS,"max_pages_hard":500,"vault_plaintext_index":false,"external_ai":false,"hwp_notice":"본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."})
+    json!({"protocol":2,"formats":{"plain":PLAIN_SUFFIXES,"office_pdf":OFFICE_SUFFIXES,"native":NATIVE_SUFFIXES,"ocr_images":IMAGE_SUFFIXES},"converter_configured":documents::docrender_enabled(),"converter_readiness":"reported-by-docrender-health","ocr_default":false,"ocr_languages":["kor","eng","kor+eng","eng+kor"],"source_max_bytes":source_max(),"text_max_bytes":result_max(),"max_segments":crate::document_extract::MAX_SEGMENTS,"max_pages_hard":500,"vault_plaintext_index":false,"external_ai":false,"hwp_notice":"본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."})
 }
 
 fn ns_time(sec: i64, nsec: i64) -> i64 {
@@ -417,7 +422,10 @@ fn store_for_job(
 /// Records what cannot be read and queues what can. What to do is looked up before anything is locked,
 /// and recorded in short transactions, so a large library does not keep an upload waiting.
 pub fn schedule_namespace(config: &Config, namespace: &str) -> Result<usize> {
-    let supported = supported_sql("f.path");
+    schedule_with(config, namespace, !crate::components::left_out("docrender"))
+}
+fn schedule_with(config: &Config, namespace: &str, converter: bool) -> Result<usize> {
+    let supported = readable_sql("f.path", converter);
     let expected = expected_policy_sql();
     let mut conn = db::open(&config.db)?;
     let policy = policy_in(&conn, namespace)?;
@@ -510,6 +518,32 @@ fn schedule_row(tx: &rusqlite::Transaction<'_>, policy: &ScopePolicy, row: &Cata
         &json!({"v":3,"namespace":row.namespace,"path":row.path,"content_version":row.content_version,"policy_version":version}),
         6,
     )
+}
+const CONVERTER: &str = "fulltext:converter";
+/// Run once when the worker starts: a document service that was added since then gets everything
+/// that waited for it, also what had failed for want of it.
+pub fn follow_converter(config: &Config) -> Result<()> {
+    follow_with(config, !crate::components::left_out("docrender"))
+}
+fn follow_with(config: &Config, converter: bool) -> Result<()> {
+    let now = if converter { "1" } else { "0" };
+    let mut conn = db::open(&config.db)?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let before: Option<String> =
+        tx.query_row("SELECT value FROM settings WHERE name=?", [CONVERTER], |row| row.get(0)).optional()?;
+    if before.as_deref() == Some(now) {
+        return Ok(());
+    }
+    if converter && before.is_some() {
+        tx.execute("DELETE FROM core_jobs WHERE kind='fulltext.extract' AND state='failed' AND last_error='extractor-unavailable'", [])?;
+        tx.execute("UPDATE fulltext_schedule_state SET pending=1", [])?;
+    }
+    tx.execute(
+        "INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+        params![CONVERTER, now],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 fn refill_one(config: &Config) -> Result<bool> {
     let conn = db::open_readonly(&config.db)?;
@@ -1032,6 +1066,31 @@ mod qa6_tests {
         store(&config, &row, "queued", "", false, None).unwrap();
         assert_eq!(schedule_namespace(&config, &ns).unwrap(), 1);
         assert_eq!(schedule_namespace(&config, &ns).unwrap(), 0);
+    }
+    #[test]
+    fn documents_wait_for_the_service_that_reads_them() {
+        let (_dir, config, ns) = fixture();
+        let root = config.root.join("homes/qa6-user");
+        fs::write(root.join("letter.pdf"), "%PDF").unwrap();
+        fs::write(root.join("old.docx"), "PK").unwrap();
+        catalog::reconcile_namespace(&config, &ns, &root).unwrap();
+        let conn = db::open(&config.db).unwrap();
+        conn.execute_batch("DELETE FROM core_jobs WHERE kind='fulltext.extract'; DELETE FROM fulltext_documents;")
+            .unwrap();
+        follow_with(&config, false).unwrap();
+        assert_eq!(schedule_with(&config, &ns, false).unwrap(), 1, "only the plain text");
+        assert_eq!(schedule_with(&config, &ns, false).unwrap(), 0);
+        // One that had failed before the service was left out.
+        let row = catalog_row(&config, &ns, "old.docx").unwrap().unwrap();
+        store(&config, &row, "failed", "", false, Some("extractor-unavailable")).unwrap();
+        conn.execute("INSERT INTO core_jobs(id,kind,payload,state,attempts,max_attempts,last_error,created,updated) VALUES('x','fulltext.extract',json_object('v',3,'namespace',?1,'path','old.docx','content_version',?2,'policy_version',1),'failed',6,6,'extractor-unavailable',1,1)", params![ns, row.content_version]).unwrap();
+        conn.execute("UPDATE fulltext_schedule_state SET pending=0", []).unwrap();
+        follow_with(&config, true).unwrap();
+        assert!(refill_one(&config).unwrap(), "the worker looks again by itself");
+        let queued = |path: &str| -> String {
+            conn.query_row("SELECT status FROM fulltext_documents WHERE path=?", [path], |row| row.get(0)).unwrap()
+        };
+        assert_eq!([queued("letter.pdf"), queued("old.docx")], ["queued", "queued"]);
     }
     #[test]
     fn exhausted_extraction_is_not_silently_restarted_without_a_source_change() {

@@ -544,7 +544,7 @@ pub fn capabilities_me(config: &Config, user: &SessionUser) -> Result<Value> {
         display_namespace_usage(config, &format!("home:{}", user.id))
     };
     Ok(
-        json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":usage["bytes"],"usage_observation":usage["observation"],"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":resources,"capabilities":auth::capabilities(config)?}),
+        json!({"user":{"id":user.id,"username":user.username,"role":user.role,"state":user.state,"must_change_password":user.must_change_password,"quota_bytes":user.quota_bytes,"usage_bytes":usage["bytes"],"usage_observation":usage["observation"],"profile":{"display_name":user.display_name,"email":user.email,"timezone":user.timezone,"locale":user.locale},"guest":user.guest,"created":user.created,"password_changed":user.password_changed,"privacy_mode":user.privacy_mode,"device_id":user.device_id},"csrf":user.csrf,"resources":resources,"capabilities":auth::capabilities(config)?,"pdf_tools":crate::pdf_tools::available()}),
     )
 }
 

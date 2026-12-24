@@ -71,11 +71,13 @@ sequenceDiagram
 
 - 웹 서버는 Docker를 만지지 못합니다. 정해진 이름 하나와 켜고 끄기만 요청할 수 있고, 호스트의 서비스가 이름을 다시 검사합니다.
 - 고른 결과는 `.env`의 `COMPOSE_PROFILES`에 있습니다. `compose.components.yaml`이 이 값을 읽어 컨테이너를 고르고, 서버에는 `NAS_COMPONENTS`로 알려 줍니다.
+- 설치하다가 전원이 끊기면 다음에 서비스가 돌 때(켠 뒤 1분) 이어서 끝내거나 그만두고, 화면에 알려 줍니다.
+- 문서 기능이 없는 동안 올린 문서는 기다렸다가, 기능을 설치하면 색인합니다.
 - `COMPOSE_FILE`에 `compose.components.yaml`이 없는 예전 설치는 모든 기능이 켜져 있습니다. 처음 제거할 때 이 파일을 추가합니다.
 - 설치하지 않은 서비스의 주소는 서버가 시작할 때 지웁니다. 그래서 그 기능의 화면과 API가 저절로 꺼집니다.
 - `components.json`에 새 기능을 더하고 `compose.components.yaml`에 프로필을 적으면 설치와 제거가 함께 됩니다. 화면의 이름과 설명은 `web/components-r293.js`에 적습니다. `scripts/components_ui_test.js`가 빠진 것을 찾아냅니다.
 
-API는 `GET`, `POST /api/v2/admin/components`이고 관리자만 씁니다. 감사 로그에는 `component.added`, `component.removed`로 남습니다.
+API는 `GET`, `POST /api/v2/admin/components`이고 관리자만 씁니다. 누가 무엇을 요청했는지는 감사 로그에 `component.add.requested`, `component.remove.requested`로 남습니다.
 
 ## 앱 센터의 구조
 
