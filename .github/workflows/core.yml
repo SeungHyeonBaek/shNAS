@@ -163,6 +163,7 @@ jobs:
           python3 scripts/unpack_e2e.py --binary rust/target/debug/shnas --web web
       - name: Browse, open and encrypt files in a real browser
         run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg >/dev/null
           python3 -m pip install --user playwright==1.65.3
           cd scripts && python3 gallery_viewer_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome

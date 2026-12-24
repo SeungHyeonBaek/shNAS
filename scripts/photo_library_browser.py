@@ -150,12 +150,18 @@ def main():
                     def at_first(route):
                         busy.append(route.request.url)
                         route.fulfill(status=503, body='') if len(busy) == 1 else route.continue_()
+                    answers = []
+                    page.on('response', lambda reply: answers.append((round(time.monotonic(), 1), reply.status, reply.url.split('?')[1][-60:])) if '/files/thumbnail' in reply.url else None)
                     page.route('**/api/v2/files/thumbnail?**', at_first)
                     page.click('#photoPlaces')
                     page.wait_for_selector('.place-card')
                     cities = page.eval_on_selector_all('.place-about', 'n=>n.map(x=>x.innerText.replace(/\\s*\\n\\s*/g," / "))')
                     check(f'{label}: the places photos were taken in', cities == ['제주 / 대한민국 · 2개', '파리 / 프랑스 · 1개'], cities)
-                    page.wait_for_function("[...document.querySelectorAll('.place-picture img')].filter(x=>x.complete&&x.naturalWidth).length===2")
+                    try:
+                        page.wait_for_function("[...document.querySelectorAll('.place-picture img')].filter(x=>x.complete&&x.naturalWidth).length===2")
+                    except Exception:
+                        print('asked', busy, 'answered', answers, 'now', round(time.monotonic(), 1), 'pictures', page.eval_on_selector_all('.place-picture', 'n=>n.map(x=>x.innerHTML)'), flush=True)
+                        raise
                     check(f'{label}: a picture that was not ready comes a moment later', len(busy) == 3, busy)
                     page.unroute('**/api/v2/files/thumbnail?**')
                     shot('places')
@@ -184,7 +190,7 @@ def main():
                     page.fill('#albumName input', '제주 여행')
                     shot('name')
                     page.click('#albumName button[type=submit]')
-                    page.wait_for_function("[...document.querySelectorAll('.album-chip')].some(x=>x.textContent==='제주 여행 2')")
+                    page.wait_for_function("[...document.querySelectorAll('.album-chip')].some(x=>x.textContent==='제주 여행 2')&&!document.querySelector('dialog[open]')")
                     check(f'{label}: the new album is in the row', chips() == ['전체', '장소', '제주 여행 2', '+ 새 앨범'] and page.locator('dialog[open]').count() == 0, chips())
                     page.click('.album-chip:has-text("제주 여행")')
                     shown(2)
