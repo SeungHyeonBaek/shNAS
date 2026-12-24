@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     fs,
-    io::Write,
+    io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -240,13 +240,41 @@ fn access(conn: &Connection, config: &Config, old: Option<Account>) -> Result<Ac
     Ok(Access { v: 1, network, accounts, shares })
 }
 
-/// Replaces a file for another container in one step.
+/// Replaces a file for another container in one step. That container can write here too, and must not be
+/// able to lead the text into another file with a link.
 pub(crate) fn publish(directory: &Path, name: &str, text: &str) -> Result<()> {
     let staged = directory.join(format!(".{name}.new"));
-    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o640).open(&staged)?;
+    if let Err(error) = fs::remove_file(&staged)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error.into());
+    }
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o640).open(&staged)?;
     file.write_all(text.as_bytes())?;
     fs::rename(staged, directory.join(name))?;
     Ok(())
+}
+
+/// What a service in another container, or on the host, says about itself. Null when it says nothing: only
+/// an ordinary file is read, and only its beginning.
+pub(crate) fn report(path: &Path) -> Value {
+    let open = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path);
+    let Some(file) = open.ok().filter(|file| file.metadata().is_ok_and(|meta| meta.is_file())) else {
+        return Value::Null;
+    };
+    let mut raw = Vec::new();
+    if file.take(64 * 1024).read_to_end(&mut raw).is_err() {
+        return Value::Null;
+    }
+    serde_json::from_slice(&raw).unwrap_or(Value::Null)
+}
+/// The same, as long as it is not older than a running service lets it get.
+pub(crate) fn recent_report(path: &Path) -> Option<Value> {
+    Some(report(path))
+        .filter(|value| value["time"].as_i64().is_some_and(|time| (auth::now() - time).abs() <= STATUS_MAX_AGE))
 }
 
 /// Keeps `access.json` in step with the database. A change of rights arrives within two seconds.
@@ -287,13 +315,10 @@ pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> R
             (write || share.read.contains(&user.username)).then(|| json!({"name":share.name,"write":write}))
         })
         .collect::<Vec<_>>();
-    let server = fs::read(directory().join("status.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-        .filter(|value| value["time"].as_i64().is_some_and(|time| (auth::now() - time).abs() <= STATUS_MAX_AGE));
+    let server = recent_report(&directory().join("status.json"));
     Ok(json!({
         "v":1,"enabled":enabled(conn)?,"issued":created.is_some(),"created":created.unwrap_or(0),
-        "username":user.username,"folders":folders,"running":server.is_some(),
+        "username":user.username,"folders":folders,"running":server.is_some(),"installed":crate::components::has("smb"),
         "addresses":server.map(|value| value["addresses"].clone()).filter(Value::is_array).unwrap_or_else(|| json!([])),
     }))
 }

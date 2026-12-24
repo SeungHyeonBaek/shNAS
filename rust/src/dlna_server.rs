@@ -12,12 +12,16 @@ use crate::{
 use anyhow::{Context, Result};
 use axum::{
     Router,
-    body::{Body, Bytes},
-    extract::{ConnectInfo, Path as AxumPath, Request, State},
+    body::{Body, Bytes, to_bytes},
+    extract::{Extension, Path as AxumPath, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get, post},
+};
+use hyper_util::{
+    rt::{TokioIo, TokioTimer},
+    service::TowerToHyperService,
 };
 use ipnet::IpNet;
 use quick_xml::{Reader, escape::escape, events::Event};
@@ -27,14 +31,17 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},
     os::unix::fs::MetadataExt,
     path::PathBuf,
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt},
-    net::{TcpListener, UdpSocket},
-    sync::Semaphore,
-    task::JoinHandle,
+    net::{TcpListener, TcpStream, UdpSocket},
+    task::{JoinHandle, JoinSet},
+    time::{sleep, timeout},
 };
 
 const PORT: u16 = 8200;
@@ -43,8 +50,13 @@ const CALLS_PORT: u16 = 1900;
 /// Televisions forget a server they have not heard of for this long, in seconds.
 const REMEMBERED: u64 = 1800;
 const ANNOUNCED_EVERY: Duration = Duration::from_secs(300);
-/// Files that are read at the same time. A television that is paused keeps one of them.
-const STREAMS: usize = 64;
+/// Files that are read at the same time, by all and by one device. A paused television keeps one of them.
+const STREAMS: [usize; 2] = [64, 16];
+const CONNECTIONS: [usize; 2] = [256, 32];
+/// Until a question has arrived, and until a quiet connection is closed.
+const PATIENCE: Duration = Duration::from_secs(30);
+/// A film that is paused for longer goes on with a new question for the rest of it.
+const PAUSED: Duration = Duration::from_secs(20 * 60);
 const PIECE: usize = 256 * 1024;
 const QUESTION_MAX: usize = 64 * 1024;
 const MEDIA_SERVER: &str = "urn:schemas-upnp-org:device:MediaServer:1";
@@ -56,16 +68,62 @@ struct Tv {
     data: PathBuf,
     access: RwLock<Arc<Access>>,
     library: Library,
-    streams: Arc<Semaphore>,
+    streams: Seats,
+    /// What `NAS_DLNA_PAUSED` says in tests.
+    paused: Duration,
 }
 impl Tv {
+    fn shows(&self, key: &str) -> bool {
+        self.access().folders.iter().any(|folder| folder.key == key)
+    }
     fn access(&self) -> Arc<Access> {
         Arc::clone(&self.access.read().unwrap())
     }
 }
 
+/// Places for everybody, and how many of them one device may take.
+#[derive(Clone, Default)]
+struct Seats(Arc<Mutex<HashMap<IpAddr, usize>>>);
+struct Seat(Seats, IpAddr);
+impl Seats {
+    fn take(&self, who: IpAddr, [all, each]: [usize; 2]) -> Option<Seat> {
+        let mut taken = self.0.lock().unwrap();
+        if taken.values().sum::<usize>() >= all || taken.get(&who).is_some_and(|mine| *mine >= each) {
+            return None;
+        }
+        *taken.entry(who).or_default() += 1;
+        Some(Seat(self.clone(), who))
+    }
+}
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let mut taken = self.0.0.lock().unwrap();
+        if let Some(mine) = taken.get_mut(&self.1) {
+            *mine -= 1;
+            if *mine == 0 {
+                taken.remove(&self.1);
+            }
+        }
+    }
+}
+
+/// A connection, and what is played over it: the folder it is from and when a piece of it left last.
+#[derive(Clone)]
+struct Line {
+    peer: IpAddr,
+    playing: Arc<Mutex<Option<(String, Instant)>>>,
+}
+impl Line {
+    /// Whether what is played has to end: its folder is no longer shown, or nobody has watched for long.
+    /// Such a film waits for the television to read on, so it cannot notice this itself.
+    fn over(&self, tv: &Tv) -> bool {
+        let playing = self.playing.lock().unwrap();
+        playing.as_ref().is_some_and(|(key, moved)| !tv.shows(key) || moved.elapsed() > tv.paused)
+    }
+}
+
 fn uuid(access: &Access) -> String {
-    let id = &access.id;
+    let id = format!("{:0<32}", access.id);
     format!("uuid:{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..])
 }
 fn name() -> String {
@@ -79,13 +137,22 @@ fn xml(status: StatusCode, text: String) -> Response {
 
 /// Only the home network, and only under an address. A web page that points a name of its own at this
 /// server would otherwise read it with the browser of somebody at home.
-async fn door(ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
+async fn door(request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST).and_then(|host| host.to_str().ok());
     let address = host.is_none_or(|host| host.parse::<SocketAddr>().is_ok() || host.parse::<IpAddr>().is_ok());
-    if !nfs::private(peer.ip()) || !address {
+    if !address {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let mut response = next.run(request).await;
+    if let Some(line) = request.extensions().get::<Line>() {
+        *line.playing.lock().unwrap() = None
+    }
+    let (parts, body) = request.into_parts();
+    let body = match timeout(PATIENCE, to_bytes(body, QUESTION_MAX)).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
+    let mut response = next.run(Request::from_parts(parts, body.into())).await;
     response.headers_mut().insert(header::SERVER, HeaderValue::from_static(SERVER));
     response.headers_mut().insert("ext", HeaderValue::from_static(""));
     response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -237,7 +304,7 @@ async fn connection(body: Bytes) -> Response {
     let Some((action, _)) = question(&body) else { return refuse(402, "Invalid Args") };
     match action.as_str() {
         "GetProtocolInfo" => {
-            let kinds = "video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mp2t video/mpeg video/x-ms-wmv video/x-flv video/3gpp audio/mpeg audio/flac audio/mp4 audio/aac audio/wav audio/ogg audio/x-ms-wma image/jpeg image/png image/gif image/webp image/bmp";
+            let kinds = "video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg video/vnd.dlna.mpeg-tts video/x-ms-wmv video/x-flv video/3gpp audio/mpeg audio/flac audio/mp4 audio/aac audio/wav audio/ogg audio/x-ms-wma image/jpeg image/png image/gif image/webp image/bmp";
             let source = kinds.split(' ').map(|kind| format!("http-get:*:{kind}:*")).collect::<Vec<_>>().join(",");
             answer(CONNECTION, &action, &[("Source", &source), ("Sink", "")])
         }
@@ -291,6 +358,7 @@ fn part(asked: Option<&str>, size: u64) -> Option<(u64, u64, bool)> {
 
 async fn media(
     State(tv): State<Arc<Tv>>,
+    Extension(line): Extension<Line>,
     AxumPath(address): AxumPath<String>,
     method: Method,
     headers: HeaderMap,
@@ -328,12 +396,12 @@ async fn media(
     if method == Method::HEAD {
         return response.body(Body::empty()).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     }
-    let Ok(permit) = Arc::clone(&tv.streams).try_acquire_owned() else {
+    let Some(seat) = tv.streams.take(line.peer, STREAMS) else {
         return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")]).into_response();
     };
     let key = address.split('.').next().unwrap_or("").to_owned();
     let stream = async_stream::stream! {
-        let _permit = permit;
+        let _seat = seat;
         let mut file = tokio::fs::File::from_std(file);
         file.set_max_buf_size(PIECE);
         if let Err(error) = file.seek(io::SeekFrom::Start(first)).await {
@@ -343,10 +411,11 @@ async fn media(
         let mut left = length;
         while left > 0 {
             // A film takes hours. A folder that is hidden in the meantime is not shown to its end.
-            if !tv.access().folders.iter().any(|folder| folder.key == key) {
+            if !tv.shows(&key) {
                 yield Err(io::Error::other("no longer shown"));
                 return;
             }
+            *line.playing.lock().unwrap() = Some((key.clone(), Instant::now()));
             let mut piece = bytes::BytesMut::with_capacity(PIECE.min(left as usize));
             match (&mut file).take(left.min(PIECE as u64)).read_buf(&mut piece).await {
                 Ok(0) => {
@@ -377,7 +446,6 @@ fn router(tv: Arc<Tv>) -> Router {
         .route("/control/connection", post(connection))
         .route("/events/{service}", any(events))
         .route("/media/{address}", get(media))
-        .layer(axum::extract::DefaultBodyLimit::max(QUESTION_MAX))
         .layer(middleware::from_fn(door))
         .with_state(tv)
 }
@@ -386,7 +454,8 @@ fn router(tv: Arc<Tv>) -> Router {
 struct Beacon {
     port: u16,
     uuid: String,
-    ears: UdpSocket,
+    /// Another program keeps the calls of the televisions to itself.
+    deaf: AtomicBool,
     /// One voice for each network this machine is in.
     voices: Vec<(Ipv4Addr, IpNet, UdpSocket)>,
 }
@@ -406,19 +475,25 @@ fn networks() -> Vec<(Ipv4Addr, IpNet)> {
     all
 }
 impl Beacon {
-    fn new(port: u16, uuid: String) -> io::Result<Self> {
-        let ears = socket(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, CALLS_PORT), true)?;
-        let mut voices = Vec::new();
-        for (ip, net) in networks() {
+    fn new(port: u16, uuid: String, networks: &[(Ipv4Addr, IpNet)]) -> Self {
+        let voice = |ip: Ipv4Addr| {
             let voice = socket(SocketAddrV4::new(ip, 0), false)?;
             voice.set_multicast_if_v4(&ip)?;
             voice.set_multicast_ttl_v4(2)?;
-            // A network without multicast, such as some VPNs, does not keep the others from it.
-            if ears.join_multicast_v4(&CALLS, &ip).is_ok() {
-                voices.push((ip, net, UdpSocket::from_std(voice.into())?))
-            }
+            UdpSocket::from_std(voice.into())
+        };
+        // A network that goes away at this moment does not keep the others from it.
+        let voices = networks.iter().filter_map(|(ip, net)| Some((*ip, *net, voice(*ip).ok()?))).collect();
+        Self { port, uuid, deaf: AtomicBool::new(false), voices }
+    }
+    fn ears(&self) -> io::Result<UdpSocket> {
+        let ears = socket(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, CALLS_PORT), true)?;
+        for (ip, ..) in &self.voices {
+            // Some networks have no multicast, such as many VPNs, and a second address of the same one has
+            // joined with the first.
+            let _ = ears.join_multicast_v4(&CALLS, ip);
         }
-        Ok(Self { port, uuid, ears: UdpSocket::from_std(ears.into())?, voices })
+        UdpSocket::from_std(ears.into())
     }
     /// What this server is, and the name under which it is each of them.
     fn roles(&self) -> [(String, String); 5] {
@@ -475,9 +550,11 @@ impl Beacon {
         Some((voice, answers.collect()))
     }
     async fn listen(&self) -> io::Result<()> {
+        let ears = self.ears()?;
+        self.deaf.store(false, Ordering::Relaxed);
         let (mut buffer, mut second, mut answered) = ([0; 2048], Instant::now(), 0);
         loop {
-            let (length, from) = self.ears.recv_from(&mut buffer).await?;
+            let (length, from) = ears.recv_from(&mut buffer).await?;
             if second.elapsed() >= Duration::from_secs(1) {
                 (second, answered) = (Instant::now(), 0)
             }
@@ -489,6 +566,45 @@ impl Beacon {
                     let _ = voice.send_to(answer.as_bytes(), from).await;
                 }
             }
+        }
+    }
+}
+
+/// Takes connections until this task is ended, and them with it.
+async fn serve(listener: TcpListener, tv: Arc<Tv>) {
+    let (seats, router, mut lines) = (Seats::default(), router(Arc::clone(&tv)), JoinSet::new());
+    loop {
+        let arrived = tokio::select! {
+            Some(_) = lines.join_next(), if !lines.is_empty() => continue,
+            arrived = listener.accept() => arrived,
+        };
+        let Ok((stream, peer)) = arrived else {
+            // Out of descriptors, for example. Trying again at once would only burn time.
+            sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        if nfs::private(peer.ip())
+            && let Some(seat) = seats.take(peer.ip(), CONNECTIONS)
+        {
+            let line = Line { peer: peer.ip(), playing: Arc::default() };
+            lines.spawn(converse(stream, line, router.clone(), Arc::clone(&tv), seat));
+        }
+    }
+}
+async fn converse(stream: TcpStream, line: Line, router: Router, tv: Arc<Tv>, _seat: Seat) {
+    let _ = stream.set_nodelay(true);
+    // A television that was unplugged says nothing. Its connection ends after about a minute and a half.
+    let asked = socket2::TcpKeepalive::new().with_time(Duration::from_secs(60)).with_interval(Duration::from_secs(10));
+    let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&asked.with_retries(3));
+    let service = TowerToHyperService::new(router.layer(Extension(line.clone())));
+    let mut talk = hyper::server::conn::http1::Builder::new();
+    let talk = talk.timer(TokioTimer::new()).header_read_timeout(PATIENCE);
+    let mut talk = std::pin::pin!(talk.serve_connection(TokioIo::new(stream), service));
+    let mut second = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            _ = &mut talk => return,
+            _ = second.tick() => if line.over(&tv) { return },
         }
     }
 }
@@ -510,19 +626,17 @@ impl Running {
         };
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await.map_err(problem)?;
         let networks = networks();
-        let beacon = Arc::new(Beacon::new(port, uuid(&tv.access())).map_err(problem)?);
-        let service = router(Arc::clone(tv)).into_make_service_with_connect_info::<SocketAddr>();
+        let beacon = Arc::new(Beacon::new(port, uuid(&tv.access()), &networks));
         let ears = Arc::clone(&beacon);
         let tasks = [
-            tokio::spawn(async move {
-                if let Err(error) = axum::serve(listener, service).await {
-                    eprintln!("dlna: {error}")
-                }
-            }),
+            tokio::spawn(serve(listener, Arc::clone(tv))),
             tokio::spawn(async move {
                 while let Err(error) = ears.listen().await {
-                    eprintln!("dlna: calls are not heard: {error}");
-                    tokio::time::sleep(Duration::from_secs(5)).await
+                    // Televisions still hear the announcements, only later than their own call.
+                    if !ears.deaf.swap(true, Ordering::Relaxed) {
+                        eprintln!("dlna: calls are not heard: {error}")
+                    }
+                    sleep(Duration::from_secs(5)).await
                 }
             }),
         ];
@@ -542,12 +656,14 @@ impl Running {
 
 pub async fn run() -> Result<()> {
     let control = dlna::directory();
-    let port = std::env::var("NAS_DLNA_PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(PORT);
+    let number = |name| std::env::var(name).ok().and_then(|value| value.parse::<u16>().ok());
+    let port = number("NAS_DLNA_PORT").unwrap_or(PORT);
     let tv = Arc::new(Tv {
         data: PathBuf::from(std::env::var_os("NAS_DLNA_DATA").unwrap_or_else(|| "/shares".into())),
         access: RwLock::default(),
         library: Library::default(),
-        streams: Arc::new(Semaphore::new(STREAMS)),
+        streams: Seats::default(),
+        paused: number("NAS_DLNA_PAUSED").map_or(PAUSED, |seconds| Duration::from_secs(seconds.into())),
     });
     let (mut seen, mut running) = (None, None::<Running>);
     let (mut told, mut reported) = (None, Instant::now());
@@ -566,9 +682,11 @@ pub async fn run() -> Result<()> {
         let file = control.join("dlna.json");
         let stamp = std::fs::metadata(&file).ok().map(|now| (now.ino(), now.mtime(), now.mtime_nsec(), now.len()));
         if stamp != seen {
-            seen = stamp;
+            let raw = std::fs::read(&file);
+            // One that could not be read is tried again, though it stays the same.
+            seen = stamp.filter(|_| raw.is_ok());
             // Anything but the exact form shows nothing.
-            let access = std::fs::read(&file).ok().and_then(|raw| Access::checked(&raw)).unwrap_or_default();
+            let access = raw.ok().and_then(|raw| Access::checked(&raw)).unwrap_or_default();
             *tv.access.write().unwrap() = Arc::new(access);
         }
         let access = tv.access();
@@ -590,8 +708,15 @@ pub async fn run() -> Result<()> {
             now.beacon.announce(true).await;
             now.announced = Instant::now()
         }
+        if problem.is_empty() && running.as_ref().is_some_and(|now| now.beacon.deaf.load(Ordering::Relaxed)) {
+            problem = "calls-port-in-use"
+        }
         let now = Some((running.is_some(), problem));
         if now != told || reported.elapsed() >= Duration::from_secs(30) {
+            if nfs_server::replaced(&tv.data) {
+                // Docker starts it again, and then it has the new folder.
+                anyhow::bail!("a folder was replaced on the host")
+            }
             (told, reported) = (now, Instant::now());
             if let Err(error) = nfs_server::report(&control, running.is_some(), problem) {
                 eprintln!("dlna: status not written: {error}")

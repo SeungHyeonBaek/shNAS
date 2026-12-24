@@ -147,6 +147,8 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends mdadm cryptsetup-bin btrfs-progs >/dev/null
           python3 scripts/storage_pool_e2e.py --binary rust/target/debug/shnas --web web
+      - name: Ask the server for televisions the way a television asks
+        run: sudo python3 scripts/dlna_e2e.py --binary rust/target/debug/shnas
       - name: Share folders with the NFS client of Linux
         run: |
           sudo apt-get install -y --no-install-recommends nfs-common
@@ -161,10 +163,16 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends libarchive-tools p7zip-full >/dev/null
           python3 scripts/unpack_e2e.py --binary rust/target/debug/shnas --web web
+      - name: Photos and archives without any optional feature
+        run: |
+          sudo apt-get install -y --no-install-recommends libheif-examples >/dev/null
+          python3 scripts/light_core_http.py --binary rust/target/debug/shnas --web web
       - name: Browse, open and encrypt files in a real browser
         run: |
           python3 -m pip install --user playwright==1.65.3
           cd scripts && python3 gallery_viewer_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 start_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 components_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
@@ -176,6 +184,7 @@ jobs:
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 converter_limit_http.py --binary ../rust/target/debug/shnas --web ../web
           python3 nfs_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 tv_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 hwp_fonts_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 office_conflict_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           echo "$(hostname -I | cut -d' ' -f1) nas.test" | sudo tee -a /etc/hosts >/dev/null
@@ -187,6 +196,7 @@ jobs:
       - name: Update a running install, and undo every kind of failed update
         run: |
           python3 scripts/update_test.py
+          python3 scripts/components_test.py
           node scripts/system_update_ui_test.js
           python3 scripts/system_update_http.py --binary rust/target/debug/shnas
       - name: Test read-only catalog filesystem preflight
@@ -205,6 +215,7 @@ jobs:
           node scripts/storage_moves_ui_test.js
           python3 deploy/samba/network_drive_test.py
           node scripts/connect_ui_test.js
+          node scripts/components_ui_test.js
           node scripts/item_menu_test.js
           python3 -m py_compile scripts/sec05_renderer_contract.py scripts/native_storage_contract.py scripts/namespace_move_contract.py
       - name: Verify fresh authentication and passkey admission over HTTP

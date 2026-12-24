@@ -66,19 +66,25 @@ fn folders(conn: &Connection) -> Result<Vec<(String, String)>> {
 
 fn access(conn: &Connection, config: &Config) -> Result<Access> {
     let network = control::feature_enabled(config, FEATURE)?;
+    let id = setting(conn, ID)?.unwrap_or_else(|| "0".repeat(32));
     let (shown, mut chosen) = (shown(conn)?, Vec::new());
     for (scope, name) in folders(conn)?.into_iter().filter(|folder| network && shown.contains(&folder.0)) {
         if let Some(path) = smb::location(conn, config, &scope) {
-            let key = hex::encode(&security::sha256(format!("shnas/dlna/{scope}").as_bytes())[..8]);
+            let key = hex::encode(&security::sha256(format!("shnas/dlna/{id}/{scope}").as_bytes())[..8]);
             chosen.push(Folder { key, name, path })
         }
     }
-    Ok(Access { v: 1, network, id: setting(conn, ID)?.unwrap_or_else(|| "0".repeat(32)), folders: chosen })
+    Ok(Access { v: 1, network, id, folders: chosen })
 }
 
 /// Keeps `dlna.json` in step with the database.
 pub fn keep_published(config: &Config) -> Result<()> {
     nfs::keep_file(config, &directory(), "dlna.json", |conn| Ok(serde_json::to_string(&access(conn, config)?)?))
+}
+
+/// Whether turning it on opens folders at once: those that were shown when it was turned off.
+pub fn remembers(conn: &Connection) -> Result<bool> {
+    Ok(!shown(conn)?.is_empty())
 }
 
 /// What the administrator sees.
@@ -94,6 +100,7 @@ pub fn status(conn: &Connection, config: &Config) -> Result<Value> {
     let mut value = nfs::server_status(&directory());
     value["v"] = json!(1);
     value["enabled"] = json!(control::feature_enabled(config, FEATURE)?);
+    value["installed"] = json!(crate::components::has("tv"));
     value["folders"] = json!(folders);
     Ok(value)
 }

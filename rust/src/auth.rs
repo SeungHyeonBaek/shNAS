@@ -1590,7 +1590,7 @@ pub fn recovery_codes() -> Vec<String> {
 }
 
 pub fn capabilities(config: &Config) -> Result<Value> {
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let mut features = HashMap::new();
     let mut stmt = conn.prepare("SELECT name,enabled FROM feature_flags")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0)))? {
@@ -1598,10 +1598,8 @@ pub fn capabilities(config: &Config) -> Result<Value> {
         features.insert(k, v);
     }
     let totp = totp_keyring(config).is_ok();
-    let preview = std::env::var("NAS_DOCRENDER_URL").is_ok();
-    let editing = std::env::var("NAS_OFFICE_PUBLIC_URL").is_ok()
-        && std::env::var("NAS_OFFICE_JWT_SECRET").is_ok()
-        && std::env::var("NAS_OFFICE_CALLBACK_BASE").is_ok();
+    let preview = crate::documents::docrender_enabled();
+    let editing = crate::editors::office_enabled();
     Ok(
         json!({"v":1,"capabilities":{"media":*features.get("media").unwrap_or(&false),"resumable_upload":*features.get("resumable_upload").unwrap_or(&false),"notifications":true,"comments":true,"mentions":true,"totp":totp,"oidc":config.oidc.is_some(),"ldap":config.ldap.is_some(),"sync_tokens":true,"fulltext_search":true,"calendar":*features.get("pim").unwrap_or(&false),"contacts":*features.get("pim").unwrap_or(&false),"federation":*features.get("federation").unwrap_or(&false),"document_preview":preview,"document_editing":editing}}),
     )

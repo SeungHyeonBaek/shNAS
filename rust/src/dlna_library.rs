@@ -24,6 +24,7 @@ use std::{
 };
 
 const LISTINGS: usize = 8;
+const CAPTIONS: [&str; 4] = ["srt", "smi", "SRT", "SMI"];
 /// A file that is still growing has another size a moment later, though its folder did not change.
 const FRESH: Duration = Duration::from_secs(20);
 /// What is described in one answer. A television asks again for the rest.
@@ -61,8 +62,9 @@ pub fn kind(name: &str) -> Option<(Kind, &'static str)> {
         "webm" => (Kind::Video, "video/webm"),
         "avi" => (Kind::Video, "video/x-msvideo"),
         "mov" => (Kind::Video, "video/quicktime"),
-        "ts" | "m2ts" | "mts" => (Kind::Video, "video/mp2t"),
-        "mpg" | "mpeg" | "vob" => (Kind::Video, "video/mpeg"),
+        // As DLNA calls transport streams, without and with the time stamps of cameras and Blu-ray.
+        "ts" | "mpg" | "mpeg" | "vob" => (Kind::Video, "video/mpeg"),
+        "m2ts" | "mts" => (Kind::Video, "video/vnd.dlna.mpeg-tts"),
         "wmv" => (Kind::Video, "video/x-ms-wmv"),
         "flv" => (Kind::Video, "video/x-flv"),
         "3gp" => (Kind::Video, "video/3gpp"),
@@ -133,7 +135,7 @@ fn find<'a>(access: &'a Access, data: &Path, id: &str) -> Answer<Object<'a>> {
     let (key, rest) = id.split_once('.').unwrap_or((id, ""));
     let folder = access.folders.iter().find(|folder| folder.key == key).ok_or(Refused::NoSuchObject)?;
     let inside = B64.decode(rest).ok().and_then(|raw| String::from_utf8(raw).ok()).ok_or(Refused::NoSuchObject)?;
-    let plain = inside.is_empty() || inside.split('/').all(|part| paths::valid_name(part).is_ok_and(|_| seen(part)));
+    let plain = inside.is_empty() || inside.split('/').all(seen);
     let inside = PathBuf::from(inside);
     if !plain || nfs_tree::hidden(&inside) {
         return Err(Refused::NoSuchObject);
@@ -142,7 +144,7 @@ fn find<'a>(access: &'a Access, data: &Path, id: &str) -> Answer<Object<'a>> {
     Ok(Object { key: &folder.key, title, root: data.join(&folder.path), inside })
 }
 fn seen(name: &str) -> bool {
-    !name.starts_with('.') && name != nfs_tree::RECYCLE
+    paths::valid_name(name).is_ok() && !name.starts_with('.') && name != nfs_tree::RECYCLE
 }
 fn open(object: &Object, folder: bool) -> io::Result<File> {
     let kind = if folder { OFlag::O_DIRECTORY } else { OFlag::O_NONBLOCK };
@@ -197,18 +199,27 @@ pub struct Media {
 #[derive(Default)]
 pub struct Library {
     listings: Mutex<VecDeque<Listing>>,
+    /// Held while a folder is read: televisions ask for the same one again when it takes long.
+    reading: Mutex<()>,
 }
 impl Library {
     fn list(&self, object: &Object) -> Answer<Arc<Vec<Entry>>> {
         let folder = open(object, true)?;
         let meta = folder.metadata()?;
         let (path, changed) = (object.root.join(&object.inside), (meta.mtime(), meta.mtime_nsec()));
-        let mut listings = self.listings.lock().unwrap();
-        listings.retain(|one| one.since.elapsed() < FRESH);
-        if let Some(known) = listings.iter().find(|one| one.path == path && one.changed == changed) {
-            return Ok(Arc::clone(&known.entries));
+        let known = || {
+            let mut listings = self.listings.lock().unwrap();
+            listings.retain(|one| one.since.elapsed() < FRESH);
+            let known = listings.iter().find(|one| one.path == path && one.changed == changed);
+            known.map(|one| Arc::clone(&one.entries))
+        };
+        if let Some(entries) = known() {
+            return Ok(entries);
         }
-        drop(listings);
+        let _reading = self.reading.lock().unwrap();
+        if let Some(entries) = known() {
+            return Ok(entries);
+        }
         let (mut entries, mut captions) = (Vec::new(), HashSet::new());
         for entry in std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd()))? {
             let entry = entry?;
@@ -228,10 +239,7 @@ impl Library {
         }
         for entry in entries.iter_mut().filter(|entry| entry.kind.is_some_and(|kind| kind.0 == Kind::Video)) {
             let stem = entry.name.rsplit_once('.').map_or("", |parts| parts.0);
-            entry.caption = ["srt", "smi", "SRT", "SMI"]
-                .iter()
-                .map(|end| format!("{stem}.{end}"))
-                .find(|name| captions.contains(name));
+            entry.caption = CAPTIONS.iter().map(|end| format!("{stem}.{end}")).find(|name| captions.contains(name));
         }
         entries.sort_by(|a, b| a.kind.is_some().cmp(&b.kind.is_some()).then_with(|| natural(&a.name, &b.name)));
         let entries = Arc::new(entries);
@@ -311,20 +319,14 @@ impl Library {
         if !meta.is_file() {
             return Err(Refused::NoSuchObject);
         }
-        let caption = if kind == Kind::Video {
-            let above = Object {
-                inside: object.inside.parent().unwrap_or(Path::new("")).to_owned(),
-                title: String::new(),
-                root: object.root.clone(),
-                ..object
-            };
-            let entries = self.list(&above)?;
-            let caption =
-                entries.iter().find(|entry| entry.name == object.title).and_then(|entry| entry.caption.clone());
-            caption.map(|name| place(above.key, &above.inside.join(name)))
-        } else {
-            None
+        // Asked for with every jump in a film, so the folder is not read for it.
+        let beside = |end: &&str| {
+            let inside = object.inside.with_extension(end);
+            let caption = Object { inside, title: String::new(), root: object.root.clone(), key: object.key };
+            open(&caption, false).and_then(|file| file.metadata()).is_ok_and(|meta| meta.is_file())
         };
+        let caption = CAPTIONS.iter().filter(|_| kind == Kind::Video).find(|end| beside(end));
+        let caption = caption.map(|end| place(object.key, &object.inside.with_extension(end)));
         Ok(Media { file, size: meta.len(), kind, mime, caption })
     }
 }
@@ -403,6 +405,7 @@ mod tests {
         for name in [
             "2 화.mkv",
             "10 화.mkv",
+            "with\\backslash.mkv",
             "2 화.smi",
             "notes.txt",
             "<b> & c.MP4",

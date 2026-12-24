@@ -11,6 +11,7 @@ mod buffer_pool;
 mod catalog;
 mod catalog_watcher;
 mod comments;
+mod components;
 mod config;
 mod content_identity;
 mod control;
@@ -113,6 +114,8 @@ fn main() -> Result<()> {
     if child_args.next().as_deref() == Some("document-extract") {
         return document_extract::run_cli(child_args.collect());
     }
+    // SAFETY: the first thread is still the only one.
+    unsafe { components::prepare_environment() };
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run())
 }
 

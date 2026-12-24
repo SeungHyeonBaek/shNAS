@@ -85,8 +85,9 @@ def call(wanted, source=HOME, man='"ssdp:discover"'):
 
 
 def main():
+    others = [f'192.168.77.{number}' for number in range(2, 7)]
     for command in ('link set lo up', f'link add tv0 type dummy', f'addr add {HOME}/24 dev tv0', f'addr add {AWAY}/24 dev tv0',
-                    'link set tv0 multicast on up', 'route add 224.0.0.0/4 dev tv0'):
+                    *(f'addr add {other}/24 dev tv0' for other in others), 'link set tv0 multicast on up', 'route add 224.0.0.0/4 dev tv0'):
         subprocess.run(['ip', *command.split()], check=True)
     with tempfile.TemporaryDirectory(prefix='shnas-dlna-') as temp:
         os.chmod(temp, 0o755)
@@ -98,7 +99,7 @@ def main():
                         'sine=duration=20', '-c:v', 'mpeg4', '-c:a', 'aac', films / '여행 & <바다>.mp4'], check=True)
         film = (films / '여행 & <바다>.mp4').read_bytes()
         (films / '여행 & <바다>.srt').write_text('1\n00:00:00,000 --> 00:00:02,000\n안녕\n')
-        for name in ('Episode 10.mkv', 'Episode 2.mkv', 'notes.txt', '.secret.mp4', '시즌 1/song.mp3', '.hidden/x.mp4'):
+        for name in ('Episode 10.mkv', 'Episode 2.mkv', 'notes.txt', '.secret.mp4', '시즌 1/song.mp3', '.hidden/x.mp4', 'back\\slash.mp4'):
             (films / name).write_bytes(b'x' * 1000)
         (films / 'way out.mp4').symlink_to(data / 'homes/someone/private.mp4')
         (data / 'homes/someone/private.mp4').write_bytes(b'private')
@@ -118,11 +119,14 @@ def main():
                 probe.settimeout(2)
                 return probe.connect_ex((HOME, PORT)) == 0
 
-        ears = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        ears.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        ears.bind(('', 1900))
-        ears.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(CALLS[0]) + socket.inet_aton(HOME))
-        ears.setblocking(False)
+        def listen():
+            ears = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            ears.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            ears.bind(('', 1900))
+            ears.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(CALLS[0]) + socket.inet_aton(HOME))
+            ears.setblocking(False)
+            return ears
+        ears = listen()
 
         def heard():
             out = []
@@ -132,7 +136,7 @@ def main():
                 except BlockingIOError:
                     return [text for text in out if text.startswith('NOTIFY')]
 
-        env = {'NAS_DLNA_CONTROL': str(control), 'NAS_DLNA_DATA': str(data)}
+        env = {'NAS_DLNA_CONTROL': str(control), 'NAS_DLNA_DATA': str(data), 'NAS_DLNA_PAUSED': '6'}
         one = (FILMS, '영화', 'teams/one')
         show()
         server = subprocess.Popen([program, 'dlna-server'], env=env, user=OWNER, group=OWNER, extra_groups=[])
@@ -148,7 +152,11 @@ def main():
             check('everything it is, when asked for all', len(call('ssdp:all')) == 5)
             check('other calls are not answered', not call('urn:other') and not call('ssdp:all', man='other'))
             check('nor is anybody outside the home', not call('ssdp:all', source=AWAY))
-            check('who gets no page either', ask('GET', '/device.xml', source=AWAY)[0] == 403)
+            try:
+                got = ask('GET', '/device.xml', source=AWAY)
+            except (ConnectionError, http.client.HTTPException):
+                got = None
+            check('who gets no page either', got is None, got)
             check('a name instead of an address is refused', ask('GET', '/device.xml', host='evil.example:8200')[0] == 403)
 
             status, headers, raw = ask('GET', '/device.xml')
@@ -185,7 +193,9 @@ def main():
             check('mistakes have their numbers', [browse('nothing'), browse(SECRET), browse(top, flag='x'), soap('/control/content', CONTENT, 'Destroy')] == [701, 701, 402, 401])
             samsung = {'User-Agent': 'DLNADOC/1.50 SEC_HHP_[TV] Samsung'}
             reply = soap('/control/content', CONTENT, 'Browse', samsung, ObjectID=top, BrowseFlag='BrowseDirectChildren')
-            check('MKV under the name Samsung plays', 'video/x-mkv' in reply['Result'] and 'video/x-matroska' in reply['Result'].replace('x-mkv', 'x-matroska'))
+            check('MKV under the name Samsung plays', 'video/x-mkv' in reply['Result'] and 'video/x-matroska' not in reply['Result'])
+            reply = soap('/control/content', CONTENT, 'Browse', ObjectID=top, BrowseFlag='BrowseDirectChildren')
+            check('and under its own for the others', 'video/x-matroska' in reply['Result'] and 'video/x-mkv' not in reply['Result'])
 
             address = nodes[4].find(f'{DIDL}res').text
             path = address.removeprefix(f'http://{HOME}:{PORT}')
@@ -207,7 +217,7 @@ def main():
 
             import base64
             number = lambda name: base64.urlsafe_b64encode(name.encode()).decode().rstrip('=')
-            for wrong in ('way out.mp4', '.secret.mp4', '.hidden/x.mp4', '../../homes/someone/private.mp4', '/etc/passwd', 'notes.txt', '시즌 1'):
+            for wrong in ('way out.mp4', '.secret.mp4', '.hidden/x.mp4', '../../homes/someone/private.mp4', '/etc/passwd', 'notes.txt', '시즌 1', 'back\\slash.mp4'):
                 got = ask('GET', f'/media/{FILMS}.{number(wrong)}.mp4')
                 check(f'{wrong} is not given', got[0] == 404 and b'private' not in got[2], got)
             check('nor another folder', ask('GET', f'/media/{SECRET}.{number("private.mp4")}.mp4')[0] == 404)
@@ -228,21 +238,32 @@ def main():
             size = subprocess.run(['curl', '-s', '-o', '/dev/null', '-r', '0-1999999999', '-w', '%{size_download}', large.text], capture_output=True, text=True).stdout
             check('2 GB arrive', size == '2000000000', size)
             print(f'     {2000 / (time.monotonic() - began):.0f} MB/s', flush=True)
-            many = []
-            for _ in range(70):
-                line = socket.create_connection((HOME, PORT))
+            def play(source):
+                line = socket.create_connection((HOME, PORT), source_address=(source, 0), timeout=10)
                 line.sendall(f'GET {large.text.removeprefix(f"http://{HOME}:{PORT}")} HTTP/1.1\r\nHost: {HOME}\r\n\r\n'.encode())
-                many.append((line, line.recv(20).split()[1]))
+                try:
+                    return line, line.recv(20).split()[1]
+                except (ConnectionError, IndexError):
+                    return line, b'closed'
+
+            many = [play(others[0]) for _ in range(34)]
             codes = [code for _, code in many]
-            check('at most 64 are served at once', codes.count(b'503') == 6 and codes.count(b'200') == 64, codes)
+            check('one device plays at most 16 and connects 32 times', [codes.count(code) for code in (b'200', b'503', b'closed')] == [16, 16, 2], codes)
+            check('which is not felt by the others', titles(browse('0')[0]) == ['영화'])
+            more = [play(other) for other in others[1:] for _ in range(13)]
+            codes = [code for _, code in more]
+            check('at most 64 are served at once', (codes.count(b'200'), codes.count(b'503')) == (48, 4), codes)
             check('and the lists still answer', titles(browse('0')[0]) == ['영화'])
-            slow = many[0][0]
-            for line, _ in many[1:]:
+            time.sleep(8)
+            check('a film nobody watches any more gives its place away', play(HOME)[1] == b'200' and play(others[0])[1] == b'200')
+            for line, _ in many + more:
                 line.close()
+            slow = play(HOME)[0]
 
             heard()
             show(one, (SECRET, 'more', 'shared'))
             check('a second folder appears', until(lambda: titles(browse('0')[0]) == ['영화', 'more'], 5))
+            slow.recv(1 << 20)
             show((SECRET, 'more', 'shared'))
             check('a hidden one is gone', until(lambda: browse(top) == 701, 5))
             slow.settimeout(10)
@@ -256,10 +277,27 @@ def main():
             show((SECRET, 'more', 'shared'), network=False)
             check('turned off, it closes', until(lambda: not answers(), 5))
             check('and says goodbye', until(lambda: any('ssdp:byebye' in text for text in heard()), 5))
+            alone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            ears.close()
+            alone.bind(('', 1900))
+            show(one)
+            said = lambda: json.loads((control / 'status.json').read_text())
+            check('a program that keeps the calls to itself is told', until(lambda: said()['problem'] == 'calls-port-in-use'), said())
+            check('and films are served all the same', said()['listening'] and titles(browse('0')[0]) == ['영화'])
+            alone.close()
+            check('once it is gone, calls are heard', until(lambda: said()['problem'] == '') and len(call('ssdp:all')) == 5)
+            ears = listen()
+            show(one, network=False)
+            check('it closes again', until(lambda: not answers(), 5))
             with socket.create_server(('0.0.0.0', PORT)):
                 show(one)
                 check('a port in use is told', until(lambda: json.loads((control / 'status.json').read_text())['problem'] == 'port-in-use'))
             check('and used once it is free', until(lambda: json.loads((control / 'status.json').read_text())['listening']))
+            with socket.create_connection((HOME, PORT), timeout=60) as quiet:
+                quiet.sendall(b'POST /control/content HTTP/1.1\r\n')
+                began = time.monotonic()
+                quiet.recv(1000)
+                check('a question that never ends is not waited for', 25 < time.monotonic() - began < 40, time.monotonic() - began)
             subprocess.run([program, 'dlna-healthcheck'], env=env, check=True, user=OWNER, group=OWNER, extra_groups=[])
             heard()
             server.send_signal(signal.SIGTERM)

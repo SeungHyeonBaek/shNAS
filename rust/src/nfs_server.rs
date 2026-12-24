@@ -947,6 +947,11 @@ pub(crate) fn report(control: &Path, listening: bool, problem: &str) -> Result<(
     std::fs::rename(staged, control.join("status.json"))?;
     Ok(())
 }
+/// A folder of the host that was replaced, by a restore for example, stays the old, deleted one in here
+/// until the container starts again.
+pub(crate) fn replaced(data: &Path) -> bool {
+    ["shared", "teams"].iter().any(|name| std::fs::metadata(data.join(name)).is_ok_and(|meta| meta.nlink() == 0))
+}
 pub fn healthcheck(control: &Path) -> Result<()> {
     let status: serde_json::Value = serde_json::from_slice(&std::fs::read(control.join("status.json"))?)?;
     if status["time"].as_i64().is_none_or(|time| (crate::auth::now() - time).abs() > nfs::STATUS_MAX_AGE) {
@@ -1056,6 +1061,10 @@ pub async fn run() -> Result<()> {
         }
         let now = Some((listener.is_some(), problem));
         if now != told || reported.elapsed() >= Duration::from_secs(30) {
+            if replaced(&data) {
+                // Docker starts it again, and then it has the new folder.
+                bail!("a folder was replaced on the host")
+            }
             (told, reported) = (now, Instant::now());
             if let Err(error) = report(&control, listener.is_some(), problem) {
                 eprintln!("nfs: status not written: {error}");

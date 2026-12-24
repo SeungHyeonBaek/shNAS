@@ -10,7 +10,8 @@
 | `scripts/install.py` | 기기 확인, 질문, 빌드, 시작, 결과 안내 |
 | `scripts/setup.py` | 비밀 키를 만들고 `.env`를 씀 |
 | `scripts/install_host_services.py` | 서버에서 직접 도는 systemd 서비스를 설치 |
-| `compose.yaml`, `compose.build.yaml`, `compose.https.yaml`, `compose.apps.yaml`, `compose.disks.yaml` | 컨테이너 구성 |
+| `scripts/components.py`, `rust/src/components.json` | 골라서 설치하는 기능. [앱 센터](App-Center.md#shnas-기능) |
+| `compose.yaml`, `compose.build.yaml`, `compose.components.yaml`, `compose.https.yaml`, `compose.apps.yaml`, `compose.disks.yaml` | 컨테이너 구성 |
 | `deploy/caddy/Caddyfile` | HTTPS와 경로 나누기 |
 
 ## 필요한 것
@@ -20,14 +21,11 @@
 | 운영체제 | 리눅스 | 설치를 멈춤 |
 | 프로세서 | 64비트 x86(`x86_64`) 또는 ARM(`aarch64`) | 설치를 멈춤 |
 | 빈 디스크 | 12GB | 설치를 멈춤 |
-| 메모리 | 3GB. 4GB 이상을 권함 | 스왑을 켜라고 알리고 계속 |
-| 백신을 위한 메모리 | 3.5GB | 백신 없이 설치 |
+| 메모리 | 3GB. 이미지를 빌드할 때 필요함 | 스왑을 켜라고 알리고 계속 |
 | Docker와 Docker Compose | 실행 중이어야 함 | 설치 방법을 보여 주고 멈춤 |
 | 포트 80, 443 | 집 안 주소나 도메인으로 열 때 | 멈추고 `--own-proxy`를 안내 |
 
-기준 값은 `scripts/install.py`의 `FREE_GB`, `MEMORY_GB`, `SCANNER_GB`에 있습니다.
-
-> **주의:** 백신이 없으면 공유 링크와 Office 편집이 꺼져 있습니다. 검사하지 않은 파일은 밖으로 내보내지 않기 때문입니다.
+기준 값은 `scripts/install.py`의 `FREE_GB`, `MEMORY_GB`에 있습니다. 빌드가 끝난 뒤 기본 기능만 켜 두면 메모리를 약 100MB 씁니다.
 
 ## 설치하기
 
@@ -37,14 +35,27 @@ cd shNAS
 ./install.sh
 ```
 
-어디에서 접속할지 묻습니다. Enter를 누르면 집 안에서 쓰는 방식입니다. 질문 없이 설치하려면 옵션을 붙입니다.
+두 가지를 묻습니다. 어디에서 접속할지, 무엇을 함께 설치할지입니다. Enter만 누르면 집 안에서 쓰는 방식과 가장 가벼운 구성이 됩니다.
+
+| 구성 | 들어 있는 것 |
+| --- | --- |
+| 가볍게 | 파일, 사진, 동기화, 백업 |
+| 추천 | 위에 더해 네트워크 드라이브, 백신, 문서 미리보기 |
+| 모두 | 위에 더해 NFS, Office 편집, PDF 도구 |
+
+나중에 [앱 센터](App-Center.md#shnas-기능)에서 언제든 더하거나 뺄 수 있습니다.
+
+> **주의:** 공유 링크를 보내려면 백신이 있어야 합니다. 검사하지 않은 파일은 밖으로 내보내지 않기 때문입니다.
+
+질문 없이 설치하려면 옵션을 붙입니다.
 
 | 명령 | 결과 |
 | --- | --- |
 | `./install.sh --home` | 같은 집 안의 PC와 휴대폰에서 엶 |
 | `./install.sh --url https://nas.example.com` | 도메인으로 어디에서나 엶 |
 | `./install.sh --local` | 이 컴퓨터에서만 엶 |
-| `./install.sh --yes` | 아무것도 묻지 않음. 고른 것이 없으면 `--home` |
+| `./install.sh --yes` | 아무것도 묻지 않음. 고른 것이 없으면 `--home`과 가벼운 구성 |
+| `./install.sh --features smb,antivirus` | 함께 설치할 기능을 고름. `light`, `all`도 됨 |
 | `./install.sh --host-services` | 호스트 서비스도 함께 설치 |
 
 그 밖의 옵션은 `scripts/setup.py`로 그대로 넘어갑니다. 안내 문장은 시스템 언어가 한국어면 한국어로 나옵니다.
@@ -53,7 +64,7 @@ cd shNAS
 
 ```mermaid
 flowchart TD
-  A[기기와 Docker 확인] --> B[접속 방식 선택]
+  A[기기와 Docker 확인] --> B[접속 방식과 기능 선택]
   B --> C[포트 확인]
   C --> D[setup.py가<br/>.env와 데이터 폴더 준비]
   D --> E[첫 계정을 화면에 표시]
@@ -90,7 +101,7 @@ flowchart TD
 2. [복구 파일](Recovery.md)을 만들어 이 서버가 아닌 곳에 둡니다.
 3. 관리자 계정에 [2단계 인증](Auth-Security.md)을 켭니다.
 
-공유 링크와 문서 편집은 백신이 검사 목록을 내려받은 뒤에 됩니다. 처음 한 번 몇 분 걸립니다.
+백신을 설치했다면 공유 링크와 문서 편집은 백신이 검사 목록을 내려받은 뒤에 됩니다. 처음 한 번 몇 분 걸립니다.
 
 ## 접속 방식
 
@@ -147,7 +158,7 @@ flowchart TD
 | `--own-proxy`, `--self-signed` | 위 설명 참고. 둘 중 하나만 |
 | `--app-domain 도메인` | 앱 센터의 앱이 쓸 도메인 |
 | `--office-url 주소` | Office 편집기를 다른 주소로 열 때 |
-| `--no-antivirus` | 백신을 설치하지 않음 |
+| `--features 목록` | 함께 설치할 기능. `light`(기본), `all`, 또는 `smb`, `nfs`, `antivirus`, `documents`, `office`, `pdf`를 쉼표로 이음. `--recover`와 함께 쓰면 기본이 `all` |
 | `--recover 파일` | [복구 파일](Recovery.md#새-서버에-되살리기)의 키로 새 서버를 준비 |
 | `--password-file 파일` | 복구 파일의 비밀번호를 파일에서 읽음 |
 
@@ -162,7 +173,7 @@ flowchart TD
 
 | 파일 | 언제 |
 | --- | --- |
-| `compose.yaml`, `compose.build.yaml` | 항상 |
+| `compose.yaml`, `compose.build.yaml`, `compose.components.yaml` | 항상 |
 | `compose.disks.yaml` | `/mnt`에 나중에 붙인 디스크를 컨테이너가 볼 수 있을 때 |
 | `compose.https.yaml` | `--home`이나 `--url`. `--own-proxy`면 뺌 |
 | `compose.apps.yaml` | HTTPS를 shNAS가 맡고 도메인이 있을 때 |

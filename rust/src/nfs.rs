@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, HashMap},
-    fs,
     net::{IpAddr, Ipv6Addr},
     path::{Component, Path, PathBuf},
     time::{Duration, Instant},
@@ -249,10 +248,7 @@ pub fn keep_published(config: &Config) -> Result<()> {
 
 /// What such a server said about itself last.
 pub(crate) fn server_status(directory: &Path) -> Value {
-    let server = fs::read(directory.join("status.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-        .filter(|value| value["time"].as_i64().is_some_and(|time| (auth::now() - time).abs() <= STATUS_MAX_AGE));
+    let server = smb::recent_report(&directory.join("status.json"));
     let told = |name: &str| server.as_ref().map_or(Value::Null, |value| value[name].clone());
     json!({"running":server.is_some(),"listening":told("listening") == json!(true),
         "problem":told("problem").as_str().unwrap_or(""),
@@ -275,6 +271,7 @@ pub fn status(conn: &Connection, config: &Config) -> Result<Value> {
     let mut value = server_status(&directory());
     value["v"] = json!(1);
     value["enabled"] = json!(control::feature_enabled(config, FEATURE)?);
+    value["installed"] = json!(crate::components::has("nfs"));
     value["folders"] = json!(folders);
     Ok(value)
 }
@@ -323,9 +320,9 @@ mod tests {
         let conn = Connection::open(&config.db).unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON;INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES('boss','boss','admin','x',0,'active',1,0,0);
             INSERT INTO team_folders(id,name,storage,created_by,created) VALUES('t1','가족 사진','t1','boss',1),('t2','가족/사진','t2','boss',2);").unwrap();
-        fs::create_dir_all(config.root.join("shared")).unwrap();
-        fs::create_dir_all(config.root.join("teams/t1")).unwrap();
-        fs::create_dir_all(config.root.join("teams/t2")).unwrap();
+        std::fs::create_dir_all(config.root.join("shared")).unwrap();
+        std::fs::create_dir_all(config.root.join("teams/t1")).unwrap();
+        std::fs::create_dir_all(config.root.join("teams/t2")).unwrap();
         (temp, config, conn)
     }
 

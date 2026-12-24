@@ -73,7 +73,7 @@ function shell(){
  title=el('h2',{id:'backupLocationsTitle'});view=el('div',{class:'backup-locations-body'});
  const close=el('button',{type:'button',class:'design-command-close',textContent:'Esc'});close.setAttribute('aria-label',L('닫기','Close'));close.onclick=()=>dialog.close();
  dialog=el('dialog',{id:'backupLocationsDialog',class:'design-command backup-locations'},el('div',{class:'design-command-head'},title,close),view);
- dialog.setAttribute('aria-labelledby','backupLocationsTitle');dialog.addEventListener('close',()=>{view.replaceChildren();const callback=done;done=null;callback?.();});document.body.append(dialog);
+ dialog.setAttribute('aria-labelledby','backupLocationsTitle');dialog.addEventListener('close',()=>{root.ShNASUX.afterExit(dialog,()=>view.replaceChildren());const callback=done;done=null;callback?.();});document.body.append(dialog);
 }
 function show(heading,...nodes){title.textContent=heading;view.replaceChildren(...nodes);view.scrollTop=0;(view.querySelector('[autofocus]')||view.querySelector('input:not([type=hidden]),button'))?.focus();}
 function finish(row){
@@ -148,5 +148,4 @@ async function home(){
 }
 function open(callback){shell();done=callback||null;if(!dialog.open)dialog.showModal();home();}
 root.shnasBackupLocations={open};
-document.addEventListener('click',event=>{if(event.target.closest?.('#manageBackupLocations'))open(()=>loadBackups());});
 })(globalThis);

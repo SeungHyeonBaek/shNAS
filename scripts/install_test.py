@@ -17,7 +17,8 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'scripts/setup.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.components.yaml', 'rust/src/components.json', 'scripts/setup.py', 'scripts/components.py', 'scripts/update.py'):
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.repo / name)
         self.commands, self.broken, self.asked = [], '', []
 
@@ -57,11 +58,12 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(install.choose(), ['--home'])
 
     def test_questions_lead_to_a_domain_or_this_computer(self):
-        shown, env = self.install(answers=['4', '2', '', '2', 'nas.example.org', 'n'])
+        shown, env = self.install(answers=['4', '2', '', '2', 'nas.example.org', '7', '2', 'n'])
         self.assertEqual(env['NAS_PUBLIC_ORIGIN'], 'https://nas.example.org')
+        self.assertEqual(env['COMPOSE_PROFILES'], 'smb,antivirus,documents')
         self.assertFalse(any('install_host_services' in c for c in self.commands))
         (self.repo / '.env').unlink()
-        shown, env = self.install(answers=['3', 'y'])
+        shown, env = self.install(answers=['3', '', 'y'])
         self.assertNotIn('compose.https.yaml', env['COMPOSE_FILE'])
         self.assertIn('http://127.0.0.1:8080\n', shown)
         self.assertTrue(any('install_host_services' in c for c in self.commands))
@@ -85,13 +87,15 @@ class InstallTests(unittest.TestCase):
         self.refused('--home', '192.168.0.7')
         self.assertEqual((self.repo / '.env').read_text(), before)
 
-    def test_a_small_machine_gets_no_scanner_and_is_told_what_that_means(self):
-        shown, env = self.install('--local', memory=2)
-        self.assertNotIn('COMPOSE_PROFILES', env)
-        self.assertIn('share links and Office editing stay off', shown)
-        (self.repo / '.env').unlink()
+    def test_it_starts_light_and_says_what_share_links_need(self):
         shown, env = self.install('--local')
-        self.assertEqual(env['COMPOSE_PROFILES'], 'apps')
+        self.assertEqual(env['COMPOSE_PROFILES'], '')
+        self.assertIn('compose.components.yaml', env['COMPOSE_FILE'].split(':'))
+        self.assertIn('add the virus scanner', shown)
+        (self.repo / '.env').unlink()
+        shown, env = self.install('--local', '--features', 'office')
+        self.assertEqual(env['COMPOSE_PROFILES'], 'antivirus,office')
+        self.assertNotIn('add the virus scanner', shown)
 
     def test_choices_that_do_not_go_together_are_refused(self):
         self.refused('--local', '--url', 'https://nas.example.org')

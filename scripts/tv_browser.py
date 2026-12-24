@@ -105,7 +105,10 @@ def main():
                 while answers() and time.monotonic() < until:
                     time.sleep(.3)
                 check('turned off, nobody is answered', not answers())
+                check('while off it does not say that a folder is on the TV', '켜면' in folder('영화 <b>').inner_text())
                 page.click('#tvActions button:has-text("켜기")')
+                page.fill('#stepUpForm [name=current_password]', f.PASSWORD)
+                page.click('#stepUpForm [type=submit]')
                 says('켜져 있습니다', '찾지 못했습니다')
                 check('turned on again with the same folder', answers())
                 folder('영화 <b>').get_by_role('button').click()

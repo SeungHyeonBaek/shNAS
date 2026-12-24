@@ -13,6 +13,7 @@ function command(system,host,mount){
 const fstab=(host,mount)=>`${host.includes(':')?`[${host}]`:host}:${mount} /mnt/nas nfs vers=3,tcp,port=2049,mountport=2049,nolock,_netdev,nofail 0 0`;
 /** What the section says. */
 function view(d){
+ if(d.installed===false)return'missing';
  if(!d.enabled)return'off';
  if(!d.running)return'notRunning';
  if(d.problem)return d.problem==='port-in-use'?'portInUse':'portUnavailable';
@@ -31,6 +32,7 @@ Object.assign(STRINGS.en,{
  'error.invalid-nfs-share':'Only Shared and team folders can be shared. Refresh the page, then try again.',
 });
 const TEXT={
+ missing:()=>L('이 기능은 아직 설치되지 않았습니다. 앱 센터에서 설치한 뒤 켤 수 있습니다.','This feature is not installed yet. Install it in the App Center, then turn it on here.'),
  off:()=>L('꺼져 있습니다. 켜도 아래에서 고른 폴더와 컴퓨터에만 열립니다.','It is off. Once on, only the folders and computers chosen below get in.'),
  notRunning:()=>L('NFS 서비스가 응답하지 않습니다. 켠 직후라면 잠시 뒤 새로고침하세요. 계속되면 서버에서 docker compose up -d를 실행하세요.','The NFS service is not answering. If it was just turned on, refresh in a moment. If it keeps happening, run docker compose up -d on the server.'),
  portInUse:()=>L('이 서버의 다른 프로그램이 NFS 포트(2049)를 쓰고 있어 열 수 없습니다. 서버의 nfs-kernel-server를 끄세요.','Another program on this server uses the NFS port (2049). Turn off nfs-kernel-server on the server.'),
@@ -53,8 +55,8 @@ function button(text,action,primary=false){
 function draw(){
  if(!last)return;
  $('#nfsStatus').textContent=last.error||TEXT[view(last)]();
- $('#nfsActions').replaceChildren(...(last.error?[]:[last.enabled?button(L('끄기','Turn off'),()=>turn(false)):button(L('켜기','Turn on'),()=>turn(true),true)]));
- $('#nfsList').replaceChildren(...(last.enabled&&!last.error?last.folders:[]).map(folder=>{
+ $('#nfsActions').replaceChildren(...(last.error?[]:[last.installed===false?button(L('설치하러 가기','Go to install'),()=>root.shnasComponents.offer('nfs'),true):last.enabled?button(L('끄기','Turn off'),()=>turn(false)):button(L('켜기','Turn on'),()=>turn(true),true)]));
+ $('#nfsList').replaceChildren(...(last.enabled&&!last.error&&last.installed!==false?last.folders:[]).map(folder=>{
   const about=!folder.shared?L('공유 안 함','Not shared'):!folder.available?L('폴더를 찾을 수 없습니다','The folder is missing'):[rights(folder),...folder.clients].join(' · ');
   return element('article',{className:'lifecycle-row'},element('div',{},element('b',{textContent:called(folder)}),element('small',{textContent:about})),
    ...(folder.shared&&last.addresses.length?[button(L('연결 방법','How to connect'),()=>how(folder))]:[]),

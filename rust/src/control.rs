@@ -4691,6 +4691,10 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     bail!("invalid-feature-flag")
                 };
                 let conn = db::open(&config.db)?;
+                if enabled && name == dlna::FEATURE && dlna::remembers(&conn)? {
+                    let proof = crate::security_stepup::supplied_token(headers, body);
+                    crate::security_stepup::consume(&conn, config, &user, "dlna-folder", "", proof)?;
+                }
                 conn.execute("INSERT INTO feature_flags(name,enabled) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled",params![name,enabled as i64])?;
                 audit_tx(
                     &conn,
@@ -4732,8 +4736,8 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     crate::security_stepup::consume(&tx, config, &user, "dlna-folder", "", proof)?;
                 }
                 dlna::save(&tx, body)?;
-                let detail = json!({"show":body["show"]});
-                audit_tx(&tx, Some(&user.id), "admin.dlna.folder", body["scope"].as_str().unwrap_or(""), detail)?;
+                let action = if body["show"] == json!(true) { "admin.dlna.shown" } else { "admin.dlna.hidden" };
+                audit_tx(&tx, Some(&user.id), action, body["scope"].as_str().unwrap_or(""), json!({}))?;
                 tx.commit()?;
                 Ok(auth::v2_ok(dlna::status(&conn, config)?))
             }

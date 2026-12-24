@@ -11,7 +11,9 @@ class SetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / 'repo'
         (self.repo / 'scripts').mkdir(parents=True)
-        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'scripts/setup.py', 'scripts/recovery_kit.py'):
+        for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.disks.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'compose.components.yaml', 'rust/src/components.json',
+                     'scripts/setup.py', 'scripts/components.py', 'scripts/update.py', 'scripts/recovery_kit.py'):
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / name, self.repo / name)
 
     def tearDown(self):
@@ -120,13 +122,14 @@ class SetupTests(unittest.TestCase):
             # A copied file instead of a link says nothing about its name.
             self.assertEqual(setup.time_zone(zone, Path(temp) / 'elsewhere'), 'UTC')
 
-    def test_the_scanner_comes_along_because_unscanned_files_are_never_handed_out(self):
-        self.assertEqual(self.run_setup().returncode, 0)
-        env = self.settings()
-        self.assertEqual((env['COMPOSE_PROFILES'], env['NAS_ANTIVIRUS_URL']), ('apps', 'http://clamav:3310'))
-        (self.repo / '.env').unlink()
-        self.assertEqual(self.run_setup('--no-antivirus').returncode, 0)
-        self.assertNotIn('COMPOSE_PROFILES', self.settings())
+    def test_features_are_chosen_by_name_and_bring_what_they_need(self):
+        for given, stored in (([], ''), (['--features', 'light'], ''), (['--features', 'office, nfs'], 'nfs,antivirus,office'),
+                              (['--features', 'all'], 'smb,nfs,tv,antivirus,documents,office,pdf')):
+            self.assertEqual(self.run_setup(*given).returncode, 0)
+            self.assertEqual(self.settings()['COMPOSE_PROFILES'], stored)
+            (self.repo / '.env').unlink()
+        self.assertNotEqual(self.run_setup('--features', 'office,nope').returncode, 0)
+        self.assertFalse((self.repo / '.env').exists())
 
     def test_no_url_leaves_the_address_empty_instead_of_using_another_site(self):
         self.assertEqual(self.run_setup().returncode, 0)
@@ -241,7 +244,7 @@ class SetupTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('docker'), 'docker is required')
     def test_every_default_service_image_is_built_or_pinned_to_a_registry(self):
-        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertEqual(self.run_setup('--features', 'all').returncode, 0)
         env = {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))}
         shown = subprocess.run(['docker', 'compose', 'config', '--format', 'json'], cwd=self.repo, env=env, capture_output=True, text=True)
         self.assertEqual(shown.returncode, 0, shown.stderr)

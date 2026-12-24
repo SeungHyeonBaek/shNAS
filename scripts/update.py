@@ -341,30 +341,82 @@ class Desk:
             value = json.loads(raw)
             if value['action'] == 'check' or value['action'] == 'apply' and re.fullmatch('[0-9a-f]{40}', value['revision']):
                 return value
+            if value['action'] == 'component' and re.fullmatch('[a-z]{1,20}', value['name']) and type(value['installed']) is bool:
+                return value
         except (ValueError, TypeError, KeyError):
             pass
         return None
 
-    def read(self):
+    def read(self, name='status.json'):
         try:
-            with open(os.open('status.json', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.folder)) as file:
+            with open(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.folder)) as file:
                 return json.load(file)
         except (OSError, ValueError):
             return {}
 
-    def write(self, **values):
+    def write(self, file_name='status.json', /, **values):
         with contextlib.suppress(FileNotFoundError):
             os.unlink('status.new', dir_fd=self.folder)
         with open(os.open('status.new', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=self.folder), 'w') as file:
             os.fchmod(file.fileno(), 0o644)
             json.dump({'v': 1, 'changed': int(time.time()), **values}, file, ensure_ascii=False)
-        os.replace('status.new', 'status.json', src_dir_fd=self.folder, dst_dir_fd=self.folder)
+        os.replace('status.new', file_name, src_dir_fd=self.folder, dst_dir_fd=self.folder)
+
+
+def features():
+    """`scripts/components.py`. It uses this very module, also when this one runs as a program."""
+    sys.modules.setdefault('update', sys.modules[__name__])
+    import components
+    return components
+
+
+def component(desk, request, state, wait):
+    """Adds or removes a feature the App Center asked for; `scripts/components.py` knows how."""
+    components = features()
+    about, error = {'name': request['name'], 'installed': request['installed']}, None
+    tell = lambda stage: desk.write('components.json', state=stage, **about)
+    tell('preparing')
+    try:
+        if request['name'] not in components.ALL:
+            raise Failed('this version does not know that feature')
+        if recover(state, wait):
+            raise Failed('an update that was cut off has been undone', 'rolled-back')
+        components.change(request['name'], request['installed'], wait, tell=tell)
+    except Failed as failure:
+        error = failure
+    except Exception as failure:  # the page has to say something, whatever went wrong
+        traceback.print_exc()
+        error = Failed(f'{type(failure).__name__}: {failure}')
+    desk.write('components.json', state='idle', error={'code': error.code, 'detail': str(error)[-600:]} if error else None, **about)
+
+
+def cut_off(desk, wait):
+    """Finishes or gives up a feature change that died, by a power cut for example. Only the owner of
+    the lock works on one, so whatever the file says is over. Nothing else could clear it."""
+    left = desk.read('components.json')
+    if left.get('state') not in ('preparing', 'switching'):
+        return
+    about, detail = {'name': left.get('name'), 'installed': left.get('installed')}, 'the work was cut off'
+    if left['state'] == 'switching':
+        try:
+            components = features()
+            components.settle(wait)
+            if (about['name'] in components.chosen(components.parse((REPO / '.env').read_text()))) == about['installed']:
+                detail = None
+        except Exception as failure:  # an update button that works matters more
+            traceback.print_exc()
+            detail = f'{detail}: {failure}'
+    desk.write('components.json', state='idle', error={'code': 'interrupted', 'detail': detail[-600:]} if detail else None, **about)
 
 
 def agent(data, state, wait):
     desk = Desk(data)
     with only_one(state, queue=True):
+        cut_off(desk, wait)
         request, last, error = desk.take() or {'action': 'check'}, desk.read(), None
+        if request['action'] == 'component':
+            component(desk, request, state, wait)
+            return
         kept = {'updated': last.get('updated')}
         seen = {}
         if request['action'] == 'apply':  # the page would show nothing while this looks around
