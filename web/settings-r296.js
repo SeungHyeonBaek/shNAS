@@ -71,25 +71,23 @@ async function createSyncToken(){
  };
  try{const value=await json('/api/v2/folders',lease.options);lease.check();choices=syncWritableScopes(value);form.elements.scope.innerHTML=choices.map(choice=>`<option value="${esc(choice.scope)}">${esc(syncScopeLabel(choice.scope,choice.name))}</option>`).join('');form.elements.scope.disabled=false;button.disabled=false;}catch(error){if(lease.current())status.textContent=error.message}
 }
-let syncEnrollmentShown='';
-function clearSyncEnrollmentQuery(expected){const url=new URL(location.href);if(expected&&url.searchParams.get('sync_enroll')?.toUpperCase()!==expected.toUpperCase())return;url.searchParams.delete('sync_enroll');history.replaceState(history.state,'',url.pathname+url.search+url.hash)}
-async function openSyncEnrollmentFromQuery(){
- const code=(new URLSearchParams(location.search).get('sync_enroll')||'').toUpperCase(),generation=sessionGeneration,owner=me?.id,key=`${generation}:${owner}:${code}`;
- if(!/^[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(code)||syncEnrollmentShown===key||!me||me.guest)return;syncEnrollmentShown=key;
- const body=$('#modalBody'),previous=body.firstChild,wasOpen=$('#modal').open,current=()=>generation===sessionGeneration&&owner===me?.id&&syncEnrollmentShown===key;
+/** Asks whether the computer with this code may connect. Another dialog is never replaced: the question comes when it closes. */
+async function askSyncEnrollment(code,generation=sessionGeneration){
+ const owner=me?.id,current=()=>generation===sessionGeneration&&owner===me?.id;
+ if(!me||me.guest||!current())return;
  try{
   const value=await json(`/api/v2/sync/enroll/status?code=${encodeURIComponent(code)}`,{sessionGeneration:generation});if(!current())return;if(!syncEnrollmentDto(value,code))throw Error(t('error.badResponse',t('sync.title')));
-  if(value.state!=='pending'){clearSyncEnrollmentQuery(code);toast(t(['approved','delivered','acknowledged'].includes(value.state)?'sync.enrollApproved':'sync.enrollDenied'));return}
-  if(body.firstChild!==previous||$('#modal').open!==wasOpen){syncEnrollmentShown='';return}
+  if(value.state!=='pending'){toast(t(['approved','delivered','acknowledged'].includes(value.state)?'sync.enrollApproved':'sync.enrollDenied'));return}
+  if($('#modal').open){$('#modal').addEventListener('close',()=>void askSyncEnrollment(code,generation),{once:true});return}
   const decision=syncEnrollmentDecision(value),selected=value.v===1?'home':value.scope;
   modal(`<section id="syncEnrollmentReview"><h2 id="modalTitle">${esc(t('sync.enrollTitle'))}</h2><p>${esc(t('sync.enrollHint',value.name))}</p><dl class="detail-list"><div><dt>${esc(t('sync.enrollCode'))}</dt><dd><strong>${esc(value.user_code)}</strong></dd></div><div><dt>${esc(t('sync.tokenName'))}</dt><dd>${esc(value.name)}</dd></div><div><dt>${esc(t('sync.target'))}</dt><dd>${esc(syncScopeLabel(selected,value.scope_name))}</dd></div></dl><p class="muted">${esc(t('sync.enrollLifetime',value.ttl_days))}</p><div class="modal-actions"><button id="syncEnrollApprove" class="lime" type="button">${esc(t('sync.enrollApprove'))}</button><button id="syncEnrollDeny" class="danger" type="button">${esc(t('sync.enrollDeny'))}</button></div><p id="syncEnrollStatus" class="error" role="alert"></p></section>`);
   const anchor=$('#syncEnrollmentReview'),allow=$('#syncEnrollApprove'),deny=$('#syncEnrollDeny'),status=$('#syncEnrollStatus'),lease=syncDialogLease(anchor);let submitted=false;
   const decide=async approve=>{
    if(submitted||!lease.current())return;submitted=true;allow.disabled=deny.disabled=true;
-   try{const result=await post(`/api/v2/sync/enroll/${approve?'approve':'deny'}`,decision,lease.options);lease.check();if(!syncDecisionDto(result,decision,approve))throw Error(t('error.badResponse',t('sync.title')));clearSyncEnrollmentQuery(code);lease.finish();$('#modal').close();toast(t(approve?'sync.enrollApproved':'sync.enrollDenied'));void loadSyncTokens();}
+   try{const result=await post(`/api/v2/sync/enroll/${approve?'approve':'deny'}`,decision,lease.options);lease.check();if(!syncDecisionDto(result,decision,approve))throw Error(t('error.badResponse',t('sync.title')));lease.finish();$('#modal').close();toast(t(approve?'sync.enrollApproved':'sync.enrollDenied'));void loadSyncTokens();}
    catch(error){if(lease.current()){const rejected=Number.isInteger(error.status)&&error.status>=400&&error.status<500;status.textContent=rejected?error.message:t('sync.approvalUncertain');if(rejected){submitted=false;allow.disabled=deny.disabled=false}}}
   };allow.onclick=()=>decide(true);deny.onclick=()=>decide(false);
- }catch(error){if(current()){clearSyncEnrollmentQuery(code);toast(error.message,true)}}
+ }catch(error){if(current())toast(error.message,true)}
 }
 function loadSettings(){
  const settingsGrid=$('#settingsPage .settings-grid');

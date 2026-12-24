@@ -587,25 +587,6 @@ function userBadges(u){
  return items.length?'<span class="user-badges">'+items.join('')+'</span>':'';
 }
 
-if(typeof userActions==='function'){
- const baseUserActions=userActions;
- userActions=function(u){
-  baseUserActions(u);
-  if(!u||me?.role!=='admin')return;
-  const ko=locale==='ko',button=document.createElement('button');
-  button.type='button';button.id='revokeUserSessions';button.className='danger';
-  button.textContent=ko?'모든 기기에서 로그아웃':'Sign out everywhere';
-  $('#modalBody')?.append(button);
-  button.onclick=async()=>{
-   const self=u.id===me?.id;
-   if(!await confirmAction(ko?(self?'이 기기를 포함해 내 모든 세션을 끊습니다.':u.username+' 님의 모든 세션을 끊습니다.'):(self?'End every session, including this one?':'End every session for '+u.username+'?')))return;
-   button.disabled=true;
-   try{const d=await post('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/sessions/revoke',{v:1});$('#modal').close();toast(ko?'세션 '+Number(d.revoked||0)+'개를 끊었습니다.':'Ended '+Number(d.revoked||0)+' session(s).');if(self)showLogin();else loadUsers()}
-   catch(failure){button.disabled=false;toast(failure.message,true)}
-  };
- };
-}
-
 function ensureMfaPolicySection(){
  if($('#mfaPolicySection'))return true;
  const anchor=$('#avSection');if(!anchor)return false;
