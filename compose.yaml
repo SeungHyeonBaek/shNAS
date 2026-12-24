@@ -1,6 +1,6 @@
 services:
   web:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     command: ["shnas", "server"]
     labels:
       com.shnas.writer: "true"
@@ -112,6 +112,8 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:ro
       - samba-control:/run/shnas-smb:ro
       - nfs-control:/run/shnas-nfs:ro
+      # Not the file with the passwords, only what the server says about itself.
+      - sftp-status:/run/shnas-sftp-status:ro
       - dlna-control:/run/shnas-dlna:ro
     networks:
       - default
@@ -223,7 +225,7 @@ services:
       start_period: 120s
 
   webdav:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-webdav
@@ -259,7 +261,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # The published port is loopback-only and is consumed by the TLS-terminating host nginx.
   worker:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-worker
@@ -295,10 +297,11 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
       - samba-control:/run/shnas-smb
       - nfs-control:/run/shnas-nfs
+      - sftp-control:/run/shnas-sftp
       - dlna-control:/run/shnas-dlna
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-archive-dedup-worker
@@ -322,7 +325,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
     # This archive worker is the only non-controller background writer to principal data.
   maintenance-controller:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     container_name: shnas-maintenance-controller
     restart: unless-stopped
     command: ["shnas", "maintenance"]
@@ -373,7 +376,7 @@ services:
     # Only this controller has writable maintenance-proof authority. Docker itself is out of
     # its reach: it can ask docker-helper for the few things rust/src/docker_helper.rs allows.
   docker-helper:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     container_name: shnas-docker-helper
     restart: unless-stopped
     command: ["shnas", "docker-helper"]
@@ -395,7 +398,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-helper-socket:/run/shnas-docker
   catalog-worker:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-catalog-worker
@@ -429,7 +432,7 @@ services:
       - catalog-sqlite-temp:/var/tmp
 
   media-worker:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-media-worker
@@ -500,7 +503,7 @@ services:
   # Folders for Linux computers (NFS). Like the network drive it gets the folders and one file
   # that names the computers: no database, no keys, no homes (rust/src/nfs_server.rs).
   nfs:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     labels:
       com.shnas.writer: "true"
     container_name: shnas-nfs
@@ -535,10 +538,64 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/teams:/shares/teams
       - nfs-control:/run/shnas-nfs
 
+  # Files over SSH, for programs such as FileZilla, WinSCP, rclone and restic. The way in is OpenSSH, and
+  # everybody gets only files, in a confined process of their own (rust/src/sftp_server.rs). Added in the
+  # App Center or with: sudo python3 scripts/components.py add sftp
+  sftp:
+    image: shnas-rust:r296-62abe0d
+    labels:
+      com.shnas.writer: "true"
+    container_name: shnas-sftp
+    restart: unless-stopped
+    profiles: ["sftp"]
+    init: true
+    # Only private addresses are answered, and a container network would hide them. Nothing is listened
+    # on until an administrator turns SFTP on and somebody makes a password for it.
+    network_mode: host
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["shnas", "sftp-server"]
+    mem_limit: 1g
+    # Every connection has an sshd of its own. When processors are short, the others come first.
+    cpu_shares: 512
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    environment:
+      NAS_SFTP_PORT: ${NAS_SFTP_PORT:-}
+      NAS_SMB_RECYCLE_DAYS: ${NAS_SMB_RECYCLE_DAYS:-}
+    healthcheck:
+      test: ["CMD", "shnas", "sftp-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    # sshd changes to the user id of whoever signed in, and to an empty folder before that. Reading files
+    # happens as 1000 like everywhere; this root cannot even open them.
+    user: "0:0"
+    group_add: ["1000"]
+    read_only: true
+    cap_drop: ["ALL"]
+    cap_add: ["SETUID", "SETGID", "SYS_CHROOT", "KILL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      # The accounts of this container are written at the start and with every change.
+      - /etc:mode=755,size=4m
+      - /run/sftp:mode=711,size=1m
+    volumes:
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/shares/shared
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/homes:/shares/homes
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/teams:/shares/teams
+      - sftp-control:/run/shnas-sftp:ro
+      - sftp-status:/run/shnas-sftp-status
+      - sftp-keys:/var/lib/shnas-sftp
+
   # Photos, videos and music for televisions at home (DLNA). It can only read, and has no database,
   # no keys and no homes (rust/src/dlna_server.rs).
   dlna:
-    image: shnas-rust:r295-fbabf75
+    image: shnas-rust:r296-62abe0d
     container_name: shnas-dlna
     restart: unless-stopped
     # Televisions find it by calls that do not pass a container network. Nothing is listened on
@@ -600,6 +657,10 @@ volumes:
   samba-state:
   samba-control:
   nfs-control:
+  sftp-control:
+  sftp-status:
+  # The keys by which programs know this server again.
+  sftp-keys:
   dlna-control:
   maintenance-authority:
   docker-helper-socket:

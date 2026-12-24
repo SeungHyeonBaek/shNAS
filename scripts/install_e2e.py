@@ -134,12 +134,12 @@ def main():
     link = home + body['url']
     seen = subprocess.run(['curl', '-ks', '-m', '20', link], capture_output=True).stdout
     check('without the scanner a share link hands out nothing', photo[:4096] not in seen, len(seen))
-    for name in ('antivirus', 'nfs', 'smb'):
+    for name in ('antivirus', 'nfs', 'sftp', 'smb'):
         before = time.monotonic()
         run('sudo', 'python3', 'scripts/components.py', 'add', name, cwd=nas)
         print(f'     {name} added in {time.monotonic() - before:.0f} s', flush=True)
     now = services()
-    check('features are added one by one', set(now.values()) == {'running'} and optional & set(now) == {'clamav', 'nfs', 'samba'}, now)
+    check('features are added one by one', set(now.values()) == {'running'} and optional & set(now) == {'clamav', 'nfs', 'sftp', 'samba'}, now)
     check('and the files are still there', ready() and intact())
     # The scanner fetches its list first; nothing unscanned is handed out until then.
     seen, until = b'', time.monotonic() + 600
@@ -179,13 +179,46 @@ def main():
     time.sleep(5)
     check('without the password nobody gets in', 'photo.bin' not in smb(secret, 'ls'))
 
+    # The same for SFTP, whose volumes and keys are new as well.
+    drive = '/api/v2/me/sftp'
+    status, body = boss.request('POST', '/api/v2/admin/features', {'name': 'sftp', 'enabled': True})
+    check('SFTP is turned on', status == 200, (status, body))
+    time.sleep(31 - time.time() % 30)
+    status, body = boss.request('POST', '/api/v2/security/reauth', {'v': 1, 'purpose': 'sftp-login', 'method': 'totp', 'code': code(enrollment['secret'])})
+    assert status == 200, (status, body)
+    status, body = boss.request('POST', drive, {'step_up_token': body['step_up_token'], 'keep_deleted': True})
+    check('a password for it is made', status == 200 and body['password'], status)
+    ask = base / 'ask.sh'
+    ask.write_text('#!/bin/sh\necho "$SFTP_TEST_SECRET"\n')
+    ask.chmod(0o755)
+    env = {**os.environ, 'SSH_ASKPASS': str(ask), 'SSH_ASKPASS_REQUIRE': 'force', 'SFTP_TEST_SECRET': body['password']}
+
+    def sftp(commands):
+        done = subprocess.run(['sftp', '-F', '/dev/null', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'PreferredAuthentications=password',
+                               '-o', 'NumberOfPasswordPrompts=1', '-o', 'BatchMode=no', '-P', '2222', '-b', '-', f'{user}@127.0.0.1'],
+                              input=commands, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        return done.stdout
+
+    until = time.monotonic() + 40
+    while 'photo.bin' not in (seen := sftp('ls -1\n')) and time.monotonic() < until:
+        time.sleep(1)
+    check('the file of the web page is there', 'photo.bin' in seen, seen)
+    sftp('put /etc/hostname from-sftp.txt\n')
+    status, body = boss.request('GET', '/api/v2/files/list?scope=home&path=')
+    check('and the other way round', 'from-sftp.txt' in json.dumps(body), status)
+    status, body = boss.request('GET', drive)
+    check('the page knows the server and its keys', status == 200 and body['running'] and body['listening'] and len(body['host_keys']) == 3, body)
+    boss.request('POST', drive, {'revoke': True})
+    time.sleep(5)
+    check('without the password nobody gets in', 'photo.bin' not in sftp('ls -1\n'))
+
     # The service that reads every file and holds the backup keys asks for the few things it needs.
     controller = ('docker', 'compose', 'exec', '-T', 'maintenance-controller')
     check('the maintenance service cannot reach Docker itself', run(*controller, 'sh', '-c', 'test -e /var/run/docker.sock && echo yes || echo no', cwd=nas) == 'no')
     run(*controller, 'shnas', 'emergency-readonly', 'on', cwd=nas)
-    check('read-only mode also stops SMB and NFS', services()['samba'] == services()['nfs'] == 'exited', services())
+    check('read-only mode also stops SMB, NFS and SFTP', services()['samba'] == services()['nfs'] == services()['sftp'] == 'exited', services())
     run(*controller, 'shnas', 'emergency-readonly', 'off', cwd=nas)
-    check('and starts them again', services()['samba'] == services()['nfs'] == 'running', services())
+    check('and starts them again', services()['samba'] == services()['nfs'] == services()['sftp'] == 'running', services())
 
     def settle(wanted, minutes):
         """Wait like the page does, also while the server is away."""
@@ -228,7 +261,7 @@ def main():
         if status == 200 and not body['waiting'] and (body['status'] or {}).get('state') == 'idle':
             break
     left = [part['name'] for part in body['parts'] if part['installed']]
-    check('and is gone, while the others stay', left == ['smb', 'antivirus'] and not body['status'].get('error') and 'nfs' not in services() and intact(), (body, services()))
+    check('and is gone, while the others stay', left == ['smb', 'sftp', 'antivirus'] and not body['status'].get('error') and 'nfs' not in services() and intact(), (body, services()))
     check('the updater knows this is the newest version', (seen['current'], seen['count'], seen['error']) == (first, 0, None), seen)
     check('installing left the checkout clean', run('git', 'status', '--porcelain', cwd=nas) == '')
 

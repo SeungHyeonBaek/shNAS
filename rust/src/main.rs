@@ -13,6 +13,7 @@ mod catalog_watcher;
 mod comments;
 mod components;
 mod config;
+mod confine;
 mod content_identity;
 mod control;
 mod db;
@@ -75,6 +76,10 @@ mod security;
 mod security_boundary_tests;
 mod security_stepup;
 mod server;
+mod sftp;
+mod sftp_protocol;
+mod sftp_server;
+mod sftp_session;
 mod shares;
 mod smb;
 mod smtp;
@@ -111,8 +116,16 @@ fn main() -> Result<()> {
     // The parser child is launched after sandbox installation. It needs no
     // server configuration, secrets, database or multithreaded Tokio runtime.
     let mut child_args = std::env::args().skip(1);
-    if child_args.next().as_deref() == Some("document-extract") {
-        return document_extract::run_cli(child_args.collect());
+    match child_args.next().as_deref() {
+        Some("document-extract") => return document_extract::run_cli(child_args.collect()),
+        // sshd starts this program as the shell of everybody who signs in, with its own `ForceCommand`.
+        Some("-c") if child_args.next().as_deref() == Some("sftp-attach") => {
+            std::process::exit(sftp_session::attach().unwrap_or(1))
+        }
+        Some("-c") => std::process::exit(1),
+        Some("sftp-worker") => return sftp_session::worker(),
+        Some("sftp-clean") => return sftp_session::clean(child_args.collect()),
+        _ => {}
     }
     // SAFETY: the first thread is still the only one.
     unsafe { components::prepare_environment() };
@@ -170,6 +183,8 @@ async fn run() -> Result<()> {
         "docker-helper" => docker_helper::run_cli(),
         "nfs-server" => nfs_server::run().await,
         "nfs-healthcheck" => nfs_server::healthcheck(&nfs::directory()),
+        "sftp-server" => sftp_server::run().await,
+        "sftp-healthcheck" => sftp_server::healthcheck(),
         "dlna-server" => dlna_server::run().await,
         "dlna-healthcheck" => nfs_server::healthcheck(&dlna::directory()),
         "maintenance" => workers::run_maintenance(args.collect()).await,

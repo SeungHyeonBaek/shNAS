@@ -1,6 +1,6 @@
 use crate::{
     auth, catalog, config::Config, content_identity, db, dlna, files, fulltext, jobs, lifecycle, link_rules, mutations,
-    nfs, paths, perf, retention, scheduler, security, smb, storage_health, storage_pools,
+    nfs, paths, perf, retention, scheduler, security, sftp, smb, storage_health, storage_pools,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -3088,8 +3088,12 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 let conn = db::open_readonly(&config.db)?;
                 Ok(auth::v2_ok(smb::status(&conn, config, &user)?))
             }
+            "/api/v2/me/sftp" => {
+                let conn = db::open_readonly(&config.db)?;
+                Ok(auth::v2_ok(sftp::status(&conn, config, &user)?))
+            }
             "/api/v2/me/dav-password" => {
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let row=conn.query_row("SELECT created FROM dav_passwords WHERE owner_id=? AND revoked=0 ORDER BY created DESC LIMIT 1",params![user.id],|r|r.get::<_,i64>(0)).optional()?;
                 Ok(auth::v2_ok(
                     json!({"v":1,"enabled":feature_enabled(config,"webdav")?,"issued":row.is_some(),"created":row.unwrap_or(0),"username":user.username,"url":"/dav/","account_password":auth::password_alone_allowed(&conn,&user.id)?,"folders":crate::webdav::folders(&conn,&user)?}),
@@ -4357,6 +4361,28 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 tx.commit()?;
                 Ok(auth::v2_ok(answer))
             }
+            "/api/v2/me/sftp" => {
+                let revoke = body.get("revoke").and_then(Value::as_bool).unwrap_or(false);
+                let mut conn = db::open(&config.db)?;
+                let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let mut answer = json!({"v":1,"username":user.username});
+                if revoke {
+                    sftp::revoke(&tx, &user.id)?;
+                    answer["revoked"] = json!(true);
+                } else {
+                    let keep_deleted = body["keep_deleted"].as_bool().unwrap_or(true);
+                    if user.guest || user.username == sftp::TAKEN || !feature_enabled(config, sftp::FEATURE)? {
+                        return Ok(err("feature-disabled", StatusCode::FORBIDDEN));
+                    }
+                    let proof = crate::security_stepup::supplied_token(headers, body);
+                    crate::security_stepup::consume(&tx, config, &user, "sftp-login", "", proof)?;
+                    answer["password"] = json!(sftp::issue(&tx, &user.id, keep_deleted)?);
+                }
+                let action = if revoke { "sftp.password.revoked" } else { "sftp.password.issued" };
+                audit_tx(&tx, Some(&user.id), action, "", json!({}))?;
+                tx.commit()?;
+                Ok(auth::v2_ok(answer))
+            }
             "/api/v2/me/dav-password" => {
                 if !feature_enabled(config, "webdav")? {
                     return Ok(err("feature-disabled", StatusCode::FORBIDDEN));
@@ -5167,6 +5193,7 @@ pub fn delete(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<
                 "DELETE FROM encrypted_vaults WHERE user_id=?",
                 "DELETE FROM dav_passwords WHERE owner_id=?",
                 "DELETE FROM smb_passwords WHERE owner_id=?",
+                "DELETE FROM sftp_logins WHERE owner_id=?",
                 "DELETE FROM dav_locks WHERE owner_id=?",
                 "DELETE FROM quota_reservations WHERE user_id=?",
                 "DELETE FROM file_metadata WHERE owner_id=?",

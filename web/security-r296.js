@@ -136,7 +136,7 @@ async function revokeAccess(kind,id){
  try{await request(`/api/v2/${kind==='session'?'sessions':'devices'}/${encodeURIComponent(id)}`,{method:'DELETE'});toast(t('security.revoked'));loadSecurity()}catch(e){toast(e.message,true)}
 }
 async function loadSecurity(){
- void withTools('settings',()=>{window.shnasNetworkDrive?.refresh();window.shnasInternetDrive?.refresh()});
+ void withTools('settings',()=>{window.shnasNetworkDrive?.refresh();window.shnasInternetDrive?.refresh();window.shnasSftp?.refresh()});
  const status=$('#securityStatus');
  const renderRows=(target,empty,rows,kind)=>{
   if(!Array.isArray(rows))throw Error(t('error.badResponse',kind==='session'?t('security.sessions'):t('security.devices')));

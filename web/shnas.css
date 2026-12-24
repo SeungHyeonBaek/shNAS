@@ -833,6 +833,9 @@ html[data-theme=dark] .ui-section-nav button[aria-pressed=true]::after,html[data
 .drive-folders li{display:grid;gap:1px;padding:8px 14px;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-lg);min-width:0}
 .drive-folders b{font-weight:600;overflow-wrap:anywhere}
 .drive-folders small{color:var(--muted);font-size:12.5px}
+.sftp-choices{display:grid;gap:10px;margin-top:14px}
+.sftp-choice{display:grid;gap:4px;justify-items:start;height:auto;padding:14px 16px;text-align:left;white-space:normal}
+.sftp-choice small{color:var(--muted);font-weight:400;line-height:1.45}
 .drive-steps{display:grid;gap:8px;margin:14px 0;padding-left:22px}
 .kit-command{padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sunken);border:1px solid var(--line);border-radius:10px;font-size:13px;user-select:all}
 .drive-values{display:grid;gap:8px;margin-bottom:12px}

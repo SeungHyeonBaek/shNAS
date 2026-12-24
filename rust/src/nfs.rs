@@ -124,7 +124,7 @@ fn client(text: &str) -> Result<IpNet> {
 }
 
 /// A name that can be typed after `mount` without quotes.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     let name = name
         .chars()
         .map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' })
@@ -229,7 +229,9 @@ pub(crate) fn keep_file(
     let conn = db::open_readonly(&config.db)?;
     let (mut seen, mut written, mut checked) = (None, String::new(), Instant::now());
     loop {
+        // Costs next to nothing while no one writes to the database.
         let version = conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))?;
+        // Space used and folders on other disks change without a word in the database.
         if seen != Some(version) || checked.elapsed() >= Duration::from_secs(60) {
             checked = Instant::now();
             let text = text(&conn)?;

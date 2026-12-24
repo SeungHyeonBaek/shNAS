@@ -2,10 +2,10 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['security-r296.js?v=20261225-r296-split','settings-r296.js?v=20261225-r296-split','admin-forms-r296.js?v=20261225-r296-split','connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r295-look9'];
+const TOOL_FILES=['security-r296.js?v=20261225-r297-sftp','settings-r296.js?v=20261225-r296-split','admin-forms-r296.js?v=20261225-r296-split','connect-kit-r264.js?v=20261225-r297-sftp','network-drive-r263.js?v=20261225-r297-sftp','internet-drive-r264.js?v=20261223-r263-network-drive','sftp-r297.js?v=20261225-r297-sftp','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r297-sftp'];
 // The code of the settings and administration pages. They wait for this and for no other tool.
 const PAGE_FILES=TOOL_FILES.slice(0,3);
-const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','components-r293.js']};
+const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','sftp-r297.js','components-r293.js']};
 function loadTools(files=TOOL_FILES){
  return Promise.all(files.map(file=>{
   if(!toolFiles.has(file))toolFiles.set(file,new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/'+file;script.async=false;script.onload=resolve;script.onerror=()=>{

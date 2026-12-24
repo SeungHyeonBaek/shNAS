@@ -5,6 +5,7 @@
 const PARTS={
  smb:{name:['네트워크 드라이브 (SMB)','Network drive (SMB)'],about:['Windows 탐색기와 Mac Finder에서 NAS를 내 컴퓨터 폴더처럼 엽니다.','Open the NAS in Windows Explorer and the Mac Finder like a folder of your own.'],opens:['settings','#networkDriveHeading']},
  nfs:{name:['NFS 공유','NFS sharing'],about:['리눅스 서버와 가상 머신이 공유 폴더를 바로 연결합니다.','Linux servers and virtual machines connect shared folders directly.'],opens:['admin','#nfsHeading']},
+ sftp:{name:['SFTP','SFTP'],about:['FileZilla, WinSCP, rclone 같은 프로그램과 백업 앱이 암호화된 연결로 파일을 주고받습니다.','Programs such as FileZilla, WinSCP and rclone, and backup apps, exchange files over an encrypted connection.'],opens:['settings','#sftpHeading']},
  tv:{name:['TV로 보기 (DLNA)','Watch on a TV (DLNA)'],about:['집 안의 TV, 셋톱박스, 스피커가 고른 폴더의 사진, 동영상, 음악을 앱 없이 재생합니다.','TVs, set-top boxes and speakers at home play photos, videos and music from the folders you choose, without an app.'],opens:['admin','#tvHeading']},
  antivirus:{loses:['다시 설치할 때까지 새 파일을 검사하지 않고, 보낸 공유 링크와 게스트 업로드가 멈춥니다.','Until it is installed again, new files are not checked, and existing share links and guest uploads stop working.'],name:['백신 (ClamAV)','Virus scanner (ClamAV)'],about:['공유 링크와 Office 편집에 필요합니다. 검사하지 않은 파일은 밖으로 내보내지 않습니다.','Needed for share links and Office editing. Unscanned files are never handed out.']},
  documents:{name:['문서 미리보기와 본문 검색','Document previews and text search'],about:['Office와 한글 문서를 미리 보고, 문서와 스캔한 그림 속 글자를 찾습니다.','Preview Office and Hangul documents, and find words inside documents and scans.']},

@@ -1,6 +1,7 @@
-//! The files of one folder shared over NFS.
+//! The files of one folder shared over NFS, or opened over SFTP.
 //!
-//! A client names a file by a handle it keeps for weeks, across restarts of this server. The handle
+//! SFTP names files by their paths (`open_at` and the functions that take an opened folder). NFS does not:
+//! a client names a file by a handle it keeps for weeks, across restarts of this server. The handle
 //! holds the inode number and the time the file was made, never a path. This module remembers where
 //! those files are and opens them from the shared folder downwards, following no link and checking
 //! afterwards that it is still the same file. A handle made up by a client therefore reaches
@@ -13,7 +14,7 @@ use nfs3_types::nfs3::{nfsstat3 as Status, nfstime3};
 use nix::{
     errno::Errno,
     fcntl::{OFlag, OpenHow, ResolveFlag, openat, openat2, renameat},
-    sys::stat::{Mode, UtimensatFlags, futimens, mkdirat, utimensat},
+    sys::stat::{Mode, futimens, mkdirat},
     sys::time::TimeSpec,
     unistd::{UnlinkatFlags, unlinkat},
 };
@@ -220,7 +221,7 @@ fn time_of(value: &libc::statx_timestamp) -> nfstime3 {
 }
 
 /// The attributes of `name` in a folder, or of the folder itself for an empty name.
-fn look(folder: BorrowedFd<'_>, name: &OsStr) -> nix::Result<(Attr, (u32, u32))> {
+pub(crate) fn look(folder: BorrowedFd<'_>, name: &OsStr) -> nix::Result<(Attr, (u32, u32))> {
     let name = CString::new(name.as_bytes()).map_err(|_| Errno::EINVAL)?;
     let mut found = std::mem::MaybeUninit::<libc::statx>::zeroed();
     // SAFETY: the name ends with a zero byte and the kernel fills the whole structure or fails.
@@ -289,11 +290,17 @@ pub(crate) fn hidden(path: &Path) -> bool {
         || path.to_str().is_none()
 }
 
-/// A name a client may give to something.
-fn new_name(name: &OsStr) -> Answer<()> {
+/// Whether a client may give this name to something in this folder.
+pub(crate) fn new_name(folder: &Path, name: &OsStr) -> Answer<()> {
     let text = name.to_str().ok_or(Status::NFS3ERR_INVAL)?;
     paths::valid_name(text).map_err(|_| Status::NFS3ERR_INVAL)?;
-    if text.len() > 255 { Err(Status::NFS3ERR_NAMETOOLONG) } else { Ok(()) }
+    if text.len() > 255 {
+        Err(Status::NFS3ERR_NAMETOOLONG)
+    } else if hidden(&folder.join(name)) {
+        Err(Status::NFS3ERR_ACCES)
+    } else {
+        Ok(())
+    }
 }
 
 /// Files programs throw away by the thousand. The same as for SMB, and what NFS itself leaves behind.
@@ -324,6 +331,13 @@ fn recycled_name(name: &OsStr, number: u32) -> OsString {
     format!("{start}{}{end}", &stem[..room]).into()
 }
 
+/// Names to try in `#recycle`, one after another. After a few it is the time instead of a count: a file
+/// that is deleted every minute would need more tries every time.
+fn other_names(name: &OsStr) -> impl Iterator<Item = OsString> {
+    let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |now| now.as_millis() as u32);
+    (0..20).chain((1..200).map(move |step| now.wrapping_add(step))).map(move |number| recycled_name(name, number))
+}
+
 fn cookie_of(name: &OsStr) -> u64 {
     let mut hash = std::hash::DefaultHasher::new();
     name.as_bytes().hash(&mut hash);
@@ -350,6 +364,9 @@ impl Tree {
             listings: Mutex::default(),
         })
     }
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
     pub fn top(&self) -> FileId {
         self.top
     }
@@ -364,7 +381,8 @@ impl Tree {
         self.top.born != 0
     }
 
-    fn open_at(&self, path: &Path, flags: OFlag) -> nix::Result<OwnedFd> {
+    /// Opens something below the folder, and follows no link on the way.
+    pub(crate) fn open_at(&self, path: &Path, flags: OFlag) -> nix::Result<OwnedFd> {
         let path = if path.as_os_str().is_empty() { Path::new(".") } else { path };
         let how = OpenHow::new().flags(flags | OFlag::O_CLOEXEC | OFlag::O_NOFOLLOW).resolve(
             ResolveFlag::RESOLVE_BENEATH
@@ -534,7 +552,7 @@ impl Tree {
         Ok((found, above))
     }
     /// The attributes of a name in an opened folder, unless it is something this server does not show.
-    fn entry(&self, folder: BorrowedFd<'_>, path: &Path, name: &OsStr) -> Answer<Attr> {
+    pub(crate) fn entry(&self, folder: BorrowedFd<'_>, path: &Path, name: &OsStr) -> Answer<Attr> {
         if name.is_empty() || name.as_bytes().contains(&b'/') || hidden(&path.join(name)) {
             return Err(Status::NFS3ERR_NOENT);
         }
@@ -698,26 +716,11 @@ impl Tree {
         } else {
             self.file(id, true)?
         };
-        self.apply(&opened, &before, change)?;
+        apply(&opened, &before, change)?;
+        if change.is_something() {
+            synced(opened.sync_all())?;
+        }
         Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
-    }
-    fn apply(&self, opened: &File, before: &Attr, change: Change) -> Answer<()> {
-        if let Some(size) = change.size {
-            i64::try_from(size).map_err(|_| Status::NFS3ERR_FBIG)?;
-            opened.set_len(size).map_err(failed)?;
-        }
-        if let Some(executable) = change.executable.filter(|_| before.file) {
-            // The NAS itself must always be able to read and change its files.
-            let mode = if executable { before.mode | 0o110 } else { before.mode & !0o111 };
-            if mode != before.mode {
-                use std::os::unix::fs::PermissionsExt;
-                opened.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(failed)?;
-            }
-        }
-        if change.accessed.is_some() || change.modified.is_some() {
-            futimens(opened, &spec(change.accessed), &spec(change.modified)).map_err(status_of)?;
-        }
-        if change.is_something() { synced(opened.sync_all()) } else { Ok(()) }
     }
 
     /// Makes a file. `verifier` marks it, so that a client that asks twice gets the same file.
@@ -729,11 +732,8 @@ impl Tree {
         keep: bool,
         verifier: Option<[u8; 8]>,
     ) -> Answer<Made> {
-        new_name(name)?;
         let (opened, before, path) = self.folder(folder)?;
-        if hidden(&path.join(name)) {
-            return Err(Status::NFS3ERR_ACCES);
-        }
+        new_name(&path, name)?;
         let flags = OFlag::O_RDWR | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
         let mark = verifier.map(|value| {
             // Positive and small enough for every file system.
@@ -753,7 +753,10 @@ impl Tree {
                     }
                     None => change,
                 };
-                self.apply(&file, &attr, change)?;
+                apply(&file, &attr, change)?;
+                if change.is_something() {
+                    synced(file.sync_all())?;
+                }
             }
             Err(Errno::EEXIST) => {
                 let there = self.entry(opened.as_fd(), &path, name).map_err(|_| Status::NFS3ERR_EXIST)?;
@@ -780,53 +783,72 @@ impl Tree {
         Ok(Made { attr, before, after })
     }
     pub fn make_folder(&self, folder: FileId, name: &OsStr) -> Answer<Made> {
-        new_name(name)?;
         let (opened, before, path) = self.folder(folder)?;
-        if hidden(&path.join(name)) {
-            return Err(Status::NFS3ERR_ACCES);
-        }
-        mkdirat(opened.as_fd(), name, Mode::from_bits_truncate(0o2770)).map_err(status_of)?;
+        make_folder_in(opened.as_fd(), &path, name)?;
         self.made(folder, &opened, before, &path, name)
     }
 
     /// Deletes a file. It goes to `#recycle` first, as one deleted over SMB does.
     pub fn remove(&self, folder: FileId, name: &OsStr) -> Answer<(Attr, Attr)> {
         let (opened, before, path) = self.folder(folder)?;
-        let attr = self.entry(opened.as_fd(), &path, name)?;
+        let (Attr { id, .. }, recycled) = self.remove_in(opened.as_fd(), &path, name, true)?;
+        if let Some(recycled) = recycled {
+            // First where it is now. A file in both places is better than one in none.
+            settle(&recycled)?;
+        }
+        settle(&opened)?;
+        self.close(id);
+        locked(&self.places).forget(id);
+        Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
+    }
+    /// The same in an opened folder. Returns what it was and the folder where it is now; without `keep`
+    /// it is gone.
+    pub(crate) fn remove_in(
+        &self,
+        opened: BorrowedFd<'_>,
+        path: &Path,
+        name: &OsStr,
+        keep: bool,
+    ) -> Answer<(Attr, Option<OwnedFd>)> {
+        let attr = self.entry(opened, path, name)?;
         if attr.directory {
             return Err(Status::NFS3ERR_ISDIR);
         }
         let recycled = path.components().next() == Some(Component::Normal(RECYCLE.as_ref()));
-        if recycled || worthless(name) || attr.size == 0 {
-            unlinkat(opened.as_fd(), name, UnlinkatFlags::NoRemoveDir).map_err(status_of)?;
-        } else {
-            // First where it is now. A file in both places is better than one in none.
-            settle(&self.recycle(opened.as_fd(), &path, name).map_err(status_of)?)?;
+        if !keep || recycled || worthless(name) || attr.size == 0 {
+            unlinkat(opened, name, UnlinkatFlags::NoRemoveDir).map_err(status_of)?;
+            return Ok((attr, None));
         }
-        settle(&opened)?;
-        self.close(attr.id);
-        locked(&self.places).forget(attr.id);
-        Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
+        // "No such file" would tell a program that it is deleted, and it is not.
+        let kept = self.recycle(opened, path, name).map_err(|error| match status_of(error) {
+            Status::NFS3ERR_NOENT | Status::NFS3ERR_NOTDIR | Status::NFS3ERR_EXIST => Status::NFS3ERR_IO,
+            other => other,
+        })?;
+        Ok((attr, Some(kept)))
     }
     fn recycle(&self, folder: BorrowedFd<'_>, path: &Path, name: &OsStr) -> nix::Result<OwnedFd> {
         let mut at = PathBuf::from(RECYCLE);
         let mut into = self.recycle_folder(Path::new(""), RECYCLE.as_ref(), &at)?;
         for part in path.components() {
-            let above = at.clone();
-            at.push(part);
-            into = self.recycle_folder(&above, part.as_os_str(), &at)?;
+            // A file of this name may have been deleted before the folder was made.
+            (at, into) = other_names(part.as_os_str())
+                .map(|name| {
+                    let path = at.join(&name);
+                    self.recycle_folder(&at, &name, &path).map(|folder| (path, folder))
+                })
+                .find(|made| !matches!(made, Err(Errno::ENOTDIR | Errno::ELOOP)))
+                .unwrap_or(Err(Errno::EEXIST))?;
         }
         // How long it stays counts from now, not from when it was last read.
         let now = TimeSpec::new(0, libc::UTIME_NOW);
         let keep = TimeSpec::new(0, libc::UTIME_OMIT);
-        utimensat(folder, name, &now, &keep, UtimensatFlags::NoFollowSymlink)?;
-        for number in 0..10_000u32 {
-            match rename_new(folder, name, into.as_fd(), &recycled_name(name, number)) {
-                Err(Errno::EEXIST) => {}
-                other => return other.map(|()| into),
-            }
-        }
-        Err(Errno::EEXIST)
+        let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+        futimens(openat(folder, name, flags, Mode::empty())?, &now, &keep)?;
+        other_names(name)
+            .map(|new| rename_new(folder, name, into.as_fd(), &new))
+            .find(|done| *done != Err(Errno::EEXIST))
+            .unwrap_or(Err(Errno::EEXIST))
+            .map(|()| into)
     }
     fn recycle_folder(&self, above: &Path, name: &OsStr, path: &Path) -> nix::Result<OwnedFd> {
         let folder = OFlag::O_RDONLY | OFlag::O_DIRECTORY;
@@ -847,25 +869,24 @@ impl Tree {
     }
     pub fn remove_folder(&self, folder: FileId, name: &OsStr) -> Answer<(Attr, Attr)> {
         let (opened, before, path) = self.folder(folder)?;
-        let attr = self.entry(opened.as_fd(), &path, name)?;
+        let id = self.remove_folder_in(opened.as_fd(), &path, name)?;
+        settle(&opened)?;
+        locked(&self.places).forget(id);
+        Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
+    }
+    pub(crate) fn remove_folder_in(&self, opened: BorrowedFd<'_>, path: &Path, name: &OsStr) -> Answer<FileId> {
+        let attr = self.entry(opened, path, name)?;
         if !attr.directory {
             return Err(Status::NFS3ERR_NOTDIR);
         }
-        unlinkat(opened.as_fd(), name, UnlinkatFlags::RemoveDir).map_err(status_of)?;
-        settle(&opened)?;
-        locked(&self.places).forget(attr.id);
-        Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
+        unlinkat(opened, name, UnlinkatFlags::RemoveDir).map_err(status_of)?;
+        Ok(attr.id)
     }
     pub fn rename(&self, from: FileId, name: &OsStr, to: FileId, new: &OsStr) -> Answer<[(Attr, Attr); 2]> {
-        new_name(new)?;
         let (source, source_before, source_path) = self.folder(from)?;
-        let attr = self.entry(source.as_fd(), &source_path, name)?;
         let (target, target_before, target_path) = self.folder(to)?;
-        if hidden(&target_path.join(new)) {
-            return Err(Status::NFS3ERR_ACCES);
-        }
-        let replaced = self.entry(target.as_fd(), &target_path, new).ok();
-        renameat(source.as_fd(), name, target.as_fd(), new).map_err(status_of)?;
+        let (attr, replaced) =
+            self.rename_in((source.as_fd(), &source_path, name), (target.as_fd(), &target_path, new), true)?;
         let mut places = locked(&self.places);
         if let Some(replaced) = replaced.filter(|replaced| replaced.id != attr.id) {
             places.forget(replaced.id);
@@ -878,6 +899,24 @@ impl Tree {
         }
         let after = |folder: &OwnedFd| look(folder.as_fd(), OsStr::new("")).map(|found| found.0).map_err(status_of);
         Ok([(source_before, after(&source)?), (target_before, after(&target)?)])
+    }
+
+    /// The same in opened folders. Returns what was moved and what it replaced.
+    pub(crate) fn rename_in(
+        &self,
+        (source, source_path, name): (BorrowedFd<'_>, &Path, &OsStr),
+        (target, target_path, new): (BorrowedFd<'_>, &Path, &OsStr),
+        replace: bool,
+    ) -> Answer<(Attr, Option<Attr>)> {
+        new_name(target_path, new)?;
+        let attr = self.entry(source, source_path, name)?;
+        let replaced = self.entry(target, target_path, new).ok();
+        if replace {
+            renameat(source, name, target, new).map_err(status_of)?;
+        } else {
+            rename_new(source, name, target, new).map_err(status_of)?;
+        }
+        Ok((attr, replaced))
     }
 
     /// Total, free and available bytes, then the same for files.
@@ -924,6 +963,31 @@ impl Tree {
         }
         removed
     }
+}
+
+pub(crate) fn apply(opened: &File, before: &Attr, change: Change) -> Answer<()> {
+    if let Some(size) = change.size {
+        i64::try_from(size).map_err(|_| Status::NFS3ERR_FBIG)?;
+        opened.set_len(size).map_err(failed)?;
+    }
+    if let Some(executable) = change.executable.filter(|_| before.file) {
+        // The NAS itself must always be able to read and change its files.
+        let mode = if executable { before.mode | 0o110 } else { before.mode & !0o111 };
+        if mode != before.mode {
+            use std::os::unix::fs::PermissionsExt;
+            opened.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(failed)?;
+        }
+    }
+    if change.accessed.is_some() || change.modified.is_some() {
+        futimens(opened, &spec(change.accessed), &spec(change.modified)).map_err(status_of)?;
+    }
+    Ok(())
+}
+
+/// Makes a folder in an opened one.
+pub(crate) fn make_folder_in(opened: BorrowedFd<'_>, path: &Path, name: &OsStr) -> Answer<()> {
+    new_name(path, name)?;
+    mkdirat(opened, name, Mode::from_bits_truncate(0o2770)).map_err(status_of)
 }
 
 pub struct Made {

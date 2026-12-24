@@ -208,7 +208,7 @@ erDiagram
 | `app_catalog`, `app_installs` | 켤 수 있는 기능과 설치 상태 |
 | `pim_collections`, `pim_objects`, `pim_changes` | 캘린더와 주소록 |
 | `google_calendar_accounts`, `google_calendar_outbox` 등 | Google 캘린더 연결 |
-| `dav_passwords`, `dav_locks`, `smb_passwords` | WebDAV와 SMB |
+| `dav_passwords`, `dav_locks`, `smb_passwords`, `sftp_logins` | WebDAV, SMB, SFTP |
 | `nfs_exports` | NFS로 공유한 폴더와 컴퓨터 주소 |
 | `office_sessions` | 열려 있는 Office 문서의 키와 저장할 파일 |
 
@@ -281,7 +281,7 @@ sequenceDiagram
 
 ### 색인이 어긋날 때
 
-SMB, NFS, 호스트에서 직접 바꾼 파일은 일지를 거치지 않습니다. `catalog-worker`가 파일 시스템 알림과 주기적인 전체 비교로 `file_catalog`를 다시 맞춥니다. [검색](Search.md)에 자세히 있습니다.
+SMB, NFS, SFTP, 호스트에서 직접 바꾼 파일은 일지를 거치지 않습니다. `catalog-worker`가 파일 시스템 알림과 주기적인 전체 비교로 `file_catalog`를 다시 맞춥니다. [검색](Search.md)에 자세히 있습니다.
 
 ## 데이터베이스 검사
 

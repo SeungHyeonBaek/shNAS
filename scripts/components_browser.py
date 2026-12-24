@@ -96,7 +96,7 @@ def main():
             boss.evaluate("setPage('appcenter')")
             boss.wait_for_selector('#components .ac-card')
             states = boss.evaluate("()=>Object.fromEntries([...document.querySelectorAll('#components [data-part]')].map(x=>[x.dataset.part,x.querySelector('.ac-state').textContent]))")
-            check('every feature is there, and only the chosen one is installed', len(states) == 7 and [name for name, state in states.items() if state == '설치됨'] == ['smb'], states)
+            check('every feature is there, and only the chosen one is installed', len(states) == 8 and [name for name, state in states.items() if state == '설치됨'] == ['smb'], states)
             check('what is not there is not offered', boss.evaluate('[capabilities.document_preview,capabilities.document_editing]') == [False, False])
             shot(boss, 'list')
 
@@ -168,7 +168,7 @@ def main():
             boss.reload()
             boss.wait_for_selector('#components .ac-card')
             states = boss.evaluate("()=>Object.fromEntries([...document.querySelectorAll('#components [data-part]')].map(x=>[x.dataset.part,x.querySelector('.ac-state').textContent]))")
-            check('an older install has everything it had', set(states.values()) == {'설치됨'}, states)
+            check('an older install has everything it had, and nothing that came later', [name for name, state in states.items() if state != '설치됨'] == ['sftp'], states)
             check('with its PDF tools', boss.evaluate(tools) > 0)
             check('without an installer the page shows the command', boss.is_visible('#components .update-command'))
         check('no errors in the page', not errors, errors)

@@ -21,8 +21,8 @@ use std::{
     time::Duration,
 };
 
-pub const WRITERS: [&str; 8] =
-    ["web", "webdav", "samba", "nfs", "worker", "media-worker", "archive-dedup-worker", "catalog-worker"];
+pub const WRITERS: [&str; 9] =
+    ["web", "webdav", "samba", "nfs", "sftp", "worker", "media-worker", "archive-dedup-worker", "catalog-worker"];
 const MAX_MESSAGE: u64 = 64 * 1024;
 const MAX_CALLERS: usize = 8;
 /// Stopping waits until a service has ended by itself; Docker gives each one ten seconds.

@@ -32,6 +32,7 @@ EXPECTED_CONTAINERS = (
     "shnas-webdav",
     "shnas-samba",
     "shnas-nfs",
+    "shnas-sftp",
     "shnas-dlna",
     "shnas-worker",
     "shnas-media-worker",
@@ -45,9 +46,11 @@ EXPECTED_CONTAINERS = (
 )
 # Features a NAS can leave out (rust/src/components.json) and their containers.
 OPTIONAL_CONTAINERS = {
-    "smb": "shnas-samba", "nfs": "shnas-nfs", "tv": "shnas-dlna", "antivirus": "shnas-clamav",
+    "smb": "shnas-samba", "nfs": "shnas-nfs", "sftp": "shnas-sftp", "tv": "shnas-dlna", "antivirus": "shnas-clamav",
     "documents": "shnas-docrender", "office": "shnas-office", "pdf": "shnas-pdf-engine",
 }
+# Not part of a NAS from before there was a choice.
+LATER = {"shnas-sftp"}
 
 
 def epoch() -> int:
@@ -278,7 +281,7 @@ def expected_containers() -> list[str]:
     except (ValueError, TypeError):
         env = {}
     if "NAS_COMPONENTS" not in env:
-        return list(EXPECTED_CONTAINERS)
+        return [name for name in EXPECTED_CONTAINERS if name not in LATER]
     chosen = env["NAS_COMPONENTS"].split(",")
     left_out = {container for name, container in OPTIONAL_CONTAINERS.items() if name not in chosen}
     return [name for name in EXPECTED_CONTAINERS if name not in left_out]

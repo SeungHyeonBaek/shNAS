@@ -103,7 +103,7 @@ journalctl -u shnas-observability.service | grep SHNAS_ALERT
 - 시작할 때 데이터베이스 검사가 실패했을 때
 - 데이터 폴더의 파일시스템이 읽기 전용이 되었을 때
 
-직접 켜고 끌 수도 있습니다. 네트워크 드라이브와 NFS까지 함께 멈추려면 `maintenance-controller`에서 실행합니다.
+직접 켜고 끌 수도 있습니다. 네트워크 드라이브, NFS, SFTP까지 함께 멈추려면 `maintenance-controller`에서 실행합니다.
 
 ```sh
 docker compose exec maintenance-controller shnas emergency-readonly on "디스크 교체"
@@ -160,6 +160,7 @@ python3 scripts/http_benchmark.py https://nas.example.com/api/health --requests 
 | 썸네일이 안 나옴 | `docrender`와 `media-worker` |
 | 네트워크 드라이브가 끊김 | 비상 읽기 전용이면 일부러 멈춤. 아니면 `samba`의 기록 |
 | NFS가 끊김 | 비상 읽기 전용이면 일부러 멈춤. 아니면 [NFS](NFS.md#문제가-생기면) |
+| SFTP가 끊김 | 비상 읽기 전용이면 일부러 멈춤. 아니면 [SFTP](SFTP.md#문제가-생기면) |
 | 업데이트한 뒤 화면이 이상함 | 새로고침. 계속되면 [업데이트](Updates.md)의 되돌리기 |
 
 설치하다 생긴 문제는 [설치](Install.md#자주-생기는-문제)에 있습니다.

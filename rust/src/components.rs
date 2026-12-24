@@ -2,7 +2,7 @@
 //! virus scanner. Each one is a service of its own, started only where someone chose it.
 //!
 //! `compose.components.yaml` puts the choice into `NAS_COMPONENTS`. Without that file, as in an
-//! install from before it existed, everything is there. This server cannot install anything: like
+//! install from before it existed, everything of that time is there. This server cannot install anything: like
 //! the update button it leaves a request, with a name from `components.json` and nothing else, for
 //! the host's updater service (`scripts/components.py`).
 use crate::{apps, auth, config::Config, system_update};
@@ -28,6 +28,9 @@ pub struct Component {
     address: Option<String>,
     #[serde(default)]
     needs: Vec<String>,
+    /// Came after there was a choice, so an install without one does not have it.
+    #[serde(default)]
+    later: bool,
     memory_mb: u32,
     disk_mb: u32,
 }
@@ -36,7 +39,7 @@ pub struct Component {
 pub static ALL: Lazy<Vec<Component>> =
     Lazy::new(|| serde_json::from_str(include_str!("components.json")).expect("components.json"));
 
-/// What was chosen; `None` in an install that has no choice and therefore everything.
+/// What was chosen; `None` in an install that has no choice and therefore everything but `later` ones.
 pub fn chosen() -> Option<BTreeSet<String>> {
     std::env::var(VARIABLE).ok().map(|list| parse(&list))
 }
@@ -44,10 +47,10 @@ fn parse(list: &str) -> BTreeSet<String> {
     list.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect()
 }
 pub fn has(name: &str) -> bool {
-    chosen().is_none_or(|names| names.contains(name))
+    chosen().unwrap_or_else(everything).contains(name)
 }
 fn everything() -> BTreeSet<String> {
-    ALL.iter().map(|part| part.name.clone()).collect()
+    ALL.iter().filter(|part| !part.later).map(|part| part.name.clone()).collect()
 }
 /// Is this service missing on purpose?
 pub fn left_out(service: &str) -> bool {
@@ -252,11 +255,12 @@ mod tests {
             })
             .unwrap();
         assert_eq!(asked, "office, antivirus");
-        // Without a choice everything is there, but a scanner only where one is connected.
+        // Without a choice everything is there, but a scanner only where one is connected, and what
+        // came later only where it was added.
         let parts = view(&config, true)["parts"].as_array().unwrap().clone();
         let missing =
             parts.iter().filter(|part| part["installed"] == false).map(|part| &part["name"]).collect::<Vec<_>>();
-        assert_eq!(missing, ["antivirus"]);
+        assert_eq!(missing, ["sftp", "antivirus"]);
     }
 
     #[test]

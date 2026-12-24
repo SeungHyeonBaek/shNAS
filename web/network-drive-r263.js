@@ -76,5 +76,5 @@ function guide(d,password){
    row(L('사용자 이름','User name'),d.username),...(password?[row(L('비밀번호','Password'),password,true)]:[])],
  });
 }
-root.shnasNetworkDrive=drive;
+root.shnasNetworkDrive=Object.assign(drive,{order});
 })(typeof window==='object'?window:globalThis);

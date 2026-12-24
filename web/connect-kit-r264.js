@@ -1,4 +1,4 @@
-/* What the sections "Network drive" (SMB) and "Internet drive" (WebDAV) have in common:
+/* What the sections "Network drive" (SMB), "Internet drive" (WebDAV) and "SFTP" have in common:
    a status line, buttons, the folders, and a page that explains how to connect. */
 (function(root){
 'use strict';
@@ -42,14 +42,15 @@ function section(id,{api,title,lead,view,text,actions,folderName=folder=>folder.
  draw();
  return kit;
 }
-/** The steps for each system. `steps(system)` are sentences, `rows(system)` the values for them. */
-function guide({title,note,reach,steps,rows}){
- let system=guess(root.navigator.userAgent);
+/** The steps for each system, or for each of other `tabs`: pairs of an id and a name. `steps(system)` are
+    sentences, `rows(system)` the values for them. */
+function guide({title,note,reach,steps,rows,tabs=SYSTEMS.map(name=>[name,NAMES[name]()])}){
+ const own=guess(root.navigator.userAgent);let system=(tabs.find(([id])=>id===own)||tabs[0])[0];
  modal('<h2 id="modalTitle"></h2><p class="muted" id="driveNote"></p><div class="choice drive-systems" role="group"></div><ol class="drive-steps"></ol><div class="drive-values"></div><p class="muted" id="driveReach"></p>');
  const body=$('#modalBody');
  $('#modalTitle').textContent=title;$('#driveNote').textContent=note;$('#driveReach').textContent=reach;
  const show=()=>{
-  body.querySelector('.drive-systems').replaceChildren(...SYSTEMS.map(name=>{const tab=element('button',{type:'button',textContent:NAMES[name]()});tab.setAttribute('aria-pressed',String(name===system));tab.classList.toggle('active',name===system);tab.addEventListener('click',()=>{system=name;show();body.querySelector('.drive-systems [aria-pressed="true"]').focus()});return tab}));
+  body.querySelector('.drive-systems').replaceChildren(...tabs.map(([name,label])=>{const tab=element('button',{type:'button',textContent:label});tab.setAttribute('aria-pressed',String(name===system));tab.classList.toggle('active',name===system);tab.addEventListener('click',()=>{system=name;show();body.querySelector('.drive-systems [aria-pressed="true"]').focus()});return tab}));
   body.querySelector('.drive-steps').replaceChildren(...steps(system).map(text=>element('li',{textContent:text})));
   body.querySelector('.drive-values').replaceChildren(...rows(system));
  };

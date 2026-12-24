@@ -13,6 +13,9 @@ services:
   nfs:
     profiles: [nfs]
     <<: *choice
+  sftp:
+    profiles: [sftp]
+    <<: *choice
   dlna:
     profiles: [tv]
     <<: *choice

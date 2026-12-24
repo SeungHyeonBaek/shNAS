@@ -55,6 +55,8 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 Linux 컴퓨터와 TV 플레이어는 관리 화면에서 [NFS](docs/wiki/NFS.md)로 연결합니다.
 
+FileZilla, WinSCP, rclone, restic은 앱 센터에서 SFTP를 설치하면 연결됩니다. [자세한 내용](docs/wiki/SFTP.md)
+
 TV와 셋톱박스는 앱 센터에서 "TV로 보기"를 설치하면 앱 없이 재생합니다. [자세한 내용](docs/wiki/DLNA.md)
 
 ### 내 주소로 접속하기
