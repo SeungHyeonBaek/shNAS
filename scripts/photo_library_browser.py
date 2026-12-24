@@ -145,11 +145,19 @@ def main():
                     check(f'{label}: the back button returns to the photos', photos.get_attribute('aria-current') == 'page')
 
                     # Places: the cities without a map service, one with its photos, and back.
+                    busy = []
+
+                    def at_first(route):
+                        busy.append(route.request.url)
+                        route.fulfill(status=503, body='') if len(busy) == 1 else route.continue_()
+                    page.route('**/api/v2/files/thumbnail?**', at_first)
                     page.click('#photoPlaces')
                     page.wait_for_selector('.place-card')
                     cities = page.eval_on_selector_all('.place-about', 'n=>n.map(x=>x.innerText.replace(/\\s*\\n\\s*/g," / "))')
                     check(f'{label}: the places photos were taken in', cities == ['제주 / 대한민국 · 2개', '파리 / 프랑스 · 1개'], cities)
                     page.wait_for_function("[...document.querySelectorAll('.place-picture img')].filter(x=>x.complete&&x.naturalWidth).length===2")
+                    check(f'{label}: a picture that was not ready comes a moment later', len(busy) == 3, busy)
+                    page.unroute('**/api/v2/files/thumbnail?**')
                     shot('places')
                     check(f'{label}: the places fit', page.evaluate("(x=>x.scrollWidth<=x.clientWidth)(document.querySelector('dialog[open]'))"))
                     page.click('.place-card:has-text("제주")')
