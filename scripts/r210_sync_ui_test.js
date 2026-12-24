@@ -6,7 +6,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../web/app-ui-r217.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../web/settings-r296.js'),'utf8');
 const start=source.indexOf('function syncScopeValid('),finish=source.indexOf('\nfunction loadSettings()',start);
 assert.ok(start>=0&&finish>start);
 const production=source.slice(start,finish);
@@ -72,16 +72,18 @@ async function run(){
   const x=context(),pending=deferred();x.sandbox.json=()=>pending.promise;const task=x.sandbox.createSyncToken();x.sandbox.sessionGeneration++;pending.resolve(folders);await task;assert.equal(x.nodes.syncTokenForm.button.disabled,true);checks++;
  }
  {
-  const x=context();await x.sandbox.openSyncEnrollmentFromQuery();assert(x.calls.modals[0].includes('team:writers'));await x.nodes.syncEnrollApprove.onclick();assert.equal(x.calls.post[0].value.scope,'team:writers');assert.equal(x.calls.post[0].value.v,2);assert.equal(x.dialog.open,false);checks++;
+  const x=context();await x.sandbox.askSyncEnrollment('ABCD-2345');assert(x.calls.modals[0].includes('team:writers'));await x.nodes.syncEnrollApprove.onclick();assert.equal(x.calls.post[0].value.scope,'team:writers');assert.equal(x.calls.post[0].value.v,2);assert.equal(x.dialog.open,false);checks++;
  }
  {
-  const x=context();x.sandbox.json=async()=>enrollment('home',1);await x.sandbox.openSyncEnrollmentFromQuery();assert(x.calls.modals[0].includes('(home)'));await x.nodes.syncEnrollDeny.onclick();assert.equal(x.calls.post[0].value.v,1);assert.equal(Object.hasOwn(x.calls.post[0].value,'scope'),false);checks++;
+  const x=context();x.sandbox.json=async()=>enrollment('home',1);await x.sandbox.askSyncEnrollment('ABCD-2345');assert(x.calls.modals[0].includes('(home)'));await x.nodes.syncEnrollDeny.onclick();assert.equal(x.calls.post[0].value.v,1);assert.equal(Object.hasOwn(x.calls.post[0].value,'scope'),false);checks++;
  }
  {
-  const x=context(),pending=deferred();x.sandbox.json=()=>pending.promise;const task=x.sandbox.openSyncEnrollmentFromQuery();x.modal('<section id="replacement">New action</section>');pending.resolve(enrollment());await task;assert.equal(x.calls.modals.length,1);assert(x.nodes.replacement);checks++;
+  const x=context(),pending=deferred();x.sandbox.json=()=>pending.promise;const task=x.sandbox.askSyncEnrollment('ABCD-2345');x.modal('<section id="replacement">New action</section>');pending.resolve(enrollment());await task;assert.equal(x.calls.modals.length,1);assert(x.nodes.replacement);
+  // The question was not lost: it comes once the other dialog is closed.
+  x.dialog.close();for(let i=0;i<4;i++)await flush();assert.equal(x.calls.modals.length,2);assert(x.nodes.syncEnrollmentReview);checks++;
  }
  {
-  const x=context(),pending=deferred();x.sandbox.post=()=>pending.promise;await x.sandbox.openSyncEnrollmentFromQuery();const task=x.nodes.syncEnrollApprove.onclick();x.modal('<section id="replacement">New action</section>');pending.resolve({v:2,user_code:'ABCD-2345',scope:'team:writers',approved:true,state:'approved'});await task;assert.equal(x.dialog.open,true);assert(x.nodes.replacement);assert.equal(x.calls.history.length,0);checks++;
+  const x=context(),pending=deferred();x.sandbox.post=()=>pending.promise;await x.sandbox.askSyncEnrollment('ABCD-2345');const task=x.nodes.syncEnrollApprove.onclick();x.modal('<section id="replacement">New action</section>');pending.resolve({v:2,user_code:'ABCD-2345',scope:'team:writers',approved:true,state:'approved'});await task;assert.equal(x.dialog.open,true);assert(x.nodes.replacement);assert.equal(x.calls.history.length,0);checks++;
  }
  {
   const x=context();x.sandbox.showSyncToken(issued());const anchor=x.nodes.syncIssuedToken,input=x.nodes.syncTokenValue,button=x.nodes.copySyncToken;x.dialog.close();await flush();assert.equal(input.value,'');assert.equal(anchor.code.textContent,'');assert.equal(button.onclick,null);checks++;

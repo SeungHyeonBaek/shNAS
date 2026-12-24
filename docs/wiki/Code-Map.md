@@ -169,10 +169,12 @@
 | 보안 폴더 | `vault-r276.js` |
 | 캘린더와 연락처 | `pim-r266.js` |
 | 연결 | `network-drive-r263.js`, `internet-drive-r264.js`, `connect-kit-r264.js` |
-| 관리 | `admin-panels-r215.js`, `operations-r203.js`, `setup-checklist-r232.js`, `system-update-r249.js` |
+| 설정 | `settings-r296.js`, `security-r296.js` |
+| 관리 | `admin-panels-r215.js`, `admin-forms-r296.js`, `operations-r203.js`, `setup-checklist-r232.js`, `system-update-r249.js` |
 | 다른 NAS, 공개 링크 | `nas-sharing-r286.js`, `share-links-r291.js` |
 | 백업과 저장소 | `backup-locations-r239.js`, `recovery-r205.js`, `recovery-kit-r268.js`, `storage-pools-r266.js`, `storage-native.js`, `storage-moves.js` |
 | 앱 센터 | `app-center-r217.js`, `components-r293.js` |
+| PDF 도구 | `pdf-tools-r296.js` |
 | 편집기 | `office.html`, `office.js`, `text.html`, `text.js`, `hwp.html`, `hwp.js`, `hwp-preview.html`, `hwp-preview.js`, `rhwp-studio-r186.html`, `editor-picker.js` |
 | 파일 요청 페이지 | `request.js` |
 | 외부 코드 | `vendor/`(pdf.js, pptx-preview, rhwp) |
