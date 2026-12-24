@@ -3,7 +3,7 @@
 also when the disks come back under other names or one of them is dead.
 
 It makes arrays and edits /etc/fstab, so it only runs on a throw-away machine of GitHub Actions."""
-import argparse, hashlib, json, os, sqlite3, subprocess, sys, time, uuid
+import argparse, hashlib, json, os, re, sqlite3, subprocess, sys, time, uuid
 from pathlib import Path
 import r203_http_regression as f
 from r205_recovery_http import freeport
@@ -100,6 +100,7 @@ def main():
     grow()
     for encrypted in (False, True):
         heal(encrypted)
+    full_pair()
     print('all passed')
 
 
@@ -209,9 +210,61 @@ def idle(what):
     raise AssertionError((what, seen, said.stdout, said.stderr, sudo('btrfs', 'filesystem', 'show', TARGET, ok=False).stdout))
 
 
+def fill():
+    """Until not one block more can be given to a file."""
+    count = 0
+    for size in (1024, 256, 64, 16, 4, 1):
+        while not sudo('fallocate', '-l', f'{size}M', TARGET / f'fill{count}', ok=False).returncode:
+            count += 1
+    sudo('sync')
+
+
+def disks():
+    return [tuple(map(int, line)) for line in re.findall(r'devid\s+\d+ size (\d+) used (\d+) path /dev', sudo('btrfs', 'filesystem', 'show', '--raw', TARGET).stdout)]
+
+
+def two_copies(new):
+    profiles = sudo('btrfs', 'filesystem', 'df', TARGET).stdout
+    state = (pool(), members(), profiles, disks())
+    assert pool()[1] == 'active' and new in members() and not any(name.startswith('missing-') for name in members()), state
+    assert 'single' not in profiles.replace('GlobalReserve, single', '') and 'DUP' not in profiles, state
+
+
+def full_pair():
+    print('== a full pool of two disks')
+    db("INSERT INTO storage_pools(id,name,level,engine,state,created,encrypted) VALUES('p1',?,'raid1','btrfs','creating',?,0)", POOL, int(time.time()))
+    ask('create', name=POOL, level='raid1', devices=plug('h', 'i'), filesystem='btrfs', encrypted=False)
+    device = pool()[0]
+    ask('attach', array=device, attach_path=f'teams/{POOL}', filesystem='btrfs')
+    sudo('chmod', '777', TARGET)
+    (TARGET / 'letter.txt').write_text('still here')
+    fill()
+    kept = disks()
+    shut_down()
+    plug('h')
+    sudo('udevadm', 'settle')
+    agent('--start')
+    assert pool()[1] == 'degraded', pool()
+    new = plug('k')[0]
+    ask('add-spare', array=device, device=new)
+    idle('replace')
+    two_copies(new)
+    assert (TARGET / 'letter.txt').read_text() == 'still here'
+    ask('scrub', array=device)
+    assert idle('check')['damage'] == {'found': 0, 'lost': 0}
+    sudo('touch', TARGET / 'writable')
+    # Room is kept back again, for the next time.
+    assert disks()[0][0] == kept[0][0], (kept, disks())
+    print('ok   a new disk took the place of the dead one:', disks())
+    ask('detach', attach_path=f'teams/{POOL}')
+    ask('delete', array=device, mount_point=f'/srv/shnas-pools/{POOL}', wipe=True)
+    db("DELETE FROM storage_pools")
+    shut_down()
+
+
 def heal(encrypted):
     print('== self-healing,', 'encrypted' if encrypted else 'plain')
-    sizes = {'h': 400, 'i': 400, 'j': 800, 'k': 900}
+    sizes = {'h': 2000, 'i': 2000, 'j': 4000, 'k': 4500}
     for name, size in sizes.items():
         with open(DISKS / name, 'wb') as disk:
             disk.truncate(size << 20)
@@ -221,7 +274,7 @@ def heal(encrypted):
     device = pool()[0]
     ask('attach', array=device, attach_path=f'teams/{POOL}', filesystem='btrfs')
     room = os.statvfs(TARGET).f_blocks * os.statvfs(TARGET).f_frsize >> 20
-    assert room > 700, ('three disks of 400, 400 and 800 MB hold two copies of 800', room)
+    assert room > 2900, ('three disks of 2000, 2000 and 4000 MB hold two copies of 4000, less a quarter kept back', room)
     assert members() == sorted(first) and pool()[1] == 'active', (members(), pool())
     print('ok   disks of different sizes give', room, 'MB on', members())
     data = os.urandom(8 << 20) * 30
@@ -234,13 +287,13 @@ def heal(encrypted):
 
     # Nearly all of one disk turns to rubbish without any error from the disk: wherever the file is, a copy of it is hit.
     forget()
-    sudo('dd', 'if=/dev/urandom', f"of={DISKS / 'j'}", 'bs=1M', 'seek=20', 'count=700', 'conv=notrunc')
+    sudo('dd', 'if=/dev/urandom', f"of={DISKS / 'j'}", 'bs=1M', 'seek=20', 'count=1500', 'conv=notrunc')
     forget()
     assert same(), 'the good copy is read'
     ask('scrub', array=device)
     seen = idle('check')
     assert seen['damage']['found'] > 0 and seen['damage']['lost'] == 0, seen
-    print('ok   700 MB of rubbish on one disk: the file is right, and the check repaired it:', seen['damage'])
+    print('ok   1500 MB of rubbish on one disk: the file is right, and the check repaired it:', seen['damage'])
 
     shut_down()
     second = plug('b', 'j', 'i', 'h')[1:]
@@ -249,23 +302,25 @@ def heal(encrypted):
     assert same() and pool()[1] == 'active' and members() == sorted(second), (pool(), members(), said.stdout, said.stderr)
     print('ok   after a restart with other names the file is there, on', members())
 
+    fill()
+    assert max(size - used for size, used in disks()[:2]) < 32 << 20, disks()
     shut_down()
     plug('j', 'h')
     sudo('udevadm', 'settle')
     said = agent('--start')
     assert same() and pool()[1] == 'degraded', (pool(), members(), said.stdout, said.stderr)
     gone = next(name for name in members() if name.startswith('missing-'))
-    (TARGET / 'later.txt').write_text('written with a disk missing')
+    later = sudo('sh', '-c', f'rm $(ls {TARGET}/fill* | tail -1); echo written with a disk missing > {TARGET}/later.txt', ok=False).returncode == 0
     print('ok   with one disk dead the file is there and the pool says degraded:', members())
     new = plug('k')[0]
     ask('fail-device', array=device, device=gone)
     ask('remove-device', array=device, device=gone)
     ask('add-spare', array=device, device=new)
     idle('replace')
-    profiles = sudo('btrfs', 'filesystem', 'df', TARGET).stdout
-    assert pool()[1] == 'active' and new in members() and gone not in members() and 'single' not in profiles.replace('GlobalReserve, single', '') and 'DUP' not in profiles, (pool(), members(), profiles)
-    assert same() and (TARGET / 'later.txt').exists()
-    print('ok   a new disk took its place, and there are two copies of everything again:', members())
+    two_copies(new)
+    assert same() and (not later or (TARGET / 'later.txt').read_text() == 'written with a disk missing\n')  # a full pool may refuse it
+    sudo('sh', '-c', f'rm {TARGET}/fill*')
+    print('ok   the pool was full. A new disk took its place, and there are two copies of everything again:', members())
     more = plug('g')[0]
     before = os.statvfs(TARGET).f_blocks
     ask('grow', array=device, devices=[more])

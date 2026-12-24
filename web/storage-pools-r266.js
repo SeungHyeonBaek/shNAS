@@ -6,6 +6,7 @@ Object.assign(STRINGS.ko,{
   'pool.level.healing':'자가 복구 미러 · 추천', 'pool.level.healingHint':'모든 파일을 서로 다른 디스크에 두 벌 보관하고 매달 검사해, 망가진 부분을 스스로 고칩니다. 크기가 다른 디스크를 섞어도 되고 나중에 하나씩 늘릴 수 있습니다.',
   'pool.healingMissing':'자가 복구 미러를 쓰려면 서버에 btrfs-progs를 설치하고 sudo python3 scripts/install_host_services.py를 다시 실행하세요.',
   'pool.damageFound':n=>`망가진 블록 ${n}개를 찾아 고침`, 'pool.damageLost':n=>`고치지 못한 블록 ${n}개 — 백업에서 되살리세요`, 'pool.missingDisk':n=>`빠진 디스크 ${n}`,
+  'pool.problem.replace':'새 디스크로 바꾸지 못했습니다. 남은 디스크를 빼지 마세요. 필요 없는 파일을 지운 뒤 디스크를 다시 추가하세요.', 'pool.problem.balance':'파일을 모든 디스크에 고르게 나누지 못했습니다. 공간이 부족할 수 있습니다.', 'pool.problemLog':'자세한 기록',
   'pool.holds':v=>`지금 ${v} 데이터가 있음. 만들면 지워집니다`, 'pool.error.storage-pool-healing-unavailable':'이 서버는 아직 자가 복구 미러를 만들 수 없습니다. btrfs-progs를 설치하고 호스트 서비스를 다시 설치하세요.',
   'pool.loading':'풀 정보를 확인합니다...', 'pool.level.raid0':'RAID 0 · 속도 우선', 'pool.level.raid1':'RAID 1 · 미러', 'pool.level.raid5':'RAID 5 · 디스크 1개 여유',
   'pool.level.raid6':'RAID 6 · 디스크 2개 여유', 'pool.level.raid10':'RAID 10 · 미러 + 스트라이프', 'pool.level.linear':'Linear · 단순 연결', 'pool.state.planned':'준비',
@@ -60,6 +61,7 @@ Object.assign(STRINGS.en,{
   'pool.level.healing':'Self-healing mirror · recommended', 'pool.level.healingHint':'Keeps two copies of every file on different disks, checks them every month and repairs what went bad. Disks of different sizes can be mixed, and more can be added one at a time.',
   'pool.healingMissing':'For a self-healing mirror, install btrfs-progs on the server and run sudo python3 scripts/install_host_services.py again.',
   'pool.damageFound':n=>`${n} bad blocks found and repaired`, 'pool.damageLost':n=>`${n} blocks could not be repaired — restore from a backup`, 'pool.missingDisk':n=>`missing disk ${n}`,
+  'pool.problem.replace':'The new disk could not take the place of the old one. Leave the other disks in. Delete files you do not need, then add the disk again.', 'pool.problem.balance':'The files could not be spread over all disks. There may not be enough room.', 'pool.problemLog':'Details',
   'pool.holds':v=>`has ${v} data now, which will be erased`, 'pool.error.storage-pool-healing-unavailable':'This server cannot make a self-healing mirror yet. Install btrfs-progs and install the host services again.',
   'pool.loading':'Checking pools...', 'pool.level.raid0':'RAID 0 · speed', 'pool.level.raid1':'RAID 1 · mirror',
   'pool.level.raid5':'RAID 5 · one disk spare', 'pool.level.raid6':'RAID 6 · two disks spare', 'pool.level.raid10':'RAID 10 · mirror + stripe',
@@ -232,7 +234,7 @@ async function loadPools(){
    const rebuild=typeof pool.rebuild==='string'?pool.rebuild:null;
    const rebuildPct=typeof pool.rebuild_percent==='number'?pool.rebuild_percent:null;
    const needsOperator=pool.needs_operator===true;
-   const bad=needsOperator||pool.state==='degraded'||pool.state==='failed';
+   const bad=needsOperator||pool.problem||pool.state==='degraded'||pool.state==='failed';
    const memberChips=members.map(m=>
      '<span class="pool-chip'+(m.role==='failed'?' bad':'')+(m.role==='spare'?' standby':'')+'">'+esc(poolDisk(m.device))
      +'<small>'+esc(t('pool.role.'+m.role))+'</small></span>').join('');
@@ -264,6 +266,7 @@ async function loadPools(){
     +(rebuild?'<small class="warn">'+esc(t('pool.syncing',t('pool.sync.'+rebuild),rebuildPct))+'</small>':'')
     +(!rebuild&&health==='rebuildable'?'<small class="warn">'+esc(t('pool.rebuilding'))+'</small>':'')
     +(!rebuild&&health==='needs-disk'&&!failed?'<small class="bad">'+esc(t('pool.needsDisk'))+'</small>':'')
+    +(pool.problem?'<small class="bad">'+esc(t('pool.problem.'+pool.problem))+'</small><small class="mono">'+esc(t('pool.problemLog'))+': sudo journalctl -u shnas-pool-'+esc(pool.problem+'-'+pool.name)+'</small>':'')
     +restartNote
     +'<div class="pool-chips">'+memberChips+'</div>'
     +'<div class="card-actions">'+actionHtml+'</div></div>'

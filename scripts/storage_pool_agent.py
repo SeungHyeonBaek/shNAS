@@ -914,8 +914,9 @@ def healing_progress(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         pools = conn.execute("SELECT * FROM storage_pools WHERE state IN ('active','degraded')").fetchall()
     except sqlite3.Error:
         return {}
-    places = {pool["device"]: healing.place_of(pool) for pool in pools if healing.is_healing(pool)}
-    return {device: {**healing.progress(place), "damage": healing.damage(place)} for device, place in places.items() if place}
+    places = [(pool, healing.place_of(pool)) for pool in pools if healing.is_healing(pool)]
+    return {pool["device"]: {**healing.progress(place), "damage": healing.damage(place), "problem": healing.problem(pool)}
+            for pool, place in places if place}
 
 
 def own_arrays() -> dict[str, str]:
