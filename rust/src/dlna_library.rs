@@ -107,7 +107,9 @@ pub enum Refused {
 }
 impl From<io::Error> for Refused {
     fn from(error: io::Error) -> Self {
-        if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) {
+        // A link, or a way out of the folder (openat2).
+        let outside = matches!(error.raw_os_error(), Some(nix::libc::ELOOP | nix::libc::EXDEV));
+        if outside || matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) {
             Refused::NoSuchObject
         } else {
             Refused::Unreadable
