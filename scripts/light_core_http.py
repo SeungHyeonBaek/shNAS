@@ -3,7 +3,7 @@
 
     python3 scripts/light_core_http.py --binary rust/target/debug/shnas --web web
 
-Needs ffmpeg and heif-convert (libheif-examples).
+Needs ffmpeg and heif-convert (libheif-examples; on Ubuntu also libheif-plugin-libde265).
 """
 import argparse, base64, io, sqlite3, tempfile, time, zipfile
 from pathlib import Path

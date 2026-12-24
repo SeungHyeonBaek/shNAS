@@ -163,7 +163,7 @@ jobs:
           python3 scripts/unpack_e2e.py --binary rust/target/debug/shnas --web web
       - name: Photos and archives without any optional feature
         run: |
-          sudo apt-get install -y --no-install-recommends libheif-examples >/dev/null
+          sudo apt-get install -y --no-install-recommends ffmpeg libheif-examples libheif-plugin-libde265 >/dev/null
           python3 scripts/light_core_http.py --binary rust/target/debug/shnas --web web
       - name: Browse, open and encrypt files in a real browser
         run: |
