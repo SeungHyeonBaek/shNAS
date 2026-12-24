@@ -55,7 +55,7 @@ flowchart LR
 - 앞단 프록시가 알려 주는 방문자 주소는 `NAS_TRUSTED_PROXIES`에 적힌 주소에서 온 연결일 때만 씁니다.
 - Docker 소켓을 가진 쪽은 서버 전체를 다룰 수 있습니다. 그래서 `docker-helper`와 서버에서 직접 실행되는 [앱 센터](App-Center.md) 서비스만 가집니다.
 
-> **주의:** 직접 운영하는 프록시를 앞에 두면 방문자가 보낸 `X-Forwarded-For`를 덮어쓰고 `CF-Connecting-IP`를 지워야 합니다. 그러지 않으면 로그인 제한이 방문자가 적어 넣은 주소를 기준으로 셉니다. 함께 제공하는 `deploy/caddy/Caddyfile`은 이미 그렇게 합니다.
+> **주의:** 직접 운영하는 프록시를 앞에 두면 `X-Forwarded-For`에 실제 접속 주소를 적어야 합니다. 방문자가 앞에 적어 넣은 주소는 무시합니다. 규칙은 [설정](Configuration.md#내-리버스-프록시)에 있습니다.
 
 ## 키와 비밀 값
 

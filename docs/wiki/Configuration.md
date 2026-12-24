@@ -117,9 +117,14 @@ NAS_TRUSTED_PROXIES=127.0.0.1,::1,<앞자리>.1,<앞자리>.129,<앞자리>.2
 
 ### 내 리버스 프록시
 
-> **주의:** 리버스 프록시를 직접 운영하면 `X-Forwarded-For`를 실제 접속 주소로 덮어쓰고 방문자가 보낸 `CF-Connecting-IP`를 지워야 합니다. 그대로 넘기면 방문자가 주소를 속여 로그인 횟수 제한을 피할 수 있습니다. Cloudflare Tunnel은 이 헤더를 직접 채우므로 지우지 않습니다.
+로그인 횟수 제한과 접속 기록은 방문자의 주소를 씁니다. 주소는 `NAS_TRUSTED_PROXIES`에 적힌 프록시가 보낸 요청에서만 헤더로 읽습니다.
 
-`NAS_TRUSTED_PROXIES`에는 직접 관리하는 프록시의 주소만 적습니다.
+1. `X-Forwarded-For`를 뒤에서부터 읽어, 목록에 없는 첫 주소를 방문자로 봅니다. nginx의 `$remote_addr`와 `$proxy_add_x_forwarded_for` 둘 다 쓸 수 있습니다.
+2. `X-Forwarded-For`가 없거나 목록에 있는 주소뿐이면 `CF-Connecting-IP`를 씁니다.
+
+프록시가 여러 단계면 모두 목록에 적습니다. Cloudflare 프록시(주황색 구름)를 쓰면 Cloudflare의 주소 범위도 적습니다. 빠진 단계가 있으면 그 프록시의 주소를 방문자로 봅니다.
+
+> **주의:** 프록시는 `X-Forwarded-For`를 반드시 채워야 합니다. 채우지 않으면 방문자가 보낸 `CF-Connecting-IP`를 믿게 되어 로그인 횟수 제한을 피할 수 있습니다. 직접 관리하지 않는 주소는 목록에 넣지 마세요.
 
 ## 세션과 계정
 

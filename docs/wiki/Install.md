@@ -131,7 +131,7 @@ flowchart TD
 | `/office-server/` | `127.0.0.1:56533` |
 | 나머지 | `127.0.0.1:8080` |
 
-> **주의:** 프록시는 `X-Forwarded-For`를 실제 접속 주소로 덮어쓰고, 방문자가 보낸 `CF-Connecting-IP`를 지워야 합니다. 이유는 [설정](Configuration.md#접속-주소와-https)에 있습니다.
+> **주의:** 프록시는 `X-Forwarded-For`에 실제 접속 주소를 적어야 합니다. 이유는 [설정](Configuration.md#내-리버스-프록시)에 있습니다.
 
 ## setup.py 옵션
 
