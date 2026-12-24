@@ -15,7 +15,7 @@ function confirm(message,options={}){
   const before=document.activeElement,dialog=document.createElement('dialog');dialog.className='ui-confirm-dialog';dialog.setAttribute('aria-labelledby','ui-confirm-title');dialog.setAttribute('aria-describedby','ui-confirm-message');
   const title=document.createElement('h2');title.id='ui-confirm-title';title.textContent=options.title||text('작업 확인','Confirm action');
   const body=document.createElement('p');body.id='ui-confirm-message';body.textContent=String(message).slice(0,10000);const actions=document.createElement('div');actions.className='modal-actions';let done=false,pointerOutside=false;
-  function finish(accepted){if(done)return;done=true;sessions.delete(cancel);const valid=current(origin)&&origin.scope===scope&&origin.path===path&&origin.page===currentPage;try{dialog.close();}catch{}dialog.remove();if(before?.isConnected&&current(origin))before.focus({preventScroll:true});resolve(accepted&&valid);}
+  function finish(accepted){if(done)return;done=true;sessions.delete(cancel);const valid=current(origin)&&origin.scope===scope&&origin.path===path&&origin.page===currentPage;try{dialog.close();}catch{}title.removeAttribute('id');body.removeAttribute('id');setTimeout(()=>dialog.remove(),200);if(before?.isConnected&&current(origin))before.focus({preventScroll:true});resolve(accepted&&valid);}
   const cancel=()=>finish(false),no=makeButton('취소','Cancel',cancel),yes=makeButton('계속','Continue',()=>finish(true),'lime');yes.dataset.confirmAccept='true';no.dataset.confirmCancel='true';no.autofocus=true;
   actions.append(no,yes);dialog.append(title,body,actions);dialog.addEventListener('cancel',event=>{event.preventDefault();cancel();});dialog.addEventListener('close',cancel);
   const outside=event=>{const r=dialog.getBoundingClientRect();return event.target===dialog&&(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom);};
@@ -25,7 +25,7 @@ function confirm(message,options={}){
 }
 function banner(message,origin){
  const node=document.createElement('section');node.className='ui-action-result';node.setAttribute('role','status');const copy=document.createElement('span');copy.textContent=message;node.append(copy);
- const record={node,timer:0};function dismiss(){clearTimeout(record.timer);node.remove();banners.delete(record);}
+ const record={node,timer:0};function dismiss(){clearTimeout(record.timer);window.ShNASUX?window.ShNASUX.leave(node):node.remove();banners.delete(record);}
  node.append(makeButton('닫기','Dismiss',dismiss,'ui-result-close'));stack().prepend(node);record.timer=setTimeout(dismiss,90000);banners.add(record);
  // At most one result per action family remains visible; old receipts are not reused.
  while(banners.size>3){const old=banners.values().next().value;clearTimeout(old.timer);old.node.remove();banners.delete(old);}

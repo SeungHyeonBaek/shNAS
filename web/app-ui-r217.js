@@ -18,7 +18,7 @@ function withTools(page,show){const generation=sessionGeneration;return loadTool
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r292-start4',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r282-room2',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r288-nfs',unpack:'unpack-r291.js?v=20261224-r292-start4',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r291-links'};
+ const files={gallery:'gallery-r215.js?v=20261224-r292-motion4',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion4',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r288-nfs',unpack:'unpack-r291.js?v=20261224-r292-motion4',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r291-links'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks})[name];
@@ -491,7 +491,7 @@ function loadProfile(){
 // A locale stored on the account wins on a device that has no explicit choice yet.
 // The inspector is not listed here: its visibility belongs to the capacity toggle,
 // and forcing it open on every shell refresh would fight that state.
-const GUEST_HIDDEN=['#showDashboard','#showRecent','#showFavorites','#showDuplicates',
+const GUEST_HIDDEN=['#showRecent','#showFavorites',
                     '#capacityToggle','#galleryToggle','#viewToggle','#toolsMenu',
                     '#newFolder','#searchPanel'];
 function applyGuestSettings(){
@@ -1210,10 +1210,11 @@ function appendFileRenderBatch(token){
 function listSignature(){
  return [scope,path,gallery?'g':grid?'r':'l',sortKey,ascending?'a':'d',vaultFolderId()||''].join('\u0000');
 }
+let renderedPlace=null;
 function renderFiles(){
  // Keep the live drag source mounted during metadata scan updates.
  if(draggedVaultPaths.length&&vaultKey&&vaultDragBrowsePath===path){vaultDragRenderPending=true;return}
- const signature=listSignature(),incremental=signature===renderedListSignature&&secureFileVirtualMode();
+ const signature=listSignature(),place=scope+'\n'+path,moved=renderedPlace!==null&&renderedPlace!==place;renderedPlace=place;const incremental=signature===renderedListSignature&&secureFileVirtualMode();
  renderedListSignature=signature;
  window.ShNASVault?.clearVaultGalleryVirtualizer();
  ensureVaultHomeButton();crumbs();applyScopeAccess();
@@ -1227,7 +1228,7 @@ function renderFiles(){
  const rows=fileListPaged?items.slice():sortedItems(),token=fileRenderToken;fileRenderRows=rows;fileRenderIndex=new Map(rows.map(item=>[item.path,item]));fileRenderCount=0;
  const total=fileListPaged?fileListTotal:rows.length,folders=fileListPaged?fileListFolders:rows.filter(x=>x.directory).length;
  const scanning=vaultBrowseProgress.active&&path===vaultFolderPath(vaultBrowseProgress.folderId,vaultBrowseProgress.subpath);
- $('#count').textContent=scanning?vaultBrowseProgressLabel(vaultBrowseProgress.done,vaultBrowseProgress.total):t('count.items',total);if($('#statItems'))$('#statItems').textContent=String(total);if($('#statFolders'))$('#statFolders').textContent=String(folders);
+ $('#count').removeAttribute('data-i18n');$('#count').textContent=scanning?vaultBrowseProgressLabel(vaultBrowseProgress.done,vaultBrowseProgress.total):t('count.items',total);if($('#statItems'))$('#statItems').textContent=String(total);if($('#statFolders'))$('#statFolders').textContent=String(folders);
  $('#empty').classList.toggle('hidden',!!total);if($('#listHeader'))$('#listHeader').hidden=!total||gallery;
  const readOnlyScope=scopeAccess()==='read',emptyBody=$('#empty')?.querySelector('p'),emptyActions=$('#emptyActions'),emptyUpload=$('#emptyUpload'),emptyFolder=$('#emptyNewFolderAction');
  if(emptyBody){emptyBody.dataset.i18n=readOnlyScope?'files.emptyReadOnly':'files.emptyBody';emptyBody.textContent=t(emptyBody.dataset.i18n)}
@@ -1236,6 +1237,7 @@ function renderFiles(){
  if(emptyFolder)emptyFolder.hidden=readOnlyScope;
  if(!incremental){$('#fileList').classList.remove('file-list-virtual');$('#fileList').replaceChildren()}
  if(rows.length||fileListCursor||secureBrowseScanPending())appendFileRenderBatch(token);else syncSelectionUi();
+ if(moved)window.ShNASUX?.swap($('#fileList'));
  syncSort();if(!$('#viewer').classList.contains('hidden'))renderViewer();syncVaultHomeAction();
 }
 // How long a shared upload has left before the sweeper removes it.
@@ -2788,7 +2790,7 @@ function closeRowMenu(restoreFocus=true){
  const open=$('#rowMenu');
  if(!open)return;
  const owner=open.dataset.owner&&document.querySelector(`[data-menu-for="${open.dataset.owner}"]`);
- open.remove();
+ if(window.ShNASUX)window.ShNASUX.leave(open);else open.remove();
  if(owner)owner.setAttribute('aria-expanded','false');
  if(restoreFocus)focusIfVisible(owner);
 }
@@ -3032,7 +3034,7 @@ function renderTrashScopes(){
  }
  host.replaceChildren();
  const options=[];
- if(!me?.guest)options.push(['home','Home']);
+ if(!me?.guest)options.push(['home',scopeName('home')]);
  if(!me?.guest)options.push(['shared',scopeName('shared')]);
  for(const folder of teamFolders)options.push(['team:'+folder.id,folder.name]);
  for(const [value,label] of options){
@@ -3740,7 +3742,14 @@ function navigateHome(){window.ShNASPhotoLibrary.leave(false);lockVault(false);s
 function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly)}function selectScope(next,focus=false){const library=window.ShNASPhotoLibrary.active();scope=next;if(library)window.ShNASPhotoLibrary.follow();else galleryLibrary='';path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectScope(e.currentTarget.dataset.scope,true);return}if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#emptyUpload')?.addEventListener('click',()=>$('#fileInput')?.click());$('#emptyNewFolderAction')?.addEventListener('click',()=>$('#newFolder')?.click());$('#refreshFiles')?.addEventListener('click',()=>{const button=$('#refreshFiles');button.disabled=true;button.setAttribute('aria-busy','true');Promise.allSettled([loadFiles(),loadQuota()]).finally(()=>{button.disabled=false;button.removeAttribute('aria-busy')})});$('#search').oninput=event=>{invalidateSearch();if(searchComposing||event.isComposing)return;if(!$('#search').value.trim()){exitSearch();return;}searchTimer=setTimeout(headerSearch,280)};
 $('#search').addEventListener('compositionstart',()=>{searchComposing=true;invalidateSearch();});
 $('#search').addEventListener('compositionend',()=>{searchComposing=false;invalidateSearch();searchTimer=setTimeout(headerSearch,120);});
-function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page==='nas'&&!capabilities.federation)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#appcenterPage')?.classList.toggle('hidden',page!=='appcenter');$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);$('#nasPage').classList.toggle('hidden',page!=='nas');currentPage=page;if(page==='appcenter')void withTools(page,()=>window.ShNASAppCenter.load());else window.ShNASAppCenter?.leave();$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});window.ShNASPhotoLibrary?.sync();if(admin){loadUsers();loadDashboard();loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();void withTools(page,()=>window.shnasSystemUpdate.load());loadDisks();loadPools();void dispatchUI('nfs','ShNASNfs','load',[]);void dispatchUI('links','ShNASLinks','load',[]);loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadAdvisor();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus()}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(page==='nas')void dispatchUI('nas','ShNASOtherNas','load',[]);if(settings){loadSettings();if(!me?.guest){loadSecurity();loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
+/** The first time a page is opened its parts would push each other around as they arrive. They are shown
+    together instead, or after a moment, whichever comes first. */
+function showTogether(node,parts){
+ if(node.dataset.ready)return;
+ node.dataset.ready='1';node.dataset.settling='1';
+ void Promise.race([Promise.allSettled(parts),new Promise(resolve=>setTimeout(resolve,500))]).then(()=>requestAnimationFrame(()=>delete node.dataset.settling));
+}
+function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page==='nas'&&!capabilities.federation)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#appcenterPage')?.classList.toggle('hidden',page!=='appcenter');$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);$('#nasPage').classList.toggle('hidden',page!=='nas');currentPage=page;if(page==='appcenter')void withTools(page,()=>window.ShNASAppCenter.load());else window.ShNASAppCenter?.leave();$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});window.ShNASPhotoLibrary?.sync();if(admin){showTogether($('#adminPage'),[loadUsers(),loadDashboard(),loadAdvisor()]);loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();void withTools(page,()=>window.shnasSystemUpdate.load());loadDisks();loadPools();void dispatchUI('nfs','ShNASNfs','load',[]);void dispatchUI('links','ShNASLinks','load',[]);loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus()}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(page==='nas')void dispatchUI('nas','ShNASOtherNas','load',[]);if(settings){showTogether($('#settingsPage'),[loadSettings(),me?.guest?null:loadSecurity()]);if(!me?.guest){loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');window.ShNASUIDetails?.sync();setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
 $$('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='files'&&currentPage==='files'&&window.ShNASPhotoLibrary.leave())return;setPage(b.dataset.page)});$('#home').onclick=navigateHome;
 async function loadUsers(...args){return dispatchAdminUI('loadUsers',args);}
 $('#closeModal').onclick=()=>$('#modal').close();
@@ -4847,7 +4856,6 @@ async function showDuplicates(){
   });
  }catch(e){const status=$('#dupStatus');if(status)status.textContent=e.message}
 }
-$('#showDuplicates').onclick=showDuplicates;
 // On a phone the view switchers live behind one button so the toolbar keeps a
 // single, scannable row instead of eight competing icons.
 $('#toolsMenu')?.addEventListener('click',event=>{
@@ -4882,7 +4890,7 @@ $('#toolsMenu')?.addEventListener('click',event=>{
  $('#toolNewFolder')?.addEventListener('click',()=>{closeRowMenu();newFolder?.click()});
  $('#toolUploadFolder')?.addEventListener('click',()=>{folderInput?.click();closeRowMenu()});
 });
-$('#showDashboard').onclick=()=>loadMetadataView('dashboard');$('#showRecent').onclick=()=>loadMetadataView('recent');$('#showFavorites').onclick=()=>loadMetadataView('favorites');
+$('#showRecent').onclick=()=>loadMetadataView('recent');$('#showFavorites').onclick=()=>loadMetadataView('favorites');
 function notificationStateText(config){if(!config.enabled)return t('notify.off');const p=config.provider;if(p.kind==='email')return t('notify.usingEmail',p.email_to);if(p.kind==='web_push')return t('notify.usingPush');return t('notify.using',p.destination_env)}
 function notificationConfigDto(d){if(!exactDto(d,['enabled','provider'])||typeof d.enabled!=='boolean'||!d.provider)return false;const p=d.provider;if(p.kind==='webhook')return Object.keys(p).length===2&&typeof p.destination_env==='string';if(p.kind==='email')return Object.keys(p).length===8&&typeof p.email_to==='string'&&typeof p.smtp_host==='string'&&Number.isInteger(p.smtp_port)&&typeof p.smtp_security==='string'&&typeof p.smtp_from==='string'&&typeof p.smtp_username_env==='string'&&typeof p.smtp_password_env==='string';if(p.kind==='web_push')return Object.keys(p).length===1;return false}
 // Minimal QR encoder (byte mode, version 1-10, level M). An authenticator needs a

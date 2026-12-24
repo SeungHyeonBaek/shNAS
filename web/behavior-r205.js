@@ -24,6 +24,22 @@
   a.finished.then(done,done);
   return a;
  }
+ /** Takes something off the screen the way it came. It can no longer be used from the first moment. */
+ function leave(node){
+  if(!node?.isConnected)return;
+  if(doc.hidden||reduced()||typeof node.animate!=='function'){node.remove();return}
+  stop(node);node.inert=true;
+  // What opens next may use the same names.
+  for(const named of [node,...node.querySelectorAll('[id]')])named.removeAttribute('id');
+  const gone=()=>node.remove();
+  try{node.animate([{},{opacity:0,transform:'translateY(4px) scale(.985)'}],{duration:120,easing:'ease-in',fill:'forwards'}).finished.then(gone,gone);root.setTimeout(gone,400)}catch{gone()}
+ }
+ /** New content in the same place, such as another folder. */
+ function swap(element){
+  if(!element?.isConnected||doc.hidden||reduced()||typeof element.animate!=='function')return;
+  stop(element);const a=element.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:160,easing:'cubic-bezier(.2,.8,.2,1)'});
+  active.set(element,a);const done=()=>{if(active.get(element)===a)active.delete(element)};a.finished.then(done,done);
+ }
  function beginLoading(element){
   if(!element?.isConnected)return {finish(){},cancel(){}};
   const original=loads.get(element)?.original||{inert:element.inert,busy:element.getAttribute('aria-busy')};
@@ -70,7 +86,7 @@
   const resume=()=>{if(closed||timer||hovered||focused||doc.hidden)return;start=root.performance.now();timer=root.setTimeout(()=>entry.dismiss(),remaining)};
   const entry={node,value,bad:!!bad,count:1,dismiss(restoreFocus=true){
    if(closed)return;closed=true;pause();stop(node);
-   const hadFocus=node.contains(doc.activeElement),index=notices.indexOf(entry);if(index>=0)notices.splice(index,1);node.remove();
+   const hadFocus=node.contains(doc.activeElement),index=notices.indexOf(entry);if(index>=0)notices.splice(index,1);leave(node);
    if(restoreFocus&&hadFocus){const target=notices.at(-1)?.node||doc.getElementById('mainContent');if(target?.getClientRects().length)target.focus({preventScroll:true})}
   },restart(){pause();remaining=4000;resume()},visibility(){doc.hidden?pause():resume()}};
   node.addEventListener('pointerenter',()=>{hovered=true;pause()});node.addEventListener('pointerleave',()=>{hovered=false;resume()});
@@ -84,5 +100,5 @@
  motionQuery?.addEventListener?.('change',()=>{if(reduced())stopAll()});
  doc?.addEventListener('visibilitychange',()=>{if(doc.hidden)stopAll();for(const e of notices)e.visibility()});
  root.addEventListener?.('pagehide',reset);
- root.ShNASUX=Object.freeze({enter,stop,reset,toast,clearNotifications,beginLoading,focusDialog,outside,reduced,diagnostics:()=>({animations:active.size,loads:loads.size,notices:notices.length})});
+ root.ShNASUX=Object.freeze({enter,leave,swap,stop,reset,toast,clearNotifications,beginLoading,focusDialog,outside,reduced,diagnostics:()=>({animations:active.size,loads:loads.size,notices:notices.length})});
 })(globalThis);
