@@ -31,6 +31,14 @@ assert.deepEqual(dav.view({...web,account_password:false},false,true),{text:'nee
 assert.deepEqual(dav.view({...web,issued:true},false,true).actions,['how','issue','revoke']);
 assert.deepEqual(dav.view({...web,issued:true},false,false),{text:'plain',actions:['revoke']});
 
+const sftp=require('../web/sftp-r297.js'),ssh={installed:true,enabled:true,usable:true,running:true,listening:true,problem:'',issued:true,addresses:['192.168.0.5'],port:2222};
+assert.deepEqual(sftp.view(ssh,false),{text:'issued',actions:['how','issue','revoke']});
+for(const [change,admin,text,actions] of [[{installed:false,enabled:false},true,'missingAdmin',['add']],[{installed:false},false,'off',[]],[{enabled:false},true,'offAdmin',['enable']],[{enabled:false},false,'off',[]],
+ [{usable:false},false,'name',[]],[{running:false},false,'notRunning',['revoke']],[{problem:'port-in-use'},false,'portInUse',['revoke']],[{problem:'sshd-config'},false,'broken',['revoke']],
+ [{issued:false,listening:false},false,'ready',['issue']],[{listening:false},false,'starting',['how','issue','revoke']],[{addresses:[]},false,'noAddress',['how','issue','revoke']]])
+ assert.deepEqual(sftp.view({...ssh,...change},admin),{text,actions});
+assert.deepEqual(sftp.command.rclone('192.168.0.5',2222,'bob.k')[0],'rclone config create nas sftp host=192.168.0.5 port=2222 user=bob.k shell_type=none');
+
 const nfs=require('../web/nfs-r288.js');
 assert.deepEqual(nfs.split(' 192.168.0.5,192.168.0.6\n192.168.0.5; fd00::/64 '),['192.168.0.5','192.168.0.6','fd00::/64']);
 assert.equal(nfs.command('linux','192.168.0.5','/shared'),"sudo mount -t nfs -o vers=3,tcp,port=2049,mountport=2049,nolock '192.168.0.5:/shared' /mnt/nas");

@@ -1018,33 +1018,25 @@ pub async fn run_notification() -> Result<()> {
     }
     db::ensure_current_schema(&config)?;
     let owner = worker_owner("notification");
-    let watched = config.clone();
-    std::thread::spawn(move || {
-        loop {
-            if let Err(error) = crate::smb::keep_published(&watched) {
-                eprintln!("network drive settings: {error:#}");
+    // What the services without the database may know.
+    type Publisher = fn(&Config) -> Result<()>;
+    let publishers: [(&str, Publisher); 4] = [
+        ("network drive", crate::smb::keep_published),
+        ("nfs", crate::nfs::keep_published),
+        ("sftp", crate::sftp::keep_published),
+        ("dlna", crate::dlna::keep_published),
+    ];
+    for (name, publish) in publishers {
+        let config = config.clone();
+        std::thread::spawn(move || {
+            loop {
+                if let Err(error) = publish(&config) {
+                    eprintln!("{name} settings: {error:#}");
+                }
+                std::thread::sleep(Duration::from_secs(10));
             }
-            std::thread::sleep(Duration::from_secs(10));
-        }
-    });
-    let watched = config.clone();
-    std::thread::spawn(move || {
-        loop {
-            if let Err(error) = crate::nfs::keep_published(&watched) {
-                eprintln!("nfs settings: {error:#}");
-            }
-            std::thread::sleep(Duration::from_secs(10));
-        }
-    });
-    let watched = config.clone();
-    std::thread::spawn(move || {
-        loop {
-            if let Err(error) = crate::dlna::keep_published(&watched) {
-                eprintln!("dlna settings: {error:#}");
-            }
-            std::thread::sleep(Duration::from_secs(10));
-        }
-    });
+        });
+    }
     loop {
         crate::operations::progress("notification-worker")?;
         if lifecycle::is_read_only(&config) {

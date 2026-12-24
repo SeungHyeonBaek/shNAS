@@ -3,51 +3,30 @@
 //! No host path, network destination or policy is accepted from document data.
 //! Unsupported kernels fail closed; these guarantees are not inferred from a
 //! private cwd, file modes, container names or resource admission estimates.
-//!
-//! ABI layout/access bits: Linux UAPI linux/landlock.h and linux/seccomp.h.
-//! Policy semantics: https://docs.kernel.org/userspace-api/landlock.html
+//! How it is done is in `confine.rs`.
+use crate::confine::{self, EXECUTE, Filter, MAKE_DIR, MAKE_FILE, READ, READ_FILE, Ruleset, WRITE_FILE, abi};
 use anyhow::{Context, Result, bail};
 use std::{
     ffi::OsStr,
-    fs::{self, File, OpenOptions},
-    io,
-    os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    },
+    fs, io,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
-const EXECUTE: u64 = 1;
-const WRITE_FILE: u64 = 1 << 1;
-const READ_FILE: u64 = 1 << 2;
-const READ_DIR: u64 = 1 << 3;
-const REFER: u64 = 1 << 13;
-const TRUNCATE: u64 = 1 << 14;
-const IOCTL_DEV: u64 = 1 << 15;
-const READ: u64 = READ_FILE | READ_DIR;
-const WORK: u64 =
-    READ | WRITE_FILE | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 12) | REFER | TRUNCATE;
-const HANDLED: u64 = (1 << 16) - 1;
+const WORK: u64 = READ
+    | WRITE_FILE
+    | confine::REMOVE_DIR
+    | confine::REMOVE_FILE
+    | MAKE_DIR
+    | MAKE_FILE
+    // Sockets, pipes and links between its own files.
+    | (1 << 9)
+    | (1 << 10)
+    | (1 << 12)
+    | confine::REFER
+    | confine::TRUNCATE;
 const MIN_ABI: i32 = 6; // Includes cross-domain signals and abstract Unix sockets.
 
-#[repr(C)]
-struct RulesetAttr {
-    handled_access_fs: u64,
-    handled_access_net: u64,
-    scoped: u64,
-}
-#[repr(C, packed)]
-struct PathRule {
-    allowed_access: u64,
-    parent_fd: i32,
-}
-
-pub fn abi() -> io::Result<i32> {
-    let value =
-        unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<RulesetAttr>(), 0usize, 1u32) };
-    if value < 0 { Err(io::Error::last_os_error()) } else { Ok(value as i32) }
-}
 pub fn status() -> serde_json::Value {
     let abi = abi().ok();
     serde_json::json!({"required":true,"available":abi.is_some_and(|v|v>=MIN_ABI),"landlock_abi":abi,"minimum_abi":MIN_ABI,
@@ -61,24 +40,15 @@ pub fn private_workspace() -> Result<tempfile::TempDir> {
 }
 
 pub struct Policy {
-    ruleset: File,
-    filter: Vec<libc::sock_filter>,
+    rules: Ruleset,
+    filter: Filter,
 }
 
-fn rule(ruleset: &File, path: &Path, mut rights: u64, optional: bool) -> Result<()> {
-    let file = match OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_CLOEXEC).open(path) {
-        Ok(value) => value,
-        Err(error) if optional && error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    if !file.metadata()?.is_dir() {
-        rights &= EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV;
+fn rule(rules: &Ruleset, path: &Path, rights: u64, optional: bool) -> Result<()> {
+    if optional && fs::metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(());
     }
-    let attr = PathRule { allowed_access: rights, parent_fd: file.as_raw_fd() };
-    if unsafe { libc::syscall(libc::SYS_landlock_add_rule, ruleset.as_raw_fd(), 1u32, &attr, 0u32) } < 0 {
-        return Err(io::Error::last_os_error()).context("render-sandbox-rule-failed");
-    }
-    Ok(())
+    rules.allow(path, rights).context("render-sandbox-rule-failed")
 }
 fn private_directory(path: &Path) -> Result<()> {
     if !path.is_absolute() || path == Path::new("/") || fs::canonicalize(path)? != path {
@@ -116,13 +86,7 @@ pub fn prepare(program: &OsStr, workspace: &Path, input_tree: &Path) -> Result<P
     if workspace.parent() != Some(input_tree) || fs::symlink_metadata(input_tree)?.mode() & 0o077 != 0 {
         bail!("render-sandbox-workspace-invalid")
     }
-    let attr = RulesetAttr { handled_access_fs: HANDLED, handled_access_net: 0, scoped: 3 };
-    let fd =
-        unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, &attr, std::mem::size_of::<RulesetAttr>(), 0u32) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error()).context("render-sandbox-unavailable");
-    }
-    let ruleset = unsafe { File::from_raw_fd(fd as i32) };
+    let ruleset = Ruleset::new().context("render-sandbox-unavailable")?;
     // These are installed runtime trees, not user folders or the NAS data root.
     for path in ["/usr", "/bin", "/sbin", "/lib", "/lib64"] {
         rule(&ruleset, Path::new(path), READ | EXECUTE, true)?;
@@ -146,120 +110,41 @@ pub fn prepare(program: &OsStr, workspace: &Path, input_tree: &Path) -> Result<P
     rule(&ruleset, input_tree, READ, false)?;
     rule(&ruleset, workspace, WORK, false)?;
     rule(&ruleset, &executable(program)?, READ_FILE | EXECUTE, false)?;
-    Ok(Policy { ruleset, filter: network_and_metadata_filter()? })
+    Ok(Policy {
+        rules: ruleset,
+        filter: Filter::new(METADATA, true).context("render-sandbox-architecture-unsupported")?,
+    })
 }
 
-fn instruction(code: u16, k: u32) -> libc::sock_filter {
-    libc::sock_filter { code, jt: 0, jf: 0, k }
-}
-fn jump(k: u32, jt: u8, jf: u8) -> libc::sock_filter {
-    libc::sock_filter { code: 0x15, jt, jf, k }
-}
-fn network_and_metadata_filter() -> Result<Vec<libc::sock_filter>> {
+/// A converter has no business with the modes and times of files.
+const METADATA: &[i64] = &[
+    libc::SYS_fchmod,
+    libc::SYS_fchmodat,
+    libc::SYS_utimensat,
     #[cfg(target_arch = "x86_64")]
-    const ARCH: u32 = 0xc000003e;
-    #[cfg(target_arch = "aarch64")]
-    const ARCH: u32 = 0xc00000b7;
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    {
-        bail!("render-sandbox-architecture-unsupported")
-    }
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    {
-        const LD: u16 = 0x20;
-        const RET: u16 = 0x06;
-        const DENY: u32 = 0x00050000 | libc::EPERM as u32;
-        const ALLOW: u32 = 0x7fff0000;
-        let mut filter = vec![instruction(LD, 4), jump(ARCH, 1, 0), instruction(RET, 0x80000000), instruction(LD, 0)];
-        // Refuse x32 and other non-native syscall tables before matching numbers.
-        #[cfg(target_arch = "x86_64")]
-        {
-            filter.push(libc::sock_filter { code: 0x35, jt: 0, jf: 1, k: 0x40000000 });
-            filter.push(instruction(RET, DENY));
-        }
-        let mut denied = vec![
-            libc::SYS_connect,
-            libc::SYS_bind,
-            libc::SYS_listen,
-            libc::SYS_accept,
-            libc::SYS_accept4,
-            libc::SYS_ptrace,
-            libc::SYS_process_vm_readv,
-            libc::SYS_process_vm_writev,
-            libc::SYS_bpf,
-            libc::SYS_userfaultfd,
-            libc::SYS_mount,
-            libc::SYS_umount2,
-            libc::SYS_pivot_root,
-            libc::SYS_chroot,
-            libc::SYS_unshare,
-            libc::SYS_setns,
-            libc::SYS_setsid,
-            libc::SYS_setpgid,
-            libc::SYS_open_by_handle_at,
-            libc::SYS_io_uring_setup,
-            libc::SYS_io_uring_enter,
-            libc::SYS_io_uring_register,
-            libc::SYS_fchmod,
-            libc::SYS_fchmodat,
-            libc::SYS_fchown,
-            libc::SYS_fchownat,
-            libc::SYS_utimensat,
-            libc::SYS_setxattr,
-            libc::SYS_lsetxattr,
-            libc::SYS_fsetxattr,
-            libc::SYS_removexattr,
-            libc::SYS_lremovexattr,
-            libc::SYS_fremovexattr,
-        ];
-        #[cfg(target_arch = "x86_64")]
-        {
-            denied.extend([
-                libc::SYS_chmod,
-                libc::SYS_chown,
-                libc::SYS_lchown,
-                libc::SYS_utime,
-                libc::SYS_utimes,
-                libc::SYS_futimesat,
-            ]);
-        }
-        // fchmodat2 has the same number in both supported native syscall tables.
-        denied.push(452);
-        for syscall in denied {
-            filter.push(jump(syscall as u32, 0, 1));
-            filter.push(instruction(RET, DENY));
-        }
-        for syscall in [libc::SYS_socket, libc::SYS_socketpair] {
-            filter.push(jump(syscall as u32, 0, 4));
-            filter.push(instruction(LD, 16));
-            filter.push(jump(libc::AF_UNIX as u32, 1, 0));
-            filter.push(instruction(RET, DENY));
-            filter.push(instruction(RET, ALLOW));
-        }
-        filter.push(instruction(RET, ALLOW));
-        Ok(filter)
-    }
-}
+    libc::SYS_chmod,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_utime,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_utimes,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_futimesat,
+    // fchmodat2 has the same number everywhere.
+    452,
+];
 
 impl Policy {
     /// Pre-exec only: no allocation, locks, path lookup or formatting after fork.
     /// All other descriptors become close-on-exec before the parser starts.
+    ///
+    /// # Safety
+    /// Only between fork and exec, where no other thread uses the descriptors.
     pub unsafe fn enforce(&self) -> io::Result<()> {
-        if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, self.ruleset.as_raw_fd(), 0u32) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        // SAFETY: marks descriptors, which the caller promises nobody else uses.
         if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 4u32) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        let program =
-            libc::sock_fprog { len: self.filter.len() as u16, filter: self.filter.as_ptr() as *mut libc::sock_filter };
-        if unsafe { libc::prctl(libc::PR_SET_SECCOMP, 2, &program as *const libc::sock_fprog, 0, 0) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        confine::enforce(Some(&self.rules), &self.filter)
     }
 }
 

@@ -41,7 +41,7 @@ cd shNAS
 | --- | --- |
 | 가볍게 | 파일, 사진, 동기화, 백업 |
 | 추천 | 위에 더해 네트워크 드라이브, 백신, 문서 미리보기 |
-| 모두 | 위에 더해 NFS, TV로 보기, Office 편집, PDF 도구 |
+| 모두 | 위에 더해 NFS, SFTP, TV로 보기, Office 편집, PDF 도구 |
 
 나중에 [앱 센터](App-Center.md#shnas-기능)에서 언제든 더하거나 뺄 수 있습니다.
 
@@ -158,7 +158,7 @@ flowchart TD
 | `--own-proxy`, `--self-signed` | 위 설명 참고. 둘 중 하나만 |
 | `--app-domain 도메인` | 앱 센터의 앱이 쓸 도메인 |
 | `--office-url 주소` | Office 편집기를 다른 주소로 열 때 |
-| `--features 목록` | 함께 설치할 기능. `light`(기본), `all`, 또는 `smb`, `nfs`, `tv`, `antivirus`, `documents`, `office`, `pdf`를 쉼표로 이음. `--recover`와 함께 쓰면 기본이 `all` |
+| `--features 목록` | 함께 설치할 기능. `light`(기본), `all`, 또는 `smb`, `nfs`, `sftp`, `tv`, `antivirus`, `documents`, `office`, `pdf`를 쉼표로 이음. `--recover`와 함께 쓰면 기본이 `all` |
 | `--recover 파일` | [복구 파일](Recovery.md#새-서버에-되살리기)의 키로 새 서버를 준비 |
 | `--password-file 파일` | 복구 파일의 비밀번호를 파일에서 읽음 |
 

@@ -31,9 +31,10 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # It shipped in Dockerfile.maintenance-rclone before and was dropped from this image,
 # which silently broke every rclone:// backup schedule. The package installs to
 # /usr/bin/rclone, matching the NAS_RCLONE_BIN default, so no configuration is implied.
+# openssh-server is started only in the container `sftp`, never in the others.
 # bsdtar (libarchive-tools) reads the archives that are not ZIP files, in the sandbox of the converters.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common tzdata libarchive-tools \
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common openssh-server tzdata libarchive-tools \
  && apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client zlib \
  && apk list --installed libcrypto3 libssl3 busybox zlib
 WORKDIR /app
@@ -41,8 +42,9 @@ COPY --from=build /src/shnas-bin /usr/local/bin/shnas
 COPY --from=build /public /app/web
 COPY --from=build /src/public-assets.json /app/public-assets.json
 COPY compose.yaml /app/compose.yaml
-RUN mkdir /data /run/shnas-maintenance /run/shnas-smb /run/shnas-nfs /run/shnas-dlna && chown nas:nas /data /run/shnas-smb /run/shnas-nfs /run/shnas-dlna \
- && chmod 0700 /run/shnas-maintenance && chmod 0770 /run/shnas-smb /run/shnas-nfs /run/shnas-dlna
+RUN mkdir /data /run/shnas-maintenance /run/shnas-smb /run/shnas-nfs /run/shnas-sftp /run/shnas-sftp-status /run/shnas-dlna /var/lib/shnas-sftp \
+ && chown nas:nas /data /run/shnas-smb /run/shnas-nfs /run/shnas-sftp /run/shnas-dlna \
+ && chmod 0700 /run/shnas-maintenance /var/lib/shnas-sftp && chmod 0770 /run/shnas-smb /run/shnas-nfs /run/shnas-sftp /run/shnas-dlna
 USER nas
 ENV NAS_ROOT=/data NAS_STATIC=/app/web NAS_HOST=0.0.0.0 NAS_PORT=8080
 # mimalloc keeps freed pages for reuse by default. Returning them right away keeps a

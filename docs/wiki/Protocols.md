@@ -2,7 +2,7 @@
 
 shNAS의 파일, 일정, 연락처를 다른 앱에서 표준 프로토콜로 여는 방법과 그 구현을 설명합니다. 파일은 WebDAV, 일정은 CalDAV, 연락처는 CardDAV를 씁니다. Google 캘린더와도 맞출 수 있습니다.
 
-집 안에서 폴더를 여는 SMB는 [네트워크 드라이브](Network-Drive.md)에, 동기화 프로그램이 쓰는 `/api/v2/sync/*`는 [동기화](Sync.md)에 있습니다.
+집 안에서 폴더를 여는 SMB는 [네트워크 드라이브](Network-Drive.md)에, SFTP는 [SFTP](SFTP.md)에, 동기화 프로그램이 쓰는 `/api/v2/sync/*`는 [동기화](Sync.md)에 있습니다.
 
 ## 관련 코드
 

@@ -28,13 +28,13 @@ def words(value, separator):
 
 
 def chosen(values):
-    """Names of the installed features. An install from before there was a choice has them all,
-    except that the scanner had a profile of its own; one elsewhere in the network is not ours."""
+    """Names of the installed features. An install from before there was a choice has all of that
+    time; the scanner had a profile of its own, and one elsewhere in the network is not ours."""
     profiles = words(values.get('COMPOSE_PROFILES'), ',')
     if FILE in words(values.get('COMPOSE_FILE'), ':'):
         return [name for name in ALL if name in profiles]
     scanner = {'apps', '*'} & set(profiles) or values.get('NAS_ANTIVIRUS_URL', '').rstrip('/') == ALL.get('antivirus', {}).get('address', '-')
-    return [name for name in ALL if name != 'antivirus' or scanner]
+    return [name for name, part in ALL.items() if (name != 'antivirus' or scanner) and (not part.get('later') or {name, '*'} & set(profiles))]
 
 
 def with_needs(names):
@@ -124,6 +124,9 @@ def change(name, on, wait=180, force=False, tell=lambda stage: None):
             raise Failed(f"{name} is needed by {', '.join(users)}; remove that first", 'needed')
         want = [other for other in have if other != name]
     moved = [part for part in ALL if (part in have) != (part in want)]
+    if on and not moved and ALL[name].get('later') and FILE not in words(parse(before).get('COMPOSE_FILE'), ':'):
+        # Somebody started it by hand. The server learns of it only from a choice that is written down.
+        moved = [name]
     if not moved:
         settle(wait)
         return []

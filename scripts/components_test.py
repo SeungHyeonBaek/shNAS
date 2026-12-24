@@ -61,7 +61,11 @@ class Settings(unittest.TestCase):
 
     def test_an_older_install_has_everything_it_had(self):
         old = {'COMPOSE_FILE': 'compose.yaml', 'COMPOSE_PROFILES': 'apps', 'NAS_ANTIVIRUS_URL': 'http://clamav:3310'}
-        self.assertEqual(components.chosen(old), list(components.ALL))
+        later = {name for name, part in components.ALL.items() if part.get('later')}
+        self.assertEqual(components.chosen(old), [name for name in components.ALL if name not in later])
+        # What came later is there where somebody started it by hand.
+        for profiles in ('apps,sftp', '*'):
+            self.assertEqual(components.chosen({**old, 'COMPOSE_PROFILES': profiles}), list(components.ALL))
         self.assertNotIn('antivirus', components.chosen({}))
         # A scanner elsewhere in the network is not a container of ours; one without an address is.
         self.assertNotIn('antivirus', components.chosen({'NAS_ANTIVIRUS_URL': 'http://192.168.0.5:3310'}))
@@ -83,7 +87,9 @@ class Settings(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 return json.loads(done.stdout)['services']
             whole = 'compose.yaml:compose.build.yaml'
-            everything = services(whole, 'apps')
+            before = services(whole, 'apps')
+            everything = services(whole, 'apps,sftp')
+            self.assertEqual(set(everything) - set(before), {'sftp'}, 'an update starts nothing new')
             optional = {part['service']: name for name, part in components.ALL.items()}
             self.assertLessEqual(set(optional), set(everything))
             light = services(f'{whole}:{components.FILE}', '')
@@ -215,6 +221,18 @@ class Changes(unittest.TestCase):
         code, shown = self.program('remove', 'drive')
         self.assertEqual((code, self.now()), (0, (['editor', 'scanner', 'web'], 'antivirus,editor')), shown)
         self.assertFalse(self.image())
+
+    def test_what_was_started_by_hand_can_be_installed(self):
+        parts = json.loads(json.dumps(PARTS))
+        next(part for part in parts if part['name'] == 'drive')['later'] = True
+        (self.repo / 'rust/src/components.json').write_text(json.dumps(parts))
+        self.compose('build', 'drive')
+        for profiles in ('apps,drive', '*'):
+            self.env.write_text(f'NAS_WEB_PORT={self.port}\nNAS_DATA_ROOT={self.data}\nCOMPOSE_PROFILES={profiles}\n')
+            self.compose('up', '-d', '--no-build')
+            self.assertEqual(self.now()[1], '', 'the server knows of no choice')
+            code, shown = self.program('add', 'drive')
+            self.assertEqual((code, self.now()), (0, (['drive', 'editor', 'scanner', 'web'], 'drive,antivirus,editor')), shown)
 
     def test_the_web_page_asks_through_the_inbox(self):
         desk = self.data / '.updater'

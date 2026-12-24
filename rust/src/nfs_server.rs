@@ -902,7 +902,7 @@ async fn converse(server: Arc<Server>, stream: TcpStream, peer: SocketAddr, of_c
 }
 
 /// The private addresses of this machine, without those of containers.
-fn addresses() -> Vec<String> {
+pub(crate) fn addresses() -> Vec<String> {
     let mut found = home_addresses().map(|(ip, _)| ip.to_string()).collect::<Vec<_>>();
     found.sort();
     found.dedup();
@@ -938,10 +938,13 @@ pub(crate) fn home_addresses() -> impl Iterator<Item = (IpAddr, IpNet)> {
         })
 }
 
-/// What the web page shows about this server.
-pub(crate) fn report(control: &Path, listening: bool, problem: &str) -> Result<()> {
-    let text = json!({"v":1,"time":crate::auth::now(),"listening":listening,"problem":problem,
+/// What the web page shows about this server. `more` is what only one of them has to say.
+pub(crate) fn report(control: &Path, listening: bool, problem: &str, more: serde_json::Value) -> Result<()> {
+    let mut text = json!({"v":1,"time":crate::auth::now(),"listening":listening,"problem":problem,
         "addresses":if listening { addresses() } else { Vec::new() }});
+    if let (Some(text), serde_json::Value::Object(more)) = (text.as_object_mut(), more) {
+        text.extend(more);
+    }
     let staged = control.join(".status.json.new");
     std::fs::write(&staged, text.to_string())?;
     std::fs::rename(staged, control.join("status.json"))?;
@@ -950,7 +953,9 @@ pub(crate) fn report(control: &Path, listening: bool, problem: &str) -> Result<(
 /// A folder of the host that was replaced, by a restore for example, stays the old, deleted one in here
 /// until the container starts again.
 pub(crate) fn replaced(data: &Path) -> bool {
-    ["shared", "teams"].iter().any(|name| std::fs::metadata(data.join(name)).is_ok_and(|meta| meta.nlink() == 0))
+    ["shared", "teams", "homes"]
+        .iter()
+        .any(|name| std::fs::metadata(data.join(name)).is_ok_and(|meta| meta.nlink() == 0))
 }
 pub fn healthcheck(control: &Path) -> Result<()> {
     let status: serde_json::Value = serde_json::from_slice(&std::fs::read(control.join("status.json"))?)?;
@@ -1066,7 +1071,7 @@ pub async fn run() -> Result<()> {
                 bail!("a folder was replaced on the host")
             }
             (told, reported) = (now, Instant::now());
-            if let Err(error) = report(&control, listener.is_some(), problem) {
+            if let Err(error) = report(&control, listener.is_some(), problem, json!({})) {
                 eprintln!("nfs: status not written: {error}");
             }
         }

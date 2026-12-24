@@ -1,7 +1,7 @@
 name: Real install, update and recovery
 on:
   pull_request:
-    paths: ['Dockerfile*', 'compose*.yaml', 'install.sh', 'scripts/install.py', 'scripts/setup.py', 'scripts/recovery_kit.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/workers.rs', 'rust/src/system_update.rs', 'rust/src/recover.rs', 'rust/src/backup.rs', '.github/workflows/install.yml']
+    paths: ['Dockerfile*', 'compose*.yaml', 'install.sh', 'scripts/install.py', 'scripts/setup.py', 'scripts/recovery_kit.py', 'scripts/update.py', 'scripts/install_host_services.py', 'scripts/install_e2e.py', 'scripts/sftp_e2e.py', 'rust/src/components.json', 'rust/src/sftp*', 'rust/src/confine.rs', 'rust/src/nfs_tree.rs', 'scripts/app_center*.py', 'deploy/**', 'rust/src/db.rs', 'rust/src/workers.rs', 'rust/src/system_update.rs', 'rust/src/recover.rs', 'rust/src/backup.rs', '.github/workflows/install.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,10 @@ jobs:
           df -h /
       - name: Install, use, update, undo an update and recover on an empty server as an owner would
         run: python3 scripts/install_e2e.py
+      - name: Use the SFTP container with sftp, scp, rclone and restic
+        run: |
+          sudo apt-get install -y --no-install-recommends rclone restic >/dev/null
+          sudo python3 scripts/sftp_e2e.py --image "$(docker inspect -f '{{.Config.Image}}' shnas-web)"
       - name: Show what went wrong
         if: failure()
         run: |

@@ -71,7 +71,7 @@ impl Writers {
 }
 
 /// Services that write files without asking the database first. Read-only mode stops them.
-const UNGATED: [&str; 2] = ["samba", "nfs"];
+const UNGATED: [&str; 3] = ["samba", "nfs", "sftp"];
 
 pub fn set_ungated_read_only(enabled: bool) -> Result<Value> {
     let found = docker_helper::writers()?;

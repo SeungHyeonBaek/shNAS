@@ -7,8 +7,8 @@
 //!
 //! People get a random password for this, separate from the one of the web page: SMB needs a
 //! hash that works like the password itself, and nobody should have to store that of the account.
-use crate::{auth, config::Config, db, files, namespace_move, security};
-use anyhow::{Context, Result};
+use crate::{auth, config::Config, files, namespace_move, nfs, security};
+use anyhow::Result;
 use md4::{Digest, Md4};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -19,15 +19,11 @@ use std::{
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
 pub const FEATURE: &str = "network_drive";
 /// Names Windows, macOS or Samba use for something else.
 const RESERVED: [&str; 7] = ["global", "homes", "printers", "print$", "ipc$", "admin$", "c$"];
-const LOOK: Duration = Duration::from_secs(1);
-/// Space used and folders on other disks change without a word in the database.
-const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// The SMB server reports at least this often.
 const STATUS_MAX_AGE: i64 = 90;
 
@@ -52,11 +48,22 @@ struct Access {
     accounts: Vec<Account>,
     shares: Vec<Share>,
 }
-struct Person {
-    id: String,
-    name: String,
-    admin: bool,
-    quota: i64,
+pub(crate) struct Person {
+    pub id: String,
+    pub name: String,
+    pub admin: bool,
+    pub quota: i64,
+}
+/// A folder and the ids of the people who may open it.
+pub(crate) struct Folder {
+    pub namespace: String,
+    /// As people know it. Another folder may be called the same.
+    pub name: String,
+    /// Below the data folder, always inside `shared`, `homes` or `teams`. None while nobody can open it.
+    pub path: Option<String>,
+    pub quota: i64,
+    pub write: BTreeSet<String>,
+    pub read: BTreeSet<String>,
 }
 
 pub fn directory() -> PathBuf {
@@ -72,17 +79,20 @@ fn key(config: &Config) -> [u8; 32] {
     security::hmac_sha256(&config.secret, b"shnas/network-drive-password/v1")
 }
 
-/// A new password replaces the old one. It is shown once and kept only as an encrypted hash.
-pub fn issue(tx: &Connection, config: &Config, user_id: &str) -> Result<String> {
-    revoke(tx, user_id)?;
-    // Typed by hand on a television or another computer now and then: no look-alikes, in groups.
+/// Typed by hand on a television or another computer now and then: no look-alikes, in groups.
+pub(crate) fn random_password() -> String {
     const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
-    let random = security::hmac_sha256(security::random_token(32).as_bytes(), user_id.as_bytes());
-    let secret = random[..20]
+    let random = security::sha256(security::random_token(32).as_bytes());
+    random[..20]
         .chunks(5)
         .map(|group| group.iter().map(|byte| LETTERS[(byte % 32) as usize] as char).collect::<String>())
         .collect::<Vec<_>>()
-        .join("-");
+        .join("-")
+}
+/// A new password replaces the old one. It is shown once and kept only as an encrypted hash.
+pub fn issue(tx: &Connection, config: &Config, user_id: &str) -> Result<String> {
+    revoke(tx, user_id)?;
+    let secret = random_password();
     let (sealed, nonce) = security::aes_gcm_encrypt(&key(config), user_id.as_bytes(), nt_hash(&secret).as_bytes())?;
     tx.execute(
         "INSERT INTO smb_passwords(owner_id,sealed,nonce,created) VALUES(?,?,?,?)",
@@ -102,7 +112,7 @@ pub fn enabled(conn: &Connection) -> Result<bool> {
         .unwrap_or(false))
 }
 
-fn people(conn: &Connection) -> Result<Vec<Person>> {
+pub(crate) fn people(conn: &Connection) -> Result<Vec<Person>> {
     Ok(conn
         .prepare("SELECT id,username,role,quota_bytes FROM users WHERE guest=0 AND state='active' AND must_change_password=0 ORDER BY created,id")?
         .query_map([], |r| {
@@ -111,10 +121,15 @@ fn people(conn: &Connection) -> Result<Vec<Person>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
+/// How many bytes may still be stored in a folder. None without a limit, or while nobody has counted.
+pub(crate) fn room(config: &Config, namespace: &str, quota: i64) -> Option<u64> {
+    let quota = u64::try_from(quota).ok().filter(|quota| *quota > 0)?;
+    let used = files::display_namespace_usage(config, namespace)["bytes"].as_u64()?;
+    Some(quota.saturating_sub(used))
+}
 /// SMB cannot refuse a single file for lack of space, so a full folder becomes read-only.
 pub(crate) fn full(config: &Config, namespace: &str, quota: i64) -> bool {
-    quota > 0
-        && files::display_namespace_usage(config, namespace)["bytes"].as_u64().is_some_and(|used| used >= quota as u64)
+    room(config, namespace, quota) == Some(0)
 }
 
 /// Where a folder is now. None while it is being moved, or when it is not within reach of the SMB server.
@@ -146,53 +161,53 @@ pub(crate) fn free_name(wanted: &str, taken: &mut BTreeSet<String>) -> String {
 }
 
 /// Every folder with the people who may open it. The rules are those of the web page.
-fn shares(conn: &Connection, config: &Config, people: &[Person]) -> Result<Vec<Share>> {
-    let mut taken = RESERVED.iter().map(|name| (*name).to_owned()).collect::<BTreeSet<_>>();
-    let mut out = Vec::new();
-    // Everyone sees the common folder but changes only their own files there. SMB does not know
-    // whose file it is, so only administrators, who may change all of them, can write.
-    let name = free_name("shared", &mut taken);
-    if let Some(path) = location(conn, config, "shared") {
-        let (write, read) = people.iter().partition::<Vec<_>, _>(|person| person.admin);
-        let names =
-            |people: Vec<&Person>| people.into_iter().map(|person| person.name.clone()).collect::<BTreeSet<_>>();
-        let (mut write, mut read) = (names(write), names(read));
-        if full(config, "shared", files::shared_quota_limit_with_connection(conn)? as i64) {
-            read.append(&mut write);
-        }
-        out.push(Share { name, path, write, read });
-    }
+pub(crate) fn folders(conn: &Connection, config: &Config, people: &[Person]) -> Result<Vec<Folder>> {
+    let folder = |namespace: String, name: String, quota: i64, write: BTreeSet<String>, read: BTreeSet<String>| {
+        let nobody = write.is_empty() && read.is_empty();
+        let path = if nobody { None } else { location(conn, config, &namespace) };
+        Folder { namespace, name, path, quota, write, read }
+    };
+    // Everyone sees the common folder but changes only their own files there. These services do not
+    // know whose file it is, so only administrators, who may change all of them, can write.
+    let ids = |admin: bool| people.iter().filter(|one| one.admin == admin).map(|one| one.id.clone()).collect();
+    let quota = files::shared_quota_limit_with_connection(conn)? as i64;
+    let mut out = vec![folder("shared".into(), "shared".into(), quota, ids(true), ids(false))];
     let teams = conn
         .prepare("SELECT id,name,quota_bytes FROM team_folders ORDER BY created,id")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, name, quota) in teams {
-        let namespace = format!("team:{id}");
-        let name = free_name(&name, &mut taken);
         let (mut write, mut read) = (BTreeSet::new(), BTreeSet::new());
         for person in people {
             match auth::team_access(conn, &id, &person.id)?.as_deref() {
-                Some("write" | "manage") => write.insert(person.name.clone()),
-                Some("read") => read.insert(person.name.clone()),
+                Some("write" | "manage") => write.insert(person.id.clone()),
+                Some("read") => read.insert(person.id.clone()),
                 _ => false,
             };
         }
-        if write.is_empty() && read.is_empty() {
-            continue;
-        }
-        let Some(path) = location(conn, config, &namespace) else { continue };
-        if !write.is_empty() && full(config, &namespace, quota) {
-            read.append(&mut write);
-        }
-        out.push(Share { name, path, write, read });
+        out.push(folder(format!("team:{id}"), name, quota, write, read));
     }
     for person in people {
-        let namespace = format!("home:{}", person.id);
-        let name = free_name(&person.name, &mut taken);
-        let Some(path) = location(conn, config, &namespace) else { continue };
-        let only = BTreeSet::from([person.name.clone()]);
-        let (write, read) =
-            if full(config, &namespace, person.quota) { (BTreeSet::new(), only) } else { (only, BTreeSet::new()) };
+        let only = BTreeSet::from([person.id.clone()]);
+        out.push(folder(format!("home:{}", person.id), person.name.clone(), person.quota, only, BTreeSet::new()));
+    }
+    Ok(out)
+}
+
+fn shares(conn: &Connection, config: &Config, people: &[Person]) -> Result<Vec<Share>> {
+    let mut taken = RESERVED.iter().map(|name| (*name).to_owned()).collect::<BTreeSet<_>>();
+    let names = |ids: &BTreeSet<String>| {
+        people.iter().filter(|one| ids.contains(&one.id)).map(|one| one.name.clone()).collect::<BTreeSet<_>>()
+    };
+    let mut out = Vec::new();
+    for folder in folders(conn, config, people)? {
+        // A name stays the same, whether or not somebody may open the folder now.
+        let name = free_name(&folder.name, &mut taken);
+        let Some(path) = folder.path else { continue };
+        let (mut write, mut read) = (names(&folder.write), names(&folder.read));
+        if !write.is_empty() && full(config, &folder.namespace, folder.quota) {
+            read.append(&mut write);
+        }
         out.push(Share { name, path, write, read });
     }
     Ok(out)
@@ -279,27 +294,10 @@ pub(crate) fn recent_report(path: &Path) -> Option<Value> {
 
 /// Keeps `access.json` in step with the database. A change of rights arrives within two seconds.
 pub fn keep_published(config: &Config) -> Result<()> {
-    let directory = directory();
-    if !directory.is_dir() {
-        return Ok(());
-    }
-    let conn = db::open_readonly(&config.db)?;
     let old = old_account();
-    let (mut seen, mut written, mut checked) = (None, String::new(), Instant::now());
-    loop {
-        // Costs next to nothing while no one writes to the database.
-        let version = conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))?;
-        if seen != Some(version) || checked.elapsed() >= LOOK_AGAIN {
-            checked = Instant::now();
-            let text = serde_json::to_string(&access(&conn, config, old.clone())?)?;
-            if text != written {
-                publish(&directory, "access.json", &text).context("network-drive-publish-failed")?;
-                written = text;
-            }
-            seen = Some(version);
-        }
-        std::thread::sleep(LOOK);
-    }
+    nfs::keep_file(config, &directory(), "access.json", |conn| {
+        Ok(serde_json::to_string(&access(conn, config, old.clone())?)?)
+    })
 }
 
 /// What a person sees on the settings page.
@@ -326,6 +324,7 @@ pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db;
 
     fn fixture() -> (tempfile::TempDir, Config, db::DbConnection) {
         let root = tempfile::tempdir().unwrap();

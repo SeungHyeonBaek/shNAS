@@ -260,6 +260,21 @@ def main() -> None:
             shown = expect(first.request('GET', drive), 200)
             assert shown['issued'] and made['password'] not in json.dumps(shown) and {'name': 'step-user', 'write': True} in shown['folders'], shown
             checks.append('network-drive-password-needs-the-switch-and-a-fresh-check-and-is-shown-once')
+            sftp = '/api/v2/me/sftp'
+            token = proof(first, 'sftp-login')
+            expect(first.request('POST', sftp, {'step_up_token': token, 'keep_deleted': True}), 403, 'feature-disabled')
+            with sqlite3.connect(root / '.shnas.db') as conn:
+                conn.execute("UPDATE feature_flags SET enabled=1 WHERE name='sftp'")
+            expect(first.request('POST', sftp, {'keep_deleted': True}), 403, 'step-up-required')
+            expect(first.request('POST', sftp, {'step_up_token': proof(first, 'dav-password'), 'keep_deleted': True}), 403, 'step-up-required')
+            made = expect(first.request('POST', sftp, {'step_up_token': token, 'keep_deleted': False}), 200)
+            assert re.fullmatch(r'[a-z2-9]{5}(-[a-z2-9]{5}){3}', made['password']), 'sftp password'
+            expect(first.request('POST', sftp, {'step_up_token': token, 'keep_deleted': False}), 403, 'step-up-required')
+            shown = expect(first.request('GET', sftp), 200)
+            assert shown['issued'] and shown['keep_deleted'] is False and made['password'] not in json.dumps(shown), shown
+            expect(first.request('POST', sftp, {'revoke': True}), 200)
+            assert not expect(first.request('GET', sftp), 200)['issued'], 'revoked'
+            checks.append('sftp-password-needs-the-switch-and-a-fresh-check-and-is-shown-once')
             token = proof(first, 'totp-enroll')
             expect(second.request('POST', '/api/v2/security/totp/enroll', {'step_up_token': token}), 403, 'step-up-required')
             expect(first.request('POST', '/api/v2/me/dav-password', {'step_up_token': token}), 403, 'step-up-required')

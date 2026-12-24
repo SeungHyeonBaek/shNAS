@@ -11,6 +11,8 @@ services:
     image: shnas-rust:local
   nfs:
     image: shnas-rust:local
+  sftp:
+    image: shnas-rust:local
   dlna:
     image: shnas-rust:local
   worker:

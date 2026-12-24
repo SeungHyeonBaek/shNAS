@@ -787,7 +787,7 @@ pub async fn run() -> Result<()> {
                 anyhow::bail!("a folder was replaced on the host")
             }
             (told, reported) = (now, Instant::now());
-            if let Err(error) = nfs_server::report(&control, running.is_some(), problem) {
+            if let Err(error) = nfs_server::report(&control, running.is_some(), problem, serde_json::json!({})) {
                 eprintln!("dlna: status not written: {error}")
             }
         }
