@@ -34,17 +34,10 @@ pub(super) fn written_by(user: &SessionUser, meta: &fs::Metadata) -> bool {
 
 /// Uploads that were cut off when the server stopped. They have no name yet, and nobody can see them.
 pub(super) fn clear_unfinished(data: &Path) {
-    let folders = ["homes", "teams"].into_iter().filter_map(|kind| fs::read_dir(data.join(kind)).ok()).flatten();
-    let places = folders.flatten().map(|entry| entry.path()).chain([data.join("shared")]);
     let day_ago = SystemTime::now() - std::time::Duration::from_secs(86_400);
-    for entry in places.filter_map(|place| fs::read_dir(place.join(".uploads")).ok()).flatten().flatten() {
-        let ours = entry.file_name().to_str().and_then(|name| name.strip_prefix("dav-")).is_some_and(|token| {
-            token.len() == 22 && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        });
-        let old = fs::symlink_metadata(entry.path())
-            .is_ok_and(|meta| meta.is_file() && meta.ctime() < unix_seconds(day_ago) && ours);
-        if old {
-            let _ = fs::remove_file(entry.path());
+    for path in mutations::unfinished(data, "dav-", 22) {
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.ctime() < unix_seconds(day_ago)) {
+            let _ = fs::remove_file(path);
         }
     }
 }

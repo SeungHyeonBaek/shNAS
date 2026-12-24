@@ -5145,6 +5145,7 @@ pub async fn run() -> Result<()> {
     if recovery["read_only"].as_bool() == Some(true) {
         eprintln!("recovery gate active: {recovery}");
     }
+    let unfinished = (recovery["read_only"].as_bool() != Some(true)).then(|| config.root.clone());
     let addr = (config.host, config.port);
     spawn_maintenance_reconciler(Arc::clone(&config));
     crate::google_calendar::spawn_sync_loop(Arc::clone(&config));
@@ -5373,6 +5374,10 @@ pub async fn run() -> Result<()> {
     let listener = axum::serve::ListenerExt::tap_io(tokio::net::TcpListener::bind(addr).await?, |tcp| {
         let _ = tcp.set_nodelay(true);
     });
+    // The port is ours, so no other server is unpacking, and this one has not begun.
+    if let Some(data) = unfinished {
+        crate::unpack::clear_unfinished(&data)
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }

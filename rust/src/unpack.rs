@@ -33,6 +33,7 @@ const ENTRIES_MAX: u64 = 200_000;
 const BYTES_MAX: u64 = 200 * 1024 * 1024 * 1024;
 /// Space is taken in steps, because only a ZIP file says how much there is, and may lie.
 const STEP: std::ops::RangeInclusive<u64> = 1024 * 1024..=256 * 1024 * 1024;
+const UNFINISHED: &str = "extract-";
 const LONGEST: Duration = Duration::from_secs(6 * 3600);
 
 #[derive(Default)]
@@ -236,6 +237,21 @@ fn title(source: &Path) -> &str {
     if stem.is_char_boundary(cut) && cut > 0 && stem[cut..].eq_ignore_ascii_case(".tar") { &stem[..cut] } else { stem }
 }
 
+/// What was on its way when the server stopped. Only this program unpacks, and it has just started.
+pub(crate) fn clear_unfinished(data: &Path) {
+    let left: Vec<_> = mutations::unfinished(data, UNFINISHED, 22).collect();
+    let clearing = std::thread::spawn(move || {
+        for path in left {
+            if let Err(error) = fs::remove_dir_all(&path) {
+                eprintln!("an unfinished folder could not be removed: {error}")
+            }
+        }
+    });
+    if cfg!(test) {
+        clearing.join().unwrap()
+    }
+}
+
 fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress: &Progress) -> Result<Value> {
     let root = auth::scope_root(config, user, scope)?;
     mutations::require_scope_write(config, user, scope)?;
@@ -243,7 +259,12 @@ fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress:
     let kind = documents::archive_kind(&source).context("unsupported-archive")?;
     let archive = documents::open_regular_nofollow(&source)?;
     let base = source.parent().context("invalid-path")?;
-    let folder = base.join(format!(".shnas-extract-{}", security::random_token(12)));
+    let title = names::composed(paths::valid_name(title(&source))?).into_owned();
+    if paths::reserved_scope_path(&base.strip_prefix(&root)?.join(&title)) {
+        bail!("reserved-path")
+    }
+    let unfinished = mutations::internal_dir(&root, ".uploads")?;
+    let folder = unfinished.join(format!("{UNFINISHED}{}", security::random_token(16)));
     fs::create_dir(&folder)?;
     let mut stage = Stage { config, user, scope, root: &root, folder, held: Vec::new(), room: 0, progress };
     match kind {
@@ -254,7 +275,6 @@ fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress:
     if unsafe { libc::syncfs(File::open(&stage.folder)?.as_raw_fd()) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    let title = names::composed(paths::valid_name(title(&source))?).into_owned();
     // An archive of one folder with the same name does not become a folder in a folder.
     let mut inside = fs::read_dir(&stage.folder)?.flatten();
     let only = inside.next().filter(|_| inside.next().is_none()).map(|entry| entry.path());
@@ -353,7 +373,11 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         }));
         let result = result.unwrap_or_else(|_| Err(anyhow::anyhow!("archive-failed")));
         *work.result.lock().unwrap() = Some(result.map_err(|error| {
-            let code = error.to_string();
+            let missing = error.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+            let code = match missing {
+                Some(std::io::ErrorKind::NotFound) => "not-found".into(),
+                _ => error.to_string(),
+            };
             let known = code.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
             if !known {
                 eprintln!("unpacking an archive failed: {error:#}")
@@ -403,6 +427,21 @@ mod tests {
         }
         for wrong in ["../a", "a/../../b", "a\\b", "a\0", ".trash/x"] {
             assert!(place(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn only_unfinished_folders_are_cleared() {
+        let data = tempfile::tempdir().unwrap();
+        for scope in ["homes/one", "teams/two", "shared"] {
+            let uploads = data.path().join(scope).join(".uploads");
+            let ours = uploads.join(format!("{UNFINISHED}{}", security::random_token(16)));
+            fs::create_dir_all(ours.join("a")).unwrap();
+            fs::create_dir_all(uploads.join("extract-of-a-book")).unwrap();
+            fs::create_dir_all(data.path().join(scope).join(ours.file_name().unwrap())).unwrap();
+            clear_unfinished(data.path());
+            assert_eq!(fs::read_dir(&uploads).unwrap().count(), 1);
+            assert!(data.path().join(scope).join(ours.file_name().unwrap()).exists());
         }
     }
 

@@ -31,8 +31,9 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # It shipped in Dockerfile.maintenance-rclone before and was dropped from this image,
 # which silently broke every rclone:// backup schedule. The package installs to
 # /usr/bin/rclone, matching the NAS_RCLONE_BIN default, so no configuration is implied.
+# bsdtar (libarchive-tools) reads the archives that are not ZIP files, in the sandbox of the converters.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common tzdata \
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common tzdata libarchive-tools \
  && apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client zlib \
  && apk list --installed libcrypto3 libssl3 busybox zlib
 WORKDIR /app
