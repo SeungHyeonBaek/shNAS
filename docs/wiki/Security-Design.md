@@ -136,6 +136,8 @@ Landlock ABI 6 이상을 쓸 수 없는 커널에서는 격리 없이 실행하�
 | `NAS_RENDER_PROCESSES` | 256 | 16–1024 |
 | `NAS_RENDER_THREADS` | 2 | 1–8 |
 
+프로세스 수는 변환기 하나가 만든 것만 셉니다. 넘으면 그 변환을 `render-too-many-processes`로 끝냅니다. 리눅스의 `RLIMIT_NPROC`는 다른 컨테이너와 데스크톱까지 같은 사용자의 것을 모두 세므로 쓰지 않습니다.
+
 변환기는 자기 프로세스 그룹에서 실행합니다. 시간이 다 되면 그룹 전체를 끝내므로 자식 프로세스가 남지 않습니다. 시간 초과는 `render-timeout`, 출력이 너무 크면 `render-output-too-large`입니다. 어떤 형식을 무엇으로 바꾸는지는 [미리보기와 문서](Media-Documents.md)에 있습니다.
 
 ## 검사하지 않은 파일은 내보내지 않음

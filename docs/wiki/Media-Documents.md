@@ -132,7 +132,7 @@ flowchart LR
 | --- | --- | --- |
 | 메모리 | 2,048MiB | `NAS_RENDER_MEMORY_MB` |
 | 만드는 파일 | 1GiB | `NAS_RENDER_FILE_MAX_BYTES` |
-| 프로세스 | 256개 | `NAS_RENDER_PROCESSES` |
+| 프로세스와 스레드 (변환 하나) | 256개 | `NAS_RENDER_PROCESSES` |
 | 스레드 | 2개 | `NAS_RENDER_THREADS` |
 | 미디어 변환 시간 | 120초 | `NAS_MEDIA_TIMEOUT` |
 | 문서 변환 시간 | 120초 | `NAS_DOCRENDER_TIMEOUT` |

@@ -248,7 +248,7 @@ impl Drop for LargeHold {
 
 /// Writes the body to `path` and returns how long it was. `more` makes room for all that has come so far.
 async fn receive(
-    body: Body,
+    body: &mut Body,
     path: &Path,
     length: Option<u64>,
     most: u64,
@@ -259,7 +259,7 @@ async fn receive(
         Some(libc::ENOSPC | libc::EDQUOT) => DavError::Quota,
         _ => DavError::from(error),
     };
-    let mut stream = body.into_data_stream();
+    let mut stream = http_body_util::BodyDataStream::new(body);
     let mut out = tokio_fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await?;
     let mut written = 0u64;
     loop {
@@ -307,12 +307,44 @@ fn wanted_date(headers: &HeaderMap) -> Option<SystemTime> {
     Some(UNIX_EPOCH + std::time::Duration::from_secs(seconds.into()))
 }
 
+/// Takes what a refused program is still sending, up to a point. Whoever is cut off while they send
+/// never reads the answer, and shows "connection lost" where it should say that the disk is full.
+async fn swallow(body: &mut Body) {
+    const MOST: usize = 16 * 1024 * 1024;
+    let mut stream = http_body_util::BodyDataStream::new(body);
+    let mut taken = 0;
+    let rest = async {
+        while let Some(Ok(chunk)) = stream.next().await {
+            taken += chunk.len();
+            if taken > MOST {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rest).await;
+}
+
 pub(super) async fn put_file(
     state: &DavState,
     user: &SessionUser,
     headers: &HeaderMap,
     uri: &Uri,
-    body: Body,
+    mut body: Body,
+) -> std::result::Result<Response, DavError> {
+    let result = put(state, user, headers, uri, &mut body).await;
+    // Who expects a word before the body waits for it, and reads this one instead.
+    if result.is_err() && !headers.contains_key("expect") {
+        swallow(&mut body).await
+    }
+    result
+}
+
+async fn put(
+    state: &DavState,
+    user: &SessionUser,
+    headers: &HeaderMap,
+    uri: &Uri,
+    body: &mut Body,
 ) -> std::result::Result<Response, DavError> {
     if headers.contains_key("content-range") {
         return Err(DavError::Bad); // A part would replace the whole file.
