@@ -75,7 +75,7 @@ stateDiagram-v2
 | `catalog.reconcile` | `catalog-worker` | 120초, 처리하며 연장 |
 | `quota.observe` | `catalog-worker` | 300초, 처리하며 연장 |
 | `fulltext.extract` | `catalog-worker` | 변환 제한 시간에 60초를 더한 값, 최소 300초 |
-| `media.derivative` | `media-worker` | 3600초 |
+| `media.derivative` | `media-worker` | 900초, 60초마다 연장 |
 | `storage.native` | `shnas storage-native worker` | 7500초 |
 | `storage.move` | `shnas namespace-move worker` | 120초 |
 
@@ -134,7 +134,7 @@ sequenceDiagram
 | 표 | 쓰임 | 임대 | 재시도 |
 | --- | --- | --- | --- |
 | `notification_events` | 알림 발송 | 60초 | 최대 3번, 30초부터 두 배씩 |
-| `worker_jobs` | 압축과 중복 정리, 이전 방식의 백업 | 3600초 | 최대 3번, 30초부터 두 배씩 |
+| `worker_jobs` | 압축과 중복 정리, 이전 방식의 백업 | 압축은 900초이고 60초마다 연장, 백업은 3600초 | 최대 3번, 30초부터 두 배씩 |
 | `backup_runs` | 백업 실행 | 3600초, 20초마다 연장 | [백업](Backup.md) |
 | `antivirus_queue` | 백신 검사 | 검사 제한 시간에 60초를 더한 값 | 최대 3번 |
 | `media_index_outbox` | 새 사진 색인 | [사진과 앨범](Photos.md) | |
@@ -236,6 +236,4 @@ sequenceDiagram
 ## 알려진 한계
 
 - 반복 간격은 정해진 시각이 아니라 앞의 일이 끝난 뒤부터 셉니다. 긴 백업은 같은 반복문의 다음 확인을 늦춥니다.
-- `failed` 작업은 자동으로 지우지 않습니다.
-- `media.derivative`와 `worker_jobs`의 임대는 3600초입니다. 그보다 오래 걸린 작업은 완료를 저장하지 못하고 다시 할 수 있습니다.
 - 대기열이 SQLite에 있으므로 작업자는 데이터 폴더를 함께 보는 같은 서버에서만 돌 수 있습니다.

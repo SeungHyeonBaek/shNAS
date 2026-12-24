@@ -397,14 +397,36 @@ async fn notification_once(config: &Config, owner: &str) -> Result<Option<String
     Ok(Some(state.into()))
 }
 
+/// How long work may be silent. A film can take hours to convert, so whoever works says so again and again;
+/// after a crash the work begins anew this much later.
+const LEASE: i64 = 900;
+
+fn while_renewing<T>(every: Duration, mut renew: impl FnMut() + Send, work: impl FnOnce() -> T) -> T {
+    std::thread::scope(|scope| {
+        // Dropped when the work ends, also when it panics.
+        let (_working, ended) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            while ended.recv_timeout(every) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                renew()
+            }
+        });
+        work()
+    })
+}
+
 fn media_once(config: &Config, owner: &str) -> Result<Option<String>> {
     lifecycle::require_writable(config)?;
     let _ = jobs::recover(config)?;
-    let Some(job) = jobs::claim(config, "media.derivative", owner, 3600)? else { return Ok(None) };
-    let result = media::run_derivative_payload(config, &job.payload);
+    let Some(job) = jobs::claim(config, "media.derivative", owner, LEASE)? else { return Ok(None) };
+    let renew = || {
+        if let Err(error) = jobs::heartbeat(config, &job, owner, LEASE) {
+            eprintln!("media-lease-error: {error:#}")
+        }
+    };
+    let result = while_renewing(Duration::from_secs(60), renew, || media::run_derivative_payload(config, &job.payload));
     match result {
         Ok(derivative) => {
-            if !jobs::heartbeat(config, &job, owner, 3600)? {
+            if !jobs::heartbeat(config, &job, owner, LEASE)? {
                 return Ok(Some("lost".into()));
             };
             let value = json!({"state":"succeeded","derivative_id":derivative});
@@ -875,8 +897,14 @@ fn archive_once(config: &Config, owner: &str) -> Result<Option<String>> {
     recover(&conn, auth::now())?;
     let row=conn.query_row("SELECT id,payload,submitter_id FROM worker_jobs WHERE worker='archive_dedup' AND state='queued' AND retry_at<=? AND attempts<max_attempts ORDER BY created,id LIMIT 1",params![auth::now()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?))).optional()?;
     let Some((id, text, queued_submitter)) = row else { return Ok(None) };
-    let Some(fence) = claim(&mut conn, "archive_dedup", &id, owner, 3600)? else { return Ok(None) };
-    let result = (|| -> Result<Value> {
+    let Some(fence) = claim(&mut conn, "archive_dedup", &id, owner, LEASE)? else { return Ok(None) };
+    let mine = id.clone();
+    let renew = move || {
+        if let Err(error) = heartbeat(&conn, &mine, owner, fence, LEASE) {
+            eprintln!("archive-lease-error: {error:#}")
+        }
+    };
+    let result = while_renewing(Duration::from_secs(60), renew, || -> Result<Value> {
         let payload: Value = serde_json::from_str(&text).context("invalid-archive-dedup-job")?;
         validate_archive_job_principal(&payload, queued_submitter.as_deref())?;
         let root = archive_root(config, &payload)?;
@@ -887,11 +915,11 @@ fn archive_once(config: &Config, owner: &str) -> Result<Option<String>> {
             "deduplicate" => archive_dedup(&root, &payload),
             _ => bail!("invalid-archive-dedup-job"),
         }
-    })();
+    });
     let conn = db::open(&config.db)?;
     match result {
         Ok(artifact) => {
-            if !heartbeat(&conn, &id, owner, fence, 3600)? {
+            if !heartbeat(&conn, &id, owner, fence, LEASE)? {
                 return Ok(Some("lost".into()));
             };
             let value = json!({"version":1,"state":"succeeded","artifact":artifact});
@@ -911,6 +939,25 @@ fn archive_once(config: &Config, owner: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod archive_dedup_security_tests {
     use super::*;
+
+    #[test]
+    fn long_work_says_that_it_goes_on_until_it_ends() {
+        let mut renewed = 0;
+        let result = while_renewing(
+            Duration::from_millis(5),
+            || renewed += 1,
+            || {
+                std::thread::sleep(Duration::from_millis(100));
+                "done"
+            },
+        );
+        assert_eq!(result, "done");
+        assert!(renewed >= 3, "{renewed}");
+        // One that panics must not leave the other waiting for ever.
+        let broken = std::panic::catch_unwind(|| while_renewing(Duration::from_secs(60), || (), || panic!("broken")));
+        assert!(broken.is_err());
+    }
+
     #[test]
     fn queue_principal_must_match_payload() {
         let payload = json!({"submitter_id":"user-a"});
