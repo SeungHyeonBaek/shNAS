@@ -32,6 +32,7 @@ EXPECTED_CONTAINERS = (
     "shnas-webdav",
     "shnas-samba",
     "shnas-nfs",
+    "shnas-dlna",
     "shnas-worker",
     "shnas-media-worker",
     "shnas-archive-dedup-worker",
@@ -44,7 +45,7 @@ EXPECTED_CONTAINERS = (
 )
 # Features a NAS can leave out (rust/src/components.json) and their containers.
 OPTIONAL_CONTAINERS = {
-    "smb": "shnas-samba", "nfs": "shnas-nfs", "antivirus": "shnas-clamav",
+    "smb": "shnas-samba", "nfs": "shnas-nfs", "tv": "shnas-dlna", "antivirus": "shnas-clamav",
     "documents": "shnas-docrender", "office": "shnas-office", "pdf": "shnas-pdf-engine",
 }
 

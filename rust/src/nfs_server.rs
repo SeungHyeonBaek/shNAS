@@ -903,7 +903,14 @@ async fn converse(server: Arc<Server>, stream: TcpStream, peer: SocketAddr, of_c
 
 /// The private addresses of this machine, without those of containers.
 fn addresses() -> Vec<String> {
-    let mut found = nix::ifaddrs::getifaddrs()
+    let mut found = home_addresses().map(|(ip, _)| ip.to_string()).collect::<Vec<_>>();
+    found.sort();
+    found.dedup();
+    found
+}
+/// Those addresses with the size of their network.
+pub(crate) fn home_addresses() -> impl Iterator<Item = (IpAddr, IpNet)> {
+    nix::ifaddrs::getifaddrs()
         .into_iter()
         .flatten()
         .filter(|one| {
@@ -918,18 +925,21 @@ fn addresses() -> Vec<String> {
                 (_, Some(v6)) => IpAddr::V6(v6.ip()),
                 _ => return None,
             };
+            let mask = one.netmask?;
+            let mask = match (mask.as_sockaddr_in(), mask.as_sockaddr_in6()) {
+                (Some(v4), _) => IpAddr::V4(v4.ip()),
+                (_, Some(v6)) => IpAddr::V6(v6.ip()),
+                _ => return None,
+            };
             let local = matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local())
                 || matches!(ip, IpAddr::V4(v4) if v4.is_link_local());
-            (!local && nfs::private(ip)).then(|| ip.to_string())
+            let net = IpNet::with_netmask(ip, mask).ok()?;
+            (!local && nfs::private(ip)).then_some((ip, net))
         })
-        .collect::<Vec<_>>();
-    found.sort();
-    found.dedup();
-    found
 }
 
 /// What the web page shows about this server.
-fn report(control: &Path, listening: bool, problem: &str) -> Result<()> {
+pub(crate) fn report(control: &Path, listening: bool, problem: &str) -> Result<()> {
     let text = json!({"v":1,"time":crate::auth::now(),"listening":listening,"problem":problem,
         "addresses":if listening { addresses() } else { Vec::new() }});
     let staged = control.join(".status.json.new");
@@ -937,10 +947,15 @@ fn report(control: &Path, listening: bool, problem: &str) -> Result<()> {
     std::fs::rename(staged, control.join("status.json"))?;
     Ok(())
 }
-pub fn healthcheck() -> Result<()> {
-    let status: serde_json::Value = serde_json::from_slice(&std::fs::read(nfs::directory().join("status.json"))?)?;
+/// A folder of the host that was replaced, by a restore for example, stays the old, deleted one in here
+/// until the container starts again.
+pub(crate) fn replaced(data: &Path) -> bool {
+    ["shared", "teams"].iter().any(|name| std::fs::metadata(data.join(name)).is_ok_and(|meta| meta.nlink() == 0))
+}
+pub fn healthcheck(control: &Path) -> Result<()> {
+    let status: serde_json::Value = serde_json::from_slice(&std::fs::read(control.join("status.json"))?)?;
     if status["time"].as_i64().is_none_or(|time| (crate::auth::now() - time).abs() > nfs::STATUS_MAX_AGE) {
-        bail!("nfs-status-too-old")
+        bail!("status-too-old")
     }
     Ok(())
 }
@@ -1046,6 +1061,10 @@ pub async fn run() -> Result<()> {
         }
         let now = Some((listener.is_some(), problem));
         if now != told || reported.elapsed() >= Duration::from_secs(30) {
+            if replaced(&data) {
+                // Docker starts it again, and then it has the new folder.
+                bail!("a folder was replaced on the host")
+            }
             (told, reported) = (now, Instant::now());
             if let Err(error) = report(&control, listener.is_some(), problem) {
                 eprintln!("nfs: status not written: {error}");

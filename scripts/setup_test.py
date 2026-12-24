@@ -124,7 +124,7 @@ class SetupTests(unittest.TestCase):
 
     def test_features_are_chosen_by_name_and_bring_what_they_need(self):
         for given, stored in (([], ''), (['--features', 'light'], ''), (['--features', 'office, nfs'], 'nfs,antivirus,office'),
-                              (['--features', 'all'], 'smb,nfs,antivirus,documents,office,pdf')):
+                              (['--features', 'all'], 'smb,nfs,tv,antivirus,documents,office,pdf')):
             self.assertEqual(self.run_setup(*given).returncode, 0)
             self.assertEqual(self.settings()['COMPOSE_PROFILES'], stored)
             (self.repo / '.env').unlink()

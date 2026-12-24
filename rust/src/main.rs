@@ -17,6 +17,9 @@ mod content_identity;
 mod control;
 mod db;
 mod derivative_cache;
+mod dlna;
+mod dlna_library;
+mod dlna_server;
 mod docker_api;
 mod docker_helper;
 mod docrender;
@@ -166,7 +169,9 @@ async fn run() -> Result<()> {
         "catalog-worker-once" => workers::run_catalog_once().await,
         "docker-helper" => docker_helper::run_cli(),
         "nfs-server" => nfs_server::run().await,
-        "nfs-healthcheck" => nfs_server::healthcheck(),
+        "nfs-healthcheck" => nfs_server::healthcheck(&nfs::directory()),
+        "dlna-server" => dlna_server::run().await,
+        "dlna-healthcheck" => nfs_server::healthcheck(&dlna::directory()),
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "snapshot-schedules-run-once" => {
             let config = config::Config::load()?;

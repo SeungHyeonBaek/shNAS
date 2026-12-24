@@ -1,6 +1,6 @@
 use crate::{
-    auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, link_rules, mutations, nfs,
-    paths, perf, retention, scheduler, security, smb, storage_health, storage_pools,
+    auth, catalog, config::Config, content_identity, db, dlna, files, fulltext, jobs, lifecycle, link_rules, mutations,
+    nfs, paths, perf, retention, scheduler, security, smb, storage_health, storage_pools,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -3040,7 +3040,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
         match path {
             "/api/v2/security/status" => Ok(auth::v2_ok(security_status(config, &user)?)),
             "/api/v2/passkeys" => {
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut stmt=conn.prepare("SELECT id,label,created,last_used FROM passkeys WHERE user_id=? AND revoked=0 ORDER BY created DESC,id DESC")?;
                 let rows=stmt.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"created":r.get::<_,i64>(2)?,"last_used":r.get::<_,i64>(3)?})))?.filter_map(Result::ok).collect::<Vec<_>>();
                 Ok(auth::v2_ok(json!({"v":1,"passkeys":rows})))
@@ -3064,7 +3064,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 Ok(auth::v2_ok(json!({"v":1,"configured":true,"public_key":crate::webpush::b64(&vapid.public_key())})))
             }
             "/api/v2/notifications/push/subscriptions" => {
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut stmt=conn.prepare("SELECT id,user_agent,created,last_used FROM push_subscriptions WHERE user_id=? ORDER BY created DESC,id DESC")?;
                 let rows=stmt.query_map(params![user.id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"created":r.get::<_,i64>(2)?,"last_used":r.get::<_,i64>(3)?})))?.filter_map(Result::ok).collect::<Vec<_>>();
                 Ok(auth::v2_ok(json!({"v":1,"subscriptions":rows})))
@@ -3112,7 +3112,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
             }
             "/api/v2/groups" => Ok(auth::v2_ok(json!({"v":1,"groups":visible_groups(config,&user,false)?}))),
             "/api/v2/directory" => {
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut stmt=conn.prepare("SELECT id,username FROM users WHERE guest=0 AND state IN ('active','password_change_required') ORDER BY username")?;
                 let rows = stmt
                     .query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"username":r.get::<_,String>(1)?})))?
@@ -3284,7 +3284,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
                 };
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut map = HashMap::new();
                 let mut s = conn.prepare("SELECT name,enabled FROM feature_flags")?;
                 for row in s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0)))? {
@@ -3301,6 +3301,13 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 };
                 let conn = db::open_readonly(&config.db)?;
                 Ok(auth::v2_ok(nfs::status(&conn, config)?))
+            }
+            "/api/v2/admin/dlna" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let conn = db::open_readonly(&config.db)?;
+                Ok(auth::v2_ok(dlna::status(&conn, config)?))
             }
             "/api/v2/admin/links" => {
                 if user.role != "admin" {
@@ -3348,7 +3355,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
                 };
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut s = conn.prepare(
                     "SELECT id,username,requested FROM signup_requests WHERE state='pending' ORDER BY requested,id",
                 )?;
@@ -3361,7 +3368,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
                 };
-                let conn = db::open(&config.db)?;
+                let conn = db::open_readonly(&config.db)?;
                 let mut s=conn.prepare("SELECT id,username,reason,state,requested,requested_ip,token_expires FROM password_reset_requests WHERE state IN ('pending','approved') ORDER BY requested,id")?;
                 let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"username":r.get::<_,String>(1)?,"reason":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?,"requested":r.get::<_,i64>(4)?,"requested_ip":r.get::<_,String>(5)?,"token_expires":r.get::<_,i64>(6)?})))?.filter_map(Result::ok).collect::<Vec<_>>();
                 Ok(auth::v2_ok(json!({"v":1,"password_resets":rows})))
@@ -4684,6 +4691,10 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     bail!("invalid-feature-flag")
                 };
                 let conn = db::open(&config.db)?;
+                if enabled && name == dlna::FEATURE && dlna::remembers(&conn)? {
+                    let proof = crate::security_stepup::supplied_token(headers, body);
+                    crate::security_stepup::consume(&conn, config, &user, "dlna-folder", "", proof)?;
+                }
                 conn.execute("INSERT INTO feature_flags(name,enabled) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled",params![name,enabled as i64])?;
                 audit_tx(
                     &conn,
@@ -4712,6 +4723,23 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 audit_tx(&tx, Some(&user.id), action, body["scope"].as_str().unwrap_or(""), detail)?;
                 tx.commit()?;
                 Ok(auth::v2_ok(nfs::status(&conn, config)?))
+            }
+            "/api/v2/admin/dlna" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let mut conn = db::open(&config.db)?;
+                let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                if body["show"].as_bool() != Some(false) {
+                    // Everybody at home sees it without a sign-in, so it needs a fresh one here.
+                    let proof = crate::security_stepup::supplied_token(headers, body);
+                    crate::security_stepup::consume(&tx, config, &user, "dlna-folder", "", proof)?;
+                }
+                dlna::save(&tx, body)?;
+                let action = if body["show"] == json!(true) { "admin.dlna.shown" } else { "admin.dlna.hidden" };
+                audit_tx(&tx, Some(&user.id), action, body["scope"].as_str().unwrap_or(""), json!({}))?;
+                tx.commit()?;
+                Ok(auth::v2_ok(dlna::status(&conn, config)?))
             }
             "/api/v2/admin/links" => {
                 if user.role != "admin" {

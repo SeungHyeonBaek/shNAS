@@ -195,8 +195,9 @@ def rights(nas, here):
 
 
 def writes(here):
+    """With a new file each time: Linux keeps the error of a file that was being written when the right went."""
     try:
-        (here / 'probe').write_text('x')
+        (here / f'probe {time.monotonic_ns()}').write_text('x')
         return True
     except OSError:
         return False

@@ -280,7 +280,7 @@ fn rename_new(from: BorrowedFd<'_>, name: &OsStr, to: BorrowedFd<'_>, new: &OsSt
 }
 
 /// Whether the web page would not show this path either.
-fn hidden(path: &Path) -> bool {
+pub(crate) fn hidden(path: &Path) -> bool {
     paths::reserved_scope_path(path)
         || path
             .components()

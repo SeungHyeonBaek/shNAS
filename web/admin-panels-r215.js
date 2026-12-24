@@ -461,10 +461,12 @@ async function loadFeatures(){
   for(const button of $$('[data-feature]'))button.onclick=async()=>{
    const next=button.getAttribute('aria-pressed')!=='true';
    try{
-    await post('/api/v2/admin/features',{v:1,name:button.dataset.feature,enabled:next});
+    // Televisions at home see the folders shown before without a sign-in.
+    const proof=next&&button.dataset.feature==='dlna'?{step_up_token:await requestStepUp('dlna-folder','',{closeOnSuccess:true})}:{};
+    await post('/api/v2/admin/features',{v:1,name:button.dataset.feature,enabled:next,...proof});
     toast(t(next?'feature.enabled':'feature.disabled',t('feature.name.'+button.dataset.feature)));
     loadFeatures();boot();
-   }catch(e){toast(e.message,true)}
+   }catch(e){if(e.name!=='AbortError')toast(e.message,true)}
   };
   status.textContent='';
  }catch(e){$('#featureList').replaceChildren();status.textContent=e.message}

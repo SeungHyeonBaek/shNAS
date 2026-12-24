@@ -1036,6 +1036,15 @@ pub async fn run_notification() -> Result<()> {
             std::thread::sleep(Duration::from_secs(10));
         }
     });
+    let watched = config.clone();
+    std::thread::spawn(move || {
+        loop {
+            if let Err(error) = crate::dlna::keep_published(&watched) {
+                eprintln!("dlna settings: {error:#}");
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        }
+    });
     loop {
         crate::operations::progress("notification-worker")?;
         if lifecycle::is_read_only(&config) {

@@ -7,34 +7,17 @@ use anyhow::{Result, bail};
 use axum::http::StatusCode;
 use rusqlite::params;
 use serde_json::{Value, json};
-use std::{
-    fs::OpenOptions,
-    io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
-    path::Path,
-};
+use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt, path::Path};
 
 const DESK: &str = ".updater";
 const REQUEST: &str = ".updater/inbox/request.json";
-const MAX_STATUS: u64 = 64 * 1024;
 
 fn status(root: &Path) -> Value {
     report(root, "status.json")
 }
 /// What the host's service says about its work, in a file only that service can write.
 pub fn report(root: &Path, name: &str) -> Value {
-    let Ok(file) = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(root.join(DESK).join(name))
-    else {
-        return Value::Null;
-    };
-    let mut raw = Vec::new();
-    if file.take(MAX_STATUS).read_to_end(&mut raw).is_err() {
-        return Value::Null;
-    }
-    serde_json::from_slice::<Value>(&raw).ok().filter(|value| value["v"] == 1).unwrap_or(Value::Null)
+    Some(crate::smb::report(&root.join(DESK).join(name))).filter(|value| value["v"] == 1).unwrap_or(Value::Null)
 }
 
 pub fn desk_ready(root: &Path) -> bool {

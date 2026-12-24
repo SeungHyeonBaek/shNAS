@@ -13,6 +13,9 @@ services:
   nfs:
     profiles: [nfs]
     <<: *choice
+  dlna:
+    profiles: [tv]
+    <<: *choice
   clamav:
     profiles: [antivirus]
   docrender:

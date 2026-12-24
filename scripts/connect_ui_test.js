@@ -38,5 +38,8 @@ assert.match(nfs.command('mac','fd00::5','/a'),/resvport.*'\[fd00::5\]:\/a' ~\/n
 assert.equal(nfs.fstab('192.168.0.5','/shared').split(' ').length,6);
 const open={enabled:true,running:true,listening:true,problem:'',addresses:['192.168.0.5'],folders:[{shared:true}]};
 assert.equal(nfs.view(open),'on');
+const tv=require('../web/tv-r292.js'),shown={enabled:true,running:true,listening:true,problem:'',addresses:['192.168.0.5'],folders:[{shown:true,available:true},{shown:false,available:true}]};
+assert.equal(tv.view(shown),'on');
+for(const [change,said] of [[{installed:false},'missing'],[{enabled:false},'off'],[{folders:[{shown:false,available:true}]},'nothing'],[{folders:[{shown:true,available:false}]},'gone'],[{running:false},'notRunning'],[{problem:'port-in-use'},'portInUse'],[{problem:'calls-port-in-use'},'callsPortInUse'],[{problem:'anything'},'portUnavailable'],[{listening:false},'starting'],[{addresses:[]},'noAddress']])assert.equal(tv.view({...shown,...change}),said);
 for(const [change,said] of [[{enabled:false},'off'],[{running:false},'notRunning'],[{problem:'port-in-use'},'portInUse'],[{problem:'port-unavailable'},'portUnavailable'],[{folders:[{shared:false}]},'nothing'],[{listening:false},'starting'],[{addresses:[]},'noAddress']])assert.equal(nfs.view({...open,...change}),said);
 console.log('connect sections: ok');
