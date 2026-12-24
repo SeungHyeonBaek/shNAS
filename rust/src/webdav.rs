@@ -17,7 +17,6 @@ use dashmap::DashMap;
 use futures_util::StreamExt;
 use ipnet::IpNet;
 use once_cell::sync::Lazy;
-use regex::Regex;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
@@ -35,14 +34,23 @@ use std::{
 };
 use tokio::{fs as tokio_fs, io::AsyncWriteExt};
 
+#[path = "webdav_locks.rs"]
+mod webdav_locks;
+#[path = "webdav_props.rs"]
+mod webdav_props;
+#[path = "webdav_write.rs"]
+mod webdav_write;
+#[path = "webdav_xml.rs"]
+mod webdav_xml;
+use webdav_locks::{lock_resource, unlock_resource};
+use webdav_props::{propfind, proppatch};
+use webdav_write::{copy_move, delete_resource, mkcol, put_file};
+
 const DAV_PREFIX: &str = "/dav/";
 const MAX_XML: usize = 65_536;
 static AUTH_CACHE: Lazy<DashMap<[u8; 32], AuthCacheEntry>> = Lazy::new(DashMap::new);
 type PropfindKey = crate::webdav_propfind_cache::Key;
 static PROPFIND_FLIGHTS: Lazy<DashMap<PropfindKey, Arc<tokio::sync::OnceCell<Bytes>>>> = Lazy::new(DashMap::new);
-/// The files that are locked for other programs on the server too, such as Samba, and until when.
-static POSIX_LOCKS: Lazy<Mutex<HashMap<String, (File, i64)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
-static LOCK_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"<opaquelocktoken:([A-Za-z0-9_-]{20,128})>").unwrap());
 static LARGE_PUT_SLOT: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
 
 #[derive(Clone)]
@@ -93,19 +101,6 @@ static AUTH_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 struct DavUser {
     user: SessionUser,
 }
-struct DavUploadGuard {
-    config: Arc<Config>,
-    path: PathBuf,
-    root: PathBuf,
-    reservation: Option<String>,
-    committed: i64,
-}
-impl Drop for DavUploadGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-        mutations::release_quota_committed(&self.config, self.reservation.as_deref(), &self.root, self.committed);
-    }
-}
 #[derive(Debug)]
 enum DavError {
     Status(StatusCode),
@@ -130,31 +125,6 @@ impl From<io::Error> for DavError {
 
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
-}
-fn large_put_reserve_bytes() -> u64 {
-    std::env::var("NAS_DAV_FREE_RESERVE_BYTES")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(10 * 1024 * 1024 * 1024)
-}
-fn large_put_admitted(free: u64, length: u64, reserve: u64) -> bool {
-    free >= length.saturating_add(reserve)
-}
-fn try_large_put_slot(length: u64) -> std::result::Result<Option<tokio::sync::OwnedSemaphorePermit>, DavError> {
-    if length <= 1024 * 1024 * 1024 {
-        return Ok(None);
-    }
-    LARGE_PUT_SLOT.clone().try_acquire_owned().map(Some).map_err(|_| DavError::Status(StatusCode::SERVICE_UNAVAILABLE))
-}
-fn physical_free_bytes(path: &Path) -> Result<u64> {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    let path = CString::new(path.as_os_str().as_bytes())?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error().into());
-    }
-    let stat = unsafe { stat.assume_init() };
-    Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 fn response(status: StatusCode, body: impl Into<Body>) -> Response {
     let mut r = Response::new(body.into());
@@ -183,13 +153,9 @@ fn map_error(e: DavError) -> Response {
         DavError::Quota => empty(StatusCode::INSUFFICIENT_STORAGE),
         DavError::Internal(err) => {
             eprintln!("webdav error: {err:#}");
-            empty(StatusCode::BAD_REQUEST)
+            empty(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
-}
-#[cfg(test)]
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 fn etag_meta(m: &fs::Metadata) -> String {
     sync_catalog::metadata_etag(m)
@@ -203,13 +169,6 @@ fn identity(m: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64, u32) {
 fn stable_identity(m: &fs::Metadata) -> (u64, u64, u64, i64, i64, u32) {
     (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.mode())
 }
-fn source_identity(m: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64, u32) {
-    (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.mode())
-}
-fn own_posix_lock(meta: &fs::Metadata) -> bool {
-    let wanted = (meta.dev(), meta.ino());
-    POSIX_LOCKS.lock().unwrap().values().any(|(f, _)| f.metadata().ok().is_some_and(|m| (m.dev(), m.ino()) == wanted))
-}
 fn foreign_write_lock(file: &File) -> bool {
     let mut lock =
         libc::flock { l_type: libc::F_WRLCK as _, l_whence: libc::SEEK_SET as _, l_start: 0, l_len: 0, l_pid: 0 };
@@ -219,10 +178,6 @@ fn foreign_write_lock(file: &File) -> bool {
 fn private_component(raw: &str) -> bool {
     paths::decode_path(raw).map(|decoded| paths::reserved_scope_path(Path::new(&decoded))).unwrap_or(true)
 }
-fn valid_token(t: &str) -> bool {
-    (20..=128).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 fn db_file_fingerprint(path: &Path) -> io::Result<DbFileFingerprint> {
     let m = fs::metadata(path)?;
     if !m.is_file() {
@@ -525,88 +480,6 @@ fn destination(
     }
     resource(config, user, uri.path())
 }
-fn depth(headers: &HeaderMap) -> std::result::Result<u8, DavError> {
-    let v = headers.get("depth").and_then(|v| v.to_str().ok()).unwrap_or("infinity").to_ascii_lowercase();
-    match v.as_str() {
-        "0" => Ok(0),
-        "1" => Ok(1),
-        _ => Err(DavError::Bad),
-    }
-}
-fn lock_token(headers: &HeaderMap) -> String {
-    let direct = headers
-        .get("lock-token")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .trim_matches(&['<', '>'][..])
-        .strip_prefix("opaquelocktoken:")
-        .unwrap_or("");
-    if !direct.is_empty() {
-        return direct.to_owned();
-    }
-    headers
-        .get("if")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| LOCK_RE.captures(v))
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_owned())
-        .unwrap_or_default()
-}
-// Lock preconditions read through a read-only connection. The previous version
-// ran an unconditional `DELETE FROM dav_locks` here, so every PUT, COPY, MOVE
-// and DELETE took the SQLite write lock and paid a WAL commit even when no lock
-// had expired. That serialized concurrent writes: measured on this host, 64 KiB
-// PUT latency sat at about 45 ms and throughput stayed flat near 20 RPS from one
-// to eight writers, while MKCOL, which does not call this function, completed in
-// 0.47 ms. Expired rows are now swept only when at least one exists, and the
-// sweep failure is non-fatal because expiry is already enforced by the queries.
-fn preconditions(
-    state: &DavState,
-    headers: &HeaderMap,
-    target: &Path,
-    descendants: bool,
-) -> std::result::Result<(), DavError> {
-    if let Some(cond) = headers.get("if-match").and_then(|v| v.to_str().ok()) {
-        if cond != "*" && (!target.exists() || etag(target).ok().as_deref() != Some(cond)) {
-            return Err(DavError::Precondition);
-        }
-    }
-    if headers.get("if-none-match").and_then(|v| v.to_str().ok()) == Some("*") && target.exists() {
-        return Err(DavError::Precondition);
-    }
-    let token = lock_token(headers);
-    let timestamp = now();
-    let conn = db::open_readonly(&state.config.db).map_err(DavError::Internal)?;
-    let rows = {
-        let mut s = conn
-            .prepare("SELECT token,path FROM dav_locks WHERE expires>?")
-            .map_err(|e| DavError::Internal(e.into()))?;
-        s.query_map(params![timestamp], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(|e| DavError::Internal(e.into()))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| DavError::Internal(e.into()))?
-    };
-    let expired: i64 = conn
-        .query_row("SELECT count(*) FROM dav_locks WHERE expires<=?", params![timestamp], |r| r.get(0))
-        .map_err(|e| DavError::Internal(e.into()))?;
-    drop(conn);
-    if expired > 0 {
-        if let Ok(writer) = db::open(&state.config.db) {
-            let _ = writer.execute("DELETE FROM dav_locks WHERE expires<=?", params![timestamp]);
-        }
-    }
-    let path = target.to_string_lossy();
-    for (row_token, locked) in rows {
-        let affected = path == locked
-            || path.starts_with(&(locked.clone() + "/"))
-            || (descendants && locked.starts_with(&(path.to_string() + "/")));
-        if affected && token != row_token {
-            return Err(DavError::Locked);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 fn quote_component(value: &str) -> String {
     percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC)
@@ -676,91 +549,6 @@ fn push_etag_xml(out: &mut String, m: &fs::Metadata) {
     let ctime = dav_timestamp_ns(m.ctime(), m.ctime_nsec());
     write!(out, "&quot;{:x}-{:x}-{:x}&quot;", mtime, size, ctime).unwrap()
 }
-fn push_propfind_response(out: &mut String, scope: &str, root: &Path, path: &Path, m: &fs::Metadata) {
-    use std::fmt::Write as _;
-    out.push_str("<D:response><D:href>");
-    push_href(out, scope, root, path);
-    if m.is_dir() && !out.ends_with(char::from(47)) {
-        out.push(char::from(47))
-    }
-    out.push_str("</D:href><D:propstat><D:prop><D:resourcetype>");
-    if m.is_dir() {
-        out.push_str("<D:collection/>")
-    }
-    out.push_str("</D:resourcetype><D:getcontentlength>");
-    let len = if m.is_dir() { 0 } else { m.len() };
-    write!(out, "{len}").unwrap();
-    out.push_str("</D:getcontentlength><D:getetag>");
-    push_etag_xml(out, m);
-    out.push_str("</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
-}
-fn valid_xml(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return true;
-    }
-    let mut r = quick_xml::Reader::from_reader(bytes);
-    let mut buf = Vec::new();
-    loop {
-        match r.read_event_into(&mut buf) {
-            Ok(quick_xml::events::Event::Eof) => return true,
-            Ok(_) => {}
-            Err(_) => return false,
-        }
-        buf.clear()
-    }
-}
-
-#[inline(never)]
-fn propfind_document(
-    root: &Path,
-    target: &Path,
-    scope: &str,
-    d: u8,
-    mut builder: Option<&mut crate::webdav_propfind_cache::Builder>,
-) -> std::result::Result<(Bytes, bool), DavError> {
-    let meta = fs::symlink_metadata(target).map_err(|_| DavError::NotFound)?;
-    if meta.file_type().is_symlink() {
-        return Err(DavError::NotFound);
-    }
-    let mut cacheable = d > 0 && meta.is_dir();
-    let mut entries = vec![target.to_path_buf()];
-    if d > 0 && meta.is_dir() {
-        for e in fs::read_dir(target).map_err(|_| DavError::NotFound)? {
-            let p = e.map_err(|_| DavError::NotFound)?.path();
-            if p.strip_prefix(root).is_ok_and(paths::reserved_scope_path) {
-                continue;
-            }
-            entries.push(p)
-        }
-    }
-    if let Some(watch) = builder.as_deref_mut() {
-        watch.prepare_files(entries.len().saturating_sub(1))
-    }
-    let mut out = String::with_capacity(96usize.saturating_add(entries.len().saturating_mul(320)));
-    out.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">");
-    for p in entries {
-        if p != target && cacheable {
-            if !builder.as_deref_mut().is_some_and(|watch| watch.watch_file_path(&p)) {
-                cacheable = false
-            }
-        }
-        let m = fs::symlink_metadata(&p).map_err(|_| DavError::NotFound)?;
-        if m.file_type().is_symlink() {
-            continue;
-        }
-        if p != target && (!m.is_file() || m.nlink() != 1) {
-            cacheable = false
-        }
-        push_propfind_response(&mut out, scope, root, &p, &m);
-        if p != target && cacheable {
-            if !builder.as_deref_mut().is_some_and(|watch| watch.record_file(p, &m)) {
-                cacheable = false
-            }
-        }
-    }
-    out.push_str("</D:multistatus>");
-    Ok((Bytes::from(out), cacheable))
-}
 async fn propfind_singleflight<F>(key: PropfindKey, build: F) -> std::result::Result<Bytes, DavError>
 where
     F: FnOnce() -> std::result::Result<Bytes, DavError> + Send,
@@ -783,50 +571,6 @@ where
     }
     result
 }
-fn propfind_cached_document(
-    root: &Path,
-    target: &Path,
-    scope: &str,
-    d: u8,
-    key: &PropfindKey,
-) -> std::result::Result<Bytes, DavError> {
-    if let Some(document) = crate::webdav_propfind_cache::lookup(key) {
-        return Ok(document);
-    }
-    let mut builder = crate::webdav_propfind_cache::begin_for_key(key, target, d);
-    let (document, cacheable) = propfind_document(root, target, scope, d, builder.as_mut())?;
-    if let Some(builder) = builder {
-        crate::webdav_propfind_cache::store_if_unchanged(key.clone(), builder, document.clone(), cacheable)
-    }
-    Ok(document)
-}
-async fn propfind(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-    uri: &Uri,
-    body: Body,
-) -> std::result::Result<Response, DavError> {
-    let (root, target, scope) = resource(&state.config, user, uri.path())?;
-    let d = depth(headers)?;
-    let payload = to_bytes(body, MAX_XML).await.map_err(|_| DavError::Bad)?;
-    if !valid_xml(&payload) {
-        return Err(DavError::Bad);
-    }
-    let key = (target.clone(), scope.clone(), d, payload.clone());
-    if let Some(document) = crate::webdav_propfind_cache::lookup(&key) {
-        let mut r = response(StatusCode::MULTI_STATUS, document);
-        r.headers_mut().insert("content-type", HeaderValue::from_static("application/xml; charset=utf-8"));
-        return Ok(r);
-    }
-    let build_key = key.clone();
-    let document =
-        propfind_singleflight(key, move || propfind_cached_document(&root, &target, &scope, d, &build_key)).await?;
-    let mut r = response(StatusCode::MULTI_STATUS, document);
-    r.headers_mut().insert("content-type", HeaderValue::from_static("application/xml; charset=utf-8"));
-    Ok(r)
-}
-
 fn dav_accel_redirect(r: &mut Response) -> Result<()> {
     let raw = r.headers().get("x-accel-redirect").and_then(|v| v.to_str().ok()).context("missing-x-accel-redirect")?;
     let suffix = raw.strip_prefix("/__shnas_data__/").context("unexpected-x-accel-prefix")?;
@@ -872,25 +616,6 @@ async fn get_file(
         .await)
 }
 
-async fn stream_exact(body: Body, path: &Path, length: u64) -> Result<()> {
-    let mut stream = body.into_data_stream();
-    let mut out = tokio_fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await?;
-    let mut written = 0u64;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        written = written.checked_add(chunk.len() as u64).context("length")?;
-        if written > length {
-            bail!("length")
-        };
-        out.write_all(&chunk).await?
-    }
-    if written != length {
-        bail!("truncated-body")
-    };
-    out.flush().await?;
-    out.sync_all().await?;
-    Ok(())
-}
 fn rename_exchange(a: &Path, b: &Path) -> Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let a = CString::new(a.as_os_str().as_bytes())?;
@@ -910,490 +635,6 @@ fn rename_exchange(a: &Path, b: &Path) -> Result<()> {
     }
     Ok(())
 }
-async fn put_file(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-    uri: &Uri,
-    body: Body,
-) -> std::result::Result<Response, DavError> {
-    if headers.get("transfer-encoding").is_some() {
-        return Err(DavError::Bad);
-    }
-    let length = headers
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|v| *v <= state.max_body)
-        .ok_or(DavError::Bad)?;
-    let (root, target, scope) = resource(&state.config, user, uri.path())?;
-    if target == root {
-        return Err(DavError::Bad);
-    }
-    mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
-    preconditions(state, headers, &target, false)?;
-    let parent = target
-        .parent()
-        .filter(|p| p.is_dir() && !fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(true))
-        .ok_or(DavError::NotFound)?;
-    let old = match fs::symlink_metadata(&target) {
-        Ok(m) => {
-            if m.file_type().is_symlink() || !m.is_file() {
-                return Err(DavError::Bad);
-            }
-            if scope == "shared" {
-                let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
-                mutations::require_shared_owner(&state.config, user, &scope, &relative, false)
-                    .map_err(|_| DavError::Forbidden)?;
-            }
-            let retained = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&target)
-                .map_err(DavError::from)?;
-            let rm = retained.metadata().map_err(DavError::from)?;
-            if identity(&rm) != identity(&m) {
-                return Err(DavError::Precondition);
-            }
-            if foreign_write_lock(&retained) && !own_posix_lock(&rm) {
-                return Err(DavError::Locked);
-            }
-            Some((retained, identity(&rm), stable_identity(&rm)))
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
-    let _large_put_guard = try_large_put_slot(length)?;
-    if _large_put_guard.is_some() {
-        let reserve = large_put_reserve_bytes();
-        let free = physical_free_bytes(parent).map_err(DavError::Internal)?;
-        if !large_put_admitted(free, length, reserve) {
-            return Err(DavError::Quota);
-        }
-    }
-    let staging = mutations::internal_dir(&root, ".uploads").map_err(DavError::Internal)?;
-    let owner = mutations::quota_owner_id(user, &scope);
-    let old_size = old.as_ref().and_then(|(retained, _, _)| retained.metadata().ok().map(|m| m.len())).unwrap_or(0);
-    let growth = length.saturating_sub(old_size);
-    let reservation = if growth == 0 && length < 1024 * 1024 && scope == "home" {
-        None
-    } else {
-        mutations::check_quota_fast(&state.config, owner.as_deref(), &root, &scope, growth)
-            .map_err(|e| if e.to_string().contains("quota") { DavError::Quota } else { DavError::Internal(e) })?
-    };
-    let temp = staging.join(format!("dav-{}", security::random_token(16)));
-    let mut upload_guard = DavUploadGuard {
-        config: state.config.clone(),
-        path: temp.clone(),
-        root: root.clone(),
-        reservation,
-        committed: 0,
-    };
-    let result = async {
-        stream_exact(body, &temp, length).await.map_err(DavError::Internal)?;
-        if auth::scope_write_root(&state.config, user, &scope).map_err(|_| DavError::Forbidden)? != root {
-            return Err(DavError::Forbidden);
-        };
-        paths::user_path(&root, &files::rel(&target, &root).map_err(DavError::Internal)?)
-            .map_err(|_| DavError::Forbidden)?;
-        if let Some((retained, expected, stable_expected)) = &old {
-            let current = fs::symlink_metadata(&target).map_err(DavError::from)?;
-            let retained_now = retained.metadata().map_err(DavError::from)?;
-            if identity(&current) != *expected || identity(&retained_now) != *expected {
-                return Err(DavError::Precondition);
-            }
-            rename_exchange(&temp, &target).map_err(DavError::Internal)?;
-            let displaced = fs::symlink_metadata(&temp).map_err(DavError::from)?;
-            if stable_identity(&displaced) != *stable_expected {
-                let _ = rename_exchange(&temp, &target);
-                return Err(DavError::Precondition);
-            }
-            let _ = fs::remove_file(&temp);
-        } else if let Err(e) = mutations::rename_noreplace(&temp, &target) {
-            if mutations::is_exists_error(&e) {
-                return Err(DavError::Precondition);
-            }
-            return Err(DavError::Internal(e));
-        }
-        upload_guard.committed = length as i64 - old_size as i64;
-        mutations::cooperative_permissions(&target).map_err(DavError::Internal)?;
-        if scope == "shared" {
-            mutations::register_shared_owner(
-                &state.config,
-                &user.id,
-                &files::rel(&target, &root).map_err(DavError::Internal)?,
-            )
-            .map_err(DavError::Internal)?
-        }
-        let meta = fs::symlink_metadata(&target).map_err(DavError::from)?;
-        let mut r = empty(if old.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
-        r.headers_mut().insert("etag", HeaderValue::from_str(&etag_meta(&meta)).unwrap());
-        Ok(r)
-    }
-    .await;
-    drop(upload_guard);
-    result
-}
-
-async fn mkcol(state: &DavState, user: &SessionUser, uri: &Uri, body: Body) -> std::result::Result<Response, DavError> {
-    let payload = to_bytes(body, MAX_XML).await.map_err(|_| DavError::Bad)?;
-    let (root, target, scope) = resource(&state.config, user, uri.path())?;
-    mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
-    if target == root {
-        return Err(DavError::Bad);
-    }
-    if target.exists() {
-        return Err(DavError::Status(StatusCode::METHOD_NOT_ALLOWED));
-    }
-    let parent = target.parent().filter(|p| p.is_dir()).ok_or(DavError::Status(StatusCode::CONFLICT))?;
-    let _ = parent;
-    if !payload.is_empty() && !valid_xml(&payload) {
-        return Err(DavError::Bad);
-    }
-    fs::create_dir(&target).map_err(|_| DavError::Status(StatusCode::CONFLICT))?;
-    mutations::cooperative_permissions(&target).map_err(DavError::Internal)?;
-    if scope == "shared" {
-        let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
-        if let Err(error) = mutations::register_shared_owner(&state.config, &user.id, &relative) {
-            let _ = fs::remove_dir(&target);
-            return Err(DavError::Internal(error));
-        }
-    }
-    Ok(empty(StatusCode::CREATED))
-}
-async fn delete_resource(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-    uri: &Uri,
-) -> std::result::Result<Response, DavError> {
-    let (root, target, scope) = resource(&state.config, user, uri.path())?;
-    mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
-    preconditions(state, headers, &target, true)?;
-    if target == root {
-        return Err(DavError::NotFound);
-    }
-    let meta = fs::symlink_metadata(&target).map_err(|_| DavError::NotFound)?;
-    if meta.file_type().is_symlink() {
-        return Err(DavError::NotFound);
-    }
-    if scope == "shared" {
-        let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
-        mutations::require_shared_owner(&state.config, user, &scope, &relative, meta.is_dir())
-            .map_err(|_| DavError::Forbidden)?;
-    }
-    mutations::delete(&state.config, user, &scope, &root, &target).map_err(DavError::Internal)?;
-    Ok(empty(StatusCode::NO_CONTENT))
-}
-
-fn tree_size(path: &Path) -> Result<u64> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() {
-        bail!("symlink-copy-forbidden")
-    };
-    if meta.is_file() {
-        return Ok(meta.len());
-    }
-    let mut total = 0;
-    for e in walkdir::WalkDir::new(path).follow_links(false).min_depth(1) {
-        let e = e?;
-        if e.file_type().is_symlink() {
-            bail!("symlink-copy-forbidden")
-        };
-        if e.file_type().is_file() {
-            total += e.metadata()?.len()
-        }
-    }
-    Ok(total)
-}
-fn copy_snapshot(source: &Path) -> Result<Vec<(PathBuf, (u64, u64, u64, i64, i64, i64, i64, u32))>> {
-    let base = source.parent().context("invalid-copy-source")?;
-    let mut rows = Vec::new();
-    let mut add = |path: &Path| -> Result<()> {
-        let _rel = path.strip_prefix(base)?;
-        let m = fs::symlink_metadata(path)?;
-        if m.file_type().is_symlink() {
-            bail!("symlink-copy-forbidden")
-        };
-        if !m.is_file() && !m.is_dir() {
-            bail!("unsupported-copy-source")
-        };
-        rows.push((path.to_path_buf(), source_identity(&m)));
-        Ok(())
-    };
-    add(source)?;
-    if source.is_dir() {
-        for e in walkdir::WalkDir::new(source).follow_links(false).min_depth(1) {
-            let e = e?;
-            add(e.path())?
-        }
-    }
-    Ok(rows)
-}
-fn verify_copy_snapshot(rows: &[(PathBuf, (u64, u64, u64, i64, i64, i64, i64, u32))]) -> Result<()> {
-    for (path, expected) in rows {
-        let current = fs::symlink_metadata(path)?;
-        if current.file_type().is_symlink() || source_identity(&current) != *expected {
-            bail!("source-mutated")
-        }
-    }
-    Ok(())
-}
-// The source-mutation check runs inside `copy_noreplace_verified`, immediately
-// before the destination is published by the atomic no-replace rename. Wrapping
-// the copy in a second staging directory here only added a mkdir/rename/rmdir
-// round trip on the destination parent per COPY, which dominated the cost of
-// copying a small file and undid the r147 single-file staging optimization.
-fn staged_copy_verified(
-    source: &Path,
-    dest: &Path,
-    snapshot: &[(PathBuf, (u64, u64, u64, i64, i64, i64, i64, u32))],
-) -> Result<()> {
-    mutations::copy_noreplace_verified(source, dest, &mut || verify_copy_snapshot(snapshot))
-}
-async fn copy_move(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-    uri: &Uri,
-    moving: bool,
-) -> std::result::Result<Response, DavError> {
-    if headers.get("depth").and_then(|v| v.to_str().ok()).unwrap_or("infinity").to_ascii_lowercase() != "infinity" {
-        return Err(DavError::Status(StatusCode::CONFLICT));
-    }
-    let (root, source, scope) = resource(&state.config, user, uri.path())?;
-    let (droot, dest, dscope) = destination(&state.config, user, headers)?;
-    if root != droot || scope != dscope {
-        return Err(DavError::Status(StatusCode::CONFLICT));
-    }
-    mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
-    preconditions(state, headers, &source, true)?;
-    preconditions(state, headers, &dest, true)?;
-    let meta = fs::symlink_metadata(&source).map_err(|_| DavError::NotFound)?;
-    if source == root
-        || meta.file_type().is_symlink()
-        || dest.exists()
-        || !dest.parent().is_some_and(|p| p.is_dir())
-        || (meta.is_dir() && dest.starts_with(&source))
-    {
-        return Err(DavError::Status(StatusCode::CONFLICT));
-    }
-    let source_rel = files::rel(&source, &root).map_err(DavError::Internal)?;
-    let dest_rel = files::rel(&dest, &root).map_err(DavError::Internal)?;
-    if scope == "shared" {
-        mutations::require_shared_owner(&state.config, user, &scope, &source_rel, meta.is_dir())
-            .map_err(|_| DavError::Forbidden)?;
-    }
-    if moving {
-        let journal = mutations::prepare_mutation(&state.config, user, &scope, "move", &source_rel, &dest_rel, &root)
-            .map_err(DavError::Internal)?;
-        match mutations::rename_noreplace(&source, &dest) {
-            Ok(()) => {}
-            Err(e) if mutations::is_exists_error(&e) => {
-                mutations::discard_mutation(&state.config, &journal);
-                return Err(DavError::Precondition);
-            }
-            Err(e) => {
-                mutations::discard_mutation(&state.config, &journal);
-                return Err(DavError::Internal(e));
-            }
-        }
-        if let Err(error) = mutations::finalize_mutation(&state.config, &journal) {
-            if mutations::rename_noreplace(&dest, &source).is_ok() {
-                mutations::discard_mutation(&state.config, &journal);
-            }
-            return Err(DavError::Internal(error));
-        }
-    } else {
-        let snapshot = copy_snapshot(&source).map_err(|_| DavError::Status(StatusCode::CONFLICT))?;
-        let size = tree_size(&source).map_err(DavError::Internal)?;
-        let owner = mutations::quota_owner_id(user, &scope);
-        let reservation = mutations::check_quota(&state.config, owner.as_deref(), &root, &scope, size)
-            .map_err(|e| if e.to_string().contains("quota") { DavError::Quota } else { DavError::Internal(e) })?;
-        let result = staged_copy_verified(&source, &dest, &snapshot);
-        let committed = if result.is_ok() { size as i64 } else { 0 };
-        mutations::release_quota_committed(&state.config, reservation.as_deref(), &root, committed);
-        result.map_err(|e| {
-            if mutations::is_exists_error(&e) { DavError::Precondition } else { DavError::Status(StatusCode::CONFLICT) }
-        })?;
-        if scope == "shared" {
-            if let Err(error) = mutations::register_shared_copy_owners(&state.config, &user.id, &source_rel, &dest_rel)
-            {
-                if dest.is_dir() {
-                    let _ = fs::remove_dir_all(&dest);
-                } else {
-                    let _ = fs::remove_file(&dest);
-                }
-                return Err(DavError::Internal(error));
-            }
-        }
-    }
-    mutations::cooperative_permissions(&dest).map_err(DavError::Internal)?;
-    Ok(empty(StatusCode::CREATED))
-}
-
-fn posix_claim(token: &str, path: &Path, expires: i64) -> bool {
-    posix_expire(now());
-    if POSIX_LOCKS.lock().unwrap().contains_key(token) {
-        return true;
-    }
-    let Ok(file) = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOFOLLOW).open(path) else {
-        return true;
-    };
-    let mut lock =
-        libc::flock { l_type: libc::F_WRLCK as _, l_whence: libc::SEEK_SET as _, l_start: 0, l_len: 0, l_pid: 0 };
-    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &mut lock) };
-    if rc != 0 {
-        let e = io::Error::last_os_error();
-        return !matches!(e.raw_os_error(), Some(libc::EAGAIN | libc::EACCES));
-    }
-    POSIX_LOCKS.lock().unwrap().insert(token.to_owned(), (file, expires));
-    true
-}
-/// Closing the file gives the lock back.
-fn posix_expire(now: i64) {
-    POSIX_LOCKS.lock().unwrap().retain(|_, (_, expires)| *expires > now);
-}
-fn posix_release(token: &str) {
-    if let Some((file, _)) = POSIX_LOCKS.lock().unwrap().remove(token) {
-        let mut lock =
-            libc::flock { l_type: libc::F_UNLCK as _, l_whence: libc::SEEK_SET as _, l_start: 0, l_len: 0, l_pid: 0 };
-        unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &mut lock) };
-    }
-}
-async fn lock_resource(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-    uri: &Uri,
-    body: Body,
-) -> std::result::Result<Response, DavError> {
-    let payload = to_bytes(body, MAX_XML).await.map_err(|_| DavError::Bad)?;
-    if !valid_xml(&payload) {
-        return Err(DavError::Bad);
-    }
-    let (root, target, scope) = resource(&state.config, user, uri.path())?;
-    mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
-    if fs::symlink_metadata(&target).ok().is_some_and(|m| m.file_type().is_symlink()) {
-        return Err(DavError::Bad);
-    }
-    let mut created = false;
-    if !target.exists() {
-        if target == root || !target.parent().is_some_and(|p| p.is_dir()) {
-            return Err(DavError::Bad);
-        }
-        OpenOptions::new().write(true).create_new(true).mode(0o660).open(&target).map_err(DavError::from)?;
-        created = true;
-        // The file is written next, which only its owner may do.
-        if scope == "shared" {
-            let relative = files::rel(&target, &root).map_err(DavError::Internal)?;
-            if let Err(error) = mutations::register_shared_owner(&state.config, &user.id, &relative) {
-                let _ = fs::remove_file(&target);
-                return Err(DavError::Internal(error));
-            }
-        }
-    }
-    let supplied = lock_token(headers);
-    if !supplied.is_empty() && !valid_token(&supplied) {
-        if created {
-            let _ = fs::remove_file(&target);
-        }
-        return Err(DavError::Bad);
-    }
-    let mut conn = db::open(&state.config.db).map_err(DavError::Internal)?;
-    let tx = conn.transaction().map_err(|e| DavError::Internal(e.into()))?;
-    let timestamp = now();
-    tx.execute("DELETE FROM dav_locks WHERE expires<=?", params![timestamp])
-        .map_err(|e| DavError::Internal(e.into()))?;
-    let existing = tx
-        .query_row(
-            "SELECT token,owner_id FROM dav_locks WHERE path=?",
-            params![target.to_string_lossy().to_string()],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(|e| DavError::Internal(e.into()))?;
-    let token = if let Some((token, owner)) = existing {
-        if owner != user.id || supplied != token {
-            if created {
-                let _ = fs::remove_file(&target);
-            }
-            return Err(DavError::Locked);
-        }
-        tx.execute(
-            "UPDATE dav_locks SET expires=?,etag=? WHERE token=?",
-            params![timestamp + state.lock_ttl, etag(&target).map_err(DavError::Internal)?, token],
-        )
-        .map_err(|e| DavError::Internal(e.into()))?;
-        token
-    } else {
-        if !supplied.is_empty() {
-            if created {
-                let _ = fs::remove_file(&target);
-            }
-            return Err(DavError::Locked);
-        }
-        let token = security::random_token(32);
-        if !posix_claim(&token, &target, timestamp + state.lock_ttl) {
-            if created {
-                let _ = fs::remove_file(&target);
-            }
-            return Err(DavError::Locked);
-        }
-        tx.execute(
-            "INSERT INTO dav_locks(token,owner_id,path,etag,expires,created) VALUES(?,?,?,?,?,?)",
-            params![
-                token,
-                user.id,
-                target.to_string_lossy().to_string(),
-                etag(&target).map_err(DavError::Internal)?,
-                timestamp + state.lock_ttl,
-                timestamp
-            ],
-        )
-        .map_err(|e| DavError::Internal(e.into()))?;
-        token
-    };
-    tx.commit().map_err(|e| DavError::Internal(e.into()))?;
-    if let Some((_, expires)) = POSIX_LOCKS.lock().unwrap().get_mut(&token) {
-        *expires = timestamp + state.lock_ttl;
-    }
-    // A program that was closed without unlocking must not keep the file from the others.
-    let wait = u64::try_from(state.lock_ttl).unwrap_or(0) + 1;
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        posix_expire(now());
-    });
-    let xml = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktoken><D:href>opaquelocktoken:{token}</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
-    );
-    let mut r = response(if created { StatusCode::CREATED } else { StatusCode::OK }, xml);
-    r.headers_mut().insert("lock-token", HeaderValue::from_str(&format!("<opaquelocktoken:{token}>")).unwrap());
-    r.headers_mut().insert("content-type", HeaderValue::from_static("application/xml; charset=utf-8"));
-    Ok(r)
-}
-fn unlock_resource(
-    state: &DavState,
-    user: &SessionUser,
-    headers: &HeaderMap,
-) -> std::result::Result<Response, DavError> {
-    let token = lock_token(headers);
-    if !valid_token(&token) {
-        return Err(DavError::Bad);
-    }
-    let conn = db::open(&state.config.db).map_err(DavError::Internal)?;
-    let owner = conn
-        .query_row("SELECT owner_id FROM dav_locks WHERE token=?", params![token], |r| r.get::<_, String>(0))
-        .optional()
-        .map_err(|e| DavError::Internal(e.into()))?;
-    if owner.as_deref() != Some(&user.id) {
-        return Err(DavError::Status(StatusCode::CONFLICT));
-    }
-    conn.execute("DELETE FROM dav_locks WHERE token=?", params![token]).map_err(|e| DavError::Internal(e.into()))?;
-    posix_release(&token);
-    Ok(empty(StatusCode::NO_CONTENT))
-}
-
 async fn handler(
     State(state): State<DavState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -1403,7 +644,7 @@ async fn handler(
     body: Body,
 ) -> Response {
     let writing = matches!(method, Method::PUT | Method::DELETE)
-        || matches!(method.as_str(), "MKCOL" | "MOVE" | "COPY" | "LOCK" | "UNLOCK");
+        || matches!(method.as_str(), "PROPPATCH" | "MKCOL" | "MOVE" | "COPY" | "LOCK" | "UNLOCK");
     if writing && lifecycle::require_writable(&state.config).is_err() {
         return empty(StatusCode::SERVICE_UNAVAILABLE);
     }
@@ -1424,20 +665,23 @@ async fn handler(
             r.headers_mut().insert("ms-author-via", HeaderValue::from_static("DAV"));
             r.headers_mut().insert(
                 "allow",
-                HeaderValue::from_static("OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK"),
+                HeaderValue::from_static(
+                    "OPTIONS, PROPFIND, PROPPATCH, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY, LOCK, UNLOCK",
+                ),
             );
             return r;
         }
         m if m.as_str() == "PROPFIND" => propfind(&state, &user, &headers, &uri, body).await,
+        m if m.as_str() == "PROPPATCH" => proppatch(&state, &user, &headers, &uri, body).await,
         Method::GET => get_file(&state, &user, &headers, &uri, false).await,
         Method::HEAD => get_file(&state, &user, &headers, &uri, true).await,
         Method::PUT => put_file(&state, &user, &headers, &uri, body).await,
-        m if m.as_str() == "MKCOL" => mkcol(&state, &user, &uri, body).await,
+        m if m.as_str() == "MKCOL" => mkcol(&state, &user, &headers, &uri, body).await,
         Method::DELETE => delete_resource(&state, &user, &headers, &uri).await,
         m if m.as_str() == "MOVE" => copy_move(&state, &user, &headers, &uri, true).await,
         m if m.as_str() == "COPY" => copy_move(&state, &user, &headers, &uri, false).await,
         m if m.as_str() == "LOCK" => lock_resource(&state, &user, &headers, &uri, body).await,
-        m if m.as_str() == "UNLOCK" => unlock_resource(&state, &user, &headers),
+        m if m.as_str() == "UNLOCK" => unlock_resource(&state, &user, &headers, &uri),
         _ => Err(DavError::Status(StatusCode::METHOD_NOT_ALLOWED)),
     };
     result.unwrap_or_else(map_error)
@@ -1485,49 +729,6 @@ mod tests {
     use super::*;
     use std::net::IpAddr;
     use std::time::Duration;
-    #[test]
-    fn a_lock_nobody_gave_back_ends_for_other_programs_too() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("report.docx");
-        fs::write(&path, b"text").unwrap();
-        let other = OpenOptions::new().read(true).write(true).open(&path).unwrap();
-        let token = security::random_token(32);
-        assert!(posix_claim(&token, &path, now() + 60));
-        assert!(foreign_write_lock(&other));
-        posix_expire(now());
-        assert!(foreign_write_lock(&other), "it has not ended yet");
-        posix_expire(now() + 61);
-        assert!(!foreign_write_lock(&other));
-        posix_release(&token);
-    }
-
-    #[test]
-    fn large_put_space_admission_has_exact_boundary() {
-        let gib = 1024u64 * 1024 * 1024;
-        assert!(!large_put_admitted(20 * gib - 1, 10 * gib, 10 * gib));
-        assert!(large_put_admitted(20 * gib, 10 * gib, 10 * gib));
-        assert!(large_put_admitted(21 * gib, 10 * gib, 10 * gib));
-    }
-    #[test]
-    fn physical_free_bytes_reports_fixture_filesystem() {
-        let t = tempfile::tempdir().unwrap();
-        assert!(physical_free_bytes(t.path()).unwrap() > 0);
-    }
-    #[test]
-    fn large_put_slot_is_nonblocking_and_keeps_one_gib_boundary() {
-        let held = LARGE_PUT_SLOT.clone().try_acquire_owned().expect("test slot must start free");
-        assert!(
-            try_large_put_slot(1024 * 1024 * 1024).unwrap().is_none(),
-            "exactly 1 GiB must bypass the large PUT slot"
-        );
-        assert!(
-            matches!(try_large_put_slot(1024*1024*1024+1),Err(DavError::Status(s)) if s==StatusCode::SERVICE_UNAVAILABLE),
-            "busy >1 GiB PUT must fail fast with 503"
-        );
-        drop(held);
-        let acquired = try_large_put_slot(1024 * 1024 * 1024 + 1).unwrap();
-        assert!(acquired.is_some());
-    }
     #[test]
     fn response_keeps_http_connection_reusable() {
         let r = empty(StatusCode::OK);
@@ -1675,11 +876,14 @@ mod tests {
         let root = t.path();
         fs::write(root.join("a.txt"), b"a").unwrap();
         let mut flat_builder = crate::webdav_propfind_cache::begin(root, 1).unwrap();
-        let flat = propfind_document(root, root, "home", 1, Some(&mut flat_builder)).unwrap();
+        let flat = webdav_props::propfind_document(root, root, "home", 1, &Default::default(), Some(&mut flat_builder))
+            .unwrap();
         assert!(flat.1);
         fs::create_dir(root.join("child")).unwrap();
         let mut nested_builder = crate::webdav_propfind_cache::begin(root, 1).unwrap();
-        let nested = propfind_document(root, root, "home", 1, Some(&mut nested_builder)).unwrap();
+        let nested =
+            webdav_props::propfind_document(root, root, "home", 1, &Default::default(), Some(&mut nested_builder))
+                .unwrap();
         assert!(!nested.1);
     }
     #[test]
@@ -1689,7 +893,8 @@ mod tests {
         fs::write(root.join("a.txt"), b"a").unwrap();
         fs::hard_link(root.join("a.txt"), root.join("b.txt")).unwrap();
         let mut builder = crate::webdav_propfind_cache::begin(root, 1).unwrap();
-        let result = propfind_document(root, root, "home", 1, Some(&mut builder)).unwrap();
+        let result =
+            webdav_props::propfind_document(root, root, "home", 1, &Default::default(), Some(&mut builder)).unwrap();
         assert!(!result.1);
     }
     #[test]
@@ -1964,27 +1169,6 @@ mod tests {
             let mut fast = String::new();
             push_href(&mut fast, scope, root, &path);
             assert_eq!(fast, href(scope, root, &path))
-        }
-    }
-    #[test]
-    fn fast_propfind_row_matches_legacy_bytes() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path();
-        for name in ["plain.txt", "a b&<>\"#?.txt", "한글 file.txt", "percent%name.txt"] {
-            let path = root.join(name);
-            fs::write(&path, b"x").unwrap();
-            let m = fs::symlink_metadata(&path).unwrap();
-            let h = href("home", root, &path);
-            let rt = if m.is_dir() { "<D:collection/>" } else { "" };
-            let len = if m.is_dir() { 0 } else { m.len() };
-            let legacy = format!(
-                "<D:response><D:href>{}</D:href><D:propstat><D:prop><D:resourcetype>{rt}</D:resourcetype><D:getcontentlength>{len}</D:getcontentlength><D:getetag>{}</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>",
-                xml_escape(&h),
-                xml_escape(&etag_meta(&m))
-            );
-            let mut fast = String::new();
-            push_propfind_response(&mut fast, "home", root, &path, &m);
-            assert_eq!(fast, legacy)
         }
     }
     #[test]

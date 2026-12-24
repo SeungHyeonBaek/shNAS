@@ -721,8 +721,11 @@ fn webdav_proxy_error(status: StatusCode) -> Response {
     response
 }
 
+/// Of the whole request, with a file that may be large and a line that may be slow.
+const LONGEST_TRANSFER: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 async fn webdav_proxy(method: Method, uri: Uri, headers: HeaderMap, body: Body) -> Response {
-    if headers.contains_key("transfer-encoding") {
+    // Two lengths for one body would let each side of the proxy read another request.
+    if headers.contains_key("transfer-encoding") && headers.contains_key("content-length") {
         return webdav_proxy_error(StatusCode::BAD_REQUEST);
     }
     if let Some(raw) = headers.get("content-length").and_then(|v| v.to_str().ok()) {
@@ -743,7 +746,7 @@ async fn webdav_proxy(method: Method, uri: Uri, headers: HeaderMap, body: Body) 
     let suffix = uri.path_and_query().map(|v| v.as_str()).unwrap_or(uri.path());
     let endpoint = format!("{}{}", raw_target.trim_end_matches('/'), suffix);
     let client = http_clients::webdav();
-    let mut request = client.request(method.clone(), endpoint).timeout(std::time::Duration::from_secs(120));
+    let mut request = client.request(method.clone(), endpoint).timeout(LONGEST_TRANSFER);
     let host = headers
         .get("host")
         .and_then(|v| v.to_str().ok())
@@ -768,6 +771,9 @@ async fn webdav_proxy(method: Method, uri: Uri, headers: HeaderMap, body: Body) 
         "accept-language",
         "translate",
         "brief",
+        "content-range",
+        "x-expected-entity-length",
+        "x-oc-mtime",
         "range",
         "if-range",
     ];

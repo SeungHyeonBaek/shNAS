@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 95;
+pub const SCHEMA_VERSION: i64 = 96;
 pub const FEATURE_NAMES: [&str; 11] = [
     "backup",
     "restore",
@@ -1473,6 +1473,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Locks of WebDAV that several programs share, that are for one folder only, and who holds them.
+fn migrate_95_to_96(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(include_str!("schema96_dav_locks.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(96,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Which file each open Office document belongs to.
 fn migrate_94_to_95(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1552,7 +1561,7 @@ fn migrate_87_to_88(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
-/// Group storage quota: one shared ceiling across the members' personal storage.
+/// Snapshots that cannot be deleted before a date.
 fn migrate_86_to_87(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute_batch("ALTER TABLE snapshots ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0 CHECK(locked_until>=0);ALTER TABLE snapshot_schedules ADD COLUMN lock_days INTEGER NOT NULL DEFAULT 0 CHECK(lock_days BETWEEN 0 AND 365);")?;
@@ -1561,6 +1570,7 @@ fn migrate_86_to_87(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Group storage quota: one shared ceiling across the members' personal storage.
 fn migrate_85_to_86(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute_batch("ALTER TABLE groups ADD COLUMN quota_bytes INTEGER NOT NULL DEFAULT 0 CHECK(quota_bytes>=0);")?;
@@ -1672,6 +1682,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             92 => migrate_92_to_93(conn)?,
             93 => migrate_93_to_94(conn)?,
             94 => migrate_94_to_95(conn)?,
+            95 => migrate_95_to_96(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

@@ -225,7 +225,7 @@ sequenceDiagram
 | 준비 상태 | 사용률 80% 이상 | 경고 `disk-space-low` |
 | 공간 옮기기 | 목적지에 자리가 있어야 합니다 | 옮길 수 없는 곳으로 표시합니다 |
 
-첫 번째 검사는 `rust/src/mutations.rs`, 두 번째는 `rust/src/webdav.rs`에 있습니다. 진행 중인 업로드가 예약한 용량도 함께 뺍니다. 디스크가 부족해도 작업 대기열은 따로 멈추지 않습니다.
+첫 번째 검사는 `rust/src/mutations.rs`, 두 번째는 `rust/src/webdav_write.rs`에 있습니다. 진행 중인 업로드가 예약한 용량도 함께 뺍니다. 디스크가 부족해도 작업 대기열은 따로 멈추지 않습니다.
 
 ## 상태 보기
 

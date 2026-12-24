@@ -152,8 +152,8 @@ pub struct DeliveryConfig {
 
 // Choose the route for one configuration.
 //
-// web_push has no server-side sender yet, so it is reported as unconfigured
-// instead of being counted as a delivery that happened.
+// A channel without a recipient, or web_push without a browser that subscribed, is
+// reported as unconfigured instead of being counted as a delivery that happened.
 pub fn route_for(config: &DeliveryConfig) -> Route {
     match config.channel.as_str() {
         "email" => {

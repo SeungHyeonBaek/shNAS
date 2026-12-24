@@ -230,12 +230,16 @@ fn check_quota_inner(
     let Some(owner_id) = owner_id else { return Ok(None) };
 
     let mut conn = db::open(&config.db)?;
-    // A reservation only guards bytes that are still in flight. If power is
-    // lost the upload is lost with it and the row would only be stale, so this
-    // commit skips the WAL sync; the next FULL commit (the upload's catalog
-    // record) makes it durable anyway. This saves one fsync per upload.
+    without_waiting(&mut conn, |conn| {
+        reserve_quota_in(config, conn, owner_id, root, scope, increase, team_limit, personal, shared)
+    })
+}
+/// A reservation only guards bytes that are still in flight. If power is lost the upload is lost with it,
+/// and a row that comes back ends by itself. So these commits do not wait for the disk; the next one that
+/// does makes them durable as well. This saves two waits per upload.
+fn without_waiting<T>(conn: &mut Connection, work: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    let result = reserve_quota_in(config, &mut conn, owner_id, root, scope, increase, team_limit, personal, shared);
+    let result = work(conn);
     conn.pragma_update(None, "synchronous", "FULL")?;
     result
 }
@@ -499,8 +503,10 @@ fn group_member_usage(config: &Config, conn: &Connection, group: &str) -> Result
 
 pub fn release_quota(config: &Config, reservation: Option<&str>) {
     if let Some(rid) = reservation {
-        if let Ok(conn) = db::open(&config.db) {
-            let _ = conn.execute("DELETE FROM quota_reservations WHERE id=?", params![rid]);
+        if let Ok(mut conn) = db::open(&config.db) {
+            let _ = without_waiting(&mut conn, |conn| {
+                Ok(conn.execute("DELETE FROM quota_reservations WHERE id=?", params![rid])?)
+            });
         }
     }
 }
@@ -1206,19 +1212,7 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
         let storage = internal_dir(root, ".versions")?.join(&vid);
         copy_noreplace(source, &storage)?;
         let conn = db::open(&config.db)?;
-        conn.execute(
-            "INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",
-            params![
-                vid,
-                files::rel(source, root)?,
-                files::rel(&storage, root)?,
-                meta.len() as i64,
-                auth::now(),
-                user.id,
-                scope,
-                source.file_name().and_then(|v| v.to_str()).unwrap_or("")
-            ],
-        )?;
+        version_tx(&conn, user, scope, &vid, &files::rel(source, root)?, meta.len())?;
         audit_tx(&conn, &user.id, "version.capture", &files::rel(source, root)?, json!({}))?;
         Ok::<_, anyhow::Error>(vid)
     })();
@@ -1226,9 +1220,72 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
     result
 }
 
+fn version_tx(conn: &Connection, user: &SessionUser, scope: &str, vid: &str, path: &str, size: u64) -> Result<()> {
+    let name = Path::new(path).file_name().and_then(|v| v.to_str()).unwrap_or("");
+    conn.execute(
+        "INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",
+        params![vid, path, format!(".versions/{vid}"), size as i64, auth::now(), user.id, scope, name],
+    )?;
+    Ok(())
+}
+
+/// Whether this person already has a version of the file that is not older than `since`.
+pub fn version_since(config: &Config, user: &SessionUser, scope: &str, path: &str, since: i64) -> Result<bool> {
+    let conn = db::open_readonly(&config.db)?;
+    let there = "SELECT EXISTS(SELECT 1 FROM versions WHERE owner_id=? AND scope=? AND path=? AND created>=?)";
+    Ok(conn.query_row(there, params![user.id, scope, path, since], |r| r.get(0))?)
+}
+
+/// Content that was just replaced becomes an earlier version of the file `path`. It is not copied: `displaced`
+/// is where it is now, and it stays there when this fails.
+pub fn keep_replaced(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    root: &Path,
+    path: &str,
+    displaced: &Path,
+) -> Result<()> {
+    let size = fs::symlink_metadata(displaced)?.len();
+    let vid = security::random_token(24);
+    let storage = internal_dir(root, ".versions")?.join(&vid);
+    rename_noreplace(displaced, &storage)?;
+    let noted = db::open(&config.db).and_then(|mut conn| {
+        let tx = conn.transaction()?;
+        version_tx(&tx, user, scope, &vid, path, size)?;
+        audit_tx(&tx, &user.id, "version.capture", path, json!({}))?;
+        Ok(tx.commit()?)
+    });
+    if noted.is_err() {
+        rename_noreplace(&storage, displaced)?;
+    }
+    noted
+}
+
+/// The file `from` was moved over the file `to`, which goes on with everything that was known about it.
+pub fn moved_over(config: &Config, user: &SessionUser, scope: &str, from: &str, to: &str) -> Result<()> {
+    let mut conn = db::open(&config.db)?;
+    let tx = conn.transaction()?;
+    forget_tx(&tx, &user.id, scope, from)?;
+    if scope == "shared" {
+        forget_shared_tx(&tx, from)?;
+    }
+    let namespace = content_identity::namespace(&user.id, scope);
+    let now = auth::now();
+    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,0,0,1,?) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated",params![namespace,now])?;
+    tx.execute(
+        "INSERT INTO core_events(namespace,kind,path,old_path,detail,created) VALUES(?,'file.move',?,?,'{}',?)",
+        params![namespace, to, from, now],
+    )?;
+    audit_tx(&tx, &user.id, "file.move", to, json!({"replaced":true}))?;
+    tx.commit()?;
+    perf::core_event();
+    Ok(())
+}
+
 pub fn list_versions(config: &Config, user: &SessionUser, scope: &str) -> Result<Value> {
     auth::scope_root(config, user, scope)?;
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let rows = {
         let mut stmt=conn.prepare("SELECT id,path,size,created,EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC,rowid DESC")?;
         stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"retained_inode":r.get::<_,bool>(4)?,"mutable":r.get::<_,bool>(4)?,"automatic_retention":!r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?
