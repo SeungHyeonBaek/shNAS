@@ -139,6 +139,10 @@ def main():
             assert not (temp / 'absolute.txt').exists() and outside['entries'] == 1
             (home / 'cut.tar.gz').write_bytes((home / 'tar.gz-6.tar.gz' if (home / 'tar.gz-6.tar.gz').exists() else next(home.glob('*.tar.gz'))).read_bytes()[:-40])
             is_(unpack('cut.tar.gz'), 'invalid-archive')
+            with zipfile.ZipFile(home / 'damaged.zip', 'w') as pack:
+                pack.writestr('a.txt', b'every letter counts')
+            (home / 'damaged.zip').write_bytes((home / 'damaged.zip').read_bytes().replace(b'every letter', b'every lether'))
+            is_(unpack('damaged.zip'), 'invalid-archive')
             (home / 'words.rar').write_bytes(b'these are only words, no archive at all' * 100)
             assert unpack('words.rar') in ('unsupported-archive', 'invalid-archive')
             (home / 'words.txt').write_bytes(b'x')

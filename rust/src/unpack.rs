@@ -268,7 +268,10 @@ fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress:
     fs::create_dir(&folder)?;
     let mut stage = Stage { config, user, scope, root: &root, folder, held: Vec::new(), room: 0, progress };
     match kind {
-        documents::ArchiveKind::Zip => from_zip(archive, &mut stage)?,
+        documents::ArchiveKind::Zip => from_zip(archive, &mut stage).map_err(|error| {
+            let broken = error.to_string() == "archive-read-failed";
+            if broken { anyhow::anyhow!("invalid-archive") } else { error }
+        })?,
         documents::ArchiveKind::Other => from_others(archive, &mut stage)?,
     }
     // All of it at once is much faster than file by file.
