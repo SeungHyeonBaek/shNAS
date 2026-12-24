@@ -209,12 +209,13 @@ erDiagram
 | `pim_collections`, `pim_objects`, `pim_changes` | 캘린더와 주소록 |
 | `google_calendar_accounts`, `google_calendar_outbox` 등 | Google 캘린더 연결 |
 | `dav_passwords`, `dav_locks`, `smb_passwords` | WebDAV와 SMB |
+| `nfs_exports` | NFS로 공유한 폴더와 컴퓨터 주소 |
 
 `favorites`와 `legacy_migration_entries`는 버전 46 이전에서 남은 표입니다.
 
 ## 마이그레이션
 
-지금 스키마 버전은 93입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
+지금 스키마 버전은 94입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
 
 ```mermaid
 flowchart TD
@@ -223,7 +224,7 @@ flowchart TD
   C -->|없음| D[버전 46 스키마 만들기]
   C -->|있음| E[현재 버전 읽기]
   D --> E
-  E --> F{93인가}
+  E --> F{94인가}
   F -->|낮음| G[한 단계 올리기]
   G --> E
   F -->|높음| X[시작 거절]
@@ -232,7 +233,7 @@ flowchart TD
 
 - 모든 역할이 시작할 때 같은 절차를 거칩니다. 잠금 덕분에 한 프로세스만 실제로 올리고 나머지는 기다립니다.
 - 한 단계가 함수 하나이고 트랜잭션 하나입니다. 같은 트랜잭션에서 `schema_migrations`에 버전을 적으므로 중간에 꺼져도 그 단계만 다시 합니다.
-- 버전이 93보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
+- 버전이 94보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
 - 버전 46보다 낮으면 올리지 못합니다.
 - 데이터를 바꾸지 않는 색인 추가는 버전을 올리지 않습니다. `ensure_performance_indexes`가 매번 `IF NOT EXISTS`로 만듭니다.
 - root로 실행한 역할이 파일을 만들었으면 데이터 폴더 주인에게 소유권을 넘깁니다.
@@ -279,7 +280,7 @@ sequenceDiagram
 
 ### 색인이 어긋날 때
 
-SMB나 호스트에서 직접 바꾼 파일은 일지를 거치지 않습니다. `catalog-worker`가 파일 시스템 알림과 주기적인 전체 비교로 `file_catalog`를 다시 맞춥니다. [검색](Search.md)에 자세히 있습니다.
+SMB, NFS, 호스트에서 직접 바꾼 파일은 일지를 거치지 않습니다. `catalog-worker`가 파일 시스템 알림과 주기적인 전체 비교로 `file_catalog`를 다시 맞춥니다. [검색](Search.md)에 자세히 있습니다.
 
 ## 데이터베이스 검사
 

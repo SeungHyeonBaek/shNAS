@@ -112,13 +112,13 @@ fn people(conn: &Connection) -> Result<Vec<Person>> {
 }
 
 /// SMB cannot refuse a single file for lack of space, so a full folder becomes read-only.
-fn full(config: &Config, namespace: &str, quota: i64) -> bool {
+pub(crate) fn full(config: &Config, namespace: &str, quota: i64) -> bool {
     quota > 0
         && files::display_namespace_usage(config, namespace)["bytes"].as_u64().is_some_and(|used| used >= quota as u64)
 }
 
 /// Where a folder is now. None while it is being moved, or when it is not within reach of the SMB server.
-fn location(conn: &Connection, config: &Config, namespace: &str) -> Option<String> {
+pub(crate) fn location(conn: &Connection, config: &Config, namespace: &str) -> Option<String> {
     let moving = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM namespace_moves WHERE namespace=? AND phase NOT IN ('committed','cancelled'))",
@@ -135,7 +135,7 @@ fn location(conn: &Connection, config: &Config, namespace: &str) -> Option<Strin
 }
 
 /// Share names are the same for everyone, so two folders of the same name need different ones.
-fn free_name(wanted: &str, taken: &mut BTreeSet<String>) -> String {
+pub(crate) fn free_name(wanted: &str, taken: &mut BTreeSet<String>) -> String {
     let mut name = wanted.to_owned();
     let mut number = 2;
     while !taken.insert(name.to_lowercase()) {
@@ -240,11 +240,12 @@ fn access(conn: &Connection, config: &Config, old: Option<Account>) -> Result<Ac
     Ok(Access { v: 1, network, accounts, shares })
 }
 
-fn publish(directory: &Path, text: &str) -> Result<()> {
-    let staged = directory.join(".access.json.new");
+/// Replaces a file for another container in one step.
+pub(crate) fn publish(directory: &Path, name: &str, text: &str) -> Result<()> {
+    let staged = directory.join(format!(".{name}.new"));
     let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o640).open(&staged)?;
     file.write_all(text.as_bytes())?;
-    fs::rename(staged, directory.join("access.json"))?;
+    fs::rename(staged, directory.join(name))?;
     Ok(())
 }
 
@@ -264,7 +265,7 @@ pub fn keep_published(config: &Config) -> Result<()> {
             checked = Instant::now();
             let text = serde_json::to_string(&access(&conn, config, old.clone())?)?;
             if text != written {
-                publish(&directory, &text).context("network-drive-publish-failed")?;
+                publish(&directory, "access.json", &text).context("network-drive-publish-failed")?;
                 written = text;
             }
             seen = Some(version);
@@ -451,8 +452,8 @@ mod tests {
     fn the_file_for_the_server_is_private_and_replaced_in_one_step() {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
-        publish(root.path(), "{\"a\":1}").unwrap();
-        publish(root.path(), "{}").unwrap();
+        publish(root.path(), "access.json", "{\"a\":1}").unwrap();
+        publish(root.path(), "access.json", "{}").unwrap();
         let file = root.path().join("access.json");
         assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);

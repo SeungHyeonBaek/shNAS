@@ -146,11 +146,13 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual((self.now(), self.started()), (('two', 2, 'version two'), before))
 
         with self.subTest('a version that converts the database and then fails is undone'):
-            self.release('five', schema=3, status='broken', compose=COMPOSE)
+            self.release('five', schema=3, status='broken', compose=COMPOSE + f'  extra: {{image: "{NAME}-app:local", command: sleep 600, init: true, labels: {{com.shnas.writer: "true"}}}}\n')
             code, shown = self.update()
             self.assertEqual((code, 'running again' in shown), (1, True), shown)
             self.assertTrue((self.data / 'five').exists())
             self.assertEqual((self.now(), self.note()), (('two', 2, 'version two'), 'from two'))
+            left = subprocess.run(['docker', 'ps', '-aq', '--filter', f'name={NAME}-extra'], capture_output=True, text=True).stdout
+            self.assertEqual(left, '', 'a service that only the failed version has is gone')
 
         with self.subTest('an image tag never points at the failed version'):
             self.compose('up', '-d', '--force-recreate')

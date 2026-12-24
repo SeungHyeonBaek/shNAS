@@ -31,6 +31,7 @@ EXPECTED_CONTAINERS = (
     "shnas-web",
     "shnas-webdav",
     "shnas-samba",
+    "shnas-nfs",
     "shnas-worker",
     "shnas-media-worker",
     "shnas-archive-dedup-worker",

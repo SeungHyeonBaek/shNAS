@@ -86,6 +86,7 @@
 | `webdav.rs`, `webdav_propfind_cache.rs` | 파일 WebDAV와 목록 캐시 |
 | `pimdav.rs`, `google_calendar.rs` | 캘린더와 주소록, Google 캘린더 |
 | `smb.rs` | 네트워크 드라이브의 접근 목록 |
+| `nfs.rs`, `nfs_server.rs`, `nfs_tree.rs` | NFS의 접근 목록, 서버, 폴더 안의 파일 작업 |
 | `smtp.rs`, `webpush.rs` | 메일, 브라우저 알림 |
 
 ### 동기화
@@ -222,7 +223,7 @@
 | 오류 코드와 HTTP 상태 바꾸기 | `rust/src/server.rs`의 `api_error`, 화면의 글은 `web/strings-ko-r276.js`와 `web/strings-en-r276.js` |
 | 표나 열 더하기 | `rust/src/db.rs`의 `SCHEMA_VERSION`과 새 마이그레이션 |
 | 로그인과 세션 규칙 | `rust/src/auth.rs`, 재확인이 필요한 일은 `rust/src/security_stepup.rs` |
-| 폴더 권한 | `rust/src/auth.rs`의 범위 검사, 권한 저장은 `rust/src/control.rs`, SMB에는 `rust/src/smb.rs` |
+| 폴더 권한 | `rust/src/auth.rs`의 범위 검사, 권한 저장은 `rust/src/control.rs`, SMB에는 `rust/src/smb.rs`, NFS에는 `rust/src/nfs.rs` |
 | 파일을 옮기거나 지우는 방식 | `rust/src/mutations.rs`. WebDAV도 같은 함수를 씁니다 |
 | 업로드 | 서버 `rust/src/uploads.rs`, 웹 `web/transfer-upload-r216.js`, Android `android/app/src/main/java/cloud/shnas/android/UploadEngine.java` |
 | 새 문서 형식 미리보기 | `rust/src/docrender.rs`, `rust/src/documents.rs`, 도구가 필요하면 `Dockerfile.docrender` |

@@ -38,6 +38,9 @@ mod maintenance;
 mod media;
 mod mutations;
 mod namespace_move;
+mod nfs;
+mod nfs_server;
+mod nfs_tree;
 mod oidc;
 mod operations;
 mod passkeys;
@@ -154,6 +157,8 @@ async fn run() -> Result<()> {
         "catalog-worker" => workers::run_catalog().await,
         "catalog-worker-once" => workers::run_catalog_once().await,
         "docker-helper" => docker_helper::run_cli(),
+        "nfs-server" => nfs_server::run().await,
+        "nfs-healthcheck" => nfs_server::healthcheck(),
         "maintenance" => workers::run_maintenance(args.collect()).await,
         "snapshot-schedules-run-once" => {
             let config = config::Config::load()?;

@@ -1,5 +1,5 @@
 use crate::{
-    auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, mutations, paths, perf,
+    auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, mutations, nfs, paths, perf,
     retention, scheduler, security, smb, storage_health, storage_pools,
 };
 use anyhow::{Context, Result, bail};
@@ -821,7 +821,7 @@ fn smart_row(device: String, observed: i64, payload: &Value, series: &str) -> Va
     })
 }
 fn smart_reports(config: &Config) -> Result<Vec<Value>> {
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let mut stmt =
         conn.prepare("SELECT device,observed,payload FROM smart_observations ORDER BY device,observed DESC")?;
     let rows = stmt
@@ -1153,7 +1153,7 @@ fn pool_devices(config: &Config) -> Result<(Vec<storage_pools::Device>, Option<i
     let observation = pool_agent_inventory(config);
     let observed = observation.as_ref().and_then(|v| v.get("observed")).and_then(Value::as_i64);
     let claims = {
-        let conn = db::open(&config.db)?;
+        let conn = db::open_readonly(&config.db)?;
         let mut stmt = conn.prepare("SELECT device,pool_id FROM storage_pool_members WHERE role!='failed'")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         rows.filter_map(std::result::Result::ok).collect::<HashMap<String, String>>()
@@ -3295,6 +3295,13 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                     json!({"v":1,"features":db::FEATURE_NAMES.iter().map(|n|json!({"name":n,"enabled":*map.get(*n).unwrap_or(&false),"needs_worker":WORKER_FEATURES.contains(n)})).collect::<Vec<_>>()}),
                 ))
             }
+            "/api/v2/admin/nfs" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let conn = db::open_readonly(&config.db)?;
+                Ok(auth::v2_ok(nfs::status(&conn, config)?))
+            }
             "/api/v2/admin/shared-quota" => {
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
@@ -4679,6 +4686,25 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     json!({}),
                 )?;
                 Ok(auth::v2_ok(json!({"v":1,"name":name,"enabled":enabled})))
+            }
+            "/api/v2/admin/nfs" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let removed = body["remove"].as_bool().unwrap_or(false);
+                let mut conn = db::open(&config.db)?;
+                let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                if !removed {
+                    // It lets computers in without a sign-in, so it needs a fresh one here.
+                    let proof = crate::security_stepup::supplied_token(headers, body);
+                    crate::security_stepup::consume(&tx, config, &user, "nfs-share", "", proof)?;
+                }
+                nfs::save(&tx, &user.id, body)?;
+                let action = if removed { "admin.nfs.removed" } else { "admin.nfs.shared" };
+                let detail = json!({"clients":body["clients"],"write":body["write"],"any_port":body["any_port"]});
+                audit_tx(&tx, Some(&user.id), action, body["scope"].as_str().unwrap_or(""), detail)?;
+                tx.commit()?;
+                Ok(auth::v2_ok(nfs::status(&conn, config)?))
             }
             "/api/v2/admin/shared-quota" => {
                 if user.role != "admin" {

@@ -147,6 +147,10 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends mdadm cryptsetup-bin btrfs-progs >/dev/null
           python3 scripts/storage_pool_e2e.py --binary rust/target/debug/shnas --web web
+      - name: Share folders with the NFS client of Linux
+        run: |
+          sudo apt-get install -y --no-install-recommends nfs-common
+          sudo python3 scripts/nfs_e2e.py --binary rust/target/debug/shnas --speed
       - name: Browse, open and encrypt files in a real browser
         run: |
           python3 -m pip install --user playwright==1.65.3
@@ -158,6 +162,7 @@ jobs:
           python3 vault_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 nfs_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           echo "$(hostname -I | cut -d' ' -f1) nas.test" | sudo tee -a /etc/hosts >/dev/null
           python3 other_nas_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end

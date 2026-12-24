@@ -48,6 +48,8 @@ The installer also offers disk health (SMART), RAID pools, service alerts, the A
 
 Turn on "Network drive" under Features in the admin page and create a password for it in Settings. Your files and team folders then open in Windows Explorer or the Mac Finder, in your home network and VPN only. [Details](docs/wiki/Network-Drive.md) (Korean)
 
+Linux computers and TV players connect over [NFS](docs/wiki/NFS.md), set up on the admin page.
+
 ### Using your own address
 
 To reach the NAS from outside, choose 2 in the installer or give the address right away. Certificates, the Office editor, WebDAV and passkeys are all set up for it.

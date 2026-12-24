@@ -9,6 +9,8 @@ services:
       NAS_SOURCE_BUILD: "1"
   webdav:
     image: shnas-rust:local
+  nfs:
+    image: shnas-rust:local
   worker:
     image: shnas-rust:local
   archive-dedup-worker:
