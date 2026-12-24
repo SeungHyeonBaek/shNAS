@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     fs,
     net::{IpAddr, Ipv6Addr},
     path::{Component, Path, PathBuf},
@@ -57,24 +57,35 @@ impl Shared {
 impl Access {
     /// Reads the file. The server believes nothing in it that shNAS would not have written.
     pub fn checked(raw: &[u8]) -> Option<Self> {
-        let access = serde_json::from_slice::<Self>(raw).ok()?;
-        let mut ids = BTreeSet::new();
-        let fine = access.v == 1
-            && access.exports.iter().all(|one| {
-                let path = Path::new(&one.path);
-                let parts = path.components().collect::<Vec<_>>();
-                let place = one.path == "shared"
-                    || matches!(parts[..], [Component::Normal(top), Component::Normal(_)] if top == "teams");
-                place
-                    && one.id.len() == 16
-                    && one.number() != 0
-                    && ids.insert(one.number())
-                    && one.name == plain(&one.name)
-                    && !one.clients.is_empty()
-                    && one.clients.iter().all(|text| client(text).is_ok())
-            });
-        fine.then_some(access)
+        let mut access = serde_json::from_slice::<Self>(raw).ok().filter(|access| access.v == 1)?;
+        let (mut ids, mut names) = (BTreeSet::new(), BTreeSet::new());
+        // One folder that is not as it should be does not take the others with it.
+        access.exports.retain(|one| {
+            let fine = place(&one.path)
+                && one.id.len() == 16
+                && one.number() != 0
+                && one.name == plain(&one.name)
+                && !one.clients.is_empty()
+                && one.clients.iter().all(|text| client(text).is_ok())
+                && ids.insert(one.number())
+                && names.insert(one.name.to_lowercase());
+            if !fine {
+                eprintln!("nfs: a shared folder is left out, its entry is not valid");
+            }
+            fine
+        });
+        Some(access)
     }
+}
+
+/// `shared`, a team folder, or one on a storage pool, which is a few folders deeper.
+fn place(path: &str) -> bool {
+    let mut parts = Path::new(path).components();
+    let below = |part: Component| matches!(part, Component::Normal(name) if !name.as_encoded_bytes().starts_with(b"."));
+    path == "shared"
+        || parts.next() == Some(Component::Normal("teams".as_ref()))
+            && (1..=4).contains(&parts.clone().count())
+            && parts.all(below)
 }
 
 pub fn directory() -> PathBuf {
@@ -126,13 +137,28 @@ fn plain(name: &str) -> String {
 struct Row {
     namespace: String,
     id: String,
+    /// Given when the folder was shared. It stays when folders are renamed or deleted, so nobody
+    /// mounts another folder than before under the same name.
+    name: String,
     clients: Vec<String>,
     write: bool,
     any_port: bool,
 }
+/// A name to mount that no other folder has. Names that differ only in case count as the same.
+fn free_mount(name: &str, taken: &mut BTreeSet<String>) -> String {
+    let first = plain(name);
+    let short = first.chars().take(54).collect::<String>();
+    let mut mount = first;
+    let mut number = 2;
+    while !taken.insert(mount.to_lowercase()) {
+        mount = format!("{short}_{number}");
+        number += 1;
+    }
+    mount
+}
 fn rows(conn: &Connection) -> Result<Vec<Row>> {
     Ok(conn
-        .prepare("SELECT namespace,id,clients,write,any_port FROM nfs_exports ORDER BY created,id")?
+        .prepare("SELECT namespace,id,clients,write,any_port,name FROM nfs_exports ORDER BY created,namespace")?
         .query_map([], |r| {
             Ok(Row {
                 namespace: r.get(0)?,
@@ -140,17 +166,20 @@ fn rows(conn: &Connection) -> Result<Vec<Row>> {
                 clients: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(),
                 write: r.get(3)?,
                 any_port: r.get(4)?,
+                name: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
 }
 /// Every folder that can be shared: namespace, name as people know it, name to mount, space limit.
 fn folders(conn: &Connection) -> Result<Vec<(String, String, String, i64)>> {
-    let mut taken = BTreeSet::new();
+    let given = rows(conn)?.into_iter().map(|row| (row.namespace, row.name)).collect::<HashMap<_, _>>();
+    let mut taken = given.values().map(|name| name.to_lowercase()).collect::<BTreeSet<_>>();
+    taken.insert("shared".into());
     let mut out = vec![(
         "shared".to_owned(),
         "shared".to_owned(),
-        smb::free_name("shared", &mut taken),
+        "shared".to_owned(),
         files::shared_quota_limit_with_connection(conn)? as i64,
     )];
     let teams = conn
@@ -158,8 +187,9 @@ fn folders(conn: &Connection) -> Result<Vec<(String, String, String, i64)>> {
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, name, quota) in teams {
-        let mount = plain(&smb::free_name(&plain(&name), &mut taken));
-        out.push((format!("team:{id}"), name, mount, quota));
+        let scope = format!("team:{id}");
+        let mount = given.get(&scope).cloned().unwrap_or_else(|| free_mount(&name, &mut taken));
+        out.push((scope, name, mount, quota));
     }
     Ok(out)
 }
@@ -220,7 +250,7 @@ pub fn status(conn: &Connection, config: &Config) -> Result<Value> {
             json!({"scope":scope,"name":name,"mount":format!("/{mount}"),"shared":row.is_some(),
                 "clients":row.map(|row| row.clients.clone()).unwrap_or_default(),
                 "write":row.is_some_and(|row| row.write),"any_port":row.is_some_and(|row| row.any_port),
-                "available":smb::location(conn, config, &scope).is_some()})
+                "available":smb::location(conn, config, &scope).is_some_and(|path| place(&path))})
         })
         .collect::<Vec<_>>();
     let server = fs::read(directory().join("status.json"))
@@ -240,9 +270,8 @@ pub fn save(tx: &Connection, user_id: &str, body: &Value) -> Result<()> {
         tx.execute("DELETE FROM nfs_exports WHERE namespace=?", params![scope])?;
         return Ok(());
     }
-    if !folders(tx)?.iter().any(|folder| folder.0 == scope) {
-        bail!("invalid-nfs-share")
-    }
+    let folders = folders(tx)?;
+    let (_, _, name, _) = folders.iter().find(|folder| folder.0 == scope).context("invalid-nfs-share")?;
     let asked = body["clients"].as_array().filter(|all| !all.is_empty() && all.len() <= MOST_CLIENTS);
     let clients = asked
         .context("invalid-nfs-client")?
@@ -260,9 +289,9 @@ pub fn save(tx: &Connection, user_id: &str, body: &Value) -> Result<()> {
         .optional()?;
     let id = known.unwrap_or_else(|| hex::encode(&security::sha256(security::random_token(32).as_bytes())[..8]));
     tx.execute(
-        "INSERT INTO nfs_exports(namespace,id,clients,write,any_port,created,updated_by) VALUES(?,?,?,?,?,?,?)
+        "INSERT INTO nfs_exports(namespace,id,clients,write,any_port,created,updated_by,name) VALUES(?,?,?,?,?,?,?,?)
          ON CONFLICT(namespace) DO UPDATE SET clients=excluded.clients,write=excluded.write,any_port=excluded.any_port,updated_by=excluded.updated_by",
-        params![scope, id, serde_json::to_string(&clients)?, write, any_port, auth::now(), user_id],
+        params![scope, id, serde_json::to_string(&clients)?, write, any_port, auth::now(), user_id, name],
     )?;
     Ok(())
 }
@@ -330,6 +359,8 @@ mod tests {
         assert!(!second.exports[0].write);
         conn.execute("DELETE FROM team_folders WHERE id='t1'", []).unwrap();
         assert_eq!(rows(&conn).unwrap().len(), 1, "a deleted folder is not shared any more");
+        conn.execute("UPDATE team_folders SET name='여행' WHERE id='t2'", []).unwrap();
+        assert_eq!(access(&conn, &config).unwrap().exports[0].name, "가족_사진_2", "what is mounted stays");
         share(json!({"scope":"team:t2","remove":true})).unwrap();
         assert!(access(&conn, &config).unwrap().exports.is_empty());
     }
@@ -358,7 +389,9 @@ mod tests {
             ("path", json!("teams")),
             ("path", json!("teams/../homes")),
             ("path", json!("/shared")),
-            ("path", json!("teams/a/b")),
+            ("path", json!("teams/a/../../homes")),
+            ("path", json!("teams/a/b/c/d/e")),
+            ("path", json!("teams/.a")),
             ("path", json!("")),
             ("name", json!("a/b")),
             ("name", json!("")),
@@ -366,14 +399,34 @@ mod tests {
             ("clients", json!(["0.0.0.0/0"])),
             ("id", json!("ff")),
             ("id", json!("0000000000000000")),
-            ("more", json!(1)),
         ] {
-            let mut bad = good.clone();
+            let (mut bad, mut other) = (good.clone(), good["exports"][0].clone());
             bad["exports"][0][place] = value.clone();
-            assert!(Access::checked(bad.to_string().as_bytes()).is_none(), "{place}={value}");
+            (other["id"], other["name"]) = (json!("00000000000000ee"), json!("other"));
+            other["path"] = json!("teams/pool-1/t1");
+            bad["exports"].as_array_mut().unwrap().push(other);
+            let left = Access::checked(bad.to_string().as_bytes()).unwrap().exports;
+            assert_eq!(left.len(), 1, "{place}={value}");
+            assert_eq!(left[0].path, "teams/pool-1/t1", "the other folder stays");
         }
+        let mut unknown = good.clone();
+        unknown["exports"][0]["more"] = json!(1);
+        assert!(Access::checked(unknown.to_string().as_bytes()).is_none());
         let mut twice = good.clone();
         twice["exports"] = json!([good["exports"][0], good["exports"][0]]);
-        assert!(Access::checked(twice.to_string().as_bytes()).is_none());
+        assert_eq!(Access::checked(twice.to_string().as_bytes()).unwrap().exports.len(), 1);
+    }
+
+    #[test]
+    fn long_and_similar_names_never_become_the_same() {
+        let mut taken = BTreeSet::new();
+        let long = "가".repeat(80);
+        let names = ["a b", "a/b", "a_b_2", "A_B", &long, &long, "..", "__"].map(|name| free_mount(name, &mut taken));
+        assert_eq!(
+            names.iter().map(|name| name.to_lowercase()).collect::<BTreeSet<_>>().len(),
+            names.len(),
+            "{names:?}"
+        );
+        assert!(names.iter().all(|name| *name == plain(name)), "{names:?}");
     }
 }

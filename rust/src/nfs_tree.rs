@@ -28,7 +28,10 @@ use std::{
         unix::{ffi::OsStrExt, fs::DirEntryExt, fs::FileExt},
     },
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -41,9 +44,29 @@ const DEEPEST: usize = 256;
 const REMEMBERED: usize = 200_000;
 const OPEN_FILES: usize = 128;
 const KEEP_OPEN: Duration = Duration::from_secs(3);
+/// An open file is looked for again under its name after this. Somebody may have replaced it.
+const TRUSTED: Duration = Duration::from_secs(1);
 const LISTINGS: usize = 8;
+/// A folder that changed this recently may change again without another time to tell.
+const SETTLED: Duration = Duration::from_secs(2);
 /// A file that was not found is not searched for again before this.
 const GONE: Duration = Duration::from_secs(60);
+
+/// Counts every time the disk refused what was already answered as written.
+static FAILURES: AtomicU64 = AtomicU64::new(0);
+pub fn failures() -> u64 {
+    FAILURES.load(Ordering::SeqCst)
+}
+fn synced(result: io::Result<()>) -> Answer<()> {
+    result.map_err(|error| {
+        FAILURES.fetch_add(1, Ordering::SeqCst);
+        failed(error)
+    })
+}
+/// Names made, changed or deleted in a folder must be on the disk before the answer.
+fn settle(folder: &OwnedFd) -> Answer<()> {
+    nix::unistd::fsync(folder).map_err(status_of)
+}
 
 /// A file, whatever it is called and wherever it is in the folder. The time it was made tells it
 /// apart from a later file that got the same inode number.
@@ -104,6 +127,8 @@ impl Places {
 #[derive(Default)]
 struct Lost {
     wanted: HashSet<FileId>,
+    /// Not found once. Something may have moved past the search, so it is looked for once more.
+    missed: HashSet<FileId>,
     gone: HashMap<FileId, Instant>,
     searching: bool,
     rest_until: Option<Instant>,
@@ -114,6 +139,7 @@ struct OpenFile {
     write: bool,
     file: Arc<File>,
     used: Instant,
+    seen: Instant,
 }
 
 pub struct Entry {
@@ -147,6 +173,11 @@ pub struct Change {
     pub size: Option<u64>,
     pub accessed: Option<Moment>,
     pub modified: Option<Moment>,
+}
+impl Change {
+    fn is_something(&self) -> bool {
+        self.executable.is_some() || self.size.is_some() || self.accessed.is_some() || self.modified.is_some()
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Moment {
@@ -275,11 +306,29 @@ fn worthless(name: &OsStr) -> bool {
         || name == ".DS_Store"
 }
 
+/// What a deleted file is called when others of its name were deleted before. The same as for SMB,
+/// but a long name gets shorter instead of making the file impossible to delete.
+fn recycled_name(name: &OsStr, number: u32) -> OsString {
+    if number == 0 {
+        return name.to_owned();
+    }
+    let (start, name) = (format!("Copy #{number} of "), name.to_string_lossy());
+    let (stem, end) = match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 20 => name.split_at(dot),
+        _ => (&*name, ""),
+    };
+    let mut room = stem.len().min(255 - start.len() - end.len());
+    while !stem.is_char_boundary(room) {
+        room -= 1;
+    }
+    format!("{start}{}{end}", &stem[..room]).into()
+}
+
 fn cookie_of(name: &OsStr) -> u64 {
     let mut hash = std::hash::DefaultHasher::new();
     name.as_bytes().hash(&mut hash);
     // Some clients read this as a signed number, and the first few mean something else.
-    (hash.finish() >> 1).clamp(16, u64::MAX >> 2)
+    (hash.finish() >> 2).max(16)
 }
 
 impl Tree {
@@ -306,9 +355,13 @@ impl Tree {
     }
     /// Whether the folder is still the one that was opened. A folder moved to another disk is not.
     pub fn current(&self) -> bool {
-        std::fs::symlink_metadata(&self.path).is_ok_and(|now| std::os::unix::fs::MetadataExt::ino(&now) == self.top.ino)
-            && look(self.root.as_fd(), OsStr::new(""))
-                .is_ok_and(|(attr, device)| attr.links > 0 && device == self.device)
+        look(self.root.as_fd(), self.path.as_os_str())
+            .is_ok_and(|(now, device)| now.id == self.top && device == self.device)
+    }
+    /// Whether a new file can be told from a deleted one that had the same number. Without that a
+    /// client could write into a file it never opened.
+    pub fn tells_files_apart(&self) -> bool {
+        self.top.born != 0
     }
 
     fn open_at(&self, path: &Path, flags: OFlag) -> nix::Result<OwnedFd> {
@@ -349,6 +402,7 @@ impl Tree {
         let path = self.path_of(id)?;
         let opened = match self.open_at(&path, flags) {
             Ok(opened) => opened,
+            Err(Errno::ENOTDIR) if self.is_file(id, &path) => return Err(Status::NFS3ERR_NOTDIR),
             Err(Errno::ENOENT | Errno::ENOTDIR | Errno::ELOOP) => {
                 locked(&self.places).forget(id);
                 return Err(self.lose(id));
@@ -363,13 +417,13 @@ impl Tree {
         Ok((opened, attr, path))
     }
     fn folder(&self, id: FileId) -> Answer<(OwnedFd, Attr, PathBuf)> {
-        match self.open_id(id, OFlag::O_RDONLY | OFlag::O_DIRECTORY) {
-            // Opened with O_DIRECTORY a file looks lost, but it is only no folder.
-            Err(Status::NFS3ERR_JUKEBOX) if self.attributes(id).is_ok_and(|attr| !attr.directory) => {
-                Err(Status::NFS3ERR_NOTDIR)
-            }
-            other => other,
-        }
+        self.open_id(id, OFlag::O_RDONLY | OFlag::O_DIRECTORY)
+    }
+    /// Opened as a folder a file looks lost, but it is only no folder.
+    fn is_file(&self, id: FileId, path: &Path) -> bool {
+        self.open_at(path, OFlag::O_PATH)
+            .and_then(|opened| look(opened.as_fd(), OsStr::new("")))
+            .is_ok_and(|(attr, _)| attr.id == id && !attr.directory)
     }
     pub fn attributes(&self, id: FileId) -> Answer<Attr> {
         Ok(self.open_id(id, OFlag::O_PATH)?.1)
@@ -404,8 +458,11 @@ impl Tree {
         let mut found = HashSet::new();
         let mut folders = vec![PathBuf::new()];
         while let Some(path) = folders.pop() {
-            if found.len() == wanted.len() || path.components().count() >= DEEPEST {
+            if found.len() == wanted.len() {
                 break;
+            }
+            if path.components().count() >= DEEPEST {
+                continue;
             }
             let Ok(folder) = self.open_at(&path, OFlag::O_RDONLY | OFlag::O_DIRECTORY) else { continue };
             let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd())) else { continue };
@@ -434,10 +491,15 @@ impl Tree {
         }
         let mut lost = locked(&self.lost);
         for id in wanted {
-            lost.wanted.remove(&id);
-            if !found.contains(&id) {
+            if found.contains(&id) {
+                lost.missed.remove(&id);
+            } else if lost.missed.remove(&id) {
                 lost.gone.insert(id, Instant::now());
+            } else {
+                lost.missed.insert(id);
+                continue;
             }
+            lost.wanted.remove(&id);
         }
         lost.searching = false;
         lost.rest_until = Some(Instant::now() + began.elapsed() * 10);
@@ -521,6 +583,10 @@ impl Tree {
         let entries = Arc::new(entries);
         let mut listings = locked(&self.listings);
         listings.retain(|one| one.id != id);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        if now.as_secs().abs_diff(u64::from(attr.changed.seconds)) <= SETTLED.as_secs() {
+            return Ok((attr, entries));
+        }
         listings.push_front(Listing { id, changed, entries: entries.clone() });
         listings.truncate(LISTINGS);
         Ok((attr, entries))
@@ -535,9 +601,22 @@ impl Tree {
     /// Reading a large file asks a thousand times for the next piece, so it stays open for a moment.
     fn file(&self, id: FileId, write: bool) -> Answer<Arc<File>> {
         let now = Instant::now();
-        if let Some(open) = locked(&self.open).iter_mut().find(|open| open.id == id && (open.write || !write)) {
+        let known = locked(&self.open).iter_mut().find(|open| open.id == id && (open.write || !write)).map(|open| {
             open.used = now;
-            return Ok(open.file.clone());
+            (open.file.clone(), open.seen)
+        });
+        if let Some((file, seen)) = known {
+            if now.duration_since(seen) < TRUSTED {
+                return Ok(file);
+            }
+            // Deleted, replaced or moved on the web page meanwhile: what is written into the old
+            // file now would be lost without a word.
+            if let Err(error) = self.attributes(id) {
+                self.close(id);
+                return Err(error);
+            }
+            locked(&self.open).iter_mut().filter(|open| open.id == id).for_each(|open| open.seen = now);
+            return Ok(file);
         }
         let access = if write { OFlag::O_RDWR } else { OFlag::O_RDONLY };
         // Never wait for the other end of a pipe or for a lease.
@@ -552,7 +631,7 @@ impl Tree {
         {
             open.swap_remove(oldest);
         }
-        open.push(OpenFile { id, write, file: file.clone(), used: now });
+        open.push(OpenFile { id, write, file: file.clone(), used: now, seen: now });
         Ok(file)
     }
     /// Closes files nobody used for a moment.
@@ -593,8 +672,8 @@ impl Tree {
         let before = look(file.as_fd(), OsStr::new("")).map_err(status_of)?.0;
         file.write_all_at(data, offset).map_err(failed)?;
         match now {
-            Some(true) => file.sync_all().map_err(failed)?,
-            Some(false) => file.sync_data().map_err(failed)?,
+            Some(true) => synced(file.sync_all())?,
+            Some(false) => synced(file.sync_data())?,
             None => {}
         }
         Ok((before, look(file.as_fd(), OsStr::new("")).map_err(status_of)?.0))
@@ -602,7 +681,7 @@ impl Tree {
     /// Puts everything written so far on the disk.
     pub fn commit(&self, id: FileId) -> Answer<Attr> {
         let file = self.file(id, false)?;
-        file.sync_all().map_err(failed)?;
+        synced(file.sync_all())?;
         Ok(look(file.as_fd(), OsStr::new("")).map_err(status_of)?.0)
     }
 
@@ -638,7 +717,7 @@ impl Tree {
         if change.accessed.is_some() || change.modified.is_some() {
             futimens(opened, &spec(change.accessed), &spec(change.modified)).map_err(status_of)?;
         }
-        Ok(())
+        if change.is_something() { synced(opened.sync_all()) } else { Ok(()) }
     }
 
     /// Makes a file. `verifier` marks it, so that a client that asks twice gets the same file.
@@ -694,6 +773,7 @@ impl Tree {
         self.made(folder, &opened, before, &path, name)
     }
     fn made(&self, folder: FileId, opened: &OwnedFd, before: Attr, path: &Path, name: &OsStr) -> Answer<Made> {
+        settle(opened)?;
         let attr = self.entry(opened.as_fd(), path, name)?;
         locked(&self.places).put(attr.id, folder, name);
         let after = look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0;
@@ -720,13 +800,15 @@ impl Tree {
         if recycled || worthless(name) || attr.size == 0 {
             unlinkat(opened.as_fd(), name, UnlinkatFlags::NoRemoveDir).map_err(status_of)?;
         } else {
-            self.recycle(opened.as_fd(), &path, name).map_err(status_of)?;
+            // First where it is now. A file in both places is better than one in none.
+            settle(&self.recycle(opened.as_fd(), &path, name).map_err(status_of)?)?;
         }
+        settle(&opened)?;
         self.close(attr.id);
         locked(&self.places).forget(attr.id);
         Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
     }
-    fn recycle(&self, folder: BorrowedFd<'_>, path: &Path, name: &OsStr) -> nix::Result<()> {
+    fn recycle(&self, folder: BorrowedFd<'_>, path: &Path, name: &OsStr) -> nix::Result<OwnedFd> {
         let mut at = PathBuf::from(RECYCLE);
         let mut into = self.recycle_folder(Path::new(""), RECYCLE.as_ref(), &at)?;
         for part in path.components() {
@@ -739,16 +821,9 @@ impl Tree {
         let keep = TimeSpec::new(0, libc::UTIME_OMIT);
         utimensat(folder, name, &now, &keep, UtimensatFlags::NoFollowSymlink)?;
         for number in 0..10_000u32 {
-            let target = if number == 0 {
-                name.to_owned()
-            } else {
-                let mut text = OsString::from(format!("Copy #{number} of "));
-                text.push(name);
-                text
-            };
-            match rename_new(folder, name, into.as_fd(), &target) {
+            match rename_new(folder, name, into.as_fd(), &recycled_name(name, number)) {
                 Err(Errno::EEXIST) => {}
-                other => return other,
+                other => return other.map(|()| into),
             }
         }
         Err(Errno::EEXIST)
@@ -759,7 +834,11 @@ impl Tree {
             Err(Errno::ENOENT) => {
                 let above = self.open_at(above, folder)?;
                 match mkdirat(above.as_fd(), name, Mode::from_bits_truncate(0o770)) {
-                    Ok(()) | Err(Errno::EEXIST) => self.open_at(path, folder),
+                    Ok(()) => {
+                        nix::unistd::fsync(&above)?;
+                        self.open_at(path, folder)
+                    }
+                    Err(Errno::EEXIST) => self.open_at(path, folder),
                     Err(error) => Err(error),
                 }
             }
@@ -773,6 +852,7 @@ impl Tree {
             return Err(Status::NFS3ERR_NOTDIR);
         }
         unlinkat(opened.as_fd(), name, UnlinkatFlags::RemoveDir).map_err(status_of)?;
+        settle(&opened)?;
         locked(&self.places).forget(attr.id);
         Ok((before, look(opened.as_fd(), OsStr::new("")).map_err(status_of)?.0))
     }
@@ -792,6 +872,10 @@ impl Tree {
         }
         places.put(attr.id, to, new);
         drop(places);
+        settle(&target)?;
+        if from != to {
+            settle(&source)?;
+        }
         let after = |folder: &OwnedFd| look(folder.as_fd(), OsStr::new("")).map(|found| found.0).map_err(status_of);
         Ok([(source_before, after(&source)?), (target_before, after(&target)?)])
     }
