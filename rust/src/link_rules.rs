@@ -82,18 +82,21 @@ fn handle(id: &str) -> String {
     hex::encode(&Sha256::digest(format!("shnas/link-handle/v1\0{id}"))[..16])
 }
 
-/// Every open link. What is in somebody's own folder stays between them and whom they gave it to.
+/// Every open link. Names of files the administrator may not see, in somebody's own folder or in a team
+/// they are not part of, stay hidden here as well.
 pub fn all(config: &Config, admin: &SessionUser) -> Result<Vec<Value>> {
     let conn = db::open_readonly(&config.db)?;
     let rules = read(&conn)?;
     let mut statement = conn.prepare("SELECT s.id,s.owner_id,s.scope,s.path,s.created,s.expires,s.password_verifier IS NOT NULL,s.upload_only,u.username,t.name FROM shares s JOIN users u ON u.id=s.owner_id LEFT JOIN team_folders t ON s.scope='team:'||t.id WHERE s.revoked=0 AND (s.expires=0 OR s.expires>?) ORDER BY s.created DESC,s.id LIMIT ?")?;
     let mut works: HashMap<(String, String), bool> = HashMap::new();
+    let mut sees: HashMap<String, bool> = HashMap::new();
     let mut rows = statement.query(params![auth::now(), SHOWN_MAX])?;
     let mut links = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, owner, scope): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let private = scope == "home" && owner != admin.id;
-        let path = if private { None } else { Some(row.get::<_, String>(3)?) };
+        let seen = *sees.entry(scope.clone()).or_insert_with(|| auth::scope_root(config, admin, &scope).is_ok())
+            && (scope != "home" || owner == admin.id);
+        let path = if seen { Some(row.get::<_, String>(3)?) } else { None };
         let works = *works.entry((owner.clone(), scope.clone())).or_insert_with(|| {
             public_files::principal(config, &owner, None).is_ok_and(|owner| {
                 auth::scope_root(config, &owner, &scope).is_ok() && rules.permit(config, &owner, &scope).is_ok()
@@ -133,11 +136,12 @@ mod tests {
         let nas = Nas::new();
         let config = &nas.config;
         let conn = nas.db();
-        // Ann may read the team folder, Bob is the administrator.
+        // Ann may read the team folder. Bob is the administrator, but not part of the team.
         conn.execute("INSERT INTO team_folders(id,name,storage,created) VALUES('t1','Trip','trip',1)", []).unwrap();
         conn.execute("INSERT INTO folder_grants VALUES('t1','user',?,'read',1)", params![ANN]).unwrap();
         nas.file("teams/trip/plan.txt", b"plan");
         nas.file(&format!("homes/{ANN}/diary.txt"), b"diary");
+        nas.file(&format!("homes/{BOB}/own.txt"), b"own");
         let (ann, bob) = (media::load_user(config, ANN).unwrap(), media::load_user(config, BOB).unwrap());
         let create = |user: &SessionUser, scope: &str, path: &str, more: Value| {
             let mut body = json!({"scope":scope,"path":path});
@@ -162,6 +166,7 @@ mod tests {
             shares::share_root(config, &grant).is_ok()
         };
         assert!(works("team") && works("home") && opens(&team));
+        assert!(!json!(all(config, &bob).unwrap()).to_string().contains("plan.txt"));
 
         set("writers", false, 0);
         assert_eq!(refused(create(&ann, "team:t1", "plan.txt", json!({}))), "links-not-allowed");
@@ -169,9 +174,9 @@ mod tests {
         assert!(!works("team") && works("home") && !opens(&team));
         set("admins", false, 0);
         assert_eq!(refused(create(&ann, "home", "diary.txt", json!({}))), "links-not-allowed");
-        create(&bob, "team:t1", "plan.txt", json!({})).unwrap();
+        create(&bob, "home", "own.txt", json!({})).unwrap();
         set("nobody", false, 0);
-        assert_eq!(refused(create(&bob, "team:t1", "plan.txt", json!({}))), "links-not-allowed");
+        assert_eq!(refused(create(&bob, "home", "own.txt", json!({}))), "links-not-allowed");
         set("everyone", true, 7);
         assert!(opens(&team), "it works again");
 

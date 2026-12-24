@@ -87,7 +87,7 @@ async function load(){
   try{await post(api,{v:1,who:who.value,password:password.checked,days:Number(days.value)||0});toast(t('settings.saved'));await load();}catch(error){toast(error.message,true);}
  });
  const links=data.links,list=element('div',{id:'linkList',className:'lifecycle-list'},...links.map(link=>{
-  const name=link.path??text('개인 파일 (이름은 보이지 않음)','A private file (its name is hidden)');
+  const name=link.path??(link.space==='home'?text('개인 파일 (이름은 보이지 않음)','A private file (its name is hidden)'):text('팀 파일 (이름은 보이지 않음)','A team file (its name is hidden)'));
   const about=[link.owner,space(link),link.upload_only?text('업로드 요청','Request for files'):'',link.expires?t('security.expires',dateTime(link.expires)):t('share.noExpiry'),link.password?t('share.protected'):text('비밀번호 없음','No password'),link.works?'':text('지금은 열리지 않음','Does not open now')].filter(Boolean).join(' · ');
   return element('article',{className:'lifecycle-row'},element('div',{},element('b',{textContent:name}),element('small',{textContent:about})),
    button(t('security.revokeAction'),async()=>{if(!await confirmAction(text(`${link.owner}의 링크를 끝낼까요? 받은 사람은 더 이상 열 수 없습니다.`,`End this link of ${link.owner}? Whoever has it can no longer open it.`)))return;await post(api,{v:1,end:link.handle});toast(t('share.revoked'));await load();}));
