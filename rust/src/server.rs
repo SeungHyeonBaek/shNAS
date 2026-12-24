@@ -1926,6 +1926,9 @@ fn document_error(error: anyhow::Error) -> Response {
     if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
+    if error.is::<std::io::Error>() {
+        return api_error(error);
+    }
     let code = error.to_string();
     let public = code.split(':').next().unwrap_or(&code);
     let status = match public {
