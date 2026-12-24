@@ -6,26 +6,34 @@ const el=(tag,name='',content='')=>{const node=document.createElement(tag);if(na
 const button=(content,action,name='')=>{const node=el('button',name,content);node.addEventListener('click',()=>{node.disabled=true;Promise.resolve(action()).catch(error=>{if(error.name!=='AbortError')toast(error.message,true);}).finally(()=>{node.disabled=false;});});return node;};
 const call=(url,method,body)=>json(url,{method,sessionGeneration,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,...body})}:{})});
 const one=id=>'/api/v2/albums/'+encodeURIComponent(id);
-let listed=[];
+let listed=[],places=[];
 async function load(options={}){
  const data=await json('/api/v2/albums?'+new URLSearchParams({scope}),options);
  listed=(Array.isArray(data?.albums)?data.albums:[]).filter(x=>typeof x?.id==='string'&&typeof x.name==='string'&&Number.isSafeInteger(x.count));
  return listed;
 }
 const mayWrite=()=>scopeAccess()!=='read';
+const placeName=place=>text(place.name_ko,place.name);
+/** The cities the photos of this space were taken in. */
+async function loadPlaces(options){
+ const data=await json('/api/v2/media/places?'+new URLSearchParams({scope}),options);
+ places=(Array.isArray(data?.places)?data.places:[]).filter(x=>Number.isSafeInteger(x?.id)&&Number.isSafeInteger(x.count)&&['name','name_ko','country','cover'].every(key=>typeof x[key]==='string'));
+}
 
-/** The row under the photo bar: all photos, each album, a new one. `show(id)` opens an album. */
-function row(current,show,options){
+/** The row under the photo bar: all photos, places, each album, a new one. `show(id)` opens an album,
+    `show('',place)` the photos of a city. */
+function row(current,place,show,options){
  const node=el('div','album-row');node.setAttribute('role','group');node.setAttribute('aria-label',text('앨범','Albums'));
- const chip=(id,label)=>{const item=el('button','album-chip',label);item.dataset.album=id;item.setAttribute('aria-pressed',String(id===current));item.addEventListener('click',()=>{if(id!==current)show(id);});return item;};
+ const chip=(id,label)=>{const item=el('button','album-chip',label);item.dataset.album=id;item.setAttribute('aria-pressed',String(id===current&&!place));item.addEventListener('click',()=>{if(id!==current||place)show(id);});return item;};
+ const where=()=>{const item=el('button','album-chip',place?placeName(place):text('장소','Places'));item.id='photoPlaces';item.setAttribute('aria-pressed',String(!!place));item.setAttribute('aria-haspopup','dialog');item.addEventListener('click',()=>void dispatchUI('places','ShNASPhotoPlaces','choose',[places,place?.id,next=>show('',next)]));return item;};
  const draw=()=>{
-  node.replaceChildren(chip('',text('전체','All')),...listed.map(x=>chip(x.id,`${x.name} ${x.count.toLocaleString()}`)));
+  node.replaceChildren(chip('',text('전체','All')),...(places.length||place?[where()]:[]),...listed.map(x=>chip(x.id,`${x.name} ${x.count.toLocaleString()}`)));
   if(mayWrite()){const add=el('button','album-chip album-new','+ '+text('새 앨범','New album'));add.addEventListener('click',()=>name(text('새 앨범','New album'),'',async value=>{const made=await call('/api/v2/albums','POST',{scope,name:value});show(made.id);}));node.append(add);}
   const album=listed.find(x=>x.id===current);
   if(album?.mine&&mayWrite())node.append(manage(album,show));
   node.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
  };
- draw();void load(options).then(draw,()=>{});
+ places=[];draw();void load(options).then(draw,()=>{});void loadPlaces(options).then(draw,()=>{});
  return node;
 }
 /** Rename and delete, for who made the album. */
@@ -79,5 +87,5 @@ function picker({bar,entries,album,refresh}){
  return {get on(){return on;},toggle(entry){picked.has(entry)?picked.delete(entry):picked.add(entry);draw();},
   forget(entry){if(picked.delete(entry))draw();},added(){if(on)draw();}};
 }
-window.ShNASPhotoAlbums=Object.freeze({row,picker,addTo});
+window.ShNASPhotoAlbums=Object.freeze({row,picker,addTo,placeName});
 })();

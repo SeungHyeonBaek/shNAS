@@ -75,6 +75,7 @@
 | 모듈 | 내용 |
 | --- | --- |
 | `media.rs`, `photo_library.rs`, `albums.rs` | 갤러리와 동영상, 찍은 날짜, 앨범 |
+| `places.rs` | 사진을 찍은 도시 |
 | `derivative_cache.rs` | 공개 미리보기의 캐시 |
 | `docrender.rs` | 문서 변환기 서비스 |
 | `render_process.rs`, `renderer_sandbox.rs` | 변환 프로세스의 한도와 격리 |

@@ -503,6 +503,15 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 .album-choices{display:grid;gap:8px;margin-top:14px}
 .album-choices button{justify-content:flex-start;text-align:left}
 .gallery-bar>strong{margin-right:auto}
+#placeSearch{width:100%;margin-top:14px}
+.place-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:14px}
+.place-card{display:block;min-height:0;padding:0;border:0;background:none;color:inherit;text-align:left}
+.place-card[hidden]{display:none}
+.place-picture{display:block;aspect-ratio:4/3;overflow:hidden;border-radius:12px;background:var(--line)}
+.place-picture img{display:block;width:100%;height:100%;object-fit:cover}
+.place-card[aria-pressed=true] .place-picture{outline:3px solid var(--ink);outline-offset:2px}
+.place-about{display:grid;gap:2px;padding:8px 2px 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.place-about strong{color:var(--ink);font-size:14.5px}
 .gallery-top:has(>.picking){position:sticky;top:0;z-index:6;border-radius:12px;background:var(--panel)}
 .gallery-bar.picking{padding-bottom:8px}
 .picking+.album-row{display:none}

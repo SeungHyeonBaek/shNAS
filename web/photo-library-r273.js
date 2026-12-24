@@ -42,8 +42,8 @@ function bar(month,jump){
  node.className='gallery-bar';select.id='galleryMonth';select.setAttribute('aria-label',text('월로 이동','Go to a month'));select.hidden=true;
  count.textContent=text('모든 폴더의 사진','Photos from all folders');
  select.addEventListener('change',()=>jump(select.value));node.append(count);node.append(select);
- async function fill(options,album){
-  const query=new URLSearchParams({scope,...(album?{album}:{}),offset:String(-new Date().getTimezoneOffset())}),data=await json('/api/v2/media/months?'+query,options);
+ async function fill(options,{album='',place=null}={}){
+  const query=new URLSearchParams({scope,...(album?{album}:place?{place:String(place.id)}:{}),offset:String(-new Date().getTimezoneOffset())}),data=await json('/api/v2/media/months?'+query,options);
   const months=(Array.isArray(data?.months)?data.months:[]).filter(x=>/^\d{4}-\d{2}$/.test(x?.month)&&Number.isSafeInteger(x.count));
   if(!months.length)return;
   const total=months.reduce((sum,x)=>sum+x.count,0).toLocaleString(),format=new Intl.DateTimeFormat(document.documentElement.lang,{year:'numeric',month:'long'});

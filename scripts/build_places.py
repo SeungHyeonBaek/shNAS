@@ -25,11 +25,11 @@ OLD_NAMES = {
     '1842800': ('Goesan', '괴산'), '1842859': ('Gochang', '고창'), '1842939': ('Gimje', '김제'),
     '1844191': ('Hongcheon', '홍천'), '1844308': ('Hayang', '하양'), '1844954': ('Jeungpyeong', '증평'),
     '1846095': ('Jincheon', '진천'), '1846355': ('Jangsu', '장수'), '1886598': ('Yeonmu', '연무'),
-    '1896953': ('Bubal', '부발'), '1897118': ('Hwado', '화도'), '1912205': ('Ungsang', '웅상'),
-    '1925936': ('Naeseo', '내서'), '1925943': ('Hwawon', '화원'), '6621166': ('Seogwipo', '서귀포'),
+    '1896953': ('Bubal', '부발'), '1897118': ('Hwado', '화도'),
+    '6621166': ('Seogwipo', '서귀포'),
 }
-# Parts of Jeju, Geoje and Iksan that are listed as cities of their own.
-PARTS = {'1833332', '1840413', '1846852', '1847050', '1882056', '6198579'}
+# Parts of Jeju, Geoje, Iksan, Busan, Daegu, Yangsan and Changwon that are listed as cities of their own.
+PARTS = {'1842966', '1912205', '1925936', '1925943', '6194195', '1833332', '1840413', '1846852', '1847050', '1882056', '6198579'}
 
 
 def lines(archive, name):

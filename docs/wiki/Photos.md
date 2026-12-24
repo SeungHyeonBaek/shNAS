@@ -7,11 +7,13 @@
 | 파일 | 하는 일 |
 | --- | --- |
 | `rust/src/photo_library.rs` | 새 사진 찾기, 찍은 날짜 읽기, 목록과 월별 개수 |
+| `rust/src/places.rs`, `rust/src/places.tsv.gz` | 좌표에서 도시 찾기, 장소 목록 |
 | `rust/src/albums.rs` | 앨범 만들기, 넣기, 빼기, 권한 |
 | `rust/src/media.rs` | 파일 형식 확인, 썸네일, 같은 사진 찾기 |
 | `rust/src/mutations.rs` | 이름 변경, 휴지통, 복원 때 사진 기록 옮기기 |
 | `web/photo-library-r273.js` | "사진" 화면 |
 | `web/photo-albums-r274.js` | 앨범 단추, 여러 장 고르기 |
+| `web/photo-places-r291.js` | 장소 고르기 |
 | `web/gallery-r215.js` | 폴더의 갤러리 보기, 썸네일 불러오기 |
 | `android/app/src/main/java/cloud/shnas/android/MediaBackupScanner.java` | 휴대폰에서 백업할 사진 찾기 |
 
@@ -47,7 +49,7 @@ flowchart TD
   B --> E[media-worker]
   D --> E
   E --> F{이미지나 동영상인가}
-  F -- 예 --> G[찍은 날짜 읽기]
+  F -- 예 --> G[찍은 날짜와 위치 읽기]
   G --> H[media_assets]
   F -- 아니요 --> I[건너뜀]
   H --> J[사진 화면과 앨범]
@@ -83,14 +85,29 @@ flowchart TD
 
 | API | 하는 일 |
 | --- | --- |
-| `GET /api/v2/media/gallery` | 사진 목록. `scope`, `path`, `limit`, `cursor`, `before`, `album` |
-| `GET /api/v2/media/months` | 달마다 사진이 몇 장인지. `scope`, `offset`, `album` |
+| `GET /api/v2/media/gallery` | 사진 목록. `scope`, `path`, `limit`, `cursor`, `before`, `album`, `place` |
+| `GET /api/v2/media/months` | 달마다 사진이 몇 장인지. `scope`, `offset`, `album`, `place` |
+| `GET /api/v2/media/places` | 사진을 찍은 도시와 장수, 대표 사진. `scope` |
 
 - 한 번에 1~200개를 주고 기본은 100개입니다. 화면도 100개씩 받습니다.
 - 다음 쪽은 마지막 항목의 id를 `cursor`로 보내서 받습니다.
 - 달을 고르면 `before`로 그 달의 끝부터 받습니다. 앞의 사진을 모두 받지 않아도 됩니다.
 - `offset`은 보는 사람의 시간대입니다. 분 단위이고 ±1080까지 받습니다. 한밤중에 찍은 사진이 보는 사람 기준의 달에 들어갑니다.
 - 화면에 들어온 칸만 썸네일을 요청합니다. 한 번에 4개까지입니다.
+
+## 장소
+
+사진과 동영상에 적힌 좌표로 가까운 도시를 찾아 묶습니다. 사진 화면의 **장소**를 누르면 도시마다 대표 사진과 장수가 나옵니다. 위치가 적힌 사진이 없으면 단추가 보이지 않습니다.
+
+도시 목록은 프로그램 안에 들어 있습니다. 좌표를 지도 서비스에 묻지 않으므로 어디에 다녀왔는지가 NAS 밖으로 나가지 않습니다.
+
+- 사진은 EXIF의 GPS 항목, 동영상은 휴대폰이 `moov` 안에 적는 `+37.5665+126.9780/` 모양의 글자를 읽습니다.
+- 위도와 경도가 모두 0이면 신호가 없던 것으로 보고 버립니다.
+- 100km 안에서 가장 가까운 도시를 고릅니다. 큰 도시는 인구에 맞춰 범위를 넓게 잡습니다. 행정 경계를 쓰지 않으므로 경계 근처의 사진은 옆 도시로 갈 수 있습니다.
+- 메신저나 편집 앱이 위치를 지운 사진은 나오지 않습니다.
+- 공유와 팀 폴더에서는 그 폴더를 여는 사람이 장소도 봅니다. 위치는 원본 파일에도 들어 있습니다.
+
+목록에는 인구 15,000명이 넘는 도시 약 31,800곳이 있습니다. [GeoNames](https://www.geonames.org)의 자료이고 CC BY 4.0으로 쓸 수 있습니다. 새로 만들 때는 `scripts/build_places.py`를 실행합니다. 데이터베이스에는 좌표와 GeoNames의 도시 번호를 남기고, 이름은 보여 줄 때 목록에서 찾습니다.
 
 ## 앨범
 
@@ -170,7 +187,7 @@ sequenceDiagram
 
 | 표 | 내용 |
 | --- | --- |
-| `media_assets` | 사진 하나에 한 줄. 주인, 공간, 경로, 크기, 해시, 찍은 시각, 날짜를 읽었는지 |
+| `media_assets` | 사진 하나에 한 줄. 주인, 공간, 경로, 크기, 해시, 찍은 시각, 정보를 읽었는지, 좌표와 도시 번호 |
 | `media_index_outbox` | 업로드가 끝나 색인을 기다리는 파일 |
 | `albums` | 앨범 이름, 만든 사람, 공간 |
 | `album_photos` | 앨범에 든 사진 |
@@ -180,7 +197,7 @@ sequenceDiagram
 
 ## 알려진 한계
 
-- 얼굴, 장소, 사물로 찾는 기능은 없습니다.
+- 얼굴이나 사물로 찾는 기능과 지도 화면은 없습니다.
 - 앨범에는 한 공간의 사진만 넣을 수 있습니다.
 - 앱 밖에서 옮긴 사진은 같은 사진인지 알아보지 않습니다. 앨범에 다시 넣어야 합니다.
 - 자동 백업은 Android 앱에만 있습니다.
@@ -190,7 +207,7 @@ sequenceDiagram
 
 | 시험 | 확인하는 것 |
 | --- | --- |
-| `rust/src/photo_library_tests.rs` | 날짜 순서, 색인, 목록 |
+| `rust/src/photo_library_tests.rs` | 날짜 순서, 위치, 색인, 목록 |
 | `rust/src/albums.rs`의 시험 | 앨범의 권한, 파일이 바뀔 때의 규칙 |
 | `scripts/photo_library_browser.py` | 폴더에 직접 넣은 사진이 실제 브라우저에서 날짜별로 보이는지 |
 | `scripts/gallery_viewer_browser.py` | 갤러리 보기에 그 폴더 것만 나오는지 |

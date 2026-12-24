@@ -1,0 +1,30 @@
+/* r291: the cities photos were taken in. The server knows them without asking a map service; this
+   shows them with a picture each, and hands the chosen one back to the gallery. */
+(()=>{'use strict';
+const text=(ko,en)=>document.documentElement.lang.startsWith('ko')?ko:en;
+const el=(tag,name='',content='')=>{const node=document.createElement(tag);if(name)node.className=name;if(content)node.textContent=content;if(tag==='button')node.type='button';return node;};
+const countries=()=>{try{return new Intl.DisplayNames([document.documentElement.lang],{type:'region'});}catch{return null;}};
+/** All cities, most photos first. `show(place)` gets the one that was chosen. */
+function choose(places,current,show){
+ modal('<h2 id="modalTitle"></h2><input id="placeSearch" type="search" autocomplete="off"><div id="placeList" class="place-list"></div><p id="placeNone" class="muted" role="status"></p>');
+ $('#modalTitle').textContent=text('장소','Places');
+ const named=countries(),search=$('#placeSearch'),host=$('#placeList'),cards=[];
+ search.placeholder=text('도시나 나라','City or country');search.setAttribute('aria-label',search.placeholder);search.hidden=places.length<9;
+ for(const place of places){
+  let country=place.country;try{country=named?.of(place.country)||country;}catch{/* a code the browser does not know */}
+  const card=el('button','place-card'),picture=el('span','place-picture'),image=new Image(),about=el('span','place-about');
+  image.alt='';image.loading='lazy';image.decoding='async';image.addEventListener('error',()=>image.remove());
+  image.src='/api/v2/files/thumbnail?'+new URLSearchParams({scope,path:place.cover,v:String(place.newest)});
+  picture.append(image);about.append(el('strong','',ShNASPhotoAlbums.placeName(place)),el('span','',`${country} · ${text(place.count.toLocaleString()+'개',place.count.toLocaleString())}`));
+  card.append(picture,about);card.setAttribute('aria-pressed',String(place.id===current));
+  card.addEventListener('click',()=>{$('#modal').close();show(place);});
+  cards.push([card,`${place.name} ${place.name_ko} ${country}`.toLowerCase()]);host.append(card);
+ }
+ search.addEventListener('input',()=>{
+  const wanted=search.value.normalize('NFC').trim().toLowerCase();let found=0;
+  for(const [card,words] of cards)if(!(card.hidden=!words.includes(wanted)))found++;
+  $('#placeNone').textContent=found?'':text('그런 장소에서 찍은 사진이 없습니다.','No photos were taken there.');
+ });
+}
+window.ShNASPhotoPlaces=Object.freeze({choose});
+})();

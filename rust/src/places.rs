@@ -132,7 +132,7 @@ mod tests {
             assert_eq!(korean(latitude, longitude), Some(city));
         }
         assert_eq!(city_at((0.0, -150.0)), None, "the middle of the sea");
-        assert_eq!(city_at((-18.14, -179.99)).and_then(names).map(|names| names.0), Some("FJ"), "across the date line");
+        assert_eq!(city_at((-16.5, -179.95)).and_then(names).map(|names| names.0), Some("FJ"), "across the date line");
         assert!(LIST.1.is_sorted_by_key(|city| city.number) && LIST.1.len() > 30_000);
         assert_eq!(names(1), None);
     }
