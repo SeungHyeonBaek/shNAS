@@ -1171,6 +1171,13 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
 #appcenterPage .ac-access p{margin:4px 0 0;color:var(--muted)}
 #appCenterStatus{min-height:20px;margin:0;font-size:13px;color:var(--muted)}
 #appCenterStatus:empty{min-height:0}
+#appcenterPage .ac-parts{display:grid;gap:12px;padding:4px 0 24px;border-bottom:1px solid var(--line)}
+#appcenterPage .ac-parts[hidden]{display:none}
+#appcenterPage .ac-parts h2{margin:0;font-size:17px;font-weight:700}
+#appcenterPage .ac-parts>p{margin:0}
+#appcenterPage .ac-parts .ac-card-top{align-items:baseline;margin-bottom:8px}
+#appcenterPage .ac-parts .ac-card h3{margin:0}
+#appcenterPage .ac-parts .ac-state{flex:none}
 #appcenterPage .ac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:stretch}
 #appcenterPage .ac-card{display:flex;flex-direction:column;min-width:0;padding:20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);transition:border-color var(--t-fast),box-shadow var(--t-fast)}
 #appcenterPage .ac-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}

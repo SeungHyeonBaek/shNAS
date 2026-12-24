@@ -88,7 +88,8 @@ flowchart LR
 | PDF | 브라우저 안의 pdf.js |
 | docx, xlsx, pptx, odt 등 | `docrender`가 PDF로 바꿈 |
 | hwp, hwpx | 브라우저 안의 rhwp (`web/hwp-preview.js`) |
-| RAW, PSD, TIFF, HEIC 등 | `docrender`가 JPEG로 바꿈. 긴 변 1600픽셀 |
+| HEIC, HEIF | 서버가 직접 JPEG로 바꿈. 너비 2048픽셀까지 |
+| RAW, PSD, TIFF 등 | `docrender`가 JPEG로 바꿈. 긴 변 1600픽셀 |
 | 텍스트, 코드 | 그대로. 화면에서는 512KiB까지 |
 | zip, 7z, rar, tar, iso 등 | 안의 목록과 파일 하나씩 |
 

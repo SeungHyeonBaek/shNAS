@@ -20,7 +20,7 @@ shNAS is a self-hosted NAS for individuals and small teams. A single Rust backen
 
 ## Running it yourself
 
-You need 64-bit Linux (x86 or ARM), Docker and 12 GB of free disk space. 4 GB of memory or more is recommended.
+You need 64-bit Linux (x86 or ARM), Docker and 12 GB of free disk space. 3 GB of memory or more is recommended for installing.
 
 ```sh
 git clone https://github.com/SeungHyeonBaek/shNAS.git
@@ -28,7 +28,9 @@ cd shNAS
 ./install.sh
 ```
 
-It asks where you will open the NAS from, then does the settings, the build and the start, and shows **the address to open and the first password**. Press Enter and it opens from every PC and phone in your home at `https://shnas.local` or an address such as `https://192.168.0.10`. If it stops half way, run it again and it goes on.
+It asks where you will open the NAS from and which features to install, then does the settings, the build and the start, and shows **the address to open and the first password**. Press Enter and it opens from every PC and phone in your home at `https://shnas.local` or an address such as `https://192.168.0.10`. If it stops half way, run it again and it goes on.
+
+A new NAS starts light, with files, photos, sync and backups. Add the network drive, virus scanner, document previews, Office editing or PDF tools in the **App Center** when you need them, and remove them at any time. Share links need the virus scanner.
 
 At home the NAS uses a certificate it made itself, so browsers warn once. Install the certificate file named at the end on your devices to stop the warning. This address does not open from the internet.
 

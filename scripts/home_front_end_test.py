@@ -89,10 +89,11 @@ def main():
     temp = Path(tempfile.mkdtemp(prefix='shnas-home-'))
     repo, data, site = temp / 'repo', temp / 'data', f'{HOME}.2'
     (repo / 'scripts').mkdir(parents=True)
-    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'office-entrypoint.sh', 'scripts/setup.py'):
+    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'compose.components.yaml', 'office-entrypoint.sh', 'scripts/setup.py', 'scripts/components.py', 'scripts/update.py', 'rust/src/components.json'):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / name, repo / name)
     shutil.copytree(REPO / 'deploy/caddy', repo / 'deploy/caddy')
-    done = run(sys.executable, 'scripts/setup.py', '--home', site, '--port', str(web), '--data-root', str(data), '--user', USER, cwd=repo)
+    done = run(sys.executable, 'scripts/setup.py', '--home', site, '--features', 'antivirus,office', '--port', str(web), '--data-root', str(data), '--user', USER, cwd=repo)
     assert done.returncode == 0, done.stderr
     check('setup shows the address to open', f'open https://{site}\n' in done.stdout, done.stdout)
     password = re.search(r'password: (\S+)', done.stdout)[1]
@@ -121,7 +122,7 @@ def main():
     container_name: {PROJECT}-office{stub}
 ''')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NAS_', 'COMPOSE_'))}
-    env |= {'COMPOSE_PROJECT_NAME': PROJECT, 'COMPOSE_FILE': f'compose.yaml:compose.build.yaml:compose.https.yaml:{temp}/test.yaml',
+    env |= {'COMPOSE_PROJECT_NAME': PROJECT, 'COMPOSE_FILE': f'compose.yaml:compose.build.yaml:compose.components.yaml:compose.https.yaml:{temp}/test.yaml',
             'NAS_HTTP_PORT': f'127.0.0.1:{http}', 'NAS_HTTPS_PORT': f'127.0.0.1:{https}', 'NAS_WEBDAV_PORT': str(dav), 'NAS_OFFICE_PORT': str(office)}
     compose = lambda *args: run('docker', 'compose', *args, cwd=repo, env=env)
 

@@ -19,10 +19,14 @@ const REQUEST: &str = ".updater/inbox/request.json";
 const MAX_STATUS: u64 = 64 * 1024;
 
 fn status(root: &Path) -> Value {
+    report(root, "status.json")
+}
+/// What the host's service says about its work, in a file only that service can write.
+pub fn report(root: &Path, name: &str) -> Value {
     let Ok(file) = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(root.join(DESK).join("status.json"))
+        .open(root.join(DESK).join(name))
     else {
         return Value::Null;
     };
@@ -33,10 +37,43 @@ fn status(root: &Path) -> Value {
     serde_json::from_slice::<Value>(&raw).ok().filter(|value| value["v"] == 1).unwrap_or(Value::Null)
 }
 
+pub fn desk_ready(root: &Path) -> bool {
+    root.join(DESK).join("inbox").is_dir()
+}
+pub fn waiting(root: &Path) -> bool {
+    root.join(REQUEST).exists()
+}
+/// The host's service is stopped after three hours; a state older than that is nobody's any more.
+const LONGEST: i64 = 3 * 3600 + 600;
+/// One request at a time, whatever it is about.
+pub fn busy(root: &Path) -> bool {
+    let parts = report(root, "components.json");
+    let alive = parts["changed"].as_i64().is_none_or(|since| auth::now() - since < LONGEST);
+    waiting(root)
+        || matches!(status(root)["state"].as_str(), Some("building" | "switching"))
+        || alive && matches!(parts["state"].as_str(), Some("preparing" | "switching"))
+}
+/// Leaves a request where the host's service finds it. `record` is who asked, for what and about
+/// what: it is written first, so nothing happens to this machine without a trace.
+pub fn leave(root: &Path, database: &Path, record: Option<(&str, &str, &str)>, message: &Value) -> Result<()> {
+    if let Some((actor, action, detail)) = record {
+        db::open(database)?.execute(
+            "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,'',?,?)",
+            params![actor, action, detail, auth::now()],
+        )?;
+    }
+    let fresh = root.join(DESK).join("inbox").join(format!("{}.new", uuid::Uuid::new_v4()));
+    let mut file =
+        OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&fresh)?;
+    file.write_all(message.to_string().as_bytes())?;
+    std::fs::rename(&fresh, root.join(REQUEST))?;
+    Ok(())
+}
+
 /// `source_build` is set by compose.build.yaml: only an install built from source updates this way.
 pub fn view(root: &Path, source_build: bool) -> Value {
-    json!({"v": 1, "version": env!("CARGO_PKG_VERSION"), "supported": source_build, "installed": root.join(DESK).join("inbox").is_dir(),
-        "waiting": root.join(REQUEST).exists(), "status": status(root)})
+    json!({"v": 1, "version": env!("CARGO_PKG_VERSION"), "supported": source_build, "installed": desk_ready(root),
+        "waiting": waiting(root), "status": status(root)})
 }
 
 pub fn request(root: &Path, database: &Path, actor: &str, body: &Value, source_build: bool) -> Result<Value> {
@@ -50,27 +87,20 @@ pub fn request(root: &Path, database: &Path, actor: &str, body: &Value, source_b
         }
         _ => bail!("invalid-request"),
     };
-    if !source_build || !root.join(DESK).join("inbox").is_dir() {
+    if !source_build || !desk_ready(root) {
         bail!("update-not-installed")
     }
     let now = status(root);
-    if root.join(REQUEST).exists() || matches!(now["state"].as_str(), Some("building" | "switching")) {
+    if busy(root) {
         bail!("update-busy")
     }
     if message["action"] == "apply" {
         if now["latest"] != message["revision"] || now["count"].as_i64().unwrap_or(0) < 1 {
             bail!("update-plan-changed")
         }
-        db::open(database)?.execute(
-            "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'system.update.requested','',?,?)",
-            params![actor, message["revision"].as_str(), auth::now()],
-        )?;
     }
-    let fresh = root.join(DESK).join("inbox").join(format!("{}.new", uuid::Uuid::new_v4()));
-    let mut file =
-        OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&fresh)?;
-    file.write_all(message.to_string().as_bytes())?;
-    std::fs::rename(&fresh, root.join(REQUEST))?;
+    let record = message["revision"].as_str().map(|revision| (actor, "system.update.requested", revision));
+    leave(root, database, record, &message)?;
     Ok(view(root, source_build))
 }
 

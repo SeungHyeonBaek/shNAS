@@ -1,0 +1,39 @@
+# Lets a NAS leave out what nobody there uses. Named in COMPOSE_FILE, it starts only the features
+# listed in COMPOSE_PROFILES. Without it, everything in compose.yaml starts.
+#
+# Change the choice in the web page (App Center) or with: sudo python3 scripts/components.py
+# The list of features is rust/src/components.json.
+x-choice: &choice
+  environment:
+    NAS_COMPONENTS: ${COMPOSE_PROFILES-}
+
+services:
+  samba:
+    profiles: [smb]
+  nfs:
+    profiles: [nfs]
+    <<: *choice
+  clamav:
+    profiles: [antivirus]
+  docrender:
+    profiles: [documents]
+  office:
+    profiles: [office]
+  pdf-engine:
+    profiles: [pdf]
+  web:
+    <<: *choice
+  webdav:
+    <<: *choice
+  worker:
+    <<: *choice
+  archive-dedup-worker:
+    <<: *choice
+  media-worker:
+    <<: *choice
+  catalog-worker:
+    <<: *choice
+  maintenance-controller:
+    <<: *choice
+  docker-helper:
+    <<: *choice

@@ -5,7 +5,7 @@
 //! It asks this helper instead. The helper has no files, no keys and no network, and it knows
 //! four things: show, stop and start the services of this NAS that write files, and read or
 //! change the memory limit of the two document engines. Containers are named by role only.
-use crate::{docker_api, resource_limits};
+use crate::{components, docker_api, resource_limits};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
@@ -40,8 +40,9 @@ fn valid_project(value: &str) -> bool {
         && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
 }
 
-/// Exactly one container per writer and none besides. Anything else is not the NAS we know.
-fn writers_in(rows: &[docker_api::Container]) -> Result<BTreeMap<String, Writer>> {
+/// Exactly one container per writer and none besides. Only a service this NAS chose to leave out
+/// may be missing. Anything else is not the NAS we know.
+fn writers_in(rows: &[docker_api::Container], left_out: impl Fn(&str) -> bool) -> Result<BTreeMap<String, Writer>> {
     let mut found = BTreeMap::new();
     for row in rows {
         if !WRITERS.contains(&row.service.as_str()) {
@@ -51,7 +52,7 @@ fn writers_in(rows: &[docker_api::Container]) -> Result<BTreeMap<String, Writer>
             bail!("maintenance-writer-inventory:{}", row.service)
         }
     }
-    if let Some(missing) = WRITERS.iter().find(|service| !found.contains_key(**service)) {
+    if let Some(missing) = WRITERS.iter().find(|service| !found.contains_key(**service) && !left_out(service)) {
         bail!("maintenance-writer-inventory:{missing}")
     }
     Ok(found)
@@ -63,7 +64,7 @@ struct Engine {
 }
 impl Engine {
     fn writers(&self) -> Result<BTreeMap<String, Writer>> {
-        writers_in(&docker_api::writers(&self.host, &self.project)?)
+        writers_in(&docker_api::writers(&self.host, &self.project)?, components::left_out)
     }
 
     fn answer(&self, asked: &Value) -> Result<Value> {
@@ -355,10 +356,15 @@ mod tests {
     fn a_nas_with_missing_or_extra_writers_is_not_touched() {
         let row = |service: &str| docker_api::Container { id: service.into(), service: service.into(), running: false };
         let all = WRITERS.iter().map(|service| row(service)).collect::<Vec<_>>();
-        assert_eq!(writers_in(&all).unwrap().len(), WRITERS.len());
-        assert_eq!(writers_in(&all[1..]).unwrap_err().to_string(), "maintenance-writer-inventory:web");
-        assert!(writers_in(&[all.clone(), vec![row("web")]].concat()).is_err());
-        assert!(writers_in(&[all, vec![row("other")]].concat()).is_err());
+        let whole = |rows: &[docker_api::Container]| writers_in(rows, |_| false);
+        assert_eq!(whole(&all).unwrap().len(), WRITERS.len());
+        assert_eq!(whole(&all[1..]).unwrap_err().to_string(), "maintenance-writer-inventory:web");
+        assert!(whole(&[all.clone(), vec![row("web")]].concat()).is_err());
+        assert!(whole(&[all.clone(), vec![row("other")]].concat()).is_err());
+        // A NAS without network drives has no container for them. Any other gap is still an error.
+        let without = |name: &str| all.iter().filter(|row| row.service != name).cloned().collect::<Vec<_>>();
+        assert_eq!(writers_in(&without("samba"), |name| name == "samba").unwrap().len(), WRITERS.len() - 1);
+        assert!(writers_in(&without("worker"), |name| name == "samba").is_err());
         for bad in ["", "-x", "A", "a b", "a,b"] {
             assert!(!valid_project(bad), "{bad:?}");
         }

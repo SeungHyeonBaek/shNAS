@@ -9,7 +9,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 KOREAN = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or '').startswith('ko')
-FREE_GB, MEMORY_GB, SCANNER_GB = 12, 3, 3.5
+FREE_GB, MEMORY_GB = 12, 3
 
 
 def say(korean, english):
@@ -110,6 +110,15 @@ def choose():
             say('본인의 도메인을 입력하세요.', 'Enter a name you own.')
 
 
+def choose_features():
+    say('무엇을 함께 설치할까요? 나중에 앱 센터에서 언제든 더하거나 뺄 수 있습니다.\n  1) 가볍게: 파일, 사진, 동기화, 백업만 (메모리 약 100MB)\n  2) 추천: 네트워크 드라이브, 공유 링크에 필요한 백신, 문서 미리보기도 (약 1.2GB)\n  3) 모두: Office와 PDF 편집도 (약 2.5GB, 디스크 12GB 더)',
+        'What should come with it? You can add and remove features in the App Center at any time.\n  1) Light: files, photos, sync and backups only (about 100 MB of memory)\n  2) Recommended: also the network drive, the virus scanner share links need, and document previews (about 1.2 GB)\n  3) Everything: also Office and PDF editing (about 2.5 GB, 12 GB more disk)')
+    while True:
+        answer = ask('1, 2, 3', '1')
+        if answer in ('1', '2', '3'):
+            return {'1': 'light', '2': 'smb,antivirus,documents', '3': 'all'}[answer]
+
+
 def settings():
     lines = (REPO / '.env').read_text().splitlines()
     return dict(line.split('=', 1) for line in lines if '=' in line and not line.startswith('#'))
@@ -160,10 +169,8 @@ def main():
                      f'Another program uses port {shown}. Stop it, or if it is a web server you want to keep, install with --url ADDRESS --own-proxy.')
         if '--port' not in known and 8080 in listening():
             where += ['--port', str(next(port for port in range(8090, 8990) if port not in listening()))]
-        if memory < SCANNER_GB and '--no-antivirus' not in known:
-            where.append('--no-antivirus')
-            say('메모리가 적어 백신은 설치하지 않습니다. 검사하지 않은 파일은 밖으로 내보내지 않으므로, 공유 링크와 문서 편집은 꺼져 있습니다.',
-                'There is too little memory for the virus scanner. Unscanned files are never handed out, so share links and Office editing stay off.')
+        if '--features' not in known and not a.yes and sys.stdin.isatty():
+            where += ['--features', choose_features()]
         step('설정과 비밀 키를 만듭니다', 'Writing settings and secret keys')
         done = subprocess.run([sys.executable, 'scripts/setup.py', *where, *passed], cwd=REPO, stdout=subprocess.PIPE, text=True)
         if done.returncode:
@@ -214,7 +221,10 @@ def main():
             f'\nOpen it on a PC or phone in the same home. Where the name does not work, use the number. This machine made the certificate, so the browser warns once.\nPress "Advanced → Continue", or install http://{site}/shnas-home.crt on each device to end the warning.\nGive this machine a fixed address ({site}) in the router.')
     elif address(values).startswith('http://127.'):
         say('\n이 컴퓨터에서만 열립니다.', '\nIt opens on this computer only.')
-    if values.get('NAS_ANTIVIRUS_URL'):
+    parts = values.get('COMPOSE_PROFILES', '').split(',')
+    if 'antivirus' not in parts:
+        say('\n공유 링크를 보내려면 앱 센터에서 백신을 추가하세요. 검사하지 않은 파일은 밖으로 내보내지 않습니다.', '\nTo send share links, add the virus scanner in the App Center. Unscanned files are never handed out.')
+    else:
         say('\n공유 링크와 문서 편집은 백신이 검사 목록을 내려받은 뒤에 됩니다. 처음 한 번, 몇 분 걸립니다.', '\nShare links and Office editing work once the virus scanner has its list: a few minutes, the first time only.')
     say('\n로그인한 뒤 화면의 "초기 설정 점검"이 다음에 할 일을 알려 줍니다.', '\nAfter signing in, the setup checklist shows what to do next.')
 

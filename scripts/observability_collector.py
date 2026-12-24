@@ -42,6 +42,11 @@ EXPECTED_CONTAINERS = (
     "shnas-pdf-engine",
     "shnas-office",
 )
+# Features a NAS can leave out (rust/src/components.json) and their containers.
+OPTIONAL_CONTAINERS = {
+    "smb": "shnas-samba", "nfs": "shnas-nfs", "antivirus": "shnas-clamav",
+    "documents": "shnas-docrender", "office": "shnas-office", "pdf": "shnas-pdf-engine",
+}
 
 
 def epoch() -> int:
@@ -264,6 +269,20 @@ def collect_storage(path: Path, now: int) -> dict[str, Any]:
     }
 
 
+def expected_containers() -> list[str]:
+    """Without the services this NAS was told to leave out; their absence is no fault."""
+    rc, raw = run(["docker", "inspect", "--format", "{{json .Config.Env}}", "shnas-web"], 8)
+    try:
+        env = dict(item.split("=", 1) for item in json.loads(raw)) if rc == 0 else {}
+    except (ValueError, TypeError):
+        env = {}
+    if "NAS_COMPONENTS" not in env:
+        return list(EXPECTED_CONTAINERS)
+    chosen = env["NAS_COMPONENTS"].split(",")
+    left_out = {container for name, container in OPTIONAL_CONTAINERS.items() if name not in chosen}
+    return [name for name in EXPECTED_CONTAINERS if name not in left_out]
+
+
 def collect_container(name: str) -> dict[str, Any]:
     rc, raw = run(["docker", "inspect", name], 8)
     if rc != 0 or not raw.strip():
@@ -484,7 +503,7 @@ def collect(data: Path, tls_host: str, no_docker: bool = False, no_tls: bool = F
         "v": VERSION, "observed": now,
         "database": collect_database(data / ".shnas.db", now),
         "storage": collect_storage(data / ".storage-health" / "host-observation.json", now),
-        "services": [] if no_docker else [collect_container(name) for name in EXPECTED_CONTAINERS],
+        "services": [] if no_docker else [collect_container(name) for name in expected_containers()],
         "tls": {"host": tls_host, "valid": True, "skipped": True, "days_remaining": None} if no_tls or not tls_host else collect_tls(tls_host, now),
     }
     snapshot["alerts"] = evaluate_alerts(snapshot, previous if isinstance(previous, dict) else None)

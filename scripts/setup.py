@@ -7,6 +7,8 @@ import argparse, base64, ipaddress, json, os, re, secrets, shlex, socket, sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import components
+
 REPO = Path(__file__).resolve().parents[1]
 APP_ID = 1000  # uid/gid of the services inside the containers
 
@@ -124,6 +126,16 @@ def free_network(routes='/proc/net/route'):
     raise SystemExit('no free 10.231.x.0/24 network')
 
 
+def features(text):
+    names = {'light': [], 'all': list(components.ALL)}.get(text)
+    if names is None:
+        names = components.words(text, ',')
+        unknown = [name for name in names if name not in components.ALL]
+        if unknown:
+            raise argparse.ArgumentTypeError(f"no such feature: {', '.join(unknown)}")
+    return components.with_needs(names)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--user', default='owner', help='first administrator (default: owner)')
@@ -135,10 +147,13 @@ def main():
     p.add_argument('--self-signed', action='store_true', help='with --url: home-network name, no public certificate')
     p.add_argument('--app-domain', help='with --url: App Center apps open at <app>.APP_DOMAIN (default: apps.<your address>)')
     p.add_argument('--office-url', help='address browsers use to reach the Office editor (default: under --url)')
-    p.add_argument('--no-antivirus', action='store_true', help='leave out the virus scanner (1 GB of memory); share links and Office editing then stay off, because unscanned files are never handed out')
+    p.add_argument('--features', type=features, metavar='LIST', help='light (default), all, or names from: ' + ', '.join(components.ALL) + '. They can be added and removed later. '
+                   'Without antivirus, share links stay off, because unscanned files are never handed out')
     p.add_argument('--recover', type=Path, metavar='KIT', help='bring a lost NAS back: the file made by scripts/recovery_kit.py')
     p.add_argument('--password-file', help='with --recover: read the password of the kit from this file')
     a = p.parse_args()
+    # A NAS that comes back should do everything it did before.
+    parts = a.features if a.features is not None else features('all' if a.recover else 'light')
     env = REPO / '.env'
     if env.exists() or env.is_symlink():
         raise SystemExit('.env already exists; it holds the keys to your data, so setup will not replace it.')
@@ -157,7 +172,7 @@ def main():
     apps = public_host('https://' + a.app_domain) if a.app_domain else f'apps.{host}' if https and host else ''
     if apps and (apps == host or host.endswith('.' + apps)):
         raise SystemExit('--app-domain: choose a name that does not contain the NAS address, such as apps.' + host)
-    files = ['compose.yaml', 'compose.build.yaml'] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml'] * https + ['compose.apps.yaml'] * bool(https and host)
+    files = ['compose.yaml', 'compose.build.yaml', components.FILE] + ['compose.disks.yaml'] * disks_supported() + ['compose.https.yaml'] * https + ['compose.apps.yaml'] * bool(https and host)
     root, password, kek = a.data_root.resolve(), secrets.token_urlsafe(18), key()
     if root.exists() and any(entry.name != '.shnas-rclone' for entry in root.iterdir()):
         raise SystemExit(f'{root} is not empty; choose another --data-root')
@@ -187,7 +202,7 @@ def main():
         **({'NAS_SITE_HOST': host, 'NAS_SITE_TLS': 'tls internal' if a.self_signed else '',
             # A browser that remembers HSTS cannot open a site whose certificate it does not know.
             'NAS_SITE_HSTS': 0 if a.self_signed else 31536000} if https and host else {}),
-        **({} if a.no_antivirus else {'COMPOSE_PROFILES': 'apps', 'NAS_ANTIVIRUS_URL': 'http://clamav:3310'}),
+        'COMPOSE_PROFILES': ','.join(parts),
         'NAS_APP_DOMAIN': apps, 'NAS_APP_ISSUER': 'internal' if a.self_signed else '',
         'NAS_WEB_PORT': a.port, 'NAS_DATA_ROOT': root, 'NAS_USER': a.user, 'NAS_PASSWORD': password,
         'NAS_SECRET': key(), 'NAS_BOOTSTRAP_TOKEN': key(), 'NAS_DOCRENDER_SECRET': key(),

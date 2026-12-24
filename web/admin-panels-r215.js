@@ -478,6 +478,8 @@ async function verifyAudit(){const box=$('#auditChain'),button=$('#verifyAudit')
 
 // The server stores one description; the apps it ships with have theirs in each language here.
 function appSummary(app){const key='apps.summary.'+app.id,text=t(key);return text===key?app.summary||'':text}
+// Apps that lead to a feature of shNAS, and what the App Center calls it.
+const LEFT_OUT={clamav:'antivirus',onlyoffice:'office',rhwp:'documents'};
 async function loadApps(){
  if(!ensureAppsSection())return;
  const status=$('#appsStatus'),account=me,generation=++appsLoadGeneration;
@@ -488,19 +490,20 @@ async function loadApps(){
   if(data?.v!==1||!Array.isArray(data.apps))throw Error(t('error.badResponse',t('apps.title')));
   status.textContent='';
   rowList('#appsList',data.apps,app=>{
-   const state=String(app.state||'available'),installed=app.installed===true;
+   const state=String(app.state||'available'),installed=app.installed===true,left=app.last_error==='component-left-out'&&Object.hasOwn(LEFT_OUT,app.id);
    const health=installed?' · '+esc(t('apps.health.'+(app.health||'unknown'))):'';
    return '<article class="app-card app-'+esc(state)+'">'+
     '<header><div><b>'+esc(app.name)+'</b><small>'+esc(t('apps.kind.'+app.kind)||app.kind)+' · v'+esc(app.version)+health+'</small></div><span class="app-state">'+esc(t('apps.state.'+state))+'</span></header>'+
     '<p class="muted">'+esc(appSummary(app))+'</p>'+capabilityChips(app.capabilities)+
     (app.runtime==='core'?'<p class="muted">'+esc(t('apps.coreIntegration'))+'</p>':'')+
-    (app.last_error?'<p class="error">'+esc(app.last_error)+'</p>':'')+
+    (left?'<p class="muted">'+esc(t('apps.leftOut'))+'</p>':app.last_error?'<p class="error">'+esc(app.last_error)+'</p>':'')+
     '<form class="app-form" data-app-install="'+esc(app.id)+'" data-app-runtime="'+esc(app.runtime||'sidecar')+'">'+
     (app.runtime==='core'?'':'<label><span>'+esc(t('apps.endpoint'))+'</span><input name="endpoint" maxlength="512" placeholder="'+(app.id==='clamav'?'shnas-clamav:3310':'host:port')+'" value="'+esc(app.endpoint||'')+'" required></label>')+
     appPermissionControls(app)+
     '<div class="app-actions">'+(!installed?'<button class="lime" type="submit">'+esc(t('apps.install'))+'</button>':(app.runtime==='core'?'':'<button class="lime" type="submit">'+esc(t('apps.update'))+'</button>'))+
-    (installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+'</div></form></article>';
+    (left?'<button type="button" data-app-offer="'+esc(LEFT_OUT[app.id])+'">'+esc(t('apps.goInstall'))+'</button>':installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+'</div></form></article>';
   });
+  for(const offer of $$('[data-app-offer]'))offer.onclick=()=>window.shnasComponents.offer(offer.dataset.appOffer);
   for(const form of $$('[data-app-install]'))form.onsubmit=async event=>{
    event.preventDefault();if(!current())return;
    const submit=form.querySelector('button[type="submit"]');submit.disabled=true;

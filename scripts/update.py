@@ -179,6 +179,17 @@ def journal(state, value):
     fresh.replace(path)
 
 
+def identities(tag):
+    """What a tag names now: nothing, one image, or the same one on several lines."""
+    return run('docker', 'image', 'ls', '--quiet', '--no-trunc', tag).split()
+
+
+def drop(outdated, kept):
+    """Remove versions of the images that nothing needs any more. Docker itself keeps those in use."""
+    for identity in set(outdated) - set(kept.values()):
+        subprocess.run(['docker', 'image', 'rm', identity], capture_output=True)
+
+
 def go_back(state, step, wait):
     """Undo an update from its journal. Safe to repeat, also after a power cut halfway through."""
     if step['stopped']:
@@ -189,12 +200,15 @@ def go_back(state, step, wait):
         # current one stays, with everything that was saved in the meantime.
         if step['copy'] and schema(step['copy']) != schema(database):
             restore_database(Path(step['copy']), database)
+    failed = {identity for image in step['images'] for identity in identities(image)}
     for image, identity in step['images'].items():
         run('docker', 'tag', identity, image)
     git('reset', '--quiet', '--keep', step['old'])
     if step['stopped']:
         start(layout(), wait)
     journal(state, None)
+    # What did not work takes up as much space as what does.
+    drop(failed.union(step.get('outdated', [])), step['images'])
 
 
 def recover(state, wait=180):
@@ -234,11 +248,11 @@ def update(state, force=False, wait=180, expected=None, tell=lambda stage: None)
         except Failed:
             pass  # this one was never built here
     saved = {image: image.rsplit(':', 1)[0] + ':before-update' for image in previous}
-    outdated = [run('docker', 'image', 'ls', '--quiet', '--no-trunc', tag) for tag in saved.values()]
+    outdated = [identity for tag in saved.values() for identity in identities(tag)]
     for image, tag in saved.items():
         run('docker', 'tag', previous[image], tag)
 
-    step = {'old': old, 'images': previous, 'stopped': False, 'copy': None}
+    step = {'old': old, 'images': previous, 'outdated': outdated, 'stopped': False, 'copy': None}
     journal(state, step)
     tell('building')
     try:
@@ -277,9 +291,7 @@ def update(state, force=False, wait=180, expected=None, tell=lambda stage: None)
         raise Failed(f'the previous version is running again; your files and settings are as before ({error})', 'rolled-back')
     journal(state, None)
     print(f'Updated to {new[:7]}; shNAS was away for {time.monotonic() - stopped:.0f} seconds.')
-    for identity in outdated:
-        if identity and identity not in previous.values():
-            subprocess.run(['docker', 'image', 'rm', identity], capture_output=True)
+    drop(outdated, previous)
     for folder in sorted(path for path in state.iterdir() if (path / 'shnas.db').exists())[:-KEEP]:
         shutil.rmtree(folder)
     try:
@@ -341,30 +353,82 @@ class Desk:
             value = json.loads(raw)
             if value['action'] == 'check' or value['action'] == 'apply' and re.fullmatch('[0-9a-f]{40}', value['revision']):
                 return value
+            if value['action'] == 'component' and re.fullmatch('[a-z]{1,20}', value['name']) and type(value['installed']) is bool:
+                return value
         except (ValueError, TypeError, KeyError):
             pass
         return None
 
-    def read(self):
+    def read(self, name='status.json'):
         try:
-            with open(os.open('status.json', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.folder)) as file:
+            with open(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.folder)) as file:
                 return json.load(file)
         except (OSError, ValueError):
             return {}
 
-    def write(self, **values):
+    def write(self, file_name='status.json', /, **values):
         with contextlib.suppress(FileNotFoundError):
             os.unlink('status.new', dir_fd=self.folder)
         with open(os.open('status.new', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=self.folder), 'w') as file:
             os.fchmod(file.fileno(), 0o644)
             json.dump({'v': 1, 'changed': int(time.time()), **values}, file, ensure_ascii=False)
-        os.replace('status.new', 'status.json', src_dir_fd=self.folder, dst_dir_fd=self.folder)
+        os.replace('status.new', file_name, src_dir_fd=self.folder, dst_dir_fd=self.folder)
+
+
+def features():
+    """`scripts/components.py`. It uses this very module, also when this one runs as a program."""
+    sys.modules.setdefault('update', sys.modules[__name__])
+    import components
+    return components
+
+
+def component(desk, request, state, wait):
+    """Adds or removes a feature the App Center asked for; `scripts/components.py` knows how."""
+    components = features()
+    about, error = {'name': request['name'], 'installed': request['installed']}, None
+    tell = lambda stage: desk.write('components.json', state=stage, **about)
+    tell('preparing')
+    try:
+        if request['name'] not in components.ALL:
+            raise Failed('this version does not know that feature')
+        if recover(state, wait):
+            raise Failed('an update that was cut off has been undone', 'rolled-back')
+        components.change(request['name'], request['installed'], wait, tell=tell)
+    except Failed as failure:
+        error = failure
+    except Exception as failure:  # the page has to say something, whatever went wrong
+        traceback.print_exc()
+        error = Failed(f'{type(failure).__name__}: {failure}')
+    desk.write('components.json', state='idle', error={'code': error.code, 'detail': str(error)[-600:]} if error else None, **about)
+
+
+def cut_off(desk, wait):
+    """Finishes or gives up a feature change that died, by a power cut for example. Only the owner of
+    the lock works on one, so whatever the file says is over. Nothing else could clear it."""
+    left = desk.read('components.json')
+    if left.get('state') not in ('preparing', 'switching'):
+        return
+    about, detail = {'name': left.get('name'), 'installed': left.get('installed')}, 'the work was cut off'
+    if left['state'] == 'switching':
+        try:
+            components = features()
+            components.settle(wait)
+            if (about['name'] in components.chosen(components.parse((REPO / '.env').read_text()))) == about['installed']:
+                detail = None
+        except Exception as failure:  # an update button that works matters more
+            traceback.print_exc()
+            detail = f'{detail}: {failure}'
+    desk.write('components.json', state='idle', error={'code': 'interrupted', 'detail': detail[-600:]} if detail else None, **about)
 
 
 def agent(data, state, wait):
     desk = Desk(data)
     with only_one(state, queue=True):
+        cut_off(desk, wait)
         request, last, error = desk.take() or {'action': 'check'}, desk.read(), None
+        if request['action'] == 'component':
+            component(desk, request, state, wait)
+            return
         kept = {'updated': last.get('updated')}
         seen = {}
         if request['action'] == 'apply':  # the page would show nothing while this looks around

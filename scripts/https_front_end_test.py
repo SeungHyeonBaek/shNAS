@@ -48,7 +48,7 @@ def main():
     repo = temp / 'repo'
     data = temp / 'data'
     (repo / 'scripts').mkdir(parents=True)
-    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'office-entrypoint.sh', 'scripts/setup.py'):
+    for name in ('.env.example', 'compose.yaml', 'compose.build.yaml', 'compose.https.yaml', 'compose.apps.yaml', 'compose.components.yaml', 'office-entrypoint.sh', 'scripts/setup.py', 'scripts/components.py', 'scripts/update.py', 'rust/src/components.json'):
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / name, repo / name)
     shutil.copytree(REPO / 'deploy/caddy', repo / 'deploy/caddy')

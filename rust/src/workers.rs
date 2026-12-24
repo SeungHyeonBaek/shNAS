@@ -1204,6 +1204,9 @@ pub async fn run_catalog() -> Result<()> {
     });
     tokio::spawn(crate::retention::run(config.clone()));
     let mut next_full = Instant::now() + Duration::from_secs(interval);
+    if let Err(error) = fulltext::follow_converter(&config) {
+        eprintln!("fulltext-converter-error: {error}");
+    }
     let mut wake = jobs::WakeListener::new(&config);
     loop {
         crate::operations::progress("catalog-worker")?;
