@@ -1313,7 +1313,7 @@ pub fn list_versions(config: &Config, user: &SessionUser, scope: &str) -> Result
 
 pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: &str) -> Result<()> {
     let root = auth::scope_write_root(config, user, scope)?;
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let row = conn
         .query_row(
             "SELECT path,storage FROM versions WHERE id=? AND owner_id=? AND scope=?",
