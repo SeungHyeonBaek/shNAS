@@ -8,6 +8,7 @@
 | --- | --- |
 | `rust/src/paths.rs` | 경로 검사, 예약된 이름 |
 | `rust/src/names.rs` | Mac의 분리된 한글, 옛 Windows ZIP의 이름 |
+| `rust/src/unpack.rs`, `web/unpack-r291.js` | 압축 풀기와 진행 표시 |
 | `rust/src/auth.rs` | 범위(scope)를 실제 폴더로 바꾸고 권한 확인 |
 | `rust/src/files.rs` | 항목 정보, 다운로드, 사용량 표시 |
 | `rust/src/mutations.rs` | 이동, 복사, 삭제, 휴지통, 버전, 할당량 |
@@ -172,13 +173,32 @@ nginx가 읽을 권한이 없는 파일이면 서버 전송으로 바꿉니다. 
 | 동시에 만드는 작업 | 1개 | `rust/src/archive_jobs.rs` |
 | 결과 유지 | 15분 | `rust/src/archive_jobs.rs` |
 | 고를 수 있는 항목 | 2,000개 | `rust/src/archive_jobs.rs` |
-| 압축 안의 항목 | 20,000개 | `rust/src/documents.rs` |
+| 만드는 압축의 항목 | 20,000개 | `rust/src/documents.rs` |
 | 전체 크기 | 20GiB | `rust/src/documents.rs` |
 | 하나씩 꺼낼 때 | 2GiB | `rust/src/documents.rs` |
 
 이미 압축된 사진과 동영상은 그대로 담고 나머지만 빠른 deflate로 줄입니다. 작업은 메모리에만 있고 만든 세션에 묶입니다. 받을 때마다 권한을 다시 확인합니다. 디스크에는 원본 합계의 17/16과 1GiB만큼 여유가 있어야 합니다(`archive-insufficient-space`).
 
-`archive-list`와 `archive-member`는 압축을 풀지 않고 내용을 봅니다. `extract`는 `.zip`만 풉니다. 암호가 걸린 항목, 심볼릭 링크, 잘못된 이름이 있으면 전체를 거부합니다. Mac이 스스로 넣는 `__MACOSX`와 `.DS_Store`는 건너뜁니다. UTF-8이 아닌 이름은 옛 Windows의 한글 코드(CP949)인지 보고 읽습니다. 임시 폴더에 다 푼 뒤 `이름` 또는 `이름 (n)`으로 옮깁니다.
+`archive-list`와 `archive-member`는 압축을 풀지 않고 내용을 봅니다.
+
+### 압축 풀기
+
+`POST /api/v2/files/extract`가 파일 옆의 새 폴더에 풉니다. 코드는 `rust/src/unpack.rs`에 있습니다.
+
+| 형식 | 읽는 프로그램 |
+| --- | --- |
+| `.zip`, `.cbz`, `.jar`, `.war`, `.apk` | `web` 안의 `zip` 크레이트 |
+| `.7z`, `.rar`, `.tar`와 `.tar.gz` 같은 묶음, `.iso`, `.cab`, `.lzh` | 격리된 `bsdtar`(libarchive) |
+
+`bsdtar`는 압축 파일 하나만 열린 채로 받고, 내용을 tar 스트림으로 내보냅니다. 파일을 쓰는 것은 언제나 `web`이라 이름, 링크, 크기, 할당량을 한곳에서 확인합니다.
+
+- 8초 안에 끝나면 `201`로 결과를 줍니다. 더 걸리면 `202`와 작업 번호를 주고, `GET /api/v2/files/extract/{id}`가 푼 개수와 크기를 알려 줍니다. `DELETE`는 멈춥니다.
+- 작업은 `web`의 메모리에만 있고 만든 세션만 볼 수 있습니다. 한 번에 2개까지 풀고, 결과는 15분 동안 남습니다.
+- 목록에 보이지 않는 `.uploads/extract-*`에 다 푼 뒤 `이름` 또는 `이름 (n)`으로 옮깁니다. 실패하거나 멈추면 임시 폴더를 지우고, 푸는 중에 서버가 꺼졌으면 다시 켜질 때 지웁니다.
+- 압축을 푼 크기는 미리 믿을 수 없어서, 할당량과 디스크 공간을 1MiB에서 256MiB씩 나눠 예약하며 씁니다. 한 번에 200GiB, 200,000개까지 풉니다.
+- 심볼릭 링크와 장치 파일은 만들지 않고 몇 개인지 `skipped`로 알려 줍니다. `..`이나 관리 폴더로 가는 이름이 있으면 전체를 거부합니다.
+- 비밀번호가 걸린 압축은 `archive-encrypted`로 거부합니다.
+- Mac이 스스로 넣는 `__MACOSX`와 `.DS_Store`는 건너뜁니다. UTF-8이 아닌 이름은 옛 Windows의 한글 코드(CP949)인지 보고 읽습니다.
 
 ## 할당량
 

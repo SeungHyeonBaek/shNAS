@@ -61,6 +61,7 @@
 | `retention.rs` | 보관 기간이 지난 휴지통, 버전, Shared 파일 정리 |
 | `uploads.rs`, `uploads_sync.rs` | 이어 올리기, 동기화용 완성 단계 |
 | `archive_jobs.rs`, `documents.rs` | 압축 준비, 압축과 썸네일, 문서 미리보기 |
+| `unpack.rs` | 압축 풀기 |
 | `content_identity.rs` | 파일의 SHA-256을 기억합니다 |
 | `catalog.rs`, `catalog_watcher.rs` | 파일 목록 색인, 변경 알림 |
 | `fulltext.rs` | 본문 검색 |

@@ -48,13 +48,21 @@ pub fn disposition(kind: &str, name: &str) -> String {
 /// bytes of its common syllables are lines and boxes there, which nobody has in a name.
 pub fn in_zip<R: Read>(file: &zip::read::ZipFile<'_, R>) -> Result<String> {
     let raw = file.name_raw();
-    if let Ok(name) = std::str::from_utf8(raw) {
-        return Ok(composed(name).into_owned());
-    }
-    if let Some(name) = korean(raw) {
-        return Ok(name);
-    }
-    Ok(composed(&file.name()?).into_owned())
+    let name = match std::str::from_utf8(raw) {
+        Ok(name) => composed(name).into_owned(),
+        Err(_) => match korean(raw) {
+            Some(name) => name,
+            None => composed(&file.name()?).into_owned(),
+        },
+    };
+    Ok(name.replace('\\', "/")) // some programs for Windows write it that way
+}
+
+/// The name of a file in any other archive.
+pub fn from_bytes(raw: &[u8]) -> String {
+    let name = std::str::from_utf8(raw).map(Cow::Borrowed);
+    let name = name.unwrap_or_else(|_| korean(raw).map_or_else(|| String::from_utf8_lossy(raw), Cow::Owned));
+    composed(&name).into_owned()
 }
 
 fn korean(raw: &[u8]) -> Option<String> {

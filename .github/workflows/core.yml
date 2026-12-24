@@ -157,6 +157,10 @@ jobs:
           python3 scripts/webdav_e2e.py --binary rust/target/debug/shnas --web web --speed
       - name: Take every file name as it is
         run: python3 scripts/file_names_http.py --binary rust/target/debug/shnas --web web
+      - name: Unpack archives of every kind and those made to do harm
+        run: |
+          sudo apt-get install -y --no-install-recommends libarchive-tools p7zip-full >/dev/null
+          python3 scripts/unpack_e2e.py --binary rust/target/debug/shnas --web web
       - name: Browse, open and encrypt files in a real browser
         run: |
           python3 -m pip install --user playwright==1.65.3
@@ -167,6 +171,7 @@ jobs:
           python3 photo_library_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 vault_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 unpack_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 nfs_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 hwp_fonts_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome

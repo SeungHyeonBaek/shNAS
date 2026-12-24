@@ -13,6 +13,7 @@
 | `rust/src/operations.rs` | 진행 시각과 준비 상태 |
 | `rust/src/maintenance.rs` | 쓰는 서비스를 멈추는 잠금 |
 | `rust/src/archive_jobs.rs` | `web`의 메모리에만 있는 압축 준비 |
+| `rust/src/unpack.rs` | `web`의 메모리에만 있는 압축 풀기 |
 
 ## 작업자
 
@@ -147,12 +148,13 @@ sequenceDiagram
 | 대상 | 방법 |
 | --- | --- |
 | 압축 내려받기 준비 | `DELETE /api/v2/files/archive-jobs/{id}`. 만드는 쪽이 표시를 보고 멈춥니다 |
+| 압축 풀기 | `DELETE /api/v2/files/extract/{id}`. 풀던 임시 폴더를 지웁니다 |
 | 업로드 | `DELETE /api/v2/uploads/resumable/{id}` |
 | 본문 추출 | 문자 인식 설정을 바꾸면 기다리던 옛 작업이 `cancelled`가 됩니다. 실행 중인 작업은 결과를 저장할 때 설정 번호가 달라 버려집니다 |
 | 공간 옮기기 | 옮길 곳을 확정하기 전까지 취소 단계를 새로 승인할 수 있습니다 |
 | 문서 변환 | 요청이 끊기면 변환 프로세스와 그 자식까지 끝냅니다(`rust/src/render_process.rs`) |
 
-압축 준비는 `web`의 메모리에만 있습니다. 전체 4개, 한 사람 2개까지 받고, 한 번에 하나만 만들며, 15분 뒤 사라집니다(`rust/src/archive_jobs.rs`).
+압축 준비는 `web`의 메모리에만 있습니다. 전체 4개, 한 사람 2개까지 받고, 한 번에 하나만 만들며, 15분 뒤 사라집니다(`rust/src/archive_jobs.rs`). 압축 풀기도 메모리에만 있고 전체 2개까지 합니다(`rust/src/unpack.rs`).
 
 ## 자원 한도
 

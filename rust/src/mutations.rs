@@ -76,6 +76,18 @@ fn metadata_rename_tx(conn: &Connection, owner: &str, scope: &str, old_path: &st
     Ok(())
 }
 
+/// What a program has left in the hidden `.uploads` folders under a name it made up: a word and a token.
+pub fn unfinished(data: &Path, word: &'static str, token: usize) -> impl Iterator<Item = PathBuf> {
+    let folders = ["homes", "teams"].into_iter().filter_map(|kind| fs::read_dir(data.join(kind)).ok()).flatten();
+    let places: Vec<_> = folders.flatten().map(|entry| entry.path()).chain([data.join("shared")]).collect();
+    let entries = places.into_iter().filter_map(|place| fs::read_dir(place.join(".uploads")).ok()).flatten().flatten();
+    entries.filter_map(move |entry| {
+        let name = entry.file_name();
+        let made_up = name.to_str()?.strip_prefix(word)?;
+        let ours = made_up.len() == token && made_up.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b));
+        ours.then(|| entry.path())
+    })
+}
 pub fn internal_dir(root: &Path, name: &str) -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let path = root.join(name);
