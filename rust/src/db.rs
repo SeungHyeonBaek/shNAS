@@ -18,14 +18,15 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 93;
-pub const FEATURE_NAMES: [&str; 10] = [
+pub const SCHEMA_VERSION: i64 = 94;
+pub const FEATURE_NAMES: [&str; 11] = [
     "backup",
     "restore",
     "media",
     "smart_ingest",
     "webdav",
     "network_drive",
+    "nfs",
     "resumable_upload",
     "dedupe",
     "pim",
@@ -1472,6 +1473,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Folders shared over NFS and the addresses that may use them. Off until an administrator turns it on.
+fn migrate_93_to_94(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(include_str!("schema94_nfs.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(94,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// The trash remembers everything that is known about a file, of everyone who uses its folder.
 fn migrate_92_to_93(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1651,6 +1661,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             90 => migrate_90_to_91(conn)?,
             91 => migrate_91_to_92(conn)?,
             92 => migrate_92_to_93(conn)?,
+            93 => migrate_93_to_94(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

@@ -118,7 +118,7 @@ pub fn binding(conn: &Connection, user: &auth::SessionUser, purpose: &str, targe
             }
             target.to_owned()
         }
-        "recovery-kit" => {
+        "recovery-kit" | "nfs-share" => {
             let is_admin: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND state='active' AND guest=0)",
                 params![user.id],

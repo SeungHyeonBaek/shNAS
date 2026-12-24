@@ -25,12 +25,13 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 | --- | --- | --- |
 | `web` | `shnas server` | API, 웹 화면, 공유 링크, 캘린더와 주소록. `127.0.0.1:${NAS_WEB_PORT:-8080}`에만 엽니다 |
 | `webdav` | `shnas webdav` | 파일 WebDAV. `127.0.0.1:${NAS_WEBDAV_PORT:-56535}`에만 엽니다 |
-| `worker` | `shnas notification-worker` | 알림 발송, 네트워크 드라이브의 접근 목록 발행 |
+| `worker` | `shnas notification-worker` | 알림 발송, 네트워크 드라이브와 NFS의 접근 목록 발행 |
 | `catalog-worker` | `shnas catalog-worker` | 파일 목록 색인, 본문 검색 색인, 사용량 관찰, 백신 검사, 휴지통과 버전 정리 |
 | `media-worker` | `shnas media-worker` | 사진 색인, 재생용 동영상 만들기 |
 | `archive-dedup-worker` | `shnas archive-dedup-worker` | 대기열로 들어온 압축과 중복 정리. `NAS_ARCHIVE_DEDUP_ENABLED=1`일 때만 일합니다 |
 | `maintenance-controller` | `shnas maintenance` | 백업, 복원, 스냅샷 예약, 감사 기록 봉인, 랜섬웨어 감시 |
 | `docker-helper` | `shnas docker-helper` | Docker 소켓을 가진 유일한 서비스 |
+| `nfs` | `shnas nfs-server` | Linux 컴퓨터에 폴더 공유. 데이터베이스와 키가 없습니다. [NFS](NFS.md) |
 
 작업자가 무엇을 어떤 순서로 처리하는지는 [백그라운드 작업](Background-Jobs.md)에 있습니다.
 
@@ -81,7 +82,7 @@ flowchart LR
 5. `/api/v2/app-center/`는 데이터 폴더의 소켓 `.app-center/control.sock`으로 넘깁니다(`rust/src/app_center_proxy.rs`). 앱 센터는 세션, 관리자 역할, CSRF 토큰을 `web`에 되물어 스스로 확인합니다. 그래서 앱 센터는 포트를 열지 않습니다.
 6. 문서 변환이 필요하면 `web`이 `docrender`, `office`, `pdf-engine`을 부릅니다. 결과는 [미리보기와 문서](Media-Documents.md)의 규칙으로 저장합니다.
 
-네트워크 드라이브(SMB)는 이 길을 지나지 않습니다. `samba` 컨테이너가 호스트 네트워크에서 직접 연결을 받고 파일 권한은 발행된 목록을 따릅니다. [네트워크 드라이브](Network-Drive.md)에 자세히 있습니다.
+네트워크 드라이브(SMB)와 NFS는 이 길을 지나지 않습니다. `samba`와 `nfs` 컨테이너가 호스트 네트워크에서 직접 연결을 받고 파일 권한은 발행된 목록을 따릅니다. [네트워크 드라이브](Network-Drive.md)와 [NFS](NFS.md)에 자세히 있습니다.
 
 ### web의 공통 처리
 
@@ -121,7 +122,7 @@ Docker 소켓을 가진 프로세스는 그 기기를 마음대로 할 수 있�
 
 - `docker-helper`는 네트워크가 없습니다. 전용 볼륨의 소켓 `/run/shnas-docker/helper.sock`으로만 요청을 받습니다.
 - 요청은 한 줄 JSON이고 종류는 `writers`, `start`, `stop`, `memory`, `set-memory`뿐입니다.
-- `start`와 `stop`은 파일을 쓰는 서비스 일곱 개(`web`, `webdav`, `samba`, `worker`, `media-worker`, `archive-dedup-worker`, `catalog-worker`)에만 듣습니다. 각각 정확히 하나가 있어야 합니다.
+- `start`와 `stop`은 파일을 쓰는 서비스 여덟 개(`web`, `webdav`, `samba`, `nfs`, `worker`, `media-worker`, `archive-dedup-worker`, `catalog-worker`)에만 듣습니다. 각각 정확히 하나가 있어야 합니다.
 - `set-memory`는 `pdf-engine`과 `office`의 메모리 한도만 정해진 범위 안에서 바꿉니다.
 
 `compose.yaml`의 레이블 `com.shnas.writer`와 코드의 목록이 같은지는 `scripts/architecture_lint.py`가 검사합니다.
@@ -152,8 +153,9 @@ sequenceDiagram
 | --- | --- | --- |
 | 기본 네트워크 | 대부분의 서비스 | 내부 호출 |
 | `document-engine` | `web`, `pdf-engine` | PDF 엔진을 다른 서비스와 떼어 놓습니다 |
-| 호스트 네트워크 | `samba` | 집 네트워크에서 컴퓨터가 NAS를 찾게 합니다 |
+| 호스트 네트워크 | `samba`, `nfs` | 집 네트워크에서 컴퓨터가 NAS를 찾고, 서버가 컴퓨터의 진짜 주소를 봅니다 |
 | `samba-control` | `worker`, `samba`, `web`(읽기) | 접근 목록과 SMB 상태 |
+| `nfs-control` | `worker`, `nfs`, `web`(읽기) | 접근 목록과 NFS 상태 |
 | `docker-helper-socket` | `docker-helper`, `maintenance-controller` | 좁은 Docker 요청 |
 | `maintenance-authority` | `maintenance-controller` | 유지보수 증명 |
 
@@ -163,7 +165,7 @@ sequenceDiagram
 
 ### 컨테이너 순서
 
-`web`은 `docrender`, `office`, `pdf-engine`이 건강해진 뒤 시작합니다. `webdav`는 `web`과 `docrender`를 기다립니다. `worker`, `archive-dedup-worker`, `catalog-worker`, `media-worker`, `samba`는 `web`을 기다립니다.
+`web`은 `docrender`, `office`, `pdf-engine`이 건강해진 뒤 시작합니다. `webdav`는 `web`과 `docrender`를 기다립니다. `worker`, `archive-dedup-worker`, `catalog-worker`, `media-worker`, `samba`, `nfs`는 `web`을 기다립니다.
 
 `maintenance-controller`와 `docker-helper`는 아무것도 기다리지 않습니다. 새로 설치할 때 root인 유지보수 서비스가 데이터베이스를 먼저 만들면 소유자가 틀어집니다. 그래서 유지보수 서비스는 데이터베이스 파일이 생길 때까지 500ms마다 확인하며 기다립니다(`rust/src/workers.rs`).
 
@@ -174,7 +176,7 @@ sequenceDiagram
 1. 설정을 읽습니다. `NAS_SECRET`이 없거나 예시 값이면 시작하지 않습니다.
 2. 데이터베이스가 있으면 깨지지 않았는지 검사합니다(`rust/src/lifecycle.rs`). 깨졌으면 비상 읽기 전용이 됩니다.
 3. 읽기 전용이 아니면 스키마를 맞추고, 비어 있으면 첫 관리자를 만듭니다.
-4. `shared`, `homes`, `teams` 폴더를 만듭니다. SMB 컨테이너보다 먼저 만들지 않으면 Docker가 root 소유로 만듭니다.
+4. `shared`, `homes`, `teams` 폴더를 만듭니다. SMB와 NFS 컨테이너보다 먼저 만들지 않으면 Docker가 root 소유로 만듭니다.
 5. 도중에 멈춘 작업을 정리합니다. 스냅샷, 복원, 공유 전송, 이름 바꾸기, 휴지통, 업로드 순서입니다.
 6. 60초마다 도는 정리 작업과 Google 캘린더 동기화를 켭니다.
 7. 요청을 받습니다.
@@ -190,6 +192,7 @@ sequenceDiagram
 | `office` | `/healthcheck` | 30초, 10초, 5회, 180초 |
 | `pdf-engine` | `/api/v1/info/status` | 30초, 10초, 5회, 120초 |
 | `clamav` | `clamdscan --version` | 60초, 10초, 3회, 180초 |
+| `nfs` | `shnas nfs-healthcheck`가 상태 파일을 확인 | 30초, 5초, 3회, 10초 |
 
 `/api/health`는 읽기 전용 상태에서도 200을 돌려주고 본문의 `status`를 `read_only`로 바꿉니다. 읽기는 여전히 되므로 컨테이너를 다시 시작할 이유가 없습니다.
 
@@ -199,7 +202,7 @@ sequenceDiagram
 
 `rust/src/lifecycle.rs`가 관리합니다. 데이터베이스 검사가 실패하거나, 파일 시스템이 읽기 전용으로 바뀌거나, 운영자가 켜면 쓰기를 막습니다. 표시는 데이터 폴더의 `.recovery/emergency-read-only.json`에 남습니다. 이 파일을 해석하지 못해도 읽기 전용으로 봅니다.
 
-SMB는 서버의 문을 지나지 않습니다. 그래서 유지보수 서비스가 읽기 전용인 동안 `samba` 컨테이너를 멈춥니다. 켜고 끄는 명령은 [운영과 문제 해결](Operations.md)에 있습니다.
+SMB와 NFS는 서버의 문을 지나지 않습니다. 그래서 유지보수 서비스가 읽기 전용인 동안 `samba`와 `nfs` 컨테이너를 멈춥니다. 켜고 끄는 명령은 [운영과 문제 해결](Operations.md)에 있습니다.
 
 ## 설계에서 고른 것
 

@@ -40,8 +40,8 @@ COPY --from=build /src/shnas-bin /usr/local/bin/shnas
 COPY --from=build /public /app/web
 COPY --from=build /src/public-assets.json /app/public-assets.json
 COPY compose.yaml /app/compose.yaml
-RUN mkdir /data /run/shnas-maintenance /run/shnas-smb && chown nas:nas /data /run/shnas-smb \
- && chmod 0700 /run/shnas-maintenance && chmod 0770 /run/shnas-smb
+RUN mkdir /data /run/shnas-maintenance /run/shnas-smb /run/shnas-nfs && chown nas:nas /data /run/shnas-smb /run/shnas-nfs \
+ && chmod 0700 /run/shnas-maintenance && chmod 0770 /run/shnas-smb /run/shnas-nfs
 USER nas
 ENV NAS_ROOT=/data NAS_STATIC=/app/web NAS_HOST=0.0.0.0 NAS_PORT=8080
 # mimalloc keeps freed pages for reuse by default. Returning them right away keeps a

@@ -67,24 +67,28 @@ impl Writers {
     }
 }
 
+/// Services that write files without asking the database first. Read-only mode stops them.
+const UNGATED: [&str; 2] = ["samba", "nfs"];
+
 pub fn set_ungated_read_only(enabled: bool) -> Result<Value> {
     let found = docker_helper::writers()?;
-    let before = found["samba"].running;
-    if enabled == before {
-        docker_helper::switch(&["samba"], !enabled).context(if enabled {
+    let before = UNGATED.iter().any(|service| found[*service].running);
+    let wrong = UNGATED.into_iter().filter(|service| found[*service].running == enabled).collect::<Vec<_>>();
+    if !wrong.is_empty() {
+        docker_helper::switch(&wrong, !enabled).context(if enabled {
             "maintenance-samba-stop-failed"
         } else {
             "maintenance-samba-start-failed"
         })?
     }
-    let after = Writers::unchanged(&Writers::ids(&found))?["samba"].running;
-    if enabled && after {
+    let now = Writers::unchanged(&Writers::ids(&found))?;
+    if enabled && UNGATED.iter().any(|service| now[*service].running) {
         bail!("maintenance-samba-live")
     }
-    if !enabled && !after {
+    if !enabled && !UNGATED.iter().all(|service| now[*service].running) {
         bail!("maintenance-samba-not-running")
     }
-    Ok(json!({"v":1,"service":"samba","read_only":enabled,"was_running":before,"running":after}))
+    Ok(json!({"v":1,"services":UNGATED,"read_only":enabled,"was_running":before,"running":!enabled}))
 }
 
 pub struct Guard {

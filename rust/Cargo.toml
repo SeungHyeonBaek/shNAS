@@ -33,7 +33,9 @@ libc = "0.2"
 mime_guess = "2"
 # musl's allocator serialises threads on one lock; mimalloc keeps per-thread heaps.
 mimalloc = { version = "0.1", default-features = false }
-nix = { version = "0.30", features = ["fs", "user", "signal"] }
+nix = { version = "0.30", features = ["fs", "user", "signal", "net", "time"] }
+# The messages of NFS version 3, without a server. No unsafe code.
+nfs3_types = "=0.6.0"
 once_cell = "1"
 openssl = "0.10"
 pbkdf2 = "0.12"

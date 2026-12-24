@@ -27,4 +27,13 @@ assert.deepEqual(dav.view(web,false,true),{text:'either',actions:['how','issue']
 assert.deepEqual(dav.view({...web,account_password:false},false,true),{text:'needed',actions:['issue']});
 assert.deepEqual(dav.view({...web,issued:true},false,true).actions,['how','issue','revoke']);
 assert.deepEqual(dav.view({...web,issued:true},false,false),{text:'plain',actions:['revoke']});
+
+const nfs=require('../web/nfs-r288.js');
+assert.deepEqual(nfs.split(' 192.168.0.5,192.168.0.6\n192.168.0.5; fd00::/64 '),['192.168.0.5','192.168.0.6','fd00::/64']);
+assert.equal(nfs.command('linux','192.168.0.5','/shared'),"sudo mount -t nfs -o vers=3,tcp,port=2049,mountport=2049,nolock '192.168.0.5:/shared' /mnt/nas");
+assert.match(nfs.command('mac','fd00::5','/a'),/resvport.*'\[fd00::5\]:\/a' ~\/nas$/);
+assert.equal(nfs.fstab('192.168.0.5','/shared').split(' ').length,6);
+const open={enabled:true,running:true,listening:true,problem:'',addresses:['192.168.0.5'],folders:[{shared:true}]};
+assert.equal(nfs.view(open),'on');
+for(const [change,said] of [[{enabled:false},'off'],[{running:false},'notRunning'],[{problem:'port-in-use'},'portInUse'],[{problem:'port-unavailable'},'portUnavailable'],[{folders:[{shared:false}]},'nothing'],[{listening:false},'starting'],[{addresses:[]},'noAddress']])assert.equal(nfs.view({...open,...change}),said);
 console.log('connect sections: ok');

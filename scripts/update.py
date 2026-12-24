@@ -72,7 +72,7 @@ def layout():
     # `web` first: docrender copies the server out of it.
     built = sorted((name for name, service in services.items() if 'build' in service), key=lambda name: name != 'web')
     port = next(port for port in services['web']['ports'] if port['target'] == 8080)
-    return {'data': data, 'ours': ours,
+    return {'data': data, 'ours': ours, 'project': config['name'], 'known': list(services),
             # Compose names the image itself when the file does not.
             'built': {name: services[name].get('image') or f"{config['name']}-{name}" for name in built},
             'health': f"http://{port.get('host_ip') or '127.0.0.1'}:{port['published']}/api/health".replace('0.0.0.0', '127.0.0.1')}
@@ -132,7 +132,18 @@ def healthy(url, seconds):
     raise Failed(f'the server did not become healthy: {seen}')
 
 
+def drop_unknown_writers(plan):
+    """A service that only the other version has. It would go on writing files, and maintenance,
+    which stops every writer, would not know it."""
+    rows = run('docker', 'ps', '--all', '--filter', f"label=com.docker.compose.project={plan['project']}", '--filter', 'label=com.shnas.writer=true',
+               '--format', '{{.ID}} {{.Label "com.docker.compose.service"}}')
+    gone = [identity for identity, service in (row.split() for row in rows.splitlines()) if service not in plan['known']]
+    if gone:
+        run('docker', 'rm', '--force', *gone)
+
+
 def start(plan, wait):
+    drop_unknown_writers(plan)
     run('docker', 'compose', 'up', '-d', '--no-build')
     healthy(plan['health'], wait)
     # A worker that cannot start keeps restarting; the web page alone would hide that.

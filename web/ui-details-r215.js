@@ -45,7 +45,7 @@ const navigatorStates=new Map();
 const categories={
  settingsPage:[['general','계정·화면','Account & appearance',/settings\.(language|theme|account)|profile|notification/],['security','보안','Security',/security|totp|recovery|session|device|passkey|privacy/],
   ['connect','기기 연결','Connect devices',/sync|drive/],['storage','저장소','Storage',/snapshot|storage/],['sharing','공유','Sharing',/folder|group/]],
- adminPage:[['overview','한눈에 보기','Overview',/dashboard|advisor|monitor|update/],['people','사용자·공유','People & sharing',/users|group|folderheading|signup|reset|guest|oidc|ldap/],
+ adminPage:[['overview','한눈에 보기','Overview',/dashboard|advisor|monitor|update/],['people','사용자·공유','People & sharing',/users|group|folderheading|nfs|signup|reset|guest|oidc|ldap/],
   ['storage','저장소','Storage',/pool|storage|disk|quota|retention/],['backup','백업','Backup',/backup/],['security','보안','Security',/mfa|rgheading|avheading|audit/],['apps','기능·앱','Features & apps',/feature|apps/]],
 };
 const lastCategories=[['advanced','고급·활동','Advanced & activity'],['all','전체','All']];

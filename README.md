@@ -51,6 +51,8 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 관리 화면의 "기능"에서 네트워크 드라이브를 켜고 설정에서 비밀번호를 만들면, Windows 탐색기나 Mac Finder에서 내 파일과 팀 폴더를 바로 엽니다. 집 안 네트워크와 VPN에서만 열립니다. [자세한 내용](docs/wiki/Network-Drive.md)
 
+Linux 컴퓨터와 TV 플레이어는 관리 화면에서 [NFS](docs/wiki/NFS.md)로 연결합니다.
+
 ### 내 주소로 접속하기
 
 집 밖에서 쓰려면 설치할 때 2번을 고르거나 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.

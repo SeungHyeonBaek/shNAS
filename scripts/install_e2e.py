@@ -170,9 +170,9 @@ def main():
     controller = ('docker', 'compose', 'exec', '-T', 'maintenance-controller')
     check('the maintenance service cannot reach Docker itself', run(*controller, 'sh', '-c', 'test -e /var/run/docker.sock && echo yes || echo no', cwd=nas) == 'no')
     run(*controller, 'shnas', 'emergency-readonly', 'on', cwd=nas)
-    check('read-only mode also stops SMB', services()['samba'] == 'exited', services())
+    check('read-only mode also stops SMB and NFS', services()['samba'] == services()['nfs'] == 'exited', services())
     run(*controller, 'shnas', 'emergency-readonly', 'off', cwd=nas)
-    check('and starts it again', services()['samba'] == 'running', services())
+    check('and starts them again', services()['samba'] == services()['nfs'] == 'running', services())
 
     def settle(wanted, minutes):
         """Wait like the page does, also while the server is away."""
