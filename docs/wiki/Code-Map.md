@@ -92,7 +92,7 @@
 | `pimdav.rs`, `google_calendar.rs` | 캘린더와 주소록, Google 캘린더 |
 | `smb.rs` | 네트워크 드라이브의 접근 목록 |
 | `nfs.rs`, `nfs_server.rs`, `nfs_tree.rs` | NFS의 접근 목록, 서버, 폴더 안의 파일 작업 |
-| `sftp.rs`, `sftp_server.rs`, `sftp_session.rs`, `sftp_protocol.rs` | SFTP의 비밀번호와 계정, 서버, 연결 하나, 프로토콜 |
+| `sftp.rs`, `sftp_server.rs`, `sftp_session.rs`, `sftp_protocol.rs`, `sftp_rsync.rs` | SFTP의 비밀번호와 계정, 서버, 연결 하나, 프로토콜, rsync |
 | `ssh_key.rs` | 붙여 넣은 SSH 공개 키 읽기 |
 | `confine.rs` | Landlock과 seccomp. 문서 변환과 SFTP 작업자가 씀 |
 | `dlna.rs`, `dlna_server.rs`, `dlna_library.rs` | TV에 보이는 폴더, 서버, 목록과 파일 |

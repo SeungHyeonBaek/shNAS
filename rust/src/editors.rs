@@ -406,7 +406,7 @@ fn stage_bytes(
 ) -> Result<()> {
     let old = fs::symlink_metadata(target).ok().filter(|m| m.is_file() && !m.file_type().is_symlink());
     let growth = if replace {
-        (bytes.len() as u64).saturating_sub(old.as_ref().map(|m| m.len()).unwrap_or(0))
+        (bytes.len() as u64).saturating_sub(old.as_ref().map_or(0, files::freed))
     } else {
         bytes.len() as u64
     };
@@ -460,7 +460,7 @@ fn stage_file(
     replace: bool,
 ) -> Result<()> {
     let old = fs::symlink_metadata(target).ok().filter(|m| m.is_file() && !m.file_type().is_symlink());
-    let growth = if replace { size.saturating_sub(old.as_ref().map(|m| m.len()).unwrap_or(0)) } else { size };
+    let growth = if replace { size.saturating_sub(old.as_ref().map_or(0, files::freed)) } else { size };
     let owner = mutations::quota_owner_id(user, scope);
     let reservation = mutations::check_quota(config, owner.as_deref(), root, scope, growth)?;
     let result = (|| -> Result<()> {

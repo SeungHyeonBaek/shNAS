@@ -82,8 +82,15 @@ impl Ruleset {
         Ok(Self { file: unsafe { File::from_raw_fd(fd as i32) }, known })
     }
     /// Allows `rights` for a file, or for a folder and everything below it.
-    pub fn allow(&self, path: &Path, mut rights: u64) -> Result<()> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_CLOEXEC).open(path)?;
+    pub fn allow(&self, path: &Path, rights: u64) -> Result<()> {
+        self.opened(path, rights, 0)
+    }
+    /// The same, but not for what a link points to.
+    pub fn allow_itself(&self, path: &Path, rights: u64) -> Result<()> {
+        self.opened(path, rights, libc::O_NOFOLLOW)
+    }
+    fn opened(&self, path: &Path, mut rights: u64, how: i32) -> Result<()> {
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_CLOEXEC | how).open(path)?;
         if !file.metadata()?.is_dir() {
             rights &= EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV;
         }
@@ -142,18 +149,18 @@ const NEVER: &[i64] = &[
     libc::SYS_lchown,
 ];
 
-/// Which calls stay possible. `denied` comes on top of `NEVER`. Sockets are refused, but those between
+/// Which calls stay possible. `denied` comes on top of `NEVER`, `allowed` is taken out of it. Sockets are refused, but those between
 /// processes of this machine are possible with `local_sockets`.
 pub struct Filter(Vec<libc::sock_filter>);
 impl Filter {
-    pub fn new(denied: &[i64], local_sockets: bool) -> Result<Self> {
+    pub fn new(denied: &[i64], allowed: &[i64], local_sockets: bool) -> Result<Self> {
         #[cfg(target_arch = "x86_64")]
         const ARCH: u32 = 0xc000003e;
         #[cfg(target_arch = "aarch64")]
         const ARCH: u32 = 0xc00000b7;
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         {
-            let _ = (denied, local_sockets);
+            let _ = (denied, allowed, local_sockets);
             anyhow::bail!("seccomp-architecture-unsupported")
         }
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -170,7 +177,7 @@ impl Filter {
                 filter.push(libc::sock_filter { code: 0x35, jt: 0, jf: 1, k: 0x40000000 });
                 filter.push(instruction(RET, DENY));
             }
-            for call in NEVER.iter().chain(denied) {
+            for call in NEVER.iter().filter(|call| !allowed.contains(call)).chain(denied) {
                 filter.push(jump(*call as u32, 0, 1));
                 filter.push(instruction(RET, DENY));
             }

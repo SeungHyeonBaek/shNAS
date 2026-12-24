@@ -23,9 +23,9 @@ jobs:
           df -h /
       - name: Install, use, update, undo an update and recover on an empty server as an owner would
         run: python3 scripts/install_e2e.py
-      - name: Use the SFTP container with sftp, scp, rclone and restic
+      - name: Use the SFTP container with sftp, scp, rclone, restic and rsync
         run: |
-          sudo apt-get install -y --no-install-recommends rclone restic >/dev/null
+          sudo apt-get install -y --no-install-recommends rclone restic rsync >/dev/null
           sudo python3 scripts/sftp_e2e.py --image "$(docker inspect -f '{{.Config.Image}}' shnas-web)"
       - name: Show what went wrong
         if: failure()

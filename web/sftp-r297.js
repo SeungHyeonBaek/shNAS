@@ -7,6 +7,7 @@
     ends up in the history of a shell. */
 const command={
  rclone:(host,port,user,withKey)=>[`rclone config create nas sftp host=${host} port=${port} user=${user} ${withKey?'key_file=~/.ssh/id_ed25519 ':''}shell_type=none`,...(withKey?[]:['rclone config password nas pass PASSWORD']),'rclone copy ./photos nas:photos --progress'],
+ rsync:(host,port,user,deletes)=>[`rsync -a -e 'ssh -p ${port}' ./photos/ ${user}@${host.includes(':')?`[${host}]`:host}::home/photos/`,...(deletes?[`rsync -a --delete -e 'ssh -p ${port}' ./photos/ ${user}@${host.includes(':')?`[${host}]`:host}::home/photos/`]:[])],
  restic:()=>['restic -r rclone:nas:restic init','restic -r rclone:nas:restic backup ./photos'],
 };
 /** What the section says and offers, from what the server reports. */
@@ -49,7 +50,7 @@ const ACTIONS={
 const folderName=folder=>({home:L('내 파일','My files'),shared:L('공유 폴더','Shared folder')})[folder.name]||folder.name;
 const section=kit.section('sftp',{api:'/api/v2/me/sftp',view,text:TEXT,actions:ACTIONS,folderName,
  title:()=>L('SFTP','SFTP'),
- lead:()=>L('FileZilla, WinSCP, rclone 같은 프로그램과 백업 앱이 암호화된 연결로 파일을 주고받습니다.','Programs such as FileZilla, WinSCP and rclone, and backup apps, exchange files over an encrypted connection.')});
+ lead:()=>L('FileZilla, WinSCP, rclone, rsync 같은 프로그램과 백업 앱이 암호화된 연결로 파일을 주고받습니다.','Programs such as FileZilla, WinSCP, rclone and rsync, and backup apps, exchange files over an encrypted connection.')});
 async function enable(){
  await post('/api/v2/admin/features',{name:'sftp',enabled:true});
  toast(L('SFTP를 켰습니다.','SFTP is on.'));await section.refresh();await settled();
@@ -118,6 +119,7 @@ const STEPS={
  phone:()=>[L('SFTP를 지원하는 파일 앱이나 사진 백업 앱에서 새 연결을 만듭니다.','Add a connection in a file app or photo backup app that supports SFTP.'),L('아래 값을 넣습니다. 폴더를 묻는 앱에는 /home 아래의 폴더를 적습니다.','Enter the values below. Where the app asks for a folder, use one below /home.'),compare()],
  rclone:d=>[byKey(d)?L('아래 명령을 차례로 실행합니다. 키 파일이 다른 곳에 있다면 key_file을 바꿉니다. 암호가 걸린 키는 ssh-agent에 넣고 key_file 대신 key_use_agent=true를 씁니다.','Run the commands below in order. Change key_file if your key is elsewhere. Add a key with a passphrase to ssh-agent and use key_use_agent=true instead of key_file.'):L('아래 명령을 차례로 실행합니다. 두 번째 명령의 PASSWORD 자리에 연결용 비밀번호를 넣으면 rclone이 저장합니다.','Run the commands below in order. Put your password in place of PASSWORD in the second one; rclone saves it.'),L('"nas:" 뒤의 이름은 내 파일 안의 폴더입니다. 공유 폴더는 "nas:/shared"입니다.','The name after "nas:" is a folder in your files. The shared folder is "nas:/shared".')],
  restic:d=>[...(d.keep_deleted?[L(`지금 설정으로는 restic이 지운 오래된 백업이 "#recycle"에 남아 공간이 바로 돌아오지 않습니다. "${byKey(d)?'비밀번호 만들기':'새 비밀번호'}"에서 "백업 프로그램"을 고르세요. 다른 프로그램도 쓰고 있다면 백업용 계정을 따로 만드는 편이 좋습니다.`,`With the present setting, old backups that restic deletes stay in "#recycle" and the space does not come back at once. Choose "A backup program" under "${byKey(d)?'Create password':'New password'}". If you use other programs as well, an account of its own for backups is better.`)]:[]),L('먼저 옆의 rclone에서 "nas" 연결을 만듭니다. restic이 그 연결을 씁니다.','First set up the connection "nas" as shown under rclone. restic uses it.'),L('첫 명령은 백업 저장소를 만들고, 그다음부터는 두 번째 명령만 실행합니다.','The first command makes the place for backups; from then on only the second is needed.')],
+ rsync:d=>[...(d.rsync==='kernel'?[L('이 서버의 리눅스가 오래되어 rsync를 쓸 수 없습니다. 6.2 이상이어야 합니다. 다른 프로그램은 그대로 됩니다.','The Linux of this server is too old for rsync; it needs 6.2 or later. Other programs work as they are.')]:[L('맨 위 폴더는 미리 있어야 합니다. 아래 명령을 쓰려면 내 파일에 "photos" 폴더를 먼저 만드세요.','The top folder must exist. For the command below, first make a folder "photos" in your files.'),L('사용자 이름과 주소 뒤에 쌍점을 두 개 쓰고 폴더를 적습니다. "home"은 내 파일, "shared"는 공유 폴더입니다.','Write two colons after the name and address, then the folder. "home" is your files, "shared" the shared folder.'),d.keep_deleted?L('지운 파일을 남기는 설정이라 --delete는 되지 않습니다. 쓰려면 "백업 프로그램"용으로 비밀번호를 새로 만드세요.','Deleted files are kept with the present setting, so --delete is refused. To use it, create a new password for "A backup program".'):L('두 번째 명령은 원본에서 지운 파일을 NAS에서도 바로 없앱니다.','The second command also removes from the NAS, for good, what you deleted at the source.')])],
 };
 function guide(d,password){
  const hosts=order(d.addresses,root.location.hostname),host=hosts[0]||'NAS',print=d.host_keys.map(key=>`${key.type} SHA256:${key.sha256}`);
@@ -127,9 +129,9 @@ function guide(d,password){
   title:password?L('비밀번호를 만들었습니다','Your password is ready'):L('SFTP 연결','Connect with SFTP'),
   note:byKey(d)&&!password?L('SSH 키를 추가한 기기에서 연결합니다.','Connect from a device whose SSH key you added.'):password?L('이 비밀번호는 지금만 볼 수 있습니다. 프로그램에 저장해 두세요.','This password is shown only now. Save it in your program.'):L('비밀번호를 잊었다면 새로 만드세요. 이전 것은 바로 쓸 수 없게 됩니다.','Forgot the password? Create a new one; the old one stops working at once.'),
   reach:hosts.length?L('같은 집 네트워크나 VPN에 연결된 기기에서만 열립니다. 다른 NAS가 이곳에 백업하게 하려면 그 NAS를 위한 계정을 따로 만드세요.','It opens only on devices in the same home network or VPN. To let another NAS back up here, make an account for it.'):TEXT.noAddress(),
-  tabs:[['apps',L('PC 앱','Computer')],['phone',L('휴대폰','Phone')],['rclone','rclone'],['restic','restic']],
+  tabs:[['apps',L('PC 앱','Computer')],['phone',L('휴대폰','Phone')],['rclone','rclone'],['restic','restic'],...(d.rsync==='missing'?[]:[['rsync','rsync']])],
   steps:program=>STEPS[program](d),
-  rows:program=>program==='rclone'?[...secret,...lines(command.rclone(host,d.port,d.username,byKey(d)&&!password))]:program==='restic'?[...secret,...lines(command.restic())]:
+  rows:program=>program==='rsync'?d.rsync==='kernel'?[]:[...secret,...lines(command.rsync(host,d.port,d.username,!d.keep_deleted))]:program==='rclone'?[...secret,...lines(command.rclone(host,d.port,d.username,byKey(d)&&!password))]:program==='restic'?[...secret,...lines(command.restic())]:
    [...secret,...(hosts.length?hosts.slice(0,3):[host]).map((host,index)=>row(index?L('다른 주소','Other address'):L('주소','Address'),host)),row(L('포트','Port'),String(d.port)),row(L('사용자 이름','User name'),d.username),
     ...print.map((text,index)=>row(index?L('다른 지문','Other fingerprint'):L('서버 지문','Fingerprint'),text))],
  });

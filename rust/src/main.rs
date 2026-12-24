@@ -78,6 +78,7 @@ mod security_stepup;
 mod server;
 mod sftp;
 mod sftp_protocol;
+mod sftp_rsync;
 mod sftp_server;
 mod sftp_session;
 mod shares;
@@ -125,6 +126,7 @@ fn main() -> Result<()> {
         }
         Some("-c") => std::process::exit(1),
         Some("sftp-worker") => return sftp_session::worker(),
+        Some("rsync-worker") => return sftp_rsync::worker(child_args.next().unwrap_or_default().as_ref()),
         Some("sftp-clean") => return sftp_session::clean(child_args.collect()),
         _ => {}
     }

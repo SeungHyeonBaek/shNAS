@@ -806,7 +806,7 @@ Object.assign(STRINGS.en,{
  'feature.name.federation':'Sharing with other shNAS servers',
  'feature.detail.federation':'Exchange folders with people on another server',
  'feature.name.sftp':'SFTP',
- 'feature.detail.sftp':'Connect with programs such as FileZilla, WinSCP and rclone',
+ 'feature.detail.sftp':'Connect with programs such as FileZilla, WinSCP, rclone and rsync',
  'feature.name.dlna':'On the TV (DLNA)',
  'feature.detail.dlna':'Play on TVs and speakers at home',
  'tv.title':'On the TV (DLNA)',

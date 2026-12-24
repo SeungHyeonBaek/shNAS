@@ -13,6 +13,7 @@
 use crate::{
     nfs, nfs_server,
     sftp::{self, Access, Account, Grant},
+    sftp_rsync,
     sftp_session::{CONTROL, End, take_over},
 };
 use anyhow::{Context, Result, bail};
@@ -69,6 +70,8 @@ const WORKERS_EACH: usize = 16;
 const WAITING_EACH: usize = 32;
 /// Processes of one account: the parts of sshd and `attach` for all of its connections.
 const PROCESSES_EACH: u64 = 160;
+/// How long rsync may take to tidy up.
+const PATIENCE: Duration = Duration::from_secs(4);
 
 struct Known {
     id: u32,
@@ -77,6 +80,9 @@ struct Known {
 struct Working {
     account: String,
     process: Pid,
+    rsync: bool,
+    /// When it was asked to end.
+    ending: Option<Instant>,
     /// Its end tells the worker to stop.
     control: UnixStream,
 }
@@ -90,6 +96,8 @@ struct State {
 struct Supervisor {
     data: PathBuf,
     program: PathBuf,
+    /// For the settings of rsync, one file for each session.
+    run: PathBuf,
     state: Mutex<State>,
     /// How many programs of an account are handing over a connection or waiting for its end.
     waiting: Mutex<HashMap<u32, usize>>,
@@ -170,8 +178,8 @@ impl State {
         changed
     }
     /// Ends all sessions of an account.
-    fn stop(&self, account: &str) {
-        self.working.values().filter(|one| one.account == account).for_each(Working::end);
+    fn stop(&mut self, account: &str) {
+        self.working.values_mut().filter(|one| one.account == account).for_each(Working::end);
     }
     fn tell_room(&self, account: &str, grant: &Grant) {
         let rooms = grant.folders.iter().map(|folder| (&folder.name, folder.room)).collect::<HashMap<_, _>>();
@@ -186,9 +194,21 @@ impl State {
     }
 }
 impl Working {
-    /// A worker that something else took over would not listen, so it is not asked.
-    fn end(&self) {
+    /// A worker that something else took over would not listen, so it is not asked. Only the one beside
+    /// rsync hears of it first, as nobody else would remove a file that is half written.
+    fn end(&mut self) {
+        if self.rsync {
+            self.ending.get_or_insert_with(Instant::now);
+            let _ = self.control.shutdown(Shutdown::Both);
+        } else {
+            self.kill();
+        }
+    }
+    fn kill(&self) {
         let _ = killpg(self.process, Signal::SIGKILL);
+    }
+    fn late(&self) -> bool {
+        self.ending.is_some_and(|since| since.elapsed() > PATIENCE)
     }
 }
 
@@ -199,11 +219,17 @@ impl Supervisor {
         from.set_read_timeout(Some(Duration::from_secs(5)))?;
         let refuse = |say: &str| Ok(End { exit: 1, say: say.into() });
         let (asked, streams) = take_over(from)?;
-        if asked != "shnas-sftp" {
+        let rsync = asked == sftp_rsync::ASKED;
+        if rsync && sftp_rsync::state() != "ready" {
+            return refuse("rsync needs Linux 6.2 or later on this server.");
+        }
+        if !rsync && asked != "shnas-sftp" {
             return refuse(if asked.starts_with("scp ") {
                 "This server speaks SFTP only. Use a newer scp, or scp -s."
+            } else if asked.starts_with("rsync ") {
+                "For rsync, write two colons and the name of a folder: NAME@NAS::home/backup"
             } else {
-                "This server offers SFTP only."
+                "This server offers SFTP and rsync only."
             });
         }
         let (ours, theirs) = UnixStream::pair()?;
@@ -213,7 +239,13 @@ impl Supervisor {
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let [input, output, errors] = streams.map(Stdio::from);
         let mut command = Command::new(&self.program);
-        command.arg("sftp-worker").stdin(input).stdout(output).stderr(errors).uid(NAS).gid(NAS).current_dir("/");
+        let settings = self.run.join(format!("rsync-{number}.conf"));
+        if rsync {
+            command.arg("rsync-worker").arg(&settings);
+        } else {
+            command.arg("sftp-worker");
+        }
+        command.stdin(input).stdout(output).stderr(errors).uid(NAS).gid(NAS).current_dir("/");
         command.process_group(0);
         command.env_clear().envs(std::env::vars().filter(|(name, _)| name.starts_with("MIMALLOC_")));
         let theirs = OwnedFd::from(theirs);
@@ -240,9 +272,12 @@ impl Supervisor {
                 folder.path = self.data.join(&folder.path).to_string_lossy().into_owned();
             }
             writeln!(&ours, "{}", serde_json::to_string(&grant)?)?;
+            if rsync {
+                put(&settings, 0o644, &sftp_rsync::settings(&grant))?;
+            }
             let child = command.spawn().context("worker-not-started")?;
             let process = Pid::from_raw(child.id() as i32);
-            state.working.insert(number, Working { account: name, process, control: ours });
+            state.working.insert(number, Working { account: name, process, rsync, ending: None, control: ours });
             child
         };
         // Our copies of the client's input and output, or it would never see their end.
@@ -251,13 +286,24 @@ impl Supervisor {
         let process = Pid::from_raw(child.id() as i32);
         while waitid(Id::Pid(process), WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT) == Err(nix::errno::Errno::EINTR) {}
         if let Some(worker) = locked(&self.state).working.remove(&number) {
-            worker.end(); // and whatever it may have left behind
+            worker.kill(); // and whatever it may have left behind
         }
         let ended = child.wait()?;
+        if rsync {
+            let _ = fs::remove_file(&settings);
+        }
         Ok(match ended.code() {
             Some(exit) => End { exit, say: String::new() },
             None => End { exit: 1, say: "The session was ended: access to a folder has changed.".into() },
         })
+    }
+    /// Before this program ends: whatever is under way is told, and has a moment to tidy up.
+    async fn finish(&self) {
+        locked(&self.state).working.values_mut().for_each(Working::end);
+        let begin = Instant::now();
+        while !locked(&self.state).working.is_empty() && begin.elapsed() < PATIENCE {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
     fn listen(self: &Arc<Self>, at: &Path) -> Result<()> {
         let _ = fs::remove_file(at);
@@ -436,7 +482,7 @@ fn process(number: u32) -> Option<(u32, u32)> {
     };
     Some((field("Uid:")?, field("PPid:")?))
 }
-fn processes() -> HashMap<u32, (u32, u32)> {
+pub fn processes() -> HashMap<u32, (u32, u32)> {
     let entries = fs::read_dir("/proc").into_iter().flatten().flatten();
     let numbers = entries.filter_map(|entry| entry.file_name().to_str()?.parse().ok());
     numbers.filter_map(|number| Some((number, process(number)?))).collect()
@@ -552,6 +598,7 @@ pub async fn run() -> Result<()> {
     let supervisor = Arc::new(Supervisor {
         data: variable("NAS_SFTP_DATA", "/shares"),
         program: std::env::current_exe()?,
+        run: run.clone(),
         state: Mutex::new(State { known: BTreeMap::new(), working: HashMap::new(), last_id: FIRST }),
         waiting: Mutex::default(),
     });
@@ -588,7 +635,10 @@ pub async fn run() -> Result<()> {
             }
         };
         tokio::select! {
-            _ = end.recv() => return Ok(()),
+            _ = end.recv() => {
+                supervisor.finish().await;
+                return Ok(());
+            }
             Some(ended) = serving.join_next(), if !serving.is_empty() => {
                 if let Some(mut connection) = ended.ok().and_then(|number| connections.remove(&number)) {
                     connection.end(); // also for a process that may still have it
@@ -646,6 +696,7 @@ pub async fn run() -> Result<()> {
             in_step = Instant::now();
             locked(&supervisor.state).tell_rooms();
         }
+        locked(&supervisor.state).working.values().filter(|one| one.late()).for_each(Working::kill);
         let ids = locked(&supervisor.state).known.values().map(|known| known.id).collect::<HashSet<_>>();
         if !quiet {
             let processes = processes();
@@ -684,7 +735,8 @@ pub async fn run() -> Result<()> {
             }
             (told, reported) = (now, Instant::now());
             // Also before the port is open: the first password is made then, and shown only once.
-            let more = json!({"port":port,"host_keys":keys,"addresses":nfs_server::addresses()});
+            let more =
+                json!({"port":port,"host_keys":keys,"addresses":nfs_server::addresses(),"rsync":sftp_rsync::state()});
             if let Err(error) = nfs_server::report(&status, listener.is_some(), problem, more) {
                 eprintln!("sftp: status not written: {error}");
             }

@@ -75,7 +75,7 @@ def main():
 
                 def server(**more):
                     """What the server says about itself every half minute."""
-                    value = {'v': 1, 'time': int(time.time()), 'listening': True, 'problem': '', 'addresses': ['192.168.0.5', 'fd00::5'], 'port': 2222,
+                    value = {'v': 1, 'time': int(time.time()), 'listening': True, 'problem': '', 'rsync': 'ready', 'addresses': ['192.168.0.5', 'fd00::5'], 'port': 2222,
                              'host_keys': [{'type': 'ED25519', 'sha256': 'A' * 43}, {'type': 'RSA', 'sha256': 'B' * 43}]} | more
                     (status / 'new').write_text(json.dumps(value))
                     (status / 'new').replace(status / 'status.json')
@@ -134,6 +134,10 @@ def main():
                 page.click('.drive-systems button:has-text("restic")')
                 guide = page.inner_text('#modalBody')
                 check('so has restic, and says which password it needs', 'restic -r rclone:nas:restic init' in guide and '백업 프로그램' in guide, guide)
+                page.click('.drive-systems button:has-text("rsync")')
+                guide = page.inner_text('#modalBody')
+                check('rsync is told apart by its two colons', 'root1@192.168.0.5::home/photos/' in guide and '--delete는 되지 않습니다' in guide, guide)
+                shot('rsync')
                 page.keyboard.press('Escape')
                 says('에 만든 비밀번호로')
                 check('the folders are shown under names people know', page.locator('#sftpFolders b').all_inner_texts() == ['공유 폴더', '내 파일'], page.locator('#sftpFolders b').all_inner_texts())

@@ -92,6 +92,8 @@ struct Old {
     identity: (u64, u64, u64, i64, i64, i64, i64, u32),
     stable: (u64, u64, u64, i64, i64, u32),
     size: u64,
+    /// What replacing it gives back.
+    freed: u64,
 }
 fn quota_error(error: anyhow::Error) -> DavError {
     let text = error.to_string();
@@ -125,7 +127,13 @@ impl Place<'_> {
         if foreign_write_lock(&file) && !webdav_locks::own_posix_lock(&meta) {
             return Err(DavError::Locked);
         }
-        Ok(Old { file, identity: identity(&meta), stable: stable_identity(&meta), size: meta.len() })
+        Ok(Old {
+            file,
+            identity: identity(&meta),
+            stable: stable_identity(&meta),
+            size: meta.len(),
+            freed: files::freed(&meta),
+        })
     }
     fn wants_version(&self, target: &Path, old: Option<&Old>) -> std::result::Result<bool, DavError> {
         let Some(old) = old.filter(|old| old.size > 0) else { return Ok(false) };
@@ -143,14 +151,14 @@ impl Place<'_> {
             .map_err(quota_error)
     }
     /// Room for the new content. With little left, saving matters more than the earlier version.
-    fn reserve(&self, new: u64, old: u64, keep: &mut bool) -> std::result::Result<Option<String>, DavError> {
+    fn reserve(&self, new: u64, freed: u64, keep: &mut bool) -> std::result::Result<Option<String>, DavError> {
         if *keep {
             match self.hold(new) {
                 Err(DavError::Quota) => *keep = false,
                 answer => return answer,
             }
         }
-        let growth = new.saturating_sub(old);
+        let growth = new.saturating_sub(freed);
         if growth == 0 && new < 1024 * 1024 && self.scope == "home" { Ok(None) } else { self.hold(growth) }
     }
     /// Puts the file `temp` under the name `target`. Afterwards the old content is at `temp`.
@@ -380,7 +388,7 @@ async fn put(
         }
         None => None,
     };
-    let old_size = old.as_ref().map_or(0, |old| old.size);
+    let freed = old.as_ref().map_or(0, |old| old.freed);
     let mut large = LargeHold::default();
     if let Some(length) = length.filter(|length| *length > LARGE) {
         large.admit(parent, length, large_put_reserve_bytes())?
@@ -388,12 +396,12 @@ async fn put(
     let mut keep = place.wants_version(&target, old.as_ref())?;
     let mut reservation = None;
     if let Some(length) = length {
-        reservation = place.reserve(length, old_size, &mut keep)?
+        reservation = place.reserve(length, freed, &mut keep)?
     }
     let temp = place.temp()?;
     let mut guard = place.guard(&temp, reservation);
     let modified = wanted_date(headers);
-    let mut room = if keep { 0 } else { old_size };
+    let mut room = if keep { 0 } else { freed };
     let mut step = *STEP.start();
     let mut more = |written: u64| {
         while length.is_none() && written > room {
@@ -410,7 +418,7 @@ async fn put(
                 Err(DavError::Quota) if step > *STEP.start() => step = *STEP.start(),
                 Err(DavError::Quota) if keep => {
                     keep = false;
-                    room += old_size
+                    room += freed
                 }
                 Err(error) => return Err(error),
             }
@@ -439,7 +447,7 @@ async fn put(
         mutations::rename_noreplace(&temp, &target)
             .map_err(|e| if mutations::is_exists_error(&e) { DavError::Precondition } else { DavError::Internal(e) })?;
     }
-    guard.committed = written as i64 - if kept { 0 } else { old_size as i64 };
+    guard.committed = written as i64 - if kept { 0 } else { freed as i64 };
     mutations::cooperative_permissions(&target).map_err(DavError::Internal)?;
     if old.is_none() {
         place.own(&target).inspect_err(|_| {
@@ -649,7 +657,7 @@ impl Place<'_> {
         self.exchange(source, dest, old)?;
         if !(keep && self.keep(source, dest)?) {
             fs::remove_file(source)?;
-            mutations::release_quota_committed(&self.state.config, None, &self.root, -(old.size as i64));
+            mutations::release_quota_committed(&self.state.config, None, &self.root, -(old.freed as i64));
         }
         let (from, to) = (self.relative(source)?, self.relative(dest)?);
         mutations::moved_over(&self.state.config, self.user, &self.scope, &from, &to).map_err(DavError::Internal)
@@ -690,7 +698,7 @@ impl Place<'_> {
         let snapshot = copy_snapshot(source).map_err(copy_error)?;
         let size = tree_size(source).map_err(DavError::Internal)?;
         let mut keep = self.wants_version(dest, Some(old))?;
-        let reservation = self.reserve(size, old.size, &mut keep)?;
+        let reservation = self.reserve(size, old.freed, &mut keep)?;
         let temp = self.temp()?;
         let mut guard = self.guard(&temp, reservation);
         mutations::copy_noreplace_verified(source, &temp, &mut || verify_copy_snapshot(&snapshot))
@@ -700,7 +708,7 @@ impl Place<'_> {
         webdav_props::carry(source, &temp);
         self.exchange(&temp, dest, old)?;
         let kept = keep && self.keep(&temp, dest)?;
-        guard.committed = size as i64 - if kept { 0 } else { old.size as i64 };
+        guard.committed = size as i64 - if kept { 0 } else { old.freed as i64 };
         Ok(())
     }
     fn copy_to(&self, source: &Path, dest: &Path, replace: bool) -> std::result::Result<(), DavError> {

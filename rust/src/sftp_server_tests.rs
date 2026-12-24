@@ -17,6 +17,7 @@ fn supervisor(program: &Path) -> Arc<Supervisor> {
     Arc::new(Supervisor {
         data: "/shares".into(),
         program: program.into(),
+        run: std::env::temp_dir(),
         state: Mutex::new(State { known: BTreeMap::new(), working: HashMap::new(), last_id: FIRST }),
         waiting: Mutex::default(),
     })

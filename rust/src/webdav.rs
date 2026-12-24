@@ -1383,6 +1383,14 @@ mod tests {
             b"abcdef",
             "same-size replacement must remain allowed even after the administrator lowers the quota below current usage"
         );
+        fs::hard_link(root.join("seed.bin"), root.join("linked.bin")).unwrap();
+        let uri = "/dav/shared/seed.bin".parse::<Uri>().unwrap();
+        let linked = put_file(&state, &owner, &put_headers, &uri, Body::from("ghijkl")).await;
+        assert!(
+            matches!(linked, Err(DavError::Quota)),
+            "with another name the old content stays, so nothing is given back"
+        );
+        fs::remove_file(root.join("linked.bin")).unwrap();
         let mut move_headers = HeaderMap::new();
         move_headers.insert("destination", HeaderValue::from_static("/dav/shared/moved.bin"));
         copy_move(&state, &owner, &move_headers, &"/dav/shared/seed.bin".parse::<Uri>().unwrap(), true).await.unwrap();
