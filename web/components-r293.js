@@ -104,7 +104,6 @@ function show(view){
  const held=root.document.activeElement?.closest('#components [data-part]')?.dataset.part;
  section.replaceChildren(
   element('h2',{id:'componentsHeading',textContent:L('shNAS 기능','Features of shNAS')}),
-  element('p',{className:'muted',textContent:L('필요한 것만 설치하세요. 설치하지 않은 기능은 메모리와 디스크를 쓰지 않습니다.','Install only what you need. Features that are not installed use no memory and no disk space.')}),
   status,...notes,element('div',{className:'ac-grid'},...view.parts.filter(part=>PARTS[part.name]).map(part=>card(part,now))));
  section.hidden=false;if(held)find(held)?.focus({preventScroll:true});
  if(now!=='idle')plan(2500);

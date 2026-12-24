@@ -180,6 +180,7 @@ jobs:
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 photo_library_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 file_menu_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 vault_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 links_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome

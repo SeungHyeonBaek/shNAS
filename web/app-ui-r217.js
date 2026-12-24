@@ -2,7 +2,7 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261223-r269-lost-styles','storage-moves.js?v=20261223-r269-lost-styles','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261224-r273-photos','components-r293.js?v=20261224-r294-tv4'];
+const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261223-r269-lost-styles','storage-moves.js?v=20261223-r269-lost-styles','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look3','components-r293.js?v=20261225-r295-look3'];
 const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','components-r293.js']};
 function loadTools(){
  return Promise.all(TOOL_FILES.map(file=>{
@@ -22,7 +22,7 @@ function withTools(page,show){const generation=sessionGeneration;return loadTool
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261224-r294-tv4',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv'};
+ const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261224-r294-tv4',pim:'pim-r266.js?v=20261225-r295-look3',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks,tv:!!window.ShNASTv})[name];
@@ -683,8 +683,8 @@ function toast(text,bad=false){
  const n=document.createElement('div');n.className='toast'+(bad?' bad':'');n.textContent=text;$('#toast').append(n);setTimeout(()=>n.remove(),4000)
 }
 function errorInfo(data){const error=data?.error,code=typeof error==='object'?error?.code:error,message=typeof error==='object'?error?.message:error;const localized=t('error.'+code,true);return {code,message:(localized==='error.'+code?null:localized)||message||t('error.generic'),requestId:data?.request_id||data?.requestId||error?.request_id||error?.requestId||''}}
-function setQuotaMeter(pct){
- const bar=$('#meter');if(!bar)return;
+function setQuotaMeter(pct,bar=$('#meter')){
+ if(!bar)return;
  const value=Math.max(0,Math.min(100,Number(pct)||0));
  bar.style.width=`${value}%`;
  // Colour-code storage pressure so a nearly-full volume is visible without
@@ -692,6 +692,12 @@ function setQuotaMeter(pct){
  bar.dataset.level=value>=95?'critical':value>=80?'warn':'ok';
  const gauge=bar.parentElement;
  if(gauge&&gauge.getAttribute('role')==='progressbar')gauge.setAttribute('aria-valuenow',String(Math.round(value)));
+}
+// The space of this account stays in sight, whatever folder is open.
+function railStorage(used,quota){
+ const box=$('#railStorage'),metered=quota>0;box.hidden=used===null;if(box.hidden)return;
+ box.querySelector('small').textContent=metered?t('rail.usedOf',fmt(used),fmt(quota)):t('quota.used',fmt(used));
+ box.querySelector('.meter').hidden=!metered;if(metered)setQuotaMeter(used/quota*100,box.querySelector('i'));
 }
 function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';setQuotaMeter(0) }
 function clearPrincipalState(clearCsrf=true){
@@ -707,7 +713,7 @@ function clearPrincipalState(clearCsrf=true){
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  try{window.__shnasClearNativeUploadDismissals?.()}catch{}
  setUploadPanelDismissed(false);
- sessionGeneration++;listGeneration++;listAbort?.abort();quotaAbort?.abort();listAbort=quotaAbort=null;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
+ sessionGeneration++;listGeneration++;listAbort?.abort();quotaAbort?.abort();listAbort=quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
 }
 function resetCredentials(){
  $('#loginForm').reset();$('#passwordForm').reset();$('#loginError').textContent='';$('#passwordError').textContent='';$('#bootstrapWrap').classList.add('hidden');$('#challengeWrap').classList.add('hidden');
@@ -1134,7 +1140,7 @@ function fileRowHtml(x){
   :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
  const select=`<label class="file-select"><input type="checkbox" aria-label="${esc(t('item.select',label))}" ${selected.has(x.path)?'checked':''}></label>`,more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg></button>`;
  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" data-encrypted-vault-folder="${secureFolder?'1':'0'}" draggable="true">`
-  +`${select}<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<span class="file-copy"><b>${esc(label)}</b><small class="file-mobile-meta" title="${esc(dateTime(x.modified))}">${esc(fileMeta(x))} · ${esc(dateShort(x.modified))}</small></span></button>`
+  +`${select}<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<span class="file-copy"><b>${esc(label)}</b><small class="file-mobile-meta" title="${esc(dateTime(x.modified))}">${esc([x.directory&&x.entries==null?'':fileMeta(x),dateShort(x.modified)].filter(Boolean).join(' · '))}</small></span></button>`
   +`<span class="kind">${esc(kindLabel(x))}</span><span class="size">${esc(fileMeta(x))}</span>`
   +`<span class="modified">${esc(dateShort(x.modified))}${x.expires?`<small class="expiry" title="${esc(t('expiry.at',dateTime(x.expires)))}"><span>${esc(t('expiry.in',remainingLabel(x.expires)))}</span><span class="expiry-at">${esc(t('expiry.listAt',dateTime(x.expires)))}</span></small>`:''}</span>${more}</article>`;
 }
@@ -1265,6 +1271,7 @@ function dateFormat(kind,options){
 function dateShort(seconds){
  if(!seconds)return '—';
  const when=new Date(seconds*1000);
+ if(when.toDateString()===new Date().toDateString())return dateFormat('clock',{hour:'numeric',minute:'2-digit'}).format(when);
  return when.getFullYear()===new Date().getFullYear()?dateFormat('day',{month:'short',day:'numeric'}).format(when):dateFormat('year',{year:'numeric',month:'short',day:'numeric'}).format(when);
 }
 // Thumbnails come straight from the file itself. The browser scales it, so a
@@ -1388,7 +1395,7 @@ async function loadQuota(observationAttempt=0){
     const stamp=Number(observation.as_of)>0?new Date(Number(observation.as_of)*1000).toLocaleString(locale==='ko'?'ko-KR':'en-US'):'';
     $('#quotaText').textContent+=locale==='ko'?` · 이전 계산${stamp?` (${stamp})`:''}${state==='error'?' · 갱신 대기':' · 업데이트 중'}`:` · Previous estimate${stamp?` (${stamp})`:''}${state==='error'?' · Update pending':' · Updating'}`;
    }
-   if(requestedScope==='home'&&me){me.usage_bytes=used;me.quota_bytes=quota;}
+   if(requestedScope==='home'&&me){me.usage_bytes=used;me.quota_bytes=quota;railStorage(used,metered?quota:0);}
    setQuotaMeter(metered?(quota?Math.min(100,used/quota*100):(used?100:0)):0);
   }
   if(state!=='fresh'&&observationAttempt<8){setTimeout(()=>{if(me&&generation===sessionGeneration&&requestedScope===scope&&controller===quotaAbort&&currentPage==='files')void loadQuota(observationAttempt+1)},Math.min(10000,2000*(observationAttempt+1)));}
@@ -2833,13 +2840,32 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeRowMenu
 window.addEventListener('resize',()=>closeRowMenu(false));
 document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);
 // Row actions open next to the trigger, the way a file manager behaves.
+// What each entry looks like and which entries belong together, in the order they are shown.
+const MENU_GROUPS=[
+ {open:'folder',office:'pencil',download:'download',share:'link',shareNas:'nas',request:'upload',showFolder:'folder'},
+ {rename:'pencil',move:'move',copy:'copies',extract:'archive',pdfDocumentTools:'auto'},
+ {metadata:'star',tags:'tag',albumAdd:'gallery',versions:'recent',details:'info'},
+ {delete:'trash'}
+];
+function dressMenu(menu){
+ const box=menu.querySelector('.row-menu-items');if(!box?.querySelector('#details,#rename'))return;
+ // Moving the entry that has the focus would drop it.
+ const held=box.contains(document.activeElement)?document.activeElement:null;
+ box.querySelectorAll('hr').forEach(line=>line.remove());
+ for(const group of MENU_GROUPS){
+  const found=Object.keys(group).map(id=>box.querySelector('#'+id)).filter(Boolean);if(!found.length)continue;
+  if(box.dataset.started)box.append(document.createElement('hr'));box.dataset.started='1';
+  for(const button of found){if(!button.querySelector('svg'))button.insertAdjacentHTML('afterbegin',`<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${group[button.id]}"/></svg>`);box.append(button)}
+ }
+ delete box.dataset.started;held?.focus({preventScroll:true});
+}
 function rowMenu(html,anchor){
  closeRowMenu(false);
  const menu=document.createElement('div');
  menu.id='rowMenu';
  menu.className='row-menu';
  menu.setAttribute('role','menu');
- menu.innerHTML=html;
+ menu.innerHTML=html;dressMenu(menu);
  (document.fullscreenElement||document.webkitFullscreenElement||document.body).append(menu);
  if(anchor){
   const key=String(Date.now())+Math.random().toString(16).slice(2);
@@ -2863,7 +2889,7 @@ function rowMenu(html,anchor){
  menu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();closeRowMenu();return}
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
-  const enabled=menuButtons.filter(button=>!button.disabled&&!button.hidden);
+  const enabled=[...menu.querySelectorAll('button')].filter(button=>!button.disabled&&!button.hidden);
   if(!enabled.length)return;
   event.preventDefault();const index=enabled.indexOf(document.activeElement);
   const next=event.key==='Home'?0:event.key==='End'?enabled.length-1:(index+(event.key==='ArrowUp'?-1:1)+enabled.length)%enabled.length;
@@ -2982,11 +3008,11 @@ const baseFileActions=actions;
 actions=function(entry,anchor){
  baseFileActions(entry,anchor);
  // A member with read access is not offered what the server would refuse.
- if(scopeAccess()==='read')for(const id of ['rename','move','copy','extract','office','request','delete'])$('#rowMenu #'+id)?.remove();
+ if(scopeAccess()==='read'){for(const id of ['rename','move','copy','extract','office','request','delete'])$('#rowMenu #'+id)?.remove();dressMenu($('#rowMenu'))}
  if(me?.guest||scopeAccess()==='read'||entry.encrypted_vault_item||!availablePdfTools([entry]).length)return;
  const menu=$('#rowMenu .row-menu-items'),danger=menu?.querySelector('.danger');if(!menu)return;
  const button=document.createElement('button');button.id='pdfDocumentTools';button.textContent=t('pdf.menu');
- menu.insertBefore(button,danger||null);button.onclick=()=>openPdfTools([entry]);
+ menu.insertBefore(button,danger||null);dressMenu($('#rowMenu'));button.onclick=()=>openPdfTools([entry]);
 };
 const pdfSelectionButton=document.createElement('button');
 pdfSelectionButton.id='pdfToolsSelected';pdfSelectionButton.className='icon-button hidden';pdfSelectionButton.title=t('pdf.selectionTip');pdfSelectionButton.setAttribute('aria-label',t('pdf.selectionTip'));pdfSelectionButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-auto"/></svg>';
