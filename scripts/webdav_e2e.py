@@ -150,7 +150,9 @@ def limits(dav, data):
         used = sum(path.stat().st_size for path in home.rglob('*') if path.is_file())
         db.execute('UPDATE users SET quota_bytes=? WHERE id=?', (used + limit, ONE))
     try:
+        # Both programs send everything before they read, and still learn why it was refused.
         is_(dav('PUT', 'home/too-much', bytes(MOST), chunked=True), 507)
+        is_(dav('PUT', 'home/too-much', bytes(MOST)), 507)
         assert not (home / 'too-much').exists()
     finally:
         with sqlite3.connect(data / '.shnas.db', timeout=20) as db:
