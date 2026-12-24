@@ -214,6 +214,13 @@ fn upload_target_path(root: &Path, raw_path: &str, name: &str) -> Result<PathBuf
     Ok(target)
 }
 
+/// The folder and the name as they are to be stored; see `names::settled`.
+fn settled(root: &Path, raw_path: &str, name: &str) -> (String, String) {
+    let folder = crate::names::settled(root, raw_path);
+    let whole = crate::names::settled(root, &format!("{folder}/{name}"));
+    (folder, whole.rsplit('/').next().unwrap_or(name).to_owned())
+}
+
 pub fn conflicts(config: &Config, user: &SessionUser, body: &Value) -> Result<Value> {
     require_resumable(config)?;
     let (scope, entries) = conflict_entries(body, false)?;
@@ -222,7 +229,8 @@ pub fn conflicts(config: &Config, user: &SessionUser, body: &Value) -> Result<Va
     let mut found = Vec::new();
     for (raw_path, name) in entries {
         upload_target_path(&root, &raw_path, &name)?;
-        if let Some((_, kind)) = existing_conflict_target(&root, &raw_path, &name)? {
+        let (path, title) = settled(&root, &raw_path, &name);
+        if let Some((_, kind)) = existing_conflict_target(&root, &path, &title)? {
             found.push(json!({"path":raw_path,"name":name,"kind":kind}));
         }
     }
@@ -240,6 +248,7 @@ pub fn resolve_conflicts(config: &Config, user: &SessionUser, body: &Value) -> R
     let mut targets = Vec::new();
     for (raw_path, name) in entries {
         upload_target_path(&root, &raw_path, &name)?;
+        let (raw_path, name) = settled(&root, &raw_path, &name);
         if let Some((target, _)) = existing_conflict_target(&root, &raw_path, &name)? {
             let meta = fs::symlink_metadata(&target)?;
             if meta.file_type().is_symlink() {
@@ -615,6 +624,8 @@ pub fn create(config: &Config, user: &SessionUser, body: &Value) -> Result<Value
     mutations::require_scope_write(config, user, scope)?;
     // Validate the path now, but do not create directories before quota/capacity admission.
     upload_target_path(&root, raw_path, name)?;
+    let (raw_path, name) = settled(&root, raw_path, name);
+    let (raw_path, name) = (raw_path.as_str(), name.as_str());
     let retain = if scope == "shared" {
         clamp_shared_ttl(config, object.get("retain_seconds").and_then(Value::as_i64))?
     } else {
@@ -1309,6 +1320,9 @@ pub async fn direct_upload(
     };
     paths::valid_name(name)?;
     let (root, _parent, owner) = mutations::mutation_boundary(config, user, scope, raw_path, true)?;
+    upload_target_path(&root, raw_path, name)?;
+    let (raw_path, name) = settled(&root, raw_path, name);
+    let (raw_path, name) = (raw_path.as_str(), name.as_str());
     let requested = upload_target_path(&root, raw_path, name)?;
     if user.guest {
         if !key.is_empty() {

@@ -31,6 +31,7 @@
 | `config.rs` | 환경 변수를 읽고 확인합니다 |
 | `db.rs` | 연결, 스키마, 마이그레이션 |
 | `paths.rs` | 사용자가 준 경로를 안전한 경로로 바꿉니다 |
+| `names.rs` | 다른 시스템에서 온 한글 이름 |
 | `http_file.rs` | 범위 요청과 조건부 요청 |
 | `http_clients.rs` | 내부와 외부 호출용 클라이언트 묶음 |
 | `public_origin.rs` | NAS의 공개 주소 하나 |

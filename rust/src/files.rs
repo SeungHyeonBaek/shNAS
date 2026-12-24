@@ -507,7 +507,6 @@ pub fn accel_resolved_response(config: &Config, resolved: &Path, name: &str, dow
         .collect::<Vec<_>>()
         .join("/");
     let disposition = if download { "attachment" } else { "inline" };
-    let encoded = utf8_percent_encode(name, URL_QUOTE_SET).to_string();
     let etag = sync_catalog::metadata_etag(&meta);
     perf::x_accel();
     let mut response = StatusCode::OK.into_response();
@@ -517,7 +516,7 @@ pub fn accel_resolved_response(config: &Config, resolved: &Path, name: &str, dow
     response.headers_mut().insert("etag", HeaderValue::from_str(&etag)?);
     response
         .headers_mut()
-        .insert("content-disposition", HeaderValue::from_str(&format!("{disposition}; filename*=UTF-8''{encoded}"))?);
+        .insert("content-disposition", HeaderValue::from_str(&crate::names::disposition(disposition, name))?);
     response.headers_mut().insert("x-accel-redirect", HeaderValue::from_str(&format!("/__shnas_data__/{rel}"))?);
     Ok(response)
 }
