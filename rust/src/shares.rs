@@ -118,6 +118,8 @@ pub fn create(config: &Config, user: &auth::SessionUser, body: &Value) -> Result
         bail!("share-target-required")
     };
     let expires = body.get("expires").and_then(Value::as_i64).unwrap_or(0);
+    let rules = crate::link_rules::read(&*db::open_readonly(&config.db)?)?;
+    rules.permit(config, user, scope)?;
     let maximum = body.get("max_downloads").and_then(Value::as_i64).unwrap_or(0);
     let password = body.get("password").and_then(Value::as_str).unwrap_or("");
     if expires != 0 && expires <= auth::now() {
@@ -126,6 +128,7 @@ pub fn create(config: &Config, user: &auth::SessionUser, body: &Value) -> Result
     if maximum < 0 || password.len() > 1024 {
         bail!("invalid-share-policy")
     };
+    rules.accept(password, expires)?;
     let id = security::random_token(32);
     let verifier = if password.is_empty() { None } else { Some(security::password_hash(password)) };
     let mut conn = db::open(&config.db)?;
@@ -159,24 +162,29 @@ pub fn create(config: &Config, user: &auth::SessionUser, body: &Value) -> Result
     )
 }
 
-pub fn list(config: &Config, user: &auth::SessionUser, scope: &str) -> Result<Value> {
-    auth::scope_root(config, user, scope)?;
+/// The links of a person in a space, or only those to one path, and what the rules allow here.
+pub fn list(config: &Config, user: &auth::SessionUser, scope: &str, path: &str) -> Result<Value> {
+    let root = auth::scope_root(config, user, scope)?;
+    let path = if path.is_empty() { String::new() } else { files::rel(&paths::user_path(&root, path)?, &root)? };
     let conn = db::open_readonly(&config.db)?;
     let rows = {
-        let mut stmt=conn.prepare("SELECT id,path,expires,created,revoked,max_downloads,download_count,upload_only,password_verifier FROM shares WHERE owner_id=? AND scope=? ORDER BY created DESC")?;
-        stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"expires":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"revoked":r.get::<_,i64>(4)?,"max_downloads":r.get::<_,i64>(5)?,"download_count":r.get::<_,i64>(6)?,"upload_only":r.get::<_,i64>(7)?,"password_protected":r.get::<_,Option<String>>(8)?.is_some()})))?.collect::<rusqlite::Result<Vec<_>>>()?
+        let mut stmt=conn.prepare("SELECT id,path,expires,created,revoked,max_downloads,download_count,upload_only,password_verifier FROM shares WHERE owner_id=?1 AND scope=?2 AND (?3='' OR path=?3) ORDER BY created DESC")?;
+        stmt.query_map(params![user.id,scope,path],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"expires":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"revoked":r.get::<_,i64>(4)?,"max_downloads":r.get::<_,i64>(5)?,"download_count":r.get::<_,i64>(6)?,"upload_only":r.get::<_,i64>(7)?,"password_protected":r.get::<_,Option<String>>(8)?.is_some()})))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    Ok(json!({"shares":rows}))
+    let rules = crate::link_rules::read(&conn)?;
+    let mut policy = rules.json();
+    policy["allowed"] = json!(rules.permit(config, user, scope).is_ok());
+    Ok(json!({"shares":rows,"policy":policy}))
 }
 
-pub fn revoke(config: &Config, user: &auth::SessionUser, scope: &str, id: &str) -> Result<Value> {
+/// Ends a link of this person, in whichever space the file is, and also when they may no longer see it.
+pub fn revoke(config: &Config, user: &auth::SessionUser, id: &str) -> Result<Value> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
-    let exists: i64 = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM shares WHERE id=? AND owner_id=? AND scope=?)",
-        params![id, user.id, scope],
-        |r| r.get(0),
-    )?;
+    let exists: i64 =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM shares WHERE id=? AND owner_id=?)", params![id, user.id], |r| {
+            r.get(0)
+        })?;
     if exists == 0 {
         bail!("not-found")
     };
@@ -333,8 +341,9 @@ impl Drop for TransferGuard {
     }
 }
 
-fn share_root(config: &Config, grant: &ShareGrant) -> Result<PathBuf> {
+pub fn share_root(config: &Config, grant: &ShareGrant) -> Result<PathBuf> {
     let owner = crate::public_files::principal(config, &grant.owner_id, None)?;
+    crate::link_rules::read(&*db::open_readonly(&config.db)?)?.permit(config, &owner, &grant.scope)?;
     let root = auth::scope_root(config, &owner, &grant.scope)?;
     if paths::reserved_scope_path(Path::new(&grant.path)) {
         bail!("reserved-path")

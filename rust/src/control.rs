@@ -1,6 +1,6 @@
 use crate::{
-    auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, mutations, nfs, paths, perf,
-    retention, scheduler, security, smb, storage_health, storage_pools,
+    auth, catalog, config::Config, content_identity, db, files, fulltext, jobs, lifecycle, link_rules, mutations, nfs,
+    paths, perf, retention, scheduler, security, smb, storage_health, storage_pools,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -3302,6 +3302,13 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 let conn = db::open_readonly(&config.db)?;
                 Ok(auth::v2_ok(nfs::status(&conn, config)?))
             }
+            "/api/v2/admin/links" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let rules = link_rules::read(&*db::open_readonly(&config.db)?)?;
+                Ok(auth::v2_ok(json!({"v":1,"rules":rules.json(),"links":link_rules::all(config, &user)?})))
+            }
             "/api/v2/admin/shared-quota" => {
                 if user.role != "admin" {
                     return Ok(err("forbidden", StatusCode::FORBIDDEN));
@@ -4705,6 +4712,22 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 audit_tx(&tx, Some(&user.id), action, body["scope"].as_str().unwrap_or(""), detail)?;
                 tx.commit()?;
                 Ok(auth::v2_ok(nfs::status(&conn, config)?))
+            }
+            "/api/v2/admin/links" => {
+                if user.role != "admin" {
+                    return Ok(err("forbidden", StatusCode::FORBIDDEN));
+                };
+                let mut conn = db::open(&config.db)?;
+                let tx = conn.transaction()?;
+                if let Some(link) = body["end"].as_str() {
+                    let owner = link_rules::end(&tx, link)?;
+                    audit_tx(&tx, Some(&user.id), "admin.link.ended", "", json!({"owner":owner}))?;
+                } else {
+                    let rules = link_rules::save(&tx, body)?.json();
+                    audit_tx(&tx, Some(&user.id), "admin.links.updated", "", rules)?;
+                }
+                tx.commit()?;
+                Ok(auth::v2_ok(json!({"v":1})))
             }
             "/api/v2/admin/shared-quota" => {
                 if user.role != "admin" {

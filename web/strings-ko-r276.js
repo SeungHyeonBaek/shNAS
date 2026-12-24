@@ -901,6 +901,8 @@ Object.assign(STRINGS.ko,{
  'ldap.unlinkConfirm':name=>`${name}의 디렉터리 연결을 해제하고 활성 세션을 모두 종료할까요?`,
  'ldap.saved':'디렉터리 계정을 연결했습니다.',
  'ldap.unlinked':'디렉터리 연결을 해제하고 해당 사용자의 세션을 종료했습니다.',
+ 'links.title':'공개 링크',
+ 'links.subtitle':'계정이 없는 사람에게 파일을 주는 링크입니다. 누가 만들 수 있는지 정하고, 열려 있는 링크를 끝냅니다.',
  'login.title':'파일 보관함',
  'login.subtitle':'개인 파일을 안전하게 관리합니다.',
  'login.remember':'이 브라우저에서 계속 로그인',

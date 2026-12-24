@@ -901,6 +901,8 @@ Object.assign(STRINGS.en,{
  'ldap.unlinkConfirm':name=>`Unlink the directory identity for ${name} and revoke all active sessions?`,
  'ldap.saved':'The directory identity was linked.',
  'ldap.unlinked':'The directory identity was unlinked and that user’s sessions were revoked.',
+ 'links.title':'Public links',
+ 'links.subtitle':'Links give files to people without an account. Decide who may make them, and end the ones that are open.',
  'login.title':'File vault',
  'login.subtitle':'Keep your personal files safe.',
  'login.remember':'Keep me signed in on this browser',

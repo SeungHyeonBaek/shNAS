@@ -66,7 +66,7 @@
 | `catalog.rs`, `catalog_watcher.rs` | 파일 목록 색인, 변경 알림 |
 | `fulltext.rs` | 본문 검색 |
 | `comments.rs` | 댓글과 언급 |
-| `shares.rs` | 공유 링크 |
+| `shares.rs`, `link_rules.rs` | 공유 링크와 관리자의 규칙 |
 | `federation.rs`, `federation_open.rs` | 다른 서버와 공유, 받은 공유 열기 |
 | `vault.rs` | 보안 폴더의 암호문 저장 |
 
@@ -168,7 +168,7 @@
 | 캘린더와 연락처 | `pim-r266.js` |
 | 연결 | `network-drive-r263.js`, `internet-drive-r264.js`, `connect-kit-r264.js` |
 | 관리 | `admin-panels-r215.js`, `operations-r203.js`, `setup-checklist-r232.js`, `system-update-r249.js` |
-| 다른 NAS | `nas-sharing-r286.js` |
+| 다른 NAS, 공개 링크 | `nas-sharing-r286.js`, `share-links-r291.js` |
 | 백업과 저장소 | `backup-locations-r239.js`, `recovery-r205.js`, `recovery-kit-r268.js`, `storage-pools-r266.js`, `storage-native.js`, `storage-moves.js` |
 | 앱 센터 | `app-center-r217.js` |
 | 편집기 | `office.html`, `office.js`, `text.html`, `text.js`, `hwp.html`, `hwp.js`, `hwp-preview.html`, `hwp-preview.js`, `rhwp-studio-r186.html`, `editor-picker.js` |

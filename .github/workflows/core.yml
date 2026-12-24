@@ -171,6 +171,7 @@ jobs:
           python3 photo_library_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 vault_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 links_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 unpack_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 nfs_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome

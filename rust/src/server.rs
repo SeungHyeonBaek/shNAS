@@ -76,6 +76,8 @@ fn api_error(error: anyhow::Error) -> Response {
         "invalid-destination" => (StatusCode::CONFLICT, "invalid-destination"),
         "shared-owner-required" => (StatusCode::FORBIDDEN, "shared-owner-required"),
         "guest-scope-forbidden" => (StatusCode::FORBIDDEN, "guest-scope-forbidden"),
+        "links-not-allowed" => (StatusCode::FORBIDDEN, "links-not-allowed"),
+        "link-password-required" | "link-expiry-required" => (StatusCode::BAD_REQUEST, code.as_str()),
         "guest-folder-forbidden" => (StatusCode::FORBIDDEN, "guest-folder-forbidden"),
         "forbidden" | "account-not-active" => (StatusCode::FORBIDDEN, "forbidden"),
         "oidc-disabled" => (StatusCode::FORBIDDEN, "oidc-disabled"),
@@ -1511,8 +1513,9 @@ async fn shares_list(
         Err(response) => return response,
     };
     let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let path = query.get("path").cloned().unwrap_or_default();
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || shares::list(&config, &user, &scope)).await {
+    match tokio::task::spawn_blocking(move || shares::list(&config, &user, &scope, &path)).await {
         Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(error)) => api_error(error),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
@@ -1528,18 +1531,12 @@ async fn shares_create(State(state): State<AppState>, headers: HeaderMap, Json(b
         Err(error) => api_error(error),
     }
 }
-async fn share_revoke(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
+async fn share_revoke(State(state): State<AppState>, AxumPath(id): AxumPath<String>, headers: HeaderMap) -> Response {
     let user = match auth::authenticate(&state.config, &headers, true, true, "/api/v2/shares/item") {
         Ok(value) => value,
         Err(response) => return response,
     };
-    let scope = query.get("scope").map(String::as_str).unwrap_or("home");
-    match shares::revoke(&state.config, &user, scope, &id) {
+    match shares::revoke(&state.config, &user, &id) {
         Ok(value) => auth::v2_ok(value),
         Err(error) => api_error(error),
     }

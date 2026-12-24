@@ -503,6 +503,7 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 .album-choices{display:grid;gap:8px;margin-top:14px}
 .album-choices button{justify-content:flex-start;text-align:left}
 .gallery-bar>strong{margin-right:auto}
+#linkRules+p{margin:14px 0 4px}
 #placeSearch{width:100%;margin-top:14px}
 .place-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:14px}
 .place-card{display:block;min-height:0;padding:0;border:0;background:none;color:inherit;text-align:left}

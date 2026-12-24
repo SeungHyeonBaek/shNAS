@@ -150,7 +150,7 @@ impl Nas {
         fs::create_dir_all(config.root.join("shared")).unwrap();
         nas
     }
-    fn db(&self) -> db::DbConnection {
+    pub(crate) fn db(&self) -> db::DbConnection {
         db::open(&self.config.db).unwrap()
     }
     pub(crate) fn file(&self, path: &str, bytes: &[u8]) -> PathBuf {

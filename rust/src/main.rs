@@ -34,6 +34,7 @@ mod http_file;
 mod jobs;
 mod ldap;
 mod lifecycle;
+mod link_rules;
 mod maintenance;
 mod media;
 mod mutations;
