@@ -85,6 +85,7 @@ mod sync_feed;
 mod sync_replace;
 mod sync_tokens;
 mod system_update;
+mod unpack;
 mod uploads;
 mod vault;
 mod webdav;

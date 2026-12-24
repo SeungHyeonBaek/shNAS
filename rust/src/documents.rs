@@ -6,7 +6,6 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use futures_util::StreamExt;
-use rusqlite::params;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -700,7 +699,7 @@ fn safe_member(name: &str) -> Result<String> {
     };
     Ok(p.to_string_lossy().replace('\\', "/"))
 }
-fn open_regular_nofollow(path: &Path) -> Result<File> {
+pub fn open_regular_nofollow(path: &Path) -> Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
     let file = options.open(path)?;
@@ -866,130 +865,26 @@ pub async fn archive_member(
     Ok((cached, label))
 }
 
-/// Where a file of a ZIP file goes. What a Mac puts into every ZIP file for itself goes nowhere.
-fn extract_name(file: &zip::read::ZipFile<'_, File>) -> Result<Option<PathBuf>> {
-    let name = names::in_zip(file).map_err(|_| anyhow::anyhow!("invalid-archive-member"))?;
-    let p = PathBuf::from(safe_member(&name)?);
-    if p.starts_with("__MACOSX") || p.file_name().is_some_and(|name| name == ".DS_Store") {
-        return Ok(None);
-    }
-    if paths::reserved_scope_path(&p) {
-        bail!("invalid-archive-member")
-    }
-    for c in p.components() {
-        if let std::path::Component::Normal(s) = c {
-            paths::valid_name(s.to_str().context("invalid-archive-member")?)?;
-        }
-    }
-    Ok(Some(p))
+pub enum ArchiveKind {
+    Zip,
+    Other,
 }
-pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<Value> {
-    let root = crate::auth::scope_root(config, user, scope)?;
-    mutations::require_scope_write(config, user, scope)?;
-    let source = paths::user_path(&root, raw)?;
-    let meta = fs::symlink_metadata(&source)?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        bail!("not-found")
-    };
-    if suffix(&source) != "zip" {
-        bail!("unsupported-archive")
-    };
-    let mut archive =
-        zip::ZipArchive::new(open_regular_verified(&source, &meta)?).map_err(|_| anyhow::anyhow!("invalid-archive"))?;
-    if archive.len() > ARCHIVE_MAX_ENTRIES {
-        bail!("archive-too-many-entries")
-    };
-    let mut total = 0u64;
-    for i in 0..archive.len() {
-        let f = archive.by_index(i)?;
-        if f.encrypted() {
-            bail!("archive-encrypted")
-        };
-        if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            bail!("invalid-archive-member")
-        };
-        if extract_name(&f)?.is_some() && !f.is_dir() {
-            total = total.checked_add(f.size()).context("archive-too-large")?;
-            if total > ARCHIVE_MAX_BYTES {
-                bail!("archive-too-large")
-            }
-        }
+pub fn archive_kind(source: &Path) -> Option<ArchiveKind> {
+    let suffix = suffix(source);
+    if local_archive_suffixes().contains(suffix.as_str()) {
+        return Some(ArchiveKind::Zip);
     }
-    drop(archive);
-    let owner = mutations::quota_owner_id(user, scope);
-    let reservation = mutations::check_quota(config, owner.as_deref(), &root, scope, total)?;
-    let base = source.parent().context("invalid-path")?;
-    let stem = source.file_stem().and_then(|v| v.to_str()).unwrap_or("archive");
-    let mut destination = base.join(paths::valid_name(stem)?);
-    let mut n = 1;
-    while destination.exists() {
-        destination = base.join(paths::valid_name(&format!("{stem} ({n})"))?);
-        n += 1;
-        if n > 999 {
-            mutations::release_quota(config, reservation.as_deref());
-            bail!("destination-exists")
-        }
-    }
-    let stage = base.join(format!(".shnas-extract-{}", crate::security::random_token(12)));
-    let result = (|| -> Result<(u64, u64)> {
-        fs::create_dir(&stage)?;
-        let mut archive = zip::ZipArchive::new(open_regular_verified(&source, &meta)?)?;
-        let mut written = 0u64;
-        let mut count = 0u64;
-        for i in 0..archive.len() {
-            let mut f = archive.by_index(i)?;
-            let Some(name) = extract_name(&f)? else { continue };
-            count += 1;
-            let target = stage.join(name);
-            if f.is_dir() {
-                fs::create_dir_all(&target)?;
-                continue;
-            }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?
-            }
-            let mut out = OpenOptions::new().write(true).create_new(true).mode(0o660).open(&target)?;
-            // The sizes in the list were added up and reserved above; an archive can lie about them.
-            written += std::io::copy(&mut std::io::Read::take(&mut f, total - written + 1), &mut out)?;
-            if written > total {
-                bail!("invalid-archive")
-            };
-            out.sync_all()?;
-        }
-        mutations::rename_noreplace(&stage, &destination)?;
-        Ok((count, written))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(&stage);
-    }
-    mutations::release_quota(config, reservation.as_deref());
-    let (count, written) = result?;
-    mutations::cooperative_permissions(&destination)?;
+    archive_suffixes().contains(suffix.as_str()).then_some(ArchiveKind::Other)
+}
+/// What everything else that makes files does, for a whole folder of them.
+pub fn finish_unpacked(config: &Config, user: &SessionUser, scope: &str, root: &Path, folder: &Path) -> Result<()> {
+    mutations::cooperative_permissions(folder)?;
     if scope == "shared" {
-        for e in walkdir::WalkDir::new(&destination)
-            .follow_links(false)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-        {
-            let rel = files::rel(e.path(), &root)?;
-            mutations::register_shared_owner(config, &user.id, &rel)?
+        for entry in walkdir::WalkDir::new(folder).follow_links(false).into_iter().filter_map(Result::ok) {
+            mutations::register_shared_owner(config, &user.id, &files::rel(entry.path(), root)?)?
         }
     }
-    let rel = files::rel(&destination, &root)?;
-    if let Ok(conn) = crate::db::open(&config.db) {
-        let _ = conn.execute(
-            "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,?,?,?,?)",
-            params![
-                user.id,
-                "file.extract",
-                rel,
-                serde_json::to_string(&json!({"scope":scope,"entries":count,"bytes":written}))?,
-                crate::auth::now()
-            ],
-        );
-    }
-    Ok(json!({"v":1,"path":rel,"entries":count,"bytes":written}))
+    Ok(())
 }
 
 /// The usual form, as Windows shows it, unless another file has that name already.
@@ -1296,7 +1191,10 @@ mod public_tests {
                 );
                 assert_eq!(thumbnail(&config, user, scope, &path).await.unwrap_err().to_string(), "reserved-path");
                 if !user.guest {
-                    assert_eq!(extract_zip(&config, user, scope, &path).unwrap_err().to_string(), "reserved-path");
+                    assert_eq!(
+                        mutations::mutation_boundary(&config, user, scope, &path, false).unwrap_err().to_string(),
+                        "reserved-path"
+                    );
                 }
             }
         }

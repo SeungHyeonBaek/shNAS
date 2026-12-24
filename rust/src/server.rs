@@ -1922,7 +1922,7 @@ async fn managed_private_file(
     response
 }
 
-fn document_error(error: anyhow::Error) -> Response {
+pub(crate) fn document_error(error: anyhow::Error) -> Response {
     if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
@@ -2224,27 +2224,6 @@ async fn file_archive_create(State(state): State<AppState>, headers: HeaderMap, 
         Err(e) => document_error(e),
     }
 }
-async fn file_extract(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    let user = match auth::authenticate(&state.config, &headers, true, true, "/api/v2/files/extract") {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    if body.as_object().is_none_or(|o| o.len() != 3) || body.get("v").and_then(Value::as_i64) != Some(1) {
-        return auth::v2_error("invalid-extract-dto", StatusCode::BAD_REQUEST);
-    }
-    let scope = field_str(&body, "scope", "home").to_owned();
-    let path = field_str(&body, "path", "").to_owned();
-    let config = Arc::clone(&state.config);
-    match preview_blocking(&state.config, Duration::from_secs(2), move || {
-        documents::extract_zip(&config, &user, &scope, &path)
-    })
-    .await
-    {
-        Ok(v) => auth::v2_json(StatusCode::CREATED, v),
-        Err(e) => document_error(e),
-    }
-}
-
 fn editor_error(error: anyhow::Error) -> Response {
     if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
@@ -5307,7 +5286,8 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/archive", post(file_archive_create))
         .route("/api/v2/files/archive-jobs", post(crate::archive_jobs::create).get(crate::archive_jobs::lookup))
         .route("/api/v2/files/archive-jobs/{id}", get(crate::archive_jobs::status).delete(crate::archive_jobs::status))
-        .route("/api/v2/files/extract", post(file_extract))
+        .route("/api/v2/files/extract", post(crate::unpack::start))
+        .route("/api/v2/files/extract/{id}", get(crate::unpack::status).delete(crate::unpack::status))
         .route("/api/v2/media/gallery", get(media_gallery))
         .route("/api/v2/media/months", get(media_months))
         .route("/api/v2/albums", get(albums).post(albums))

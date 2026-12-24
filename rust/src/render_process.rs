@@ -328,6 +328,26 @@ pub fn run_blocking(command: std::process::Command, duration: Duration, stdout_m
         .map_err(|_| anyhow::anyhow!("render-runner-failed"))?
 }
 
+/// For output of any length that is read while it is made. The program ends when the reader goes away.
+pub fn run_into_pipe(
+    command: std::process::Command,
+    input: std::fs::File,
+    output: std::io::PipeWriter,
+    duration: Duration,
+) -> Result<std::thread::JoinHandle<Result<Output>>> {
+    let mut limits = Limits::for_duration(duration);
+    limits.cpu_seconds = duration.as_secs().saturating_add(1);
+    let output = std::fs::File::from(std::os::fd::OwnedFd::from(output));
+    std::thread::Builder::new()
+        .name("shnas-converter".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            let run = run_with_files(command.into(), duration, DIAGNOSTIC_STDOUT, limits, Some(input), Some(output));
+            runtime.block_on(run)
+        })
+        .context("render-runner-start-failed")
+}
+
 /// Native send/receive streams go directly between already-open private files
 /// and the child, never through an unbounded Vec. RLIMIT_FSIZE bounds a sender's
 /// output. One sentinel byte lets copy_file_range detect EOF exactly at the
