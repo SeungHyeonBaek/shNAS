@@ -6,7 +6,7 @@ const count=number=>Number(number||0).toLocaleString();
 const reason=code=>{const key='error.'+code,said=t(key);return said===key?text('압축을 풀지 못했습니다.','The archive could not be unpacked.'):said;};
 const route='/api/v2/files/extract';
 function panel(){
- const node=el('section'),copy=el('span');node.className='ui-action-result unpack-result';node.setAttribute('role','status');node.append(copy);
+ const node=el('section'),copy=el('span');node.className='ui-action-result';node.dataset.unpack='1';node.setAttribute('role','status');node.append(copy);
  let stack=$('.ui-action-stack');if(!stack){stack=el('div');stack.className='ui-action-stack';document.body.append(stack);}
  stack.append(node);
  return {node,say:content=>{copy.textContent=content;},button(content,action){const button=el('button',content);button.addEventListener('click',action);node.append(button);return button;}};
