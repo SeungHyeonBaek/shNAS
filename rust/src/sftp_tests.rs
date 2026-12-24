@@ -1,5 +1,8 @@
 use super::*;
-use crate::db;
+use crate::{
+    db,
+    ssh_key::tests::{ECDSA, ED25519},
+};
 
 fn fixture() -> (tempfile::TempDir, Config, Connection) {
     let root = tempfile::tempdir().unwrap();
@@ -120,6 +123,55 @@ fn passwords_have_the_form_of_every_linux_system() {
 }
 
 #[test]
+fn keys_open_the_same_folders_as_a_password() {
+    let (_root, config, conn) = fixture();
+    let ann = || access(&conn, &config).unwrap().accounts.into_iter().find(|one| one.name == "Ann");
+    let change = |body: Value| {
+        let change = Change::asked(&body)?;
+        let (action, detail) = change.audit();
+        change.apply(&conn, "id-ann").map(|answer| (action, detail, answer))
+    };
+    let (action, detail, answer) = change(json!({"key":format!("{ED25519} ann@laptop"),"keep_deleted":false})).unwrap();
+    assert_eq!((action, &detail["name"]), ("sftp.key.added", &json!("ann@laptop")));
+    let now = ann().unwrap();
+    assert_eq!(now.keys, [ED25519]);
+    assert!(!now.password.is_empty() && now.grant.keep_deleted, "neither the password nor its choice changes");
+    let whole = access(&conn, &config).unwrap();
+    assert_eq!(Access::checked(&serde_json::to_vec(&whole).unwrap()), Some(whole), "the server believes it");
+    // The same key once more only gets another name.
+    change(json!({"key":ED25519,"name":" desk\u{7}top "})).unwrap();
+    assert_eq!(keys(&conn, "id-ann").unwrap().iter().map(|key| key.name.as_str()).collect::<Vec<_>>(), ["desktop"]);
+    change(json!({"key":ECDSA})).unwrap();
+    change(json!({"remove_password":true})).unwrap();
+    let now = ann().unwrap();
+    assert_eq!((now.password.as_str(), now.keys.len()), ("", 2));
+    change(json!({"keep_deleted":true})).unwrap();
+    assert_eq!((ann().unwrap().password.is_empty(), ann().unwrap().keys.len()), (false, 2), "a password beside them");
+    change(json!({"remove_password":true})).unwrap();
+    change(json!({"remove_key":ssh_key::fingerprint(ECDSA)})).unwrap();
+    assert_eq!(ann().unwrap().keys, [ED25519]);
+    change(json!({"remove_key":answer["sha256"]})).unwrap();
+    assert_eq!(ann(), None, "nothing is left to come in with");
+    // A key alone is enough, and then it is asked what happens to deleted files.
+    change(json!({"key":ED25519,"keep_deleted":false})).unwrap();
+    assert!(ann().unwrap().password.is_empty() && !ann().unwrap().grant.keep_deleted);
+    crate::security_stepup::changed_factor(&conn, "id-ann", None).unwrap();
+    assert_eq!(ann(), None);
+    assert!(keys(&conn, "id-ann").unwrap().is_empty(), "a new sign-in password takes back the keys too");
+    change(json!({"remove_password":true})).unwrap();
+    for n in 0..KEYS {
+        conn.execute("INSERT INTO sftp_keys VALUES('id-ann',?,'x','',1)", params![n.to_string()]).unwrap();
+    }
+    assert_eq!(change(json!({"key":ED25519})).unwrap_err().to_string(), "ssh-key-limit");
+    assert_eq!(change(json!({"key":"nothing"})).unwrap_err().to_string(), "ssh-key-invalid");
+    let opens = |body: Value| Change::asked(&body).unwrap().lets_in();
+    assert!(opens(json!({})) && opens(json!({"key":ED25519})));
+    for body in [json!({"revoke":true}), json!({"remove_password":true}), json!({"remove_key":"x"})] {
+        assert!(!opens(body));
+    }
+}
+
+#[test]
 fn the_server_believes_nothing_shnas_would_not_write() {
     let (_root, config, conn) = fixture();
     let good = serde_json::to_value(access(&conn, &config).unwrap()).unwrap();
@@ -140,6 +192,21 @@ fn the_server_believes_nothing_shnas_would_not_write() {
     for password in ["", "!", "*", "$6$abcdefgh$short", "$1$abcdefgh$x", "x:0:0"] {
         assert_eq!(with(&|value| value["accounts"][0]["password"] = json!(password)), Some(1), "{password:?}");
     }
+    let keys = |keys: Value, password: &str| {
+        with(&|value| {
+            value["accounts"][0]["keys"] = keys.clone();
+            if password != "as before" {
+                value["accounts"][0]["password"] = json!(password);
+            }
+        })
+    };
+    assert_eq!((keys(json!([ED25519, ECDSA]), "as before"), keys(json!([ED25519]), "")), (Some(2), Some(2)));
+    assert_eq!((keys(json!([ED25519]), "*"), keys(json!(vec![ED25519; 11]), "")), (Some(1), Some(1)));
+    for key in ["", "restrict", &format!("command=\"sh\" {ED25519}"), &format!("{ED25519}\n{ECDSA}")] {
+        assert_eq!(keys(json!([ED25519, key]), "as before"), Some(1), "{key:?}");
+    }
+    // Written by the version before keys.
+    assert_eq!(with(&|value| drop(value["accounts"][0].as_object_mut().unwrap().remove("keys"))), Some(2));
     for path in
         ["", "/", "homes", "teams", "../shared", "homes/../..", "shared/x", "homes/.trash", "/etc", "homes/a/b/c/d/e"]
     {

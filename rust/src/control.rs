@@ -4362,25 +4362,22 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 Ok(auth::v2_ok(answer))
             }
             "/api/v2/me/sftp" => {
-                let revoke = body.get("revoke").and_then(Value::as_bool).unwrap_or(false);
                 let mut conn = db::open(&config.db)?;
                 let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                let mut answer = json!({"v":1,"username":user.username});
-                if revoke {
-                    sftp::revoke(&tx, &user.id)?;
-                    answer["revoked"] = json!(true);
-                } else {
-                    let keep_deleted = body["keep_deleted"].as_bool().unwrap_or(true);
+                let change = sftp::Change::asked(body)?;
+                if change.lets_in() {
                     if user.guest || user.username == sftp::TAKEN || !feature_enabled(config, sftp::FEATURE)? {
                         return Ok(err("feature-disabled", StatusCode::FORBIDDEN));
                     }
                     let proof = crate::security_stepup::supplied_token(headers, body);
                     crate::security_stepup::consume(&tx, config, &user, "sftp-login", "", proof)?;
-                    answer["password"] = json!(sftp::issue(&tx, &user.id, keep_deleted)?);
                 }
-                let action = if revoke { "sftp.password.revoked" } else { "sftp.password.issued" };
-                audit_tx(&tx, Some(&user.id), action, "", json!({}))?;
+                let (action, detail) = change.audit();
+                let mut answer = change.apply(&tx, &user.id)?;
+                audit_tx(&tx, Some(&user.id), action, "", detail)?;
                 tx.commit()?;
+                answer["v"] = json!(1);
+                answer["username"] = json!(user.username);
                 Ok(auth::v2_ok(answer))
             }
             "/api/v2/me/dav-password" => {
@@ -5194,6 +5191,7 @@ pub fn delete(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<
                 "DELETE FROM dav_passwords WHERE owner_id=?",
                 "DELETE FROM smb_passwords WHERE owner_id=?",
                 "DELETE FROM sftp_logins WHERE owner_id=?",
+                "DELETE FROM sftp_keys WHERE owner_id=?",
                 "DELETE FROM dav_locks WHERE owner_id=?",
                 "DELETE FROM quota_reservations WHERE user_id=?",
                 "DELETE FROM file_metadata WHERE owner_id=?",

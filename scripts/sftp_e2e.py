@@ -66,16 +66,19 @@ def main():
         os.utime(old, (1, 1))
 
         port = freeport()
+        for name, kind in (('id', 'ed25519'), ('other', 'ed25519'), ('rsa', 'rsa')):
+            assert run('ssh-keygen', '-q', '-t', kind, '-N', '', '-C', '', '-f', str(temp / name)).returncode == 0
+        public = {name: ' '.join((temp / f'{name}.pub').read_text().split()[:2]) for name in ('id', 'other', 'rsa')}
         hashes = {secret: run('openssl', 'passwd', '-6', secret).stdout.strip() for secret in (SECRET, OTHER)}
 
         def folder(name, path, write=True, room=None):
             return {'name': name, 'path': path, 'write': write, 'room': room}
 
-        def tell(on=True, **changes):
+        def tell(on=True, keys=None, **changes):
             accounts = {'anna': (SECRET, True, [folder('home', 'homes/id-anna'), folder('shared', 'shared', False), folder('가족', 'teams/t1')]),
                         'kim': (SECRET, False, [folder('home', 'homes/id-kim')]), 'nas': (OTHER, True, [folder('home', 'homes/id-kim', False)])} | changes
             text = json.dumps({'v': 1, 'on': on, 'accounts': [
-                {'name': name, 'password': hashes[one[0]], 'grant': {'keep_deleted': one[1], 'folders': one[2]}} for name, one in accounts.items() if one]})
+                {'name': name, 'password': hashes[one[0]] if one[0] else '', 'keys': (keys or {}).get(name, []), 'grant': {'keep_deleted': one[1], 'folders': one[2]}} for name, one in accounts.items() if one]})
             fresh = control / '.access.json.new'
             fresh.write_text(text)
             os.chown(fresh, 1000, 1000)
@@ -313,6 +316,46 @@ def main():
         for session in sessions:
             session.kill()
             session.communicate()
+
+        # Keys, beside a password and instead of one.
+        def key(*names, user='anna', **more):
+            argv = ['sftp', *options[:4], '-o', 'PreferredAuthentications=publickey', '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR', '-F', '/dev/null',
+                    *(part for name in names for part in ('-i', str(temp / name))), '-P', str(port)]
+            if more:
+                return subprocess.Popen([*argv, f'{user}@127.0.0.1'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            done = run(*argv, '-b', '-', f'{user}@127.0.0.1', input='pwd\n')
+            return done.returncode, done.stdout + done.stderr
+        own = [folder('home', 'homes/id-anna')]
+        tell(anna=(SECRET, True, own))
+        check('no key opens an account that has none', key('id')[0] != 0)
+        both = idle()
+        tell(anna=(SECRET, True, own), keys={'anna': [public['id'], public['rsa']]})
+        check('a key opens it', soon(lambda: key('id')[0] == 0), logs()[-800:])
+        check('so does an RSA key', key('rsa')[0] == 0)
+        check('another key does not, nor the right one for somebody else', key('other')[0] != 0 and key('id', user='kim')[0] != 0)
+        check('one key more ends nothing', connected(both))
+        check('and the password still works', sftp('ls\n')[0] == 0)
+        many = []
+        for number in range(8):
+            run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(temp / f'many{number}'))
+            many.append(f'many{number}')
+        check('many keys on a device do not lock it out', key(*many, 'id')[0] == 0)
+        done = run('ssh', *options[:4], '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-F', '/dev/null', '-i', str(temp / 'id'), '-p', str(port), 'anna@127.0.0.1', 'id', stdin=subprocess.DEVNULL)
+        check('a key opens no shell either', done.returncode == 1 and 'SFTP only' in done.stdout + done.stderr, done)
+        by_key = key('id', open=True)
+        by_key.stdin.write('pwd\n')
+        by_key.stdin.flush()
+        check('a session with a key', any('/home' in line for line in by_key.stdout) and connected(by_key))
+        tell(anna=('', True, own), keys={'anna': [public['rsa']]})
+        check('it ends when the key is taken back', ended(by_key) and ended(both), inside())
+        check('that key opens nothing any more, the other does', key('id')[0] != 0 and key('rsa')[0] == 0)
+        check('without a password none fits', all(sftp('ls\n', password=word)[0] != 0 for word in (SECRET, '*', '')))
+        for session in (by_key, both):
+            session.kill()
+            session.communicate()
+        files = run('docker', 'exec', NAME, 'sh', '-c', 'stat -c "%n %u %a" /etc/ssh/keys/*').stdout
+        check('the keys belong to root, a file for each account', files.split('\n')[:-1] == [f'/etc/ssh/keys/{name} 0 644' for name in ('anna', 'kim', 'nas')], files)
+        tell()
         check('after all of them nobody is left behind', soon(lambda: not [one for one in inside() if one[0] >= 1000], 8), inside())
 
         # Strangers.

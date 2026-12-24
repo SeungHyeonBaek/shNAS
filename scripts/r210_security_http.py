@@ -275,6 +275,20 @@ def main() -> None:
             expect(first.request('POST', sftp, {'revoke': True}), 200)
             assert not expect(first.request('GET', sftp), 200)['issued'], 'revoked'
             checks.append('sftp-password-needs-the-switch-and-a-fresh-check-and-is-shown-once')
+            key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzxE8DlhXKnwKhXucpOLL9Rd8Cib3Svtar5PlpCedap'
+            expect(first.request('POST', sftp, {'key': key}), 403, 'step-up-required')
+            token = proof(first, 'sftp-login')
+            expect(first.request('POST', sftp, {'step_up_token': token, 'key': f'command="sh" {key}'}), 400, 'ssh-key-invalid')
+            expect(first.request('POST', sftp, {'step_up_token': token, 'key': '-----BEGIN OPENSSH PRIVATE KEY-----'}), 400, 'ssh-key-private')
+            made = expect(first.request('POST', sftp, {'step_up_token': token, 'key': key, 'name': 'desk'}), 200)
+            assert 'password' not in made, made
+            expect(first.request('POST', sftp, {'step_up_token': token, 'key': key}), 403, 'step-up-required')
+            shown = expect(first.request('GET', sftp), 200)
+            assert shown['issued'] and shown['password'] is False and [(one['name'], one['sha256']) for one in shown['keys']] == [('desk', made['sha256'])], shown
+            expect(first.request('POST', sftp, {'remove_key': made['sha256']}), 200)
+            shown = expect(first.request('GET', sftp), 200)
+            assert not shown['issued'] and not shown['keys'], shown
+            checks.append('sftp-keys-need-a-fresh-check-and-nothing-but-a-key-is-taken')
             token = proof(first, 'totp-enroll')
             expect(second.request('POST', '/api/v2/security/totp/enroll', {'step_up_token': token}), 403, 'step-up-required')
             expect(first.request('POST', '/api/v2/me/dav-password', {'step_up_token': token}), 403, 'step-up-required')

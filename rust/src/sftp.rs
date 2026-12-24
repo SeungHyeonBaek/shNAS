@@ -7,8 +7,8 @@
 //!
 //! People get a random password for this. It is never the one of the web page, which would then be
 //! open to everybody who can reach the port, without a second step.
-use crate::{auth, config::Config, control, lifecycle, nfs, security, smb};
-use anyhow::{Context, Result};
+use crate::{auth, config::Config, control, lifecycle, nfs, security, smb, ssh_key};
+use anyhow::{Context, Result, bail};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -23,6 +23,8 @@ pub const FEATURE: &str = "sftp";
 /// The name of an account inside the server that people cannot have there.
 pub const TAKEN: &str = "sshd";
 const MIB: u64 = 1 << 20;
+/// Keys of one person.
+const KEYS: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -36,8 +38,11 @@ pub struct Access {
 #[serde(deny_unknown_fields)]
 pub struct Account {
     pub name: String,
-    /// As in the `shadow` file of a Linux system.
+    /// As in the `shadow` file of a Linux system. Empty for somebody who has only keys.
     pub password: String,
+    /// Kind and key, as in the `authorized_keys` file of a Linux system.
+    #[serde(default)]
+    pub keys: Vec<String>,
     pub grant: Grant,
 }
 /// What somebody who signed in may do.
@@ -76,7 +81,9 @@ impl Access {
             let mut folders = BTreeSet::new();
             let fine = NAME.is_match(&one.name)
                 && one.name != TAKEN
-                && PASSWORD.is_match(&one.password)
+                && (PASSWORD.is_match(&one.password) || one.password.is_empty() && !one.keys.is_empty())
+                && one.keys.len() <= KEYS
+                && one.keys.iter().all(|key| ssh_key::is_line(key))
                 && one.grant.folders.iter().all(|folder| {
                     place(&folder.path)
                         && folder.name == nfs::plain(&folder.name)
@@ -127,9 +134,107 @@ fn crypt(password: &str, salt: &str) -> Result<String> {
     let hash = sha_crypt::sha512_crypt_b64(password.as_bytes(), salt.as_bytes(), &rounds).ok();
     Ok(format!("$6${salt}${}", hash.context("sftp-password-failed")?))
 }
+/// Takes back the password and all keys.
 pub fn revoke(tx: &Connection, user_id: &str) -> Result<()> {
+    tx.execute("DELETE FROM sftp_keys WHERE owner_id=?", params![user_id])?;
     tx.execute("DELETE FROM sftp_logins WHERE owner_id=?", params![user_id])?;
     Ok(())
+}
+
+/// What somebody wants to change about their own login.
+pub enum Change {
+    Password { keep_deleted: bool },
+    Key { key: ssh_key::Key, name: String, keep_deleted: bool },
+    ForgetKey(String),
+    ForgetPassword,
+    ForgetAll,
+}
+impl Change {
+    pub fn asked(body: &Value) -> Result<Self> {
+        let keep_deleted = body["keep_deleted"].as_bool().unwrap_or(true);
+        let wants = |name: &str| body[name].as_bool().unwrap_or(false);
+        Ok(if wants("revoke") {
+            Self::ForgetAll
+        } else if wants("remove_password") {
+            Self::ForgetPassword
+        } else if let Some(sha256) = body["remove_key"].as_str() {
+            Self::ForgetKey(sha256.into())
+        } else if let Some(text) = body["key"].as_str() {
+            let key = ssh_key::read(text)?;
+            let name = body["name"].as_str().map(str::trim).filter(|name| !name.is_empty()).unwrap_or(&key.comment);
+            let name = name.chars().filter(|letter| !letter.is_control()).take(64).collect::<String>();
+            Self::Key { name, key, keep_deleted }
+        } else {
+            Self::Password { keep_deleted }
+        })
+    }
+    /// Whether it opens a way in. Taking one away needs no second look at who asks.
+    pub fn lets_in(&self) -> bool {
+        matches!(self, Self::Password { .. } | Self::Key { .. })
+    }
+    pub fn audit(&self) -> (&'static str, Value) {
+        match self {
+            Self::Password { .. } => ("sftp.password.issued", json!({})),
+            Self::Key { key, name, .. } => {
+                ("sftp.key.added", json!({"sha256":ssh_key::fingerprint(&key.line),"name":name}))
+            }
+            Self::ForgetKey(sha256) => {
+                ("sftp.key.removed", json!({"sha256":sha256.chars().take(64).collect::<String>()}))
+            }
+            Self::ForgetPassword => ("sftp.password.removed", json!({})),
+            Self::ForgetAll => ("sftp.password.revoked", json!({})),
+        }
+    }
+    pub fn apply(self, tx: &Connection, user_id: &str) -> Result<Value> {
+        match self {
+            Self::Password { keep_deleted } => return Ok(json!({"password":issue(tx, user_id, keep_deleted)?})),
+            Self::Key { key, name, keep_deleted } => {
+                let sha256 = ssh_key::fingerprint(&key.line);
+                tx.execute(
+                    "INSERT INTO sftp_keys(owner_id,sha256,key,name,created) VALUES(?,?,?,?,?)
+                     ON CONFLICT(owner_id,sha256) DO UPDATE SET name=excluded.name",
+                    params![user_id, sha256, key.line, name, auth::now()],
+                )?;
+                if keys(tx, user_id)?.len() > KEYS {
+                    bail!("ssh-key-limit") // and nothing of this is kept
+                }
+                // How deleted files are treated was decided with the first way in.
+                tx.execute(
+                    "INSERT OR IGNORE INTO sftp_logins(owner_id,password,keep_deleted,created) VALUES(?,'',?,?)",
+                    params![user_id, keep_deleted, auth::now()],
+                )?;
+                return Ok(json!({"sha256":sha256}));
+            }
+            Self::ForgetKey(sha256) => {
+                tx.execute("DELETE FROM sftp_keys WHERE owner_id=? AND sha256=?", params![user_id, sha256])?;
+            }
+            Self::ForgetPassword => {
+                tx.execute("UPDATE sftp_logins SET password='' WHERE owner_id=?", params![user_id])?;
+            }
+            Self::ForgetAll => revoke(tx, user_id)?,
+        }
+        // Without any way in there is no login.
+        tx.execute(
+            "DELETE FROM sftp_logins WHERE owner_id=?1 AND password=''
+             AND NOT EXISTS(SELECT 1 FROM sftp_keys WHERE owner_id=?1)",
+            params![user_id],
+        )?;
+        Ok(json!({"revoked":true}))
+    }
+}
+struct Known {
+    line: String,
+    sha256: String,
+    name: String,
+    created: i64,
+}
+fn keys(conn: &Connection, user_id: &str) -> Result<Vec<Known>> {
+    let mut query =
+        conn.prepare_cached("SELECT key,sha256,name,created FROM sftp_keys WHERE owner_id=? ORDER BY created,sha256")?;
+    let known = query.query_map(params![user_id], |r| {
+        Ok(Known { line: r.get(0)?, sha256: r.get(1)?, name: r.get(2)?, created: r.get(3)? })
+    })?;
+    Ok(known.collect::<rusqlite::Result<_>>()?)
 }
 
 /// What a person's folders are called: `home`, `shared` and the names of the teams, without anything that
@@ -187,6 +292,7 @@ fn access(conn: &Connection, config: &Config) -> Result<Access> {
         accounts.push(Account {
             name: person.name.clone(),
             password,
+            keys: keys(conn, &person.id)?.into_iter().map(|key| key.line).collect(),
             grant: grant(conn, config, person, keep_deleted)?,
         });
     }
@@ -201,15 +307,24 @@ pub fn keep_published(config: &Config) -> Result<()> {
 /// What a person sees on the settings page.
 pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> Result<Value> {
     let login = conn
-        .query_row("SELECT created,keep_deleted FROM sftp_logins WHERE owner_id=?", params![user.id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?))
-        })
+        .query_row(
+            "SELECT created,keep_deleted,password<>'' FROM sftp_logins WHERE owner_id=?",
+            params![user.id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?)),
+        )
         .optional()?;
     let me = smb::people(conn)?.into_iter().find(|person| person.id == user.id);
     let folders = me.map(|me| grant(conn, config, me, true)).transpose()?.unwrap_or_default().folders;
     let folders = folders
         .into_iter()
         .map(|folder| json!({"name":folder.name,"write":folder.write,"full":folder.room == Some(0)}))
+        .collect::<Vec<_>>();
+    let keys = keys(conn, &user.id)?
+        .into_iter()
+        .map(|key| {
+            let kind = key.line.split(' ').next().unwrap_or_default();
+            json!({"type":kind,"sha256":key.sha256,"name":key.name,"created":key.created})
+        })
         .collect::<Vec<_>>();
     let mut value = nfs::server_status(&status_directory());
     let server = smb::recent_report(&status_directory().join("status.json")).unwrap_or_default();
@@ -220,6 +335,8 @@ pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> R
     value["installed"] = json!(crate::components::has("sftp"));
     value["usable"] = json!(user.username != TAKEN);
     value["issued"] = json!(login.is_some());
+    value["password"] = json!(login.is_some_and(|login| login.2));
+    value["keys"] = json!(keys);
     value["created"] = json!(login.map_or(0, |login| login.0));
     value["keep_deleted"] = json!(login.is_none_or(|login| login.1));
     value["username"] = json!(user.username);

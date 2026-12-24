@@ -84,6 +84,7 @@ mod shares;
 mod smb;
 mod smtp;
 mod snapshots;
+mod ssh_key;
 mod storage_backend;
 mod storage_health;
 mod storage_pools;

@@ -8,8 +8,8 @@
 //! sshd starts `attach` with that id (`sftp_session.rs`), which passes the connection back to here, and
 //! here a confined worker is started for it. The user id, which the kernel tells us, says who it is.
 //!
-//! A new password gives a new user id. A process with an id that is not in use any more ends with its
-//! connection within a second, so a password that was taken back ends what was opened with it.
+//! A new password gives a new user id, and so does a key that was taken back. A process with an id that is not in use any more ends with its
+//! connection within a second, so what was opened with either of them ends.
 use crate::{
     nfs, nfs_server,
     sftp::{self, Access, Account, Grant},
@@ -54,6 +54,8 @@ const SSHD: &str = "/usr/sbin/sshd";
 const SETTINGS: &str = "/etc/ssh/sshd_config";
 /// User ids of accounts start here. Nothing on the disks belongs to them.
 const FIRST: u32 = 100_000;
+/// Where sshd looks for the keys of an account.
+const KEYS_OF_PEOPLE: &str = "/etc/ssh/keys";
 const GROUP: u32 = 99_999;
 /// The owner of all files.
 const NAS: u32 = 1000;
@@ -127,6 +129,12 @@ fn lost(before: &Grant, now: &Grant) -> bool {
         })
 }
 
+/// Whether a way in was taken away. One more changes nothing for those who are already here.
+fn shut(before: &Account, now: &Account) -> bool {
+    !before.password.is_empty() && before.password != now.password
+        || before.keys.iter().any(|key| !now.keys.contains(key))
+}
+
 impl State {
     /// Takes over what `access.json` says. Returns whether the accounts are others than before.
     fn take(&mut self, access: Access) -> bool {
@@ -135,7 +143,8 @@ impl State {
         for account in access.accounts.into_iter().filter(|_| access.on) {
             let name = account.name.clone();
             let id = match before.remove(&name) {
-                Some(old) if old.account.password == account.password => {
+                Some(old) if !shut(&old.account, &account) => {
+                    changed |= (&old.account.password, &old.account.keys) != (&account.password, &account.keys);
                     if lost(&old.account.grant, &account.grant) {
                         self.stop(&name);
                     } else if old.account.grant != account.grant {
@@ -290,19 +299,38 @@ fn accounts(known: &BTreeMap<String, Known>) -> [(&'static str, u32, String); 3]
     let mut shadow = "_root:!::0:::::\nsshd:!::0:::::\n_nas:!::0:::::\n".to_owned();
     for (name, one) in known {
         passwd += &format!("{name}:x:{}:{GROUP}::/var/empty:/usr/local/bin/shnas\n", one.id);
-        shadow += &format!("{name}:{}::0:::::\n", one.account.password);
+        // No password fits `*`, but unlike `!` it does not lock the account for keys.
+        let password = if one.account.password.is_empty() { "*" } else { &one.account.password };
+        shadow += &format!("{name}:{password}::0:::::\n");
     }
     let group = format!("_root:x:0:\nsshd:x:22:\n_nas:x:{NAS}:\nsftp:x:{GROUP}:\n");
     [("shadow", 0o600, shadow), ("passwd", 0o644, passwd), ("group", 0o644, group)]
+}
+/// The keys of everybody, a file for each account. They are public, and sshd reads them as that person.
+fn write_keys(directory: &Path, known: &BTreeMap<String, Known>) -> Result<()> {
+    fs::create_dir_all(directory)?;
+    for (name, one) in known {
+        // `restrict` turns off everything a key could allow, now and in later versions of OpenSSH.
+        let lines = one.account.keys.iter().map(|key| format!("restrict {key}\n")).collect::<String>();
+        put(&directory.join(name), 0o644, &lines)?;
+    }
+    for file in fs::read_dir(directory)?.flatten() {
+        if file.file_name().to_str().is_none_or(|name| !known.contains_key(name)) {
+            fs::remove_file(file.path())?;
+        }
+    }
+    Ok(())
 }
 fn settings(keys: &Path) -> String {
     let keys = KEYS.map(|(name, _)| format!("HostKey {}\n", key_file(keys, name).display())).concat();
     // `ForceCommand` is what makes this server one for files: nobody gets a shell or a way into the
     // network, whatever they ask for. The other lines say the same once more.
-    keys + "\
+    let people = format!("AuthorizedKeysFile {KEYS_OF_PEOPLE}/%u\n");
+    // An agent offers all of its keys before the password comes up, and each counts as a try.
+    keys + &people
+        + "\
 PasswordAuthentication yes
-PubkeyAuthentication no
-AuthorizedKeysFile none
+PubkeyAuthentication yes
 KbdInteractiveAuthentication no
 HostbasedAuthentication no
 PermitEmptyPasswords no
@@ -310,7 +338,7 @@ PermitRootLogin no
 AllowGroups sftp
 StrictModes yes
 LoginGraceTime 30
-MaxAuthTries 4
+MaxAuthTries 12
 MaxSessions 4
 UnusedConnectionTimeout 60
 ClientAliveInterval 60
@@ -335,7 +363,9 @@ ForceCommand sftp-attach
 }
 /// In one step: sshd may be reading the old one.
 fn put(path: &Path, mode: u32, text: &str) -> Result<()> {
-    let staged = path.with_extension("new");
+    // No account begins with a dot, so this is nobody's file.
+    let staged =
+        path.with_file_name(format!(".{}.new", path.file_name().and_then(|name| name.to_str()).unwrap_or_default()));
     let _ = fs::remove_file(&staged);
     let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&staged)?;
     file.write_all(text.as_bytes())?;
@@ -527,7 +557,10 @@ pub async fn run() -> Result<()> {
     });
     let etc = Path::new("/etc");
     let write_accounts = |supervisor: &Supervisor| -> Result<()> {
-        for (name, mode, text) in accounts(&locked(&supervisor.state).known) {
+        let state = locked(&supervisor.state);
+        // Before the new user ids, for the same reason as the passwords.
+        write_keys(Path::new(KEYS_OF_PEOPLE), &state.known)?;
+        for (name, mode, text) in accounts(&state.known) {
             put(&etc.join(name), mode, &text)?;
         }
         Ok(())
