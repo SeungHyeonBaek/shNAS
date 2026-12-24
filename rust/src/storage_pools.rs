@@ -34,7 +34,12 @@ pub enum Level {
     Raid6,
     Raid10,
     Linear,
+    /// Two checksummed copies of everything on any mix of disks, kept by Btrfs instead of mdadm.
+    Healing,
 }
+
+/// The level of a row of storage_pools.
+pub const LEVEL_SQL: &str = "CASE engine WHEN 'btrfs' THEN 'healing' ELSE level END";
 
 impl Level {
     pub fn parse(value: &str) -> Option<Self> {
@@ -45,6 +50,7 @@ impl Level {
             "raid6" => Some(Level::Raid6),
             "raid10" => Some(Level::Raid10),
             "linear" => Some(Level::Linear),
+            "healing" => Some(Level::Healing),
             _ => None,
         }
     }
@@ -57,6 +63,7 @@ impl Level {
             Level::Raid6 => "raid6",
             Level::Raid10 => "raid10",
             Level::Linear => "linear",
+            Level::Healing => "healing",
         }
     }
 
@@ -65,7 +72,7 @@ impl Level {
     pub fn min_devices(self) -> usize {
         match self {
             Level::Raid0 | Level::Linear => 2,
-            Level::Raid1 => 2,
+            Level::Raid1 | Level::Healing => 2,
             Level::Raid5 => 3,
             Level::Raid6 => 4,
             Level::Raid10 => 4,
@@ -78,12 +85,17 @@ impl Level {
             Level::Raid0 | Level::Linear => 0,
             // A 3-way mirror survives two losses.
             Level::Raid1 => members.saturating_sub(1),
-            Level::Raid5 => 1,
+            Level::Raid5 | Level::Healing => 1,
             Level::Raid6 => 2,
             // Two mirrored pairs can survive one loss per pair in the lucky
             // case, but the guaranteed floor is 1.
             Level::Raid10 => 1,
         }
+    }
+
+    /// (engine, level) as they are stored.
+    pub fn stored(self) -> (&'static str, &'static str) {
+        if self == Level::Healing { ("btrfs", "raid1") } else { ("md", self.as_str()) }
     }
 
     pub fn requires_even_members(self) -> bool {
@@ -110,7 +122,6 @@ impl Capacity {
             "raw": self.raw,
             "redundancy": self.redundancy,
             "wasted": self.wasted,
-            "engine": "mdadm",
             "estimated": true,
             "measured": false,
             "excluded_overhead": ["md-metadata", "partition-and-chunk-alignment", "filesystem-metadata", "reserved-space"],
@@ -130,10 +141,15 @@ pub fn capacity(level: Level, sizes: &[u64]) -> Result<Capacity, &'static str> {
     let total = sizes.iter().try_fold(0u64, |sum, size| sum.checked_add(*size)).ok_or(ERR_CAPACITY_OVERFLOW)?;
     let min = sizes.iter().copied().min().unwrap_or(0);
     let n = u64::try_from(sizes.len()).map_err(|_| ERR_CAPACITY_OVERFLOW)?;
+    if level == Level::Healing {
+        // The two copies are on different disks, so the largest disk can only use what the others mirror.
+        let usable = (total / 2).min(total - sizes.iter().copied().max().unwrap_or(0));
+        return Ok(Capacity { usable, raw: total, redundancy: usable, wasted: total - 2 * usable });
+    }
     let uniform = min.checked_mul(n).ok_or(ERR_CAPACITY_OVERFLOW)?;
     let usable = match level {
         Level::Linear | Level::Raid0 => total,
-        Level::Raid1 => min,
+        Level::Raid1 | Level::Healing => min,
         Level::Raid5 => min.checked_mul(n.saturating_sub(1)).ok_or(ERR_CAPACITY_OVERFLOW)?,
         Level::Raid6 => min.checked_mul(n.saturating_sub(2)).ok_or(ERR_CAPACITY_OVERFLOW)?,
         // The host agent creates the default two-copy near layout.
@@ -155,6 +171,8 @@ pub fn support_matrix() -> Value {
          "filesystems":["ext4","xfs","btrfs"],"filesystem_resize":["ext4","xfs","btrfs"],
          "raid10_layout":"near-2-even-members","mixed_size":{"raid0":"strip-zones","linear":"concatenation","raid1_5_6_10":"smallest-member"},
          "shr_allocator":false,"rollback_after_reshape":false,"execution_revalidates_devices":true},
+        {"engine":"btrfs","implemented":true,"create_levels":["healing"],"capacity_grow_levels":["healing"],"replacement":true,
+         "filesystems":["btrfs"],"filesystem_resize":["btrfs"],"mixed_size":{"healing":"two-copies-on-different-disks"},"repairs_damaged_blocks":true},
         {"engine":"zfs","implemented":false,"potential_levels":["stripe","mirror","raidz1","raidz2","raidz3"],
          "create_levels":[],"capacity_grow_levels":[],"replacement":false,
          "native_existing_dataset_adapter":true,"reason":"zpool-create-and-topology-agent-not-implemented"}
@@ -273,7 +291,7 @@ pub fn is_pool_operation(value: &str) -> bool {
 /// reshape is restricted enough in mdadm that offering it here would promise
 /// more than the agent can deliver. Both are refused rather than attempted.
 pub fn can_grow(level: Level) -> bool {
-    matches!(level, Level::Raid1 | Level::Raid5 | Level::Raid6 | Level::Linear)
+    matches!(level, Level::Raid1 | Level::Raid5 | Level::Raid6 | Level::Linear | Level::Healing)
 }
 
 pub const ERR_GROW_UNSUPPORTED: &str = "storage-pool-grow-unsupported";
@@ -704,6 +722,20 @@ mod tests {
         );
     }
     #[test]
+    fn a_healing_pool_mixes_disks_of_any_size() {
+        let usable = |sizes: &[u64]| {
+            let all = capacity(Level::Healing, sizes).unwrap();
+            assert_eq!(all.usable + all.redundancy + all.wasted, all.raw);
+            all.usable
+        };
+        assert_eq!(usable(&[4, 4]), 4);
+        assert_eq!(usable(&[4, 4, 8]), 8, "a mirror of the same disks holds 4");
+        assert_eq!(usable(&[2, 8]), 2, "the rest of the large disk has no partner");
+        assert_eq!(usable(&[4, 4, 4]), 6);
+        assert_eq!(Level::Healing.stored(), ("btrfs", "raid1"));
+        assert_eq!(Level::parse(Level::Healing.as_str()), Some(Level::Healing));
+    }
+    #[test]
     fn the_operation_sql_list_quotes_every_entry() {
         let sql = operation_sql_list();
         for op in POOL_OPERATIONS {
@@ -747,8 +779,11 @@ mod tests {
             assert_eq!(capacity(level, &[u64::MAX, 1]), Err(ERR_CAPACITY_OVERFLOW));
         }
         let support = support_matrix();
-        assert_eq!(support["engines"][1]["implemented"], false);
-        assert_eq!(support["engines"][0]["shr_allocator"], false);
+        let engine = |name: &str| {
+            support["engines"].as_array().unwrap().iter().find(|engine| engine["engine"] == name).unwrap().clone()
+        };
+        assert_eq!(engine("zfs")["implemented"], false);
+        assert_eq!(engine("mdadm")["shr_allocator"], false);
     }
 
     #[test]

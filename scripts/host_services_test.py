@@ -19,7 +19,7 @@ class HostServiceTests(unittest.TestCase):
         (self.repo / 'scripts').mkdir(parents=True)
         shutil.copytree(REPO / 'deploy/systemd', self.repo / 'deploy/systemd')
         shutil.copytree(REPO / 'deploy/app-center', self.repo / 'deploy/app-center')
-        for script in ['install_host_services.py', 'app_center_manifest.py', *(row[0] for row in host.SERVICES.values())]:
+        for script in ['install_host_services.py', 'app_center_manifest.py', *(row[0] for row in host.SERVICES.values()), *(part for parts in host.PARTS.values() for part in parts)]:
             shutil.copy(REPO / 'scripts' / script, self.repo / 'scripts')
         (self.repo / '.env').write_text(f"NAS_DATA_ROOT='{self.data}'\nNAS_PUBLIC_ORIGIN=https://nas.example.com\n")
 
@@ -42,7 +42,7 @@ class HostServiceTests(unittest.TestCase):
         (self.data / '.shnas.db').touch()
         done = self.run_install()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(len(self.files()), 1 + 3 * 3 + 1 + 6)  # shared settings, three timers, pools at boot, App Center
+        self.assertEqual(len(self.files()), 1 + 3 * 3 + 3 + 6)  # shared settings, three timers, pools at boot and their two parts, App Center
         self.assertEqual((self.dest / 'etc/shnas/host.env').read_text(),
                          f'SHNAS_DATA_ROOT="{self.data.resolve()}"\nSHNAS_TLS_HOST="nas.example.com"\n')
         code = self.dest / 'usr/local/libexec/shnas'
