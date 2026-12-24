@@ -23,6 +23,7 @@ mod document_extract;
 mod documents;
 mod editors;
 mod federation;
+mod federation_open;
 mod files;
 mod fulltext;
 mod google_calendar;

@@ -34,6 +34,48 @@ impl reqwest::dns::Resolve for PublicOnly {
         })
     }
 }
+/// Another NAS we share with. The rule about addresses is asked for the address really connected to, and
+/// an answer may only point to another path of the same server.
+struct PeerAddresses;
+impl reqwest::dns::Resolve for PeerAddresses {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
+            let allowed: Vec<_> = found.filter(|address| crate::federation::global_address(address.ip())).collect();
+            if allowed.is_empty() {
+                return Err("federation-target-not-public".into());
+            }
+            Ok(Box::new(allowed.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+fn same_server(before: &reqwest::Url, next: &reqwest::Url) -> bool {
+    before.origin() == next.origin()
+}
+static PEER: Lazy<Client> = Lazy::new(|| {
+    Client::builder()
+        .redirect(Policy::custom(|attempt| {
+            if attempt.previous().len() <= 3
+                && attempt.previous().last().is_some_and(|url| same_server(url, attempt.url()))
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(60))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .pool_max_idle_per_host(8)
+        .tcp_keepalive(Duration::from_secs(30))
+        .no_proxy()
+        .dns_resolver(std::sync::Arc::new(PeerAddresses))
+        .build()
+        .expect("build peer HTTP client")
+});
+pub fn peer() -> &'static Client {
+    &PEER
+}
 pub fn own_push_relay() -> bool {
     std::env::var("NAS_PUSH_CA_FILE").is_ok_and(|value| !value.is_empty())
 }

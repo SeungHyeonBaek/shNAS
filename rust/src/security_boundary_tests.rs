@@ -118,6 +118,8 @@ fn another_nas_gets_only_what_the_shared_folder_shows() {
         namespace: "home:someone".into(),
     };
     assert_eq!(federation::resolve_in_grant(&grant, "photo.jpg").unwrap(), root.join("photo.jpg"));
+    // The address is decoded once, by the web server: what is left of a % belongs to the name.
+    assert_eq!(federation::resolve_in_grant(&grant, "100%25 a%20b.jpg").unwrap(), root.join("100%25 a%20b.jpg"));
     for hidden in [".versions/old", "%2eversions/old", ".versions", "../album/photo.jpg", "a/../../x"] {
         assert!(federation::resolve_in_grant(&grant, hidden).is_err(), "{hidden}");
     }
