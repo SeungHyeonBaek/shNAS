@@ -62,6 +62,10 @@ fn result_max() -> usize {
 fn queue_batch() -> usize {
     std::env::var("NAS_FULLTEXT_QUEUE_BATCH").ok().and_then(|v| v.parse().ok()).unwrap_or(2048).clamp(32, 20_000)
 }
+/// Most of a library may be photos that need no job, so more is looked up than may be queued.
+fn lookup_batch() -> usize {
+    queue_batch() * 4
+}
 fn job_lease() -> i64 {
     std::env::var("NAS_DOCRENDER_TIMEOUT")
         .ok()
@@ -203,7 +207,15 @@ pub fn update_policy(
     // Remove body, term positions and locations in the policy transaction. A
     // retained running worker must match this version again before publication.
     let sensitive = sensitive_sql("path");
-    tx.execute(&format!("DELETE FROM catalog_terms WHERE namespace=? AND path IN (SELECT path FROM fulltext_documents WHERE namespace=? AND ({sensitive}))"),params![namespace,namespace])?;
+    let with_text = tx
+        .prepare(&format!(
+            "SELECT path FROM file_catalog WHERE namespace=? AND directory=0 AND search_text<>'' AND ({sensitive})"
+        ))?
+        .query_map(params![namespace], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for path in with_text {
+        catalog::keep_name_words(&tx, &namespace, &path)?;
+    }
     tx.execute(&format!("UPDATE file_catalog SET search_text='',search_text_state='unread' WHERE namespace=? AND directory=0 AND ({sensitive})"),params![namespace])?;
     tx.execute(&format!("DELETE FROM fulltext_documents WHERE namespace=? AND ({sensitive})"), params![namespace])?;
     tx.execute("UPDATE core_jobs SET state='cancelled',owner=NULL,lease_expires=0,updated=? WHERE kind='fulltext.extract' AND state='queued' AND json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END,'$.namespace')=? AND COALESCE(json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END,'$.policy_version'),0)>0",params![now,namespace])?;
@@ -279,7 +291,7 @@ fn store_record_in(
     extraction: Option<&TextExtraction>,
     now: i64,
 ) -> Result<()> {
-    let current=conn.query_row("SELECT size,modified_ns,ctime_ns,device,inode,content_version,file_id FROM file_catalog WHERE namespace=? AND path=? AND deleted=0 AND directory=0 AND content_pending=0",params![row.namespace,row.path],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,String>(6)?))).optional()?;
+    let current=conn.prepare_cached("SELECT size,modified_ns,ctime_ns,device,inode,content_version,file_id FROM file_catalog WHERE namespace=? AND path=? AND deleted=0 AND directory=0 AND content_pending=0")?.query_row(params![row.namespace,row.path],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?,r.get::<_,String>(6)?))).optional()?;
     if current
         != Some((
             row.size,
@@ -308,13 +320,11 @@ fn store_record_in(
     } else {
         ("", "und", "{}".to_owned())
     };
-    conn.execute("INSERT INTO fulltext_documents(namespace,path,name,size,modified_ns,ctime_ns,device,inode,mime,status,body,truncated,error_code,updated,content_version,file_id,policy_version,extraction_method,language,extraction_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,path) DO UPDATE SET name=excluded.name,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,status=excluded.status,body=excluded.body,truncated=excluded.truncated,error_code=excluded.error_code,updated=excluded.updated,content_version=excluded.content_version,file_id=excluded.file_id,policy_version=excluded.policy_version,extraction_method=excluded.extraction_method,language=excluded.language,extraction_metadata=excluded.extraction_metadata",params![row.namespace,row.path,name,row.size,row.modified_ns,row.ctime_ns,row.device,row.inode,row.mime,status,body,truncated||normalized_truncated,error.map(|value|value.chars().take(64).collect::<String>()),now,row.content_version,row.file_id,policy_version,method,language,metadata])?;
-    let id: i64 = conn.query_row(
-        "SELECT id FROM fulltext_documents WHERE namespace=? AND path=?",
-        params![row.namespace, row.path],
-        |value| value.get(0),
-    )?;
-    conn.execute("DELETE FROM fulltext_segments WHERE document_id=?", params![id])?;
+    conn.prepare_cached("INSERT INTO fulltext_documents(namespace,path,name,size,modified_ns,ctime_ns,device,inode,mime,status,body,truncated,error_code,updated,content_version,file_id,policy_version,extraction_method,language,extraction_metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,path) DO UPDATE SET name=excluded.name,size=excluded.size,modified_ns=excluded.modified_ns,ctime_ns=excluded.ctime_ns,device=excluded.device,inode=excluded.inode,mime=excluded.mime,status=excluded.status,body=excluded.body,truncated=excluded.truncated,error_code=excluded.error_code,updated=excluded.updated,content_version=excluded.content_version,file_id=excluded.file_id,policy_version=excluded.policy_version,extraction_method=excluded.extraction_method,language=excluded.language,extraction_metadata=excluded.extraction_metadata")?.execute(params![row.namespace,row.path,name,row.size,row.modified_ns,row.ctime_ns,row.device,row.inode,row.mime,status,body,truncated||normalized_truncated,error.map(|value|value.chars().take(64).collect::<String>()),now,row.content_version,row.file_id,policy_version,method,language,metadata])?;
+    let id: i64 = conn
+        .prepare_cached("SELECT id FROM fulltext_documents WHERE namespace=? AND path=?")?
+        .query_row(params![row.namespace, row.path], |value| value.get(0))?;
+    conn.prepare_cached("DELETE FROM fulltext_segments WHERE document_id=?")?.execute(params![id])?;
     if let Some(extracted) = extraction {
         for (ordinal, segment) in extracted.segments.iter().enumerate() {
             conn.execute("INSERT INTO fulltext_segments(document_id,ordinal,start_byte,end_byte,page,section,paragraph,page_kind,method) VALUES(?,?,?,?,?,?,?,?,?)",params![id,ordinal as i64,segment.start_byte as i64,segment.end_byte as i64,segment.page,segment.section,segment.paragraph,segment.page_kind,segment.method])?;
@@ -326,8 +336,14 @@ fn store_record_in(
         }
     }
     if status == "failed" || status == "too_large" || (status == "ready" && body.is_empty()) {
-        conn.execute("UPDATE file_catalog SET search_text='',search_text_state=? WHERE namespace=? AND path=? AND content_version=?",params![if status=="ready"{"empty"}else{"error"},row.namespace,row.path,row.content_version])?;
-        conn.execute("DELETE FROM catalog_terms WHERE namespace=? AND path=?", params![row.namespace, row.path])?;
+        let had_text = conn
+            .prepare_cached("SELECT search_text<>'' FROM file_catalog WHERE namespace=? AND path=?")?
+            .query_row(params![row.namespace, row.path], |value| value.get::<_, bool>(0))?;
+        conn.prepare_cached("UPDATE file_catalog SET search_text='',search_text_state=? WHERE namespace=? AND path=? AND content_version=?")?.execute(params![if status=="ready"{"empty"}else{"error"},row.namespace,row.path,row.content_version])?;
+        // The words of a text that is gone go with it. Those of the name stay.
+        if had_text {
+            catalog::keep_name_words(conn, &row.namespace, &row.path)?;
+        }
     }
     Ok(())
 }
@@ -398,55 +414,65 @@ fn store_for_job(
     store_job_result(config, row, status, body, truncated, error, None, job, owner)
 }
 
+/// Records what cannot be read and queues what can. What to do is looked up before anything is locked,
+/// and recorded in short transactions, so a large library does not keep an upload waiting.
 pub fn schedule_namespace(config: &Config, namespace: &str) -> Result<usize> {
     let supported = supported_sql("f.path");
     let expected = expected_policy_sql();
     let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let policy = policy_in(&tx, namespace)?;
-    tx.execute("DELETE FROM fulltext_documents WHERE namespace=? AND NOT EXISTS(SELECT 1 FROM file_catalog f WHERE f.namespace=fulltext_documents.namespace AND f.path=fulltext_documents.path AND f.deleted=0 AND f.directory=0 AND f.content_pending=0)",params![namespace])?;
+    let policy = policy_in(&conn, namespace)?;
+    let mut orphans = conn
+        .prepare("SELECT d.id FROM fulltext_documents d WHERE d.namespace=? AND NOT EXISTS(SELECT 1 FROM file_catalog f WHERE f.namespace=d.namespace AND f.path=d.path AND f.deleted=0 AND f.directory=0 AND f.content_pending=0)")?
+        .query_map(params![namespace], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter();
     let sql = format!(
         "SELECT f.namespace,f.path,f.name,f.size,f.modified_ns,f.ctime_ns,f.device,f.inode,f.mime,f.content_version,f.file_id FROM file_catalog f LEFT JOIN fulltext_documents d ON d.namespace=f.namespace AND d.path=f.path WHERE f.namespace=? AND f.deleted=0 AND f.directory=0 AND f.content_pending=0 AND ({supported}) AND (d.id IS NULL OR d.file_id<>f.file_id OR d.content_version<>f.content_version OR d.policy_version<>({expected}) OR d.size<>f.size OR d.modified_ns<>f.modified_ns OR d.ctime_ns<>f.ctime_ns OR d.device<>f.device OR d.inode<>f.inode OR ((d.status='queued' OR (d.status='failed' AND COALESCE(d.error_code,'') NOT IN ({TERMINAL_ERRORS}))) AND NOT EXISTS(SELECT 1 FROM core_jobs j WHERE j.kind='fulltext.extract' AND (j.state IN ('queued','running') OR (d.status='failed' AND j.state='failed')) AND json_extract(CASE WHEN json_valid(j.payload) THEN j.payload ELSE '{{}}' END,'$.namespace')=f.namespace AND json_extract(CASE WHEN json_valid(j.payload) THEN j.payload ELSE '{{}}' END,'$.path')=f.path AND json_extract(CASE WHEN json_valid(j.payload) THEN j.payload ELSE '{{}}' END,'$.content_version')=f.content_version AND COALESCE(json_extract(CASE WHEN json_valid(j.payload) THEN j.payload ELSE '{{}}' END,'$.policy_version'),0)=({expected})))) ORDER BY (d.id IS NOT NULL),f.path LIMIT ?"
     );
-    let rows = {
-        let mut statement = tx.prepare(&sql)?;
-        statement
-            .query_map(params![namespace, i64::try_from(queue_batch())?], read_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    let pending = rows.len() == queue_batch();
-    let now = auth::now();
+    let most = lookup_batch();
+    let rows = conn
+        .prepare(&sql)?
+        .query_map(params![namespace, i64::try_from(most)?], read_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut pending = rows.len() == most;
+    let mut rows = rows.into_iter();
     let mut queued = 0;
-    for row in rows {
-        let version = version_for(&policy, &row.path);
-        if row.size < 0 || u64::try_from(row.size).unwrap_or(u64::MAX) > source_max() {
-            store_record_in(&tx, &row, "too_large", "", false, Some("source-too-large"), version, None, now)?;
-            continue;
+    let mut finished = false;
+    while !finished {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let began = std::time::Instant::now();
+        let now = auth::now();
+        if policy_in(&tx, namespace)?.version != policy.version {
+            // Everything looked up is out of date; the next round starts again.
+            (pending, finished) = (true, true);
         }
-        if image_suffix(suffix(&row.path)) && !policy.options.enabled {
-            store_record_in(&tx, &row, "failed", "", false, Some("ocr-disabled"), version, None, now)?;
-            continue;
+        while !finished && began.elapsed() < catalog::WRITER_TURN {
+            if let Some(id) = orphans.next() {
+                tx.prepare_cached("DELETE FROM fulltext_documents WHERE id=? AND NOT EXISTS(SELECT 1 FROM file_catalog f WHERE f.namespace=fulltext_documents.namespace AND f.path=fulltext_documents.path AND f.deleted=0 AND f.directory=0 AND f.content_pending=0)")?.execute(params![id])?;
+                continue;
+            }
+            let Some(row) = rows.next() else {
+                finished = true;
+                break;
+            };
+            match schedule_row(&tx, &policy, &row, now) {
+                Ok(job) => queued += usize::from(job),
+                // Changed since it was looked up.
+                Err(error) if error.to_string() == "fulltext-source-changed" => pending = true,
+                Err(error) => return Err(error),
+            }
+            if queued == queue_batch() {
+                (pending, finished) = (true, true);
+            }
         }
-        let key = format!(
-            "{}:{}:{}:{}",
-            row.namespace,
-            hex::encode(crate::security::sha256(row.path.as_bytes())),
-            row.content_version,
-            version
-        );
-        store_record_in(&tx, &row, "queued", "", false, None, version, None, now)?;
-        if jobs::enqueue_in(
-            &tx,
-            "fulltext.extract",
-            Some(&key),
-            &json!({"v":3,"namespace":row.namespace,"path":row.path,"content_version":row.content_version,"policy_version":version}),
-            6,
-        )? {
-            queued += 1
+        if finished {
+            tx.execute("INSERT INTO fulltext_schedule_state(namespace,pending,updated) VALUES(?,?,?) ON CONFLICT(namespace) DO UPDATE SET pending=excluded.pending,updated=excluded.updated",params![namespace,pending,now])?;
+        }
+        tx.commit()?;
+        if !finished {
+            std::thread::sleep(catalog::WRITER_PAUSE);
         }
     }
-    tx.execute("INSERT INTO fulltext_schedule_state(namespace,pending,updated) VALUES(?,?,?) ON CONFLICT(namespace) DO UPDATE SET pending=excluded.pending,updated=excluded.updated",params![namespace,pending,now])?;
-    tx.commit()?;
     if queued > 0 || pending {
         jobs::wake(config);
     }
@@ -454,6 +480,36 @@ pub fn schedule_namespace(config: &Config, namespace: &str) -> Result<usize> {
         crate::perf::job_enqueued();
     }
     Ok(queued)
+}
+/// Whether a job was queued for this file.
+fn schedule_row(tx: &rusqlite::Transaction<'_>, policy: &ScopePolicy, row: &CatalogRow, now: i64) -> Result<bool> {
+    let version = version_for(policy, &row.path);
+    let refused = if row.size < 0 || u64::try_from(row.size).unwrap_or(u64::MAX) > source_max() {
+        Some(("too_large", "source-too-large"))
+    } else if image_suffix(suffix(&row.path)) && !policy.options.enabled {
+        Some(("failed", "ocr-disabled"))
+    } else {
+        None
+    };
+    if let Some((status, reason)) = refused {
+        store_record_in(tx, row, status, "", false, Some(reason), version, None, now)?;
+        return Ok(false);
+    }
+    let key = format!(
+        "{}:{}:{}:{}",
+        row.namespace,
+        hex::encode(crate::security::sha256(row.path.as_bytes())),
+        row.content_version,
+        version
+    );
+    store_record_in(tx, row, "queued", "", false, None, version, None, now)?;
+    jobs::enqueue_in(
+        tx,
+        "fulltext.extract",
+        Some(&key),
+        &json!({"v":3,"namespace":row.namespace,"path":row.path,"content_version":row.content_version,"policy_version":version}),
+        6,
+    )
 }
 fn refill_one(config: &Config) -> Result<bool> {
     let conn = db::open_readonly(&config.db)?;
@@ -917,6 +973,23 @@ mod qa6_tests {
         assert_eq!(schedule_namespace(&config, &ns).unwrap(), 1);
     }
     #[test]
+    fn a_photo_is_found_by_the_words_of_its_name_while_its_text_is_not_read() {
+        let (_dir, config, ns) = fixture();
+        let root = config.root.join("homes").join(ns.strip_prefix("home:").unwrap());
+        fs::write(root.join("2024 summer beach.jpg"), b"picture").unwrap();
+        catalog::reconcile_namespace(&config, &ns, &root).unwrap();
+        schedule_namespace(&config, &ns).unwrap();
+        let find = || catalog::search_paths(&config, &ns, &root, "beach 2024", 10).unwrap();
+        assert_eq!(find(), ["2024 summer beach.jpg"]);
+        // Older versions took these words away; the next scan puts them back.
+        let conn = db::open(&config.db).unwrap();
+        assert!(conn.execute("DELETE FROM catalog_terms WHERE path LIKE '%.jpg'", []).unwrap() > 0);
+        assert!(find().is_empty());
+        catalog::reconcile_namespace(&config, &ns, &root).unwrap();
+        assert_eq!(find(), ["2024 summer beach.jpg"]);
+        assert_eq!(schedule_namespace(&config, &ns).unwrap(), 0, "nothing is read again");
+    }
+    #[test]
     fn ready_current_document_is_not_reset_by_scheduler() {
         let (_dir, config, ns) = fixture();
         let row = catalog_row(&config, &ns, "z-report.txt").unwrap().unwrap();
@@ -1235,7 +1308,7 @@ mod extraction_policy_tests {
         let (_temporary, config, _user) = fixture("scan.png");
         let mut conn = db::open(&config.db).unwrap();
         let tx = conn.transaction().unwrap();
-        for index in 0..queue_batch() + 3 {
+        for index in 0..lookup_batch() + 3 {
             let name = format!("image-{index:05}.png");
             tx.execute("INSERT INTO file_catalog(namespace,path,parent,name,name_fold,directory,size,modified_ns,ctime_ns,device,inode,mime,search_text,deleted,updated) VALUES('home:u1',?,'.',?,?,0,1,0,0,0,0,'image/png','',0,0)",params![name,name,name]).unwrap();
         }
@@ -1249,7 +1322,7 @@ mod extraction_policy_tests {
             conn.query_row("SELECT count(*) FROM fulltext_documents WHERE error_code='ocr-disabled'", [], |row| row
                 .get::<_, i64>(0))
                 .unwrap(),
-            queue_batch() as i64 + 4
+            lookup_batch() as i64 + 4
         );
     }
     #[test]

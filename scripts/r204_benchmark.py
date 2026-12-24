@@ -104,7 +104,7 @@ def main():
             walk_ms=1000*(time.perf_counter()-started);assert len(seen)==a.entries
             status,_,raw=request(port,'GET','/api/v2/files/download?scope=home&path=small.bin',headers)
             assert status==200 and hashlib.sha256(raw).digest()==hashlib.sha256(small).digest()
-            workloads=[('list-first-c1',base,1,None),('list-first-c8',base,8,None),('list-deep-c8',deep,8,None),('download-64KiB-c1','/api/v2/files/download?scope=home&path=small.bin',1,len(small)),('download-64KiB-c8','/api/v2/files/download?scope=home&path=small.bin',8,len(small)),('static-app-gzip-c8','/assets/app.js?v=r204-benchmark',8,None)]
+            workloads=[('list-first-c1',base,1,None),('list-first-c8',base,8,None),('list-deep-c8',deep,8,None),('download-64KiB-c1','/api/v2/files/download?scope=home&path=small.bin',1,len(small)),('download-64KiB-c8','/api/v2/files/download?scope=home&path=small.bin',8,len(small)),('static-app-gzip-c8','/assets/shnas.css?v=r204-benchmark',8,None)]
             results=[]
             for name,path,c,size in workloads:
                 hdr=dict(headers) if not name.startswith('static') else {'Accept-Encoding':'gzip'}
