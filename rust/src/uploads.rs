@@ -1722,12 +1722,18 @@ fn register_shared_upload_metadata_tx(
     if row.scope != "shared" {
         return Ok(());
     }
-    let ttl = if row.retain_seconds == 0 { config.shared_ttl_default as u64 } else { row.retain_seconds };
-    if ttl < 60 || ttl > config.shared_ttl_max as u64 {
+    let guest: bool = conn.query_row("SELECT guest FROM users WHERE id=?", params![row.owner_id], |row| row.get(0))?;
+    // What a member puts into Shared stays unless they chose a time. A guest's file always has one.
+    let ttl = if row.retain_seconds == 0 && guest { config.shared_ttl_default as u64 } else { row.retain_seconds };
+    if ttl != 0 && (ttl < 60 || ttl > config.shared_ttl_max as u64) {
         bail!("invalid-shared-ttl")
     }
     conn.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created",params![path,row.owner_id,now])?;
-    conn.execute("INSERT INTO shared_expiries(path,owner_id,expires,created) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,expires=excluded.expires,created=excluded.created",params![path,row.owner_id,now+ttl as i64,now])?;
+    if ttl == 0 {
+        conn.execute("DELETE FROM shared_expiries WHERE path=?", params![path])?;
+    } else {
+        conn.execute("INSERT INTO shared_expiries(path,owner_id,expires,created) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,expires=excluded.expires,created=excluded.created",params![path,row.owner_id,now+ttl as i64,now])?;
+    }
     if let Some(verifier) = row.guest_file_verifier.as_deref() {
         conn.execute("INSERT INTO guest_file_credentials(path,owner_id,verifier,created) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,verifier=excluded.verifier,created=excluded.created",params![path,row.owner_id,verifier,now])?;
     }

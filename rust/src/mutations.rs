@@ -26,7 +26,6 @@ pub struct TrashRow {
     pub scope: String,
     pub path: String,
     pub storage: String,
-    pub created: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -1037,7 +1036,6 @@ fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
         scope: row.get("scope")?,
         path: row.get("path")?,
         storage: row.get("storage")?,
-        created: row.get("created")?,
     })
 }
 
@@ -1140,35 +1138,16 @@ pub fn delete_shared_permanently(config: &Config, user: &SessionUser, root: &Pat
     Ok(json!({"permanent":true}))
 }
 
-pub fn retention_policy(config: &Config) -> Result<(i64, i64, i64)> {
-    let conn = db::open(&config.db)?;
-    fn value(conn: &Connection, name: &str, fallback: i64) -> i64 {
-        conn.query_row("SELECT value FROM settings WHERE name=?", params![format!("retention:{name}")], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse::<i64>().ok())
-        .map(|v| v.max(0))
-        .unwrap_or(fallback)
-    }
-    Ok((
-        value(&conn, "trash_days", config.trash_ttl_days),
-        value(&conn, "version_keep", config.version_keep),
-        value(&conn, "version_days", config.version_ttl_days),
-    ))
-}
-
 pub fn list_trash(config: &Config, user: &SessionUser, scope: &str) -> Result<Value> {
     auth::scope_root(config, user, scope)?;
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let rows = {
         let mut stmt =
             conn.prepare("SELECT id,path,size,created FROM trash WHERE owner_id=? AND scope=? ORDER BY created DESC")?;
         stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let days = retention_policy(config)?.0;
+    let policy = crate::retention::policy_in(config, &conn)?;
+    let days = if policy.automatic { policy.trash_days } else { 0 };
     let trash = rows
         .into_iter()
         .map(|mut v| {
@@ -1362,7 +1341,6 @@ mod authorization_tests {
             scope: scope.clone(),
             path: "from-trash.txt".into(),
             storage: ".trash/trash-one".into(),
-            created: 1,
         };
         let user = SessionUser {
             id: "history-user".into(),

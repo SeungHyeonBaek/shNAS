@@ -423,7 +423,6 @@ section.archive{display:flex;flex-direction:column;min-width:0;background:var(--
 .file-row .modified{display:grid;gap:1px}
 .expiry{font-size:11px;color:var(--warn)}
 .expiry-at{display:none}
-.expiry-none{color:var(--faint)}
 .file-row .more{width:36px;height:36px;min-height:36px;color:var(--muted)}
 .file-row:not(:hover):not(:focus-within) .more{opacity:.55}
 

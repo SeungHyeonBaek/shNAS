@@ -1146,6 +1146,7 @@ pub async fn run_catalog() -> Result<()> {
             catalog_watcher::rescan_all(&watcher, "catalog.watch-unavailable");
         }
     });
+    tokio::spawn(crate::retention::run(config.clone()));
     let mut next_full = Instant::now() + Duration::from_secs(interval);
     let mut wake = jobs::WakeListener::new(&config);
     loop {

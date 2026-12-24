@@ -3,7 +3,7 @@ const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,ar
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261223-r271-app-names',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-room',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security'};
+ const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault})[name];
@@ -403,7 +403,7 @@ async function downloadVaultFolder(...args){return dispatchUI('vault','ShNASVaul
 function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)window.ShNASVault?.cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
-let sharedPolicy={ttl_max:86400,ttl_default:1800};
+let sharedPolicy={automatic:false,ttl_max:86400,ttl_default:0};
 let retainSeconds=Number(localStorage.getItem('shnas-retain')||0)||0;
 // Retention is chosen per upload, so the control sits with the file toolbar and
 // only appears while the shared scope is open.
@@ -412,25 +412,29 @@ async function loadRetentionChoice(){
  if(!host)return;
  try{
   const d=await json('/api/v2/shared/policy');
-  sharedPolicy={ttl_max:d.ttl_max,ttl_default:d.ttl_default};
+  sharedPolicy={automatic:Boolean(d.automatic),ttl_max:d.ttl_max,ttl_default:d.ttl_default};
  }catch{}
- if(!retainSeconds||retainSeconds>sharedPolicy.ttl_max)retainSeconds=sharedPolicy.ttl_default;
+ // Without the clean-up nothing would keep to the time, so none is offered or sent.
+ if(!sharedPolicy.automatic||!retainSeconds||retainSeconds>sharedPolicy.ttl_max)retainSeconds=sharedPolicy.ttl_default;
  const allowed=SHARED_TTL_CHOICES.filter(value=>value<=sharedPolicy.ttl_max);
+ if(!sharedPolicy.ttl_default)allowed.unshift(0);
+ const hint=()=>{$('#retentionHint').textContent=retainSeconds?t('shared.retainHint',durationLabel(retainSeconds)):t('shared.keepHint')};
  host.innerHTML=allowed.map(value=>
-  `<button type="button" role="radio" aria-checked="${value===retainSeconds}" data-retain="${value}">${esc(durationLabel(value))}</button>`).join('');
+  `<button type="button" role="radio" aria-checked="${value===retainSeconds}" data-retain="${value}">${esc(value?durationLabel(value):t('shared.keep'))}</button>`).join('');
  for(const button of $$('#retentionChoice button'))button.onclick=()=>{
   retainSeconds=Number(button.dataset.retain);
   localStorage.setItem('shnas-retain',String(retainSeconds));
   for(const peer of $$('#retentionChoice button'))peer.setAttribute('aria-checked',String(peer===button));
-  $('#retentionHint').textContent=t('shared.retainHint',durationLabel(retainSeconds));
+  hint();
  };
- $('#retentionHint').textContent=t('shared.retainHint',durationLabel(retainSeconds));
+ hint();
+ syncRetentionBar();
 }
 function syncRetentionBar(){
  const bar=$('#retentionBar');
  if(!bar)return;
  const visible=scope==='shared'&&currentPage==='files'&&capabilities.resumable_upload;
- bar.classList.toggle('hidden',!visible);
+ bar.classList.toggle('hidden',!visible||!sharedPolicy.automatic);
  if(visible&&!$('#retentionChoice').childElementCount)loadRetentionChoice();
 }
 function durationLabel(seconds){
@@ -1105,7 +1109,7 @@ function fileRowHtml(x){
  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" data-encrypted-vault-folder="${secureFolder?'1':'0'}" draggable="true">`
   +`${select}<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<span class="file-copy"><b>${esc(label)}</b><small class="file-mobile-meta" title="${esc(dateTime(x.modified))}">${esc(fileMeta(x))} · ${esc(dateShort(x.modified))}</small></span></button>`
   +`<span class="kind">${esc(kindLabel(x))}</span><span class="size">${esc(fileMeta(x))}</span>`
-  +`<span class="modified">${esc(dateShort(x.modified))}${x.expires?`<small class="expiry" title="${esc(t('expiry.at',dateTime(x.expires)))}"><span>${esc(t('expiry.in',remainingLabel(x.expires)))}</span><span class="expiry-at">${esc(t('expiry.listAt',dateTime(x.expires)))}</span></small>`:(scope==='shared'&&!x.directory?`<small class="expiry expiry-none">${esc(t('expiry.none'))}</small>`:'')}</span>${more}</article>`;
+  +`<span class="modified">${esc(dateShort(x.modified))}${x.expires?`<small class="expiry" title="${esc(t('expiry.at',dateTime(x.expires)))}"><span>${esc(t('expiry.in',remainingLabel(x.expires)))}</span><span class="expiry-at">${esc(t('expiry.listAt',dateTime(x.expires)))}</span></small>`:''}</span>${more}</article>`;
 }
 function bindFileRows(nodes){
  for(const row of nodes){
@@ -2980,7 +2984,6 @@ function trashGlyph(name){
  return '\u25c7';
 }
 function renderTrashScopes(){
- if(currentPage==='trash'&&scope==='shared'&&!me?.guest){scope='home';path='';selected.clear()}
  let host=$('#trashScopes');
  if(!host){
   const page=$('#trashPage');
@@ -3000,6 +3003,7 @@ function renderTrashScopes(){
  host.replaceChildren();
  const options=[];
  if(!me?.guest)options.push(['home','Home']);
+ if(!me?.guest)options.push(['shared',scopeName('shared')]);
  for(const folder of teamFolders)options.push(['team:'+folder.id,folder.name]);
  for(const [value,label] of options){
   const button=document.createElement('button');
@@ -4457,24 +4461,30 @@ $('#refreshFeatures').onclick=loadFeatures;
 async function loadSharedQuota(...args){return dispatchAdminUI('loadSharedQuota',args);}
 $('#sharedQuotaForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,gb=Number(String(form.quota_gb.value??'').trim()),status=$('#sharedQuotaStatus'),submit=form.querySelector('button[type="submit"]');if(!Number.isFinite(gb)||gb<0){status.textContent=t('sharedQuota.invalid');return}const bytes=gb===0?0:Math.round(gb*BYTES_PER_GB/1024)*1024;if(!Number.isSafeInteger(bytes)||bytes>(2**50)){status.textContent=t('sharedQuota.invalid');return}submit.disabled=true;try{await post('/api/v2/admin/shared-quota',{v:1,quota_bytes:bytes});await loadSharedQuota();if(scope==='shared')void loadQuota();toast(t('sharedQuota.saved'))}catch(e){status.textContent=e.message}finally{submit.disabled=false}};
 
+// What the last look at the policy found: whether it runs by itself and what it would take now.
+let retentionState={automatic:false,overdue:''};
 async function loadRetention(...args){return dispatchAdminUI('loadRetention',args);}
 $('#retentionForm').onsubmit=async event=>{
  event.preventDefault();
  const form=event.currentTarget;
  try{
-  await post('/api/v2/admin/retention',{v:1,
+  const automatic=form.automatic.checked;
+  if(automatic&&!retentionState.automatic&&retentionState.overdue){
+   if(!await confirmAction(t('retention.confirmAuto',retentionState.overdue)))return;
+  }
+  await post('/api/v2/admin/retention',{v:1,automatic,
    trash_days:Number(form.trash_days.value),
    version_keep:Number(form.version_keep.value),
    version_days:Number(form.version_days.value)});
   toast(t('settings.saved'));
-  loadRetention();
+  loadRetention();loadRetentionChoice();
  }catch(e){toast(e.message,true)}
 };
 $('#retentionRun').onclick=async()=>{
- if(!await confirmAction(t('retention.confirmRun')))return;
+ if(!await confirmAction(t('retention.confirmRun',retentionState.overdue)))return;
  try{
   const d=await post('/api/v2/admin/retention/run',{v:1});
-  toast(t('retention.swept',d.trash_removed,d.versions_removed));
+  toast(t('retention.swept',d.trash_removed,d.versions_removed,d.shared_removed)+(d.failed?' '+t('retention.failed',d.failed):''),Boolean(d.failed));
   loadRetention();loadQuota();
  }catch(e){toast(e.message,true)}
 };
