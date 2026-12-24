@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 98;
+pub const SCHEMA_VERSION: i64 = 99;
 pub const FEATURE_NAMES: [&str; 13] = [
     "backup",
     "restore",
@@ -1476,6 +1476,14 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
 }
 
 /// Passwords for SFTP, in the form sshd knows. Off until an administrator turns it on.
+fn migrate_98_to_99(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(include_str!("schema99_sftp_keys.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(99,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn migrate_97_to_98(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute_batch(include_str!("schema98_sftp.sql"))?;
@@ -1705,6 +1713,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             95 => migrate_95_to_96(conn)?,
             96 => migrate_96_to_97(conn)?,
             97 => migrate_97_to_98(conn)?,
+            98 => migrate_98_to_99(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

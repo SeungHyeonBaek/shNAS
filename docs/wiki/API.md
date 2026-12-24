@@ -84,7 +84,7 @@ flowchart TD
 
 ### 재확인
 
-로그인한 세션만으로는 할 수 없는 일이 있습니다. 2단계 인증 바꾸기, 패스키 등록과 삭제, WebDAV, SMB, SFTP 비밀번호, NFS 공유, TV에 폴더 보이기, 복구 파일, 저장소 작업이 그렇습니다.
+로그인한 세션만으로는 할 수 없는 일이 있습니다. 2단계 인증 바꾸기, 패스키 등록과 삭제, WebDAV, SMB, SFTP 비밀번호, SFTP 키, NFS 공유, TV에 폴더 보이기, 복구 파일, 저장소 작업이 그렇습니다.
 
 1. `GET /api/v2/security/reauth/methods`로 쓸 수 있는 방법을 봅니다.
 2. `POST /api/v2/security/reauth`에 `purpose`와 비밀번호나 6자리 숫자를 보냅니다. 패스키는 `/api/v2/passkeys/reauth/start`와 `finish`를 씁니다.
@@ -135,7 +135,7 @@ flowchart TD
 | `/api/v2/logout`, `/api/v2/me`, `/api/v2/capabilities` | POST, GET, GET | 나가기, 내 정보, 켜진 기능 |
 | `/api/v2/me/profile`, `password`, `privacy`, `device/bind`, `sessions/revoke` | POST | 내 설정 |
 | `/api/v2/me/activity` | GET | 내 활동 |
-| `/api/v2/me/dav-password`, `/api/v2/me/network-drive`, `/api/v2/me/sftp` | GET, POST | WebDAV, SMB, [SFTP](SFTP.md) 비밀번호 |
+| `/api/v2/me/dav-password`, `/api/v2/me/network-drive`, `/api/v2/me/sftp` | GET, POST | WebDAV, SMB, [SFTP](SFTP.md) 비밀번호와 키 |
 | `/api/v2/sessions[/{id}]`, `/api/v2/devices[/{id}]` | GET, DELETE | 세션과 기기 |
 | `/api/v2/security/policy` | GET | 로그인 화면에 필요한 규칙(로그인 전) |
 | `/api/v2/security/status`, `security/reauth`, `security/reauth/methods` | GET, POST, GET | 보안 상태, 재확인 |

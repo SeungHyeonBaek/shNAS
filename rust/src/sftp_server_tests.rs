@@ -11,7 +11,7 @@ fn account(name: &str, password: &str, folders: &[(&str, bool, Option<u64>)]) ->
             room: *room,
         })
         .collect();
-    Account { name: name.into(), password: password.into(), grant: Grant { keep_deleted: true, folders } }
+    Account { name: name.into(), password: password.into(), keys: vec![], grant: Grant { keep_deleted: true, folders } }
 }
 fn supervisor(program: &Path) -> Arc<Supervisor> {
     Arc::new(Supervisor {
@@ -43,6 +43,58 @@ fn a_new_password_makes_another_person_of_an_account() {
     assert!(take(&supervisor, &[]));
     assert!(take(&supervisor, &[ann]));
     assert!(id(&supervisor, "ann").unwrap() > second, "an id is never used twice");
+}
+
+#[test]
+fn a_key_that_is_taken_back_ends_what_it_opened() {
+    let supervisor = supervisor(Path::new("/bin/true"));
+    let with = |password: &str, keys: &[&str]| Account {
+        keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        ..account("ann", password, &[("home", true, None)])
+    };
+    let mut last = 0;
+    // Whether the files are written again, and whether those who are here must go.
+    for (now, written, ends) in [
+        (with("$6$one", &[]), true, true),
+        (with("$6$one", &["a"]), true, false),
+        (with("$6$one", &["a", "b"]), true, false),
+        (with("$6$one", &["b", "a"]), true, false),
+        (with("$6$one", &["b"]), true, true),
+        (with("", &["b"]), true, true),
+        (with("", &["b"]), false, false),
+        (with("$6$two", &["b"]), true, false),
+        (with("$6$two", &["c"]), true, true),
+    ] {
+        assert_eq!(take(&supervisor, std::slice::from_ref(&now)), written, "{now:?}");
+        let id = id(&supervisor, "ann").unwrap();
+        assert_eq!(id != last, ends, "{now:?}");
+        last = id;
+    }
+}
+
+#[test]
+fn everybody_has_a_file_with_the_own_keys() {
+    let (supervisor, root) = (supervisor(Path::new("/bin/true")), tempfile::tempdir().unwrap());
+    let place = root.path().join("keys");
+    let found = || {
+        let read = |file: fs::DirEntry| {
+            let mode = file.metadata().unwrap().permissions().mode() & 0o777;
+            (file.file_name().into_string().unwrap(), mode, fs::read_to_string(file.path()).unwrap())
+        };
+        let mut all = fs::read_dir(&place).unwrap().map(|file| read(file.unwrap())).collect::<Vec<_>>();
+        all.sort();
+        all
+    };
+    let ann = Account { keys: vec!["kind AAAA".into(), "kind BBBB".into()], ..account("ann.x", "", &[]) };
+    take(&supervisor, &[ann, account("ann.new", "$6$n", &[])]);
+    write_keys(&place, &locked(&supervisor.state).known).unwrap();
+    let [shadow, ..] = accounts(&locked(&supervisor.state).known);
+    assert!(shadow.2.contains("\nann.x:*:"), "only the keys open it: {}", shadow.2);
+    let keys = "restrict kind AAAA\nrestrict kind BBBB\n";
+    assert_eq!(found(), [("ann.new".into(), 0o644, String::new()), ("ann.x".into(), 0o644, keys.into())]);
+    take(&supervisor, &[account("ann.new", "$6$n", &[])]);
+    write_keys(&place, &locked(&supervisor.state).known).unwrap();
+    assert_eq!(found(), [("ann.new".into(), 0o644, String::new())]);
 }
 
 #[test]
@@ -182,6 +234,7 @@ fn settings_offer_files_and_nothing_else() {
         "PermitTTY no",
         "PermitRootLogin no",
         "HostKey /keys/ssh_host_rsa_key",
+        "AuthorizedKeysFile /etc/ssh/keys/%u",
     ] {
         assert!(text.lines().any(|one| one == line), "{line}");
     }

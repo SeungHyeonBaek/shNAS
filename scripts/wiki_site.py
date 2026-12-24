@@ -51,6 +51,10 @@ def check(pages):
     problems, order = [], [name for _, rows in contents(pages['Home']) for name, _, _ in rows]
     problems += [f'Home.md: {name}.md is not in the contents' for name in sorted(set(pages) - set(order) - {'Home'})]
     problems += [f'Home.md: {name} is in the contents twice' for name in sorted({name for name in order if order.count(name) > 1})]
+    schema = re.search(r'pub const SCHEMA_VERSION: i64 = (\d+);', (REPO / 'rust/src/db.rs').read_text())[1]
+    for text in ('지금 스키마 버전은 {}입니다', '{{{}인가}}', '버전이 {}보다 높으면'):
+        if text.format(schema) not in pages['Data-Model']:
+            problems.append(f'Data-Model.md: the schema version is {schema} now ({text.format(schema)})')
     anchors = {name: {anchor for _, _, anchor in headings(text)} for name, text in pages.items()}
     for name, text in pages.items():
         say = lambda what: problems.append(f'{name}.md: {what}')
