@@ -221,7 +221,7 @@ sequenceDiagram
 
 ## Google 캘린더
 
-앱 센터에서 "Google 캘린더"를 설치하고 캘린더 화면에서 계정을 연결합니다. 연결한 캘린더는 shNAS의 캘린더로 나타나고, 다른 앱에서도 CalDAV로 볼 수 있습니다. 양쪽에서 고칠 수 있고, Google에서 읽기만 되는 캘린더는 읽기 전용입니다.
+**관리 > 기능·앱**의 "앱·연동"에서 Google 캘린더를 연결하고 캘린더 화면에서 계정을 연결합니다. 연결한 캘린더는 shNAS의 캘린더로 나타나고, 다른 앱에서도 CalDAV로 볼 수 있습니다. 양쪽에서 고칠 수 있고, Google에서 읽기만 되는 캘린더는 읽기 전용입니다.
 
 관리자가 먼저 Google Cloud에서 OAuth 클라이언트를 만들어 `NAS_GOOGLE_CALENDAR_CLIENT_ID`와 `NAS_GOOGLE_CALENDAR_CLIENT_SECRET`에 넣어야 합니다. 되돌아올 주소는 `https://nas.example.com/api/v2/integrations/google-calendar/callback`입니다.
 

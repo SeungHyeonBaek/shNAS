@@ -47,7 +47,7 @@ async function loadSignups(){
    +`<small>${esc(t('admin.requestedAt'))} ${dateTime(x.requested)}</small></div>`
    +`<button class="lime" data-approve="${esc(x.id)}">${esc(t('admin.approve'))}</button>`
    +`<button class="quiet" data-reject="${esc(x.id)}">${esc(t('admin.reject'))}</button></article>`);
-  $('#signupEmpty').classList.toggle('hidden',!!rows.length);
+  $('#signupEmpty').classList.toggle('hidden',!!rows.length);$('#signupList').closest('section').hidden=!rows.length;
   if(status)status.textContent='';
   const decide=async(ident,decision)=>{
    try{
@@ -61,7 +61,7 @@ async function loadSignups(){
   $$('[data-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.reject,'reject'));
  }catch(e){
   if(status)status.textContent=e.message;
-  $('#signupEmpty').classList.add('hidden');
+  $('#signupList').closest('section').hidden=false;$('#signupEmpty').classList.add('hidden');
  }
 }
 
@@ -86,7 +86,7 @@ async function loadPasswordResets(){
      +'<button class="quiet" data-reset-reject="'+esc(x.id)+'">'+esc(t('admin.reject'))+'</button>';
    return '<article class="lifecycle-row"><div><b>'+esc(x.username)+'</b>'+meta+reason+'</div>'+actions+'</article>';
   });
-  $('#resetEmpty').classList.toggle('hidden',!!rows.length);
+  $('#resetEmpty').classList.toggle('hidden',!!rows.length);$('#resetList').closest('section').hidden=!rows.length;
   if(status)status.textContent='';
   const decide=async(ident,approve)=>{
    try{
@@ -116,6 +116,7 @@ async function loadPasswordResets(){
   $$('[data-reset-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.resetReject,false));
  }catch(e){
   if(status)status.textContent=e.message;
+  $('#resetList').closest('section').hidden=false;
   const empty=$('#resetEmpty');if(empty)empty.classList.add('hidden');
  }
 }
@@ -320,7 +321,6 @@ async function loadDisks(){
  try{
   const d=await json('/api/v2/admin/disks');
   const health=d.health&&typeof d.health==='object'?d.health:{};
-  const backend=d.backend&&typeof d.backend==='object'?d.backend:{};
   const integrity=d.integrity&&typeof d.integrity==='object'?d.integrity:{};
   const disks=Array.isArray(d.disks)?d.disks:[];
   if($('#observeDisks'))$('#observeDisks').hidden=Boolean(d.collector?.observed);
@@ -380,12 +380,11 @@ async function loadDisks(){
     +`<span>${esc(dateTime(report.observed))}</span><span></span></article>`;
   });
   const state=String(health.status||'unknown');
-  const reasonCount=Array.isArray(health.reasons)?health.reasons.length:0;
   const summary=[t('disk.health.'+state)];
-  if(backend.profile)summary.push(t('disk.backend',backend.profile));
   if(d.data_device)summary.push(String(d.data_device));
   if(integrity.status)summary.push(t(integrity.status==='ok'?'disk.integrityOk':'disk.integrityFailed'));
-  if(reasonCount)summary.push(t('disk.healthReasons',reasonCount));
+  // Every reason in words: a number of them helps nobody.
+  for(const reason of Array.isArray(health.reasons)?health.reasons:[])summary.push(t('smart.'+reason.code,reason.value));
   status.textContent=disks.length?summary.join(' · '):t('disk.none');
   status.classList.toggle('warn',state==='warning'||state==='critical');
  }catch(e){status.textContent=e.message}
@@ -455,11 +454,13 @@ async function loadFeatures(){
  try{
   const d=await json('/api/v2/admin/features');
   const rows=Array.isArray(d.features)?d.features:[];
+  // Drawn again after every change, also by boot(): the keyboard stays where it was.
+  const held=document.activeElement?.closest?.('#featureList [data-feature]')?.dataset.feature;
   rowList('#featureList',rows,f=>`<article class="lifecycle-row"><div><b>${esc(t('feature.name.'+f.name))}</b>`
-   +`<small>${esc(t('feature.detail.'+f.name))}${f.needs_worker?` · ${esc(t('feature.needsWorker'))}`:''}</small></div>`
-   +`<button data-feature="${esc(f.name)}" aria-pressed="${f.enabled}">${esc(t(f.enabled?'feature.on':'feature.off'))}</button><span></span></article>`);
+   +`<small>${esc(t('feature.detail.'+f.name))}</small></div>`
+   +`<button type="button" class="switch" role="switch" data-feature="${esc(f.name)}" aria-checked="${f.enabled}" aria-label="${esc(t('feature.name.'+f.name))}"></button></article>`);
   for(const button of $$('[data-feature]'))button.onclick=async()=>{
-   const next=button.getAttribute('aria-pressed')!=='true';
+   const next=button.getAttribute('aria-checked')!=='true';
    try{
     // Televisions at home see the folders shown before without a sign-in.
     const proof=next&&button.dataset.feature==='dlna'?{step_up_token:await requestStepUp('dlna-folder','',{closeOnSuccess:true})}:{};
@@ -468,13 +469,14 @@ async function loadFeatures(){
     loadFeatures();boot();
    }catch(e){if(e.name!=='AbortError')toast(e.message,true)}
   };
+  if(held)$(`#featureList [data-feature="${held}"]`)?.focus({preventScroll:true});
   status.textContent='';
  }catch(e){$('#featureList').replaceChildren();status.textContent=e.message}
 }
 
 async function loadDashboard(){try{const d=await json('/api/v2/admin/system'),storage=d.storage;if(!storage||!Number.isFinite(storage.total)||!Number.isFinite(storage.used)||!Number.isFinite(storage.free)||!Number.isInteger(d.users))throw Error(t('error.badResponse',t('monitor.title')));const cards=[[t('dash.used'),`${fmt(storage.used)} / ${fmt(storage.total)}`],[t('dash.free'),fmt(storage.free)],[t('dash.users'),String(d.users)]];$('#systemDashboard').innerHTML=cards.map(([k,v])=>`<article><p class="kicker">${esc(k)}</p><strong>${esc(v)}</strong></article>`).join('')}catch(e){$('#systemDashboard').innerHTML=`<p class="muted">${esc(t('monitor.loadFailed',e.message))}</p>`}}
 
-async function loadAudit(){bindAudit();const status=$('#auditStatus'),q=($('#auditSearch')?.value||'').trim();status.textContent=t('audit.loading');try{const d=await json('/api/v2/audit?limit=200'+(q?'&q='+encodeURIComponent(q):'')),rows=d.events;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('admin.audit')));rowList('#auditList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(actionLabel(x.action)||t('audit.unknownAction'))}</b><small>${dateTime(x.created)} · ${esc(x.actor_id||t('label.unknown'))} ${x.path?`· ${esc(x.path)}`:''}</small></div></article>`);status.textContent=rows.length?t('audit.count',rows.length):(q?(locale==='ko'?'검색 결과가 없습니다.':'No matching events.'):'기록이 없습니다.')}catch(e){status.textContent=t('audit.loadFailed',e.message)}}
+async function loadAudit(){bindAudit();const status=$('#auditStatus'),q=($('#auditSearch')?.value||'').trim();status.textContent=t('audit.loading');try{const d=await json('/api/v2/audit?limit=200'+(q?'&q='+encodeURIComponent(q):'')),rows=d.events;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('admin.audit')));rowList('#auditList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(actionLabel(x.action)||t('audit.unknownAction'))}</b><small>${dateTime(x.created)}${x.actor_name||x.by_account?` · ${esc(x.actor_name||t('audit.actorGone'))}`:''}${x.path?` · ${esc(x.path)}`:''}</small></div></article>`);status.textContent=rows.length?t('audit.count',rows.length):(q?(locale==='ko'?'검색 결과가 없습니다.':'No matching events.'):'기록이 없습니다.')}catch(e){status.textContent=t('audit.loadFailed',e.message)}}
 function bindAudit(){const input=$('#auditSearch'),button=$('#verifyAudit');if(!input||input.dataset.bound)return;input.dataset.bound='1';let timer=0;input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(loadAudit,250)});if(button)button.addEventListener('click',verifyAudit)}
 async function verifyAudit(){const box=$('#auditChain'),button=$('#verifyAudit');if(!box)return;const ko=locale==='ko';box.dataset.state='busy';box.textContent=ko?'무결성을 확인하는 중입니다.':'Checking integrity.';if(button)button.disabled=true;try{const d=await json('/api/v2/audit/verify');if(d.ok){box.dataset.state='ok';box.textContent=ko?`변조 없음 · ${d.sealed.toLocaleString()}개 기록 확인`:`Intact · ${d.sealed.toLocaleString()} events verified`;box.title=d.head||''}else{box.dataset.state='bad';box.textContent=ko?`변조 감지 · #${d.broken_at} (${d.reason})`:`Tampering detected · #${d.broken_at} (${d.reason})`;box.title=''}}catch(e){box.dataset.state='bad';box.textContent=e.message}finally{if(button)button.disabled=false}}
 
@@ -499,11 +501,11 @@ async function loadApps(){
     '<p class="muted">'+esc(appSummary(app))+'</p>'+capabilityChips(app.capabilities)+
     (app.runtime==='core'?'<p class="muted">'+esc(t('apps.coreIntegration'))+'</p>':'')+
     (left?'<p class="muted">'+esc(t('apps.leftOut'))+'</p>':app.last_error?'<p class="error">'+esc(app.last_error)+'</p>':'')+
-    '<form class="app-form" data-app-install="'+esc(app.id)+'" data-app-runtime="'+esc(app.runtime||'sidecar')+'">'+
+    '<details class="app-setup"><summary>'+esc(t(installed?'apps.settings':'apps.connect'))+'</summary><form class="app-form" data-app-install="'+esc(app.id)+'" data-app-runtime="'+esc(app.runtime||'sidecar')+'">'+
     (app.runtime==='core'?'':'<label><span>'+esc(t('apps.endpoint'))+'</span><input name="endpoint" maxlength="512" placeholder="'+(app.id==='clamav'?'shnas-clamav:3310':'host:port')+'" value="'+esc(app.endpoint||'')+'" required></label>')+
     appPermissionControls(app)+
-    '<div class="app-actions">'+(!installed?'<button class="lime" type="submit">'+esc(t('apps.install'))+'</button>':(app.runtime==='core'?'':'<button class="lime" type="submit">'+esc(t('apps.update'))+'</button>'))+
-    (left?'<button type="button" data-app-offer="'+esc(LEFT_OUT[app.id])+'">'+esc(t('apps.goInstall'))+'</button>':installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'">'+esc(t('apps.uninstall'))+'</button>':'')+'</div></form></article>';
+    (!installed||app.runtime!=='core'?'<div class="app-actions"><button class="lime" type="submit">'+esc(t(installed?'apps.update':'apps.install'))+'</button></div>':'')+'</form></details>'+
+    (left||installed?'<div class="app-actions">':'')+(left?'<button type="button" data-app-offer="'+esc(LEFT_OUT[app.id])+'">'+esc(t('apps.goInstall'))+'</button>':installed?'<button type="button" data-app-state="'+esc(app.id)+'" data-app-enable="'+(state==='installed'?'0':'1')+'">'+esc(state==='installed'?t('apps.disable'):t('apps.enable'))+'</button><button type="button" class="danger" data-app-remove="'+esc(app.id)+'" data-app-name="'+esc(app.name)+'" data-app-core="'+(app.runtime==='core'?'1':'')+'">'+esc(t('apps.uninstall'))+'</button>':'')+(left||installed?'</div>':'')+'</article>';
   });
   for(const offer of $$('[data-app-offer]'))offer.onclick=()=>window.shnasComponents.offer(offer.dataset.appOffer);
   for(const form of $$('[data-app-install]'))form.onsubmit=async event=>{
@@ -532,7 +534,7 @@ async function loadApps(){
    finally{button.disabled=false}
   };
   for(const button of $$('[data-app-remove]'))button.onclick=async()=>{
-   if(!current()||!await confirmAction(t('apps.confirmUninstall',button.dataset.appName))||!current())return;
+   if(!current()||!await confirmAction(t(button.dataset.appCore?'apps.confirmUninstallCalendar':'apps.confirmUninstall',button.dataset.appName))||!current())return;
    button.disabled=true;
    try{
     await post('/api/v2/admin/apps/uninstall',{v:1,id:button.dataset.appRemove});

@@ -85,9 +85,11 @@ function pimAllDayInput(seconds,inclusiveEnd=false,startSeconds=null){
  return utcDateKey(value);
 }
 function pimEpoch(value){const parsed=Date.parse(value);return Number.isFinite(parsed)?Math.floor(parsed/1000):null}
+// The two that every account starts with are named in English in the database.
+function pimName(item){const own={Personal:'pim.personal',Contacts:'pim.contacts'}[item.display_name];return own&&item.slug===item.display_name.toLowerCase()&&item.source!=='google'?t(own):item.display_name||item.slug}
 function pimSelect(node,collections,selectedId){
  if(!node)return selectedId;const target=collections.some(item=>item.id===selectedId)?selectedId:(collections[0]?.id||'');
- node.replaceChildren(...collections.map(item=>{const option=document.createElement('option');option.value=item.id;const google=item.source==='google',readOnly=google&&item.writable===false;option.textContent=(item.display_name||item.slug)+(google?' · '+t('googleCalendar.provider'):'')+(readOnly?' · '+t('googleCalendar.readOnlyShort'):'');option.selected=item.id===target;if(google)option.dataset.source='google';return option}));
+ node.replaceChildren(...collections.map(item=>{const option=document.createElement('option');option.value=item.id;const google=item.source==='google',readOnly=google&&item.writable===false;option.textContent=pimName(item)+(google?' · '+t('googleCalendar.provider'):'')+(readOnly?' · '+t('googleCalendar.readOnlyShort'):'');option.selected=item.id===target;if(google)option.dataset.source='google';return option}));
  node.disabled=collections.length<2;return target;
 }
 function selectedCalendar(){return pimCalendars.find(item=>item.id===calendarCollectionId)||null}
