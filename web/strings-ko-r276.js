@@ -257,6 +257,7 @@ Object.assign(STRINGS.ko,{
  'audit.notifications.push.subscribed':'기기 알림 켬',
  'audit.notifications.push.unsubscribed':'기기 알림 끔',
  'audit.notifications.test.queued':'시험 알림 보냄',
+ 'audit.office.copy':'다른 곳에서 바뀐 문서를 복사본으로 저장',
  'audit.office.save':'문서 저장',
  'audit.office.session':'문서 열기',
  'audit.pim.collection.created':'캘린더·주소록 생성',

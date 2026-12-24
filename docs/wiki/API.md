@@ -166,6 +166,7 @@ flowchart TD
 | `/api/v2/files/{office,hwp,text}-content` | GET | 편집기가 읽는 내용 |
 | `/api/v2/files/{hwp,text}-save`, `{office,hwp,text}-save-as` | POST | 저장 |
 | `/api/v2/files/office-source`, `office-callback`, `office-convert-save` | GET, POST, POST | OnlyOffice 연결 |
+| `/api/v2/files/office-place` | GET | 편집 중인 문서가 저장되는 파일 |
 | `/api/v2/files/guest-edit` | POST | 비밀번호가 있는 게스트 파일의 편집 허가 |
 | `/api/v2/trash[/{id}]`, `/api/v2/trash/restore` | GET, DELETE, POST | 휴지통 |
 | `/api/v2/versions[/capture,/restore]` | GET, POST | 이전 버전 |

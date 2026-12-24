@@ -673,7 +673,7 @@ pub fn copy_noreplace_verified(src: &Path, dst: &Path, verify: &mut dyn FnMut() 
     rename_noreplace(&payload, dst)
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path)?;
     let mut hash = Sha256::new();
     let mut buf = [0u8; 1024 * 1024];

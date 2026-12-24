@@ -41,6 +41,7 @@ mod namespace_move;
 mod nfs;
 mod nfs_server;
 mod nfs_tree;
+mod office_sessions;
 mod oidc;
 mod operations;
 mod passkeys;

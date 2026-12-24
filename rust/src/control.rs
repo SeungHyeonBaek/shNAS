@@ -1186,7 +1186,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
         .and_then(|v| v.get("arrays").cloned())
         .and_then(|v| v.as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
         .unwrap_or_default();
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let mut pools = Vec::new();
     {
         let mut stmt=conn.prepare(&format!("SELECT id,name,{},device,filesystem,mount_point,state,usable_bytes,raw_bytes,created,attach_path,attach_state,encrypted FROM storage_pools WHERE state!='removed' ORDER BY created DESC", storage_pools::LEVEL_SQL))?;

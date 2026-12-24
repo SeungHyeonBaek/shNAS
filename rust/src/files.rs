@@ -571,7 +571,7 @@ pub fn shared_quota_limit_with_connection(conn: &Connection) -> Result<u64> {
 
 fn team_folder_quota(config: &Config, scope: &str) -> Result<u64> {
     let Some(folder) = scope.strip_prefix("team:") else { return Ok(0) };
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     Ok(conn
         .query_row("SELECT quota_bytes FROM team_folders WHERE id=?", params![folder], |r| r.get::<_, i64>(0))
         .optional()?
@@ -581,7 +581,7 @@ fn team_folder_quota(config: &Config, scope: &str) -> Result<u64> {
 
 fn home_quota(config: &Config, user: &SessionUser, scope: &str) -> Result<(String, u64)> {
     let owner = scope.strip_prefix("home:").unwrap_or(&user.id);
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let quota = conn
         .query_row("SELECT quota_bytes FROM users WHERE id=?", params![owner], |r| r.get::<_, i64>(0))
         .optional()?
