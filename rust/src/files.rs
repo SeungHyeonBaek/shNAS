@@ -94,6 +94,7 @@ fn checked_usage_tree_once(root: &Path, tree: QuotaTree, before_stat: &mut impl 
         bail!("quota-source-unavailable")
     }
     let mut total = 0u64;
+    let mut linked = std::collections::HashSet::new();
     let walker = walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|entry| {
         if !entry.file_type().is_dir() {
             return true;
@@ -121,12 +122,20 @@ fn checked_usage_tree_once(root: &Path, tree: QuotaTree, before_stat: &mut impl 
         let entry = entry.context("quota-scan-failed")?;
         if entry.file_type().is_file() {
             before_stat(entry.path());
-            total = total
-                .checked_add(entry.metadata().context("quota-stat-failed")?.len())
-                .context("quota-size-overflow")?;
+            let metadata = entry.metadata().context("quota-stat-failed")?;
+            // A file with several names, such as in dated backups of rsync, takes its space once.
+            if metadata.nlink() > 1 && !linked.insert((metadata.dev(), metadata.ino())) {
+                continue;
+            }
+            total = total.checked_add(metadata.len()).context("quota-size-overflow")?;
         }
     }
     Ok(total)
+}
+
+/// How much room there is again when this file loses a name.
+pub fn freed(file: &fs::Metadata) -> u64 {
+    if file.nlink() > 1 { 0 } else { file.len() }
 }
 
 /// Publication invalidates display estimates; authoritative usage is scanned.
@@ -1218,6 +1227,18 @@ mod quota_publish_race_tests {
         assert!(renamed);
         assert_eq!(used, 10);
         assert_eq!(checked_quota_usage(root).unwrap(), 10);
+    }
+    #[test]
+    fn a_file_with_several_names_counts_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (name, bytes) in [("monday", "12345"), ("other", "123")] {
+            fs::create_dir(tmp.path().join(name)).unwrap();
+            fs::write(tmp.path().join(name).join("a"), bytes).unwrap();
+        }
+        fs::hard_link(tmp.path().join("monday/a"), tmp.path().join("other/b")).unwrap();
+        assert_eq!(checked_quota_usage(tmp.path()).unwrap(), 8);
+        assert_eq!(freed(&fs::metadata(tmp.path().join("monday/a")).unwrap()), 0, "it has another name");
+        assert_eq!(freed(&fs::metadata(tmp.path().join("other/a")).unwrap()), 3);
     }
     #[test]
     fn persistent_disappearance_fails_closed_after_three_attempts() {

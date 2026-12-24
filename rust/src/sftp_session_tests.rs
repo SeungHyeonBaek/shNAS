@@ -11,7 +11,7 @@ use nix::{
 /// Rights are taken from one thread only, so the other tests keep theirs.
 fn confined<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
     let run = move || {
-        confine::enforce(None, &Filter::new(DENIED, false).unwrap().alone()).unwrap();
+        confine::enforce(None, &Filter::new(DENIED, &[], false).unwrap().alone()).unwrap();
         run()
     };
     std::thread::spawn(run).join().unwrap()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The SFTP container with the programs people use: sftp, scp, ssh, rclone and restic. As root, because
+"""The SFTP container with the programs people use: sftp, scp, ssh, rclone, restic and rsync. As root, because
 the server gets folders of the right owners. It starts one container from the service `sftp` of
 compose.yaml, under another name and port, and removes it again.
 
@@ -154,7 +154,8 @@ def main():
         # Files and nothing else.
         for what in ('id', '', '/bin/sh', 'sftp-worker', 'scp -t /home', 'rsync --server . /home', 'shnas-sftp; id'):
             code, seen = ssh(what)
-            check(f'no command: {what or "a shell"}', code == 1 and 'SFTP only' in seen and 'uid=' not in seen, (code, seen))
+            answer = {'rsync': 'two colons', 'scp': 'Use a newer scp'}.get(what.split(' ')[0], 'SFTP and rsync only')
+            check(f'no command: {what or "a shell"}', code == 1 and answer in seen and 'uid=' not in seen, (code, seen))
         code, seen = ssh('-tt', '')
         check('and no terminal', code != 0 and 'PTY allocation request failed' in seen, (code, seen))
         for how in (('-L', f'{freeport()}:127.0.0.1:{port}'), ('-D', str(freeport()))):
@@ -341,7 +342,7 @@ def main():
             many.append(f'many{number}')
         check('many keys on a device do not lock it out', key(*many, 'id')[0] == 0)
         done = run('ssh', *options[:4], '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-F', '/dev/null', '-i', str(temp / 'id'), '-p', str(port), 'anna@127.0.0.1', 'id', stdin=subprocess.DEVNULL)
-        check('a key opens no shell either', done.returncode == 1 and 'SFTP only' in done.stdout + done.stderr, done)
+        check('a key opens no shell either', done.returncode == 1 and 'SFTP and rsync only' in done.stdout + done.stderr, done)
         by_key = key('id', open=True)
         by_key.stdin.write('pwd\n')
         by_key.stdin.flush()
@@ -355,6 +356,154 @@ def main():
             session.communicate()
         files = run('docker', 'exec', NAME, 'sh', '-c', 'stat -c "%n %u %a" /etc/ssh/keys/*').stdout
         check('the keys belong to root, a file for each account', files.split('\n')[:-1] == [f'/etc/ssh/keys/{name} 0 644' for name in ('anna', 'kim', 'nas')], files)
+        tell()
+
+        # rsync, over the same connection.
+        def rsync(*argv, password=SECRET, **more):
+            done = run('rsync', '-e', ' '.join(['ssh', *options, '-p', str(port)]), *argv, env=secret(password), **more)
+            return done.returncode, done.stdout + done.stderr
+        anna, kim = 'anna@127.0.0.1::', 'kim@127.0.0.1::'
+        check('rsync is offered', told().get('rsync') == 'ready', told())
+        soon(lambda: rsync(anna)[0] == 0)
+        code, seen = rsync(anna)
+        check('it lists the folders', code == 0 and [line.split()[0] for line in seen.splitlines()] == ['home', 'shared', '가족'], seen)
+        tree = temp / 'tree'
+        (tree / '사진 2026').mkdir(parents=True)
+        (tree / '사진 2026/바다.txt').write_text('sea')
+        (tree / 'run').write_text('#!/bin/sh\n')
+        os.chown(tree / 'run', 5, 6)
+        (tree / 'run').chmod(0o4755)  # after the owner, which takes this mark away
+        os.link(tree / 'run', tree / 'same')
+        (tree / 'link').symlink_to('/etc/passwd')
+        os.mkfifo(tree / 'pipe')
+        code, seen = rsync('-a', f'{tree}/', f'{anna}home/new/')
+        check('at the top of a folder nothing new is made', code != 0 and not (home / 'new').exists(), seen)
+        for folder_there in (home / 'r', data / 'homes/id-kim/mirror'):
+            folder_there.mkdir()
+            os.chown(folder_there, 1000, 1000)
+        code, seen = rsync('-aH', f'{tree}/', f'{anna}home/r/one/')
+        check('a folder goes up', code == 0 and (home / 'r/one/사진 2026/바다.txt').read_text() == 'sea', seen)
+        kinds = [entry for entry in (home / 'r').rglob('*') if not (entry.is_dir() or entry.is_file()) or entry.is_symlink()]
+        info = (home / 'r/one/run').stat()
+        check('there it is only files, and they belong to the NAS', not kinds and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (1000, 1000, 0o755), (kinds, info))
+        code, seen = rsync('-aH', f'{anna}home/r/one/', f'{temp}/returned/')
+        back = temp / 'returned'
+        info = (back / 'run').lstat()
+        check('and it comes back with links, owners and rights', code == 0 and os.readlink(back / 'link') == '/etc/passwd' and stat.S_ISFIFO((back / 'pipe').lstat().st_mode)
+              and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), info.st_nlink) == (5, 6, 0o4755, 2), (seen, info))
+        code, seen = rsync('-aH', '--stats', f'{tree}/', f'{anna}home/r/one/')
+        check('the second time nothing is sent', code == 0 and 'files transferred: 0' in seen, seen)
+        # Owner and rights that need no note, after others that did.
+        plain = temp / 'plain'
+        plain.mkdir()
+        (plain / 'a').write_text('a')
+        os.chown(plain / 'a', 1000, 1000)
+        results = []
+        for mode in (0o444, 0o644):
+            (plain / 'a').chmod(mode)
+            results.append(rsync('-a', f'{plain}/', f'{anna}home/r/plain/'))
+        code, seen = rsync('-a', f'{anna}home/r/plain/', f'{temp}/plain-back/')
+        check('rights can change again and again', all(code == 0 for code, _ in results) and stat.S_IMODE((temp / 'plain-back/a').stat().st_mode) == 0o644, (results, seen))
+        (temp / 'names').write_text('사진 2026/바다.txt\n')
+        code, seen = rsync('-a', f'--files-from={temp}/names', f'{anna}home/r/one/', f'{temp}/chosen/')
+        check('a list of files works in both directions', code == 0 and (temp / 'chosen/사진 2026/바다.txt').exists() and rsync('-aR', f'{tree}/./사진 2026', f'{anna}home/r/three/')[0] == 0 and (home / 'r/three/사진 2026/바다.txt').exists(), seen)
+        code, seen = rsync('-aH', '--link-dest=../one', f'{tree}/', f'{anna}home/r/two/')
+        check('a second generation takes no space', code == 0 and (home / 'r/two/run').stat().st_ino == (home / 'r/one/run').stat().st_ino, seen)
+        begin = time.monotonic()
+        code, seen = rsync('-a', str(big), f'{anna}home/r/big')
+        up = 200 / (time.monotonic() - begin)
+        begin = time.monotonic()
+        back_code, _ = rsync('-a', f'{anna}home/r/big', str(temp / 'big-back'))
+        down = 200 / (time.monotonic() - begin)
+        check(f'rsync: 200 MB go up ({up:.0f} MB/s) and come back ({down:.0f} MB/s)', code == back_code == 0 and same(home / 'r/big') and same(temp / 'big-back'), seen)
+        code, seen = rsync('-a', str(tree / 'run'), f'{anna}shared/for-all.txt')
+        check('what others share can only be read here too', code != 0 and 'read only' in seen and (data / 'shared/for-all.txt').read_text() == 'shared' and rsync('-a', f'{anna}shared/for-all.txt', str(temp / 'got'))[0] == 0, seen)
+        code, seen = rsync('-a', '--delete', f'{tree}/', f'{anna}home/r/one/')
+        check('nothing is deleted for good where deleted files are kept', code != 0 and 'refuse' in seen, seen)
+        (data / 'homes/id-kim/.versions').mkdir()
+        (data / 'homes/id-kim/.versions/keep').write_text('kept')
+        (data / 'homes/id-kim/mirror/old').write_text('old')
+        run('chown', '-R', '1000:1000', str(data / 'homes/id-kim'))
+        code, seen = rsync('-a', '--delete', f'{tree}/', f'{kim}home/mirror/')
+        check('a login for backups may delete', code == 0 and not (data / 'homes/id-kim/mirror/old').exists() and (data / 'homes/id-kim/mirror/run').exists(), seen)
+        rsync('-a', '--delete', '--delete-excluded', '--force', f'{tree}/', f'{kim}home/')
+        check('but not what is hidden', (data / 'homes/id-kim/.versions/keep').read_text() == 'kept')
+
+        # Into what is hidden, out of the folder, and with options that are not for clients.
+        for name in ('.versions', '.trash'):
+            (home / name / 'v').mkdir(parents=True, exist_ok=True)
+            (home / name / 'keep').write_text('secret')
+            os.utime(home / name / 'keep', (1000000000, 1000000000))
+        run('chown', '-R', '1000:1000', str(home))
+        evil = temp / 'evil'
+        (evil / '.versions').mkdir(parents=True)
+        (evil / '.versions/keep').write_text('evil')
+        one = str(tree / '사진 2026/바다.txt')
+        # What a hidden file looks like from outside: name, size and time, but not what is in it.
+        guess = temp / 'guess'
+        for name in ('keep', '.versions/keep'):
+            (guess / name).parent.mkdir(parents=True, exist_ok=True)
+            (guess / name).write_text('SECRET')
+            os.utime(guess / name, (1000000000, 1000000000))
+        rsync('-a', f'{evil}/', f'{anna}home/r/')
+        (evil / '.versions/keep').write_text('evil again')
+
+        def untouched():
+            return all(sorted(str(entry.relative_to(home / name)) for entry in (home / name).rglob('*')) == ['keep', 'v'] and (home / name / 'keep').read_text() == 'secret' for name in ('.versions', '.trash'))
+        tries = [['-a', one, f'{anna}home/{place}'] for place in ('.versions/x', '.versions/', '.versions/keep', '.versions/v', './.versions//x', 'r/../.versions/x', '.trash/x')]
+        tries += [['-a', f'{tree}/', f'{anna}home/{place}'] for place in ('.versions/', 'r/../.versions/', '.versions/v')]
+        tries += [['-a', '-b', f'--backup-dir={place}', one, f'{anna}home/r/'] for place in ('.versions', '../.versions', '/.versions')]
+        tries += [['-a', '--partial-dir=/.versions', one, f'{anna}home/r/'], ['-a', '--inplace', '--append', one, f'{anna}home/.versions/keep'], ['-a', '--mkpath', one, f'{anna}home/.versions/new/x'],
+                  ['-aR', f'{evil}/./.versions/keep', f'{anna}home/'], ['-a', f'{evil}/', f'{anna}home/'], ['-a', '--link-dest=/.versions', f'{evil}/.versions/keep', f'{anna}home/r/'],
+                  ['-a', '--delete', '--delete-excluded', f'{evil}/', f'{anna}home/'], ['-a', '--filter=!', f'{evil}/', f'{anna}home/']]
+        tries += [['-a', '-b', f'--backup-dir={place}', f'{evil}/', f'{anna}home/r/'] for place in ('/', '..', '/.versions', '../.versions')]
+        tries += [['-a', '-b', '--suffix=ersions', '--backup-dir=/', f'{evil}/', f'{anna}home/r/'], ['-a', '--partial-dir=../.versions', one, f'{anna}home/r/'], ['-a', '--no-whole-file', '--inplace', f'{guess}/', f'{anna}home/']]
+        tries += [['-a', *more, f'--{kind}-dest={place}', f'{guess}/', f'{anna}home/r/{kind}/'] for kind in ('link', 'copy', 'compare') for place in ('/', '../..', '/.versions', '../../.versions') for more in ([], ['--size-only'])]
+        reached = [argv for argv in tries if rsync(*argv) and not untouched()]
+        check(f'{len(tries)} ways to write into what is hidden', not reached, reached)
+        (temp / 'names').write_text('.versions/keep\n')
+        taken = [str(entry) for entry in home.rglob('*') if entry.is_file() and entry.relative_to(home).parts[0] not in ('.versions', '.trash') and entry.stat().st_size == 6 and entry.read_text() == 'secret']
+        check('nor to bring it to where it can be read', not taken, taken)
+        out = temp / 'out'
+        for argv in [['-a', f'{anna}home/{place}', str(out)] for place in ('.versions/keep', '.versions/', 'r/../.versions/', './.trash', '')] + [['-a', '--filter=!', f'{anna}home/', str(out)], ['-a', f'--files-from={temp}/names', f'{anna}home/', str(out)]]:
+            rsync(*argv)
+        check('and none to read it', out.exists() and not [entry for entry in out.rglob('*') if 'secret' == (entry.read_text(errors='ignore') if entry.is_file() and entry.stat().st_size < 100 else '')])
+        rsync('-a', one, f'{anna}home/../id-kim/x')
+        rsync('-a', f'{anna}home/../id-kim/', str(temp / 'other'))
+        check('nor a way to somebody else', not (data / 'homes/id-kim/x').exists() and not (temp / 'other/run').exists())
+        for argv in (['-aA'], ['-aX'], ['-a', '--remove-source-files'], ['-a', '-M--fake-super'], ['-a', '-M--log-file=/tmp/x'], ['-a', '--copy-devices'], ['-a', '--write-devices'], ['-a', '--temp-dir=/tmp'], ['-a', '--compare-dest=/r/one'], ['-a', '--partial-dir=/r']):
+            code, seen = rsync(*argv, *([one, f'{anna}home/r/'] if argv[-1] not in ('--remove-source-files', '--copy-devices') else [f'{anna}home/r/big', str(temp / 'gone')]))
+            check(f'refused: {argv[-1]}', code != 0 and (home / 'r/big').exists(), seen)
+        code, seen = rsync('-a', one, 'anna@127.0.0.1:home/')
+        check('one colon is explained', code != 0 and 'two colons' in seen, seen)
+        code, seen = rsync('--rsync-path=touch /shares/homes/id-anna/bad; rsync', '-a', one, f'{anna}home/r/')
+        check('and no other command is run', code != 0 and not (home / 'bad').exists(), seen)
+
+        def going(*argv):
+            return subprocess.Popen(['rsync', '-e', ' '.join(['ssh', *options, '-p', str(port)]), '--bwlimit=20000', *argv], env=secret(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        writing = going('-a', str(big), f'{anna}home/r/slow')
+        check('rsync is confined as well', soon(lambda: len([one for one in inside() if '--config=' in one[4]]) >= 2)
+              and all(one[:4] == (1000, 2, 1, 0) for one in inside() if '--config=' in one[4]), inside())
+        tell(anna=(OTHER, True, own))
+        begin = time.monotonic()
+        out, _ = writing.communicate(timeout=20)
+        check(f'it ends with the password it came with ({time.monotonic() - begin:.1f} s)', writing.returncode != 0 and time.monotonic() - begin < 7, out)
+        check('and leaves nothing half written', soon(lambda: not [*(home / 'r').glob('.slow.*'), *(home / 'r').glob('slow')]), list((home / 'r').glob('.slow.*')))
+        tell(anna=(SECRET, True, [folder('home', 'homes/id-anna', room=30 << 20)]))
+        time.sleep(2)
+        out, _ = going('-a', str(big), f'{anna}home/r/slow').communicate(timeout=30)
+        left = [*(home / 'r').glob('.slow.*'), *(home / 'r').glob('slow')]
+        check('a folder that becomes full stops it', 'This folder is full.' in out and not left, (out, left))
+        again = going('-a', '--inplace', '--ignore-times', '--whole-file', str(big), f'{anna}home/r/big')
+        out, _ = again.communicate(timeout=60)
+        check('but not what only replaces something', again.returncode == 0 and same(home / 'r/big'), out)
+        tell(anna=(SECRET, True, [folder('home', 'homes/id-anna', room=0)]))
+        time.sleep(2)
+        code, seen = rsync('-a', one, f'{anna}home/r/late')
+        check('and a full one takes nothing', code != 0 and 'Full, and only to be read' in seen and rsync('-a', f'{anna}home/r/big', str(temp / 'big-again'))[0] == 0, seen)
+        check('its settings are gone with the session', soon(lambda: 'conf' not in run('docker', 'exec', NAME, 'ls', '/run/sftp').stdout), run('docker', 'exec', NAME, 'ls', '/run/sftp').stdout)
+        for name in ('.versions', '.trash'):
+            shutil.rmtree(home / name)
         tell()
         check('after all of them nobody is left behind', soon(lambda: not [one for one in inside() if one[0] >= 1000], 8), inside())
 

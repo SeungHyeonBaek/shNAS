@@ -39,6 +39,8 @@ for(const [change,admin,text,actions] of [[{installed:false,enabled:false},true,
  assert.deepEqual(sftp.view({...ssh,...change},admin),{text,actions});
 assert.deepEqual(sftp.command.rclone('192.168.0.5',2222,'bob.k')[0],'rclone config create nas sftp host=192.168.0.5 port=2222 user=bob.k shell_type=none');
 assert.deepEqual(sftp.command.rclone('nas.lan',2222,'bob',true),['rclone config create nas sftp host=nas.lan port=2222 user=bob key_file=~/.ssh/id_ed25519 shell_type=none','rclone copy ./photos nas:photos --progress']);
+assert.deepEqual(sftp.command.rsync('192.168.0.5',2222,'bob',false),["rsync -a -e 'ssh -p 2222' ./photos/ bob@192.168.0.5::home/photos/"]);
+assert.equal(sftp.command.rsync('fd00::5',2222,'bob',true)[1],"rsync -a --delete -e 'ssh -p 2222' ./photos/ bob@[fd00::5]::home/photos/");
 
 const nfs=require('../web/nfs-r288.js');
 assert.deepEqual(nfs.split(' 192.168.0.5,192.168.0.6\n192.168.0.5; fd00::/64 '),['192.168.0.5','192.168.0.6','fd00::/64']);

@@ -806,7 +806,7 @@ Object.assign(STRINGS.ko,{
  'feature.name.federation':'다른 shNAS와 공유',
  'feature.detail.federation':'다른 서버의 사용자와 폴더를 주고받기',
  'feature.name.sftp':'SFTP',
- 'feature.detail.sftp':'FileZilla, WinSCP, rclone 같은 프로그램으로 연결',
+ 'feature.detail.sftp':'FileZilla, WinSCP, rclone, rsync 같은 프로그램으로 연결',
  'feature.name.dlna':'TV로 보기 (DLNA)',
  'feature.detail.dlna':'집 안의 TV와 스피커에서 재생',
  'tv.title':'TV로 보기 (DLNA)',

@@ -45,7 +45,7 @@ shNAS가 어떻게 만들어졌는지 설명하는 문서입니다. 설치하고
 | --- | --- |
 | [네트워크 드라이브](Network-Drive.md) | 윈도우와 맥에서 쓰는 SMB |
 | [NFS](NFS.md) | Linux 컴퓨터와 TV 플레이어 |
-| [SFTP](SFTP.md) | FileZilla, WinSCP, rclone, restic |
+| [SFTP](SFTP.md) | FileZilla, WinSCP, rclone, restic, rsync |
 | [TV로 보기](DLNA.md) | TV, 셋톱박스, 스피커에서 재생 |
 | [WebDAV와 일정](Protocols.md) | WebDAV, 캘린더, 주소록, Google 캘린더 |
 | [앱](Clients.md) | Android 앱, 동기화 프로그램 |

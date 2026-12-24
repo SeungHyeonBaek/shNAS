@@ -170,14 +170,16 @@ const DENIED: &[i64] = &[
     libc::SYS_vfork,
 ];
 
+/// To change what is in a folder.
+pub const CHANGE: u64 = confine::WRITE_FILE
+    | confine::REMOVE_FILE
+    | confine::REMOVE_DIR
+    | confine::MAKE_FILE
+    | confine::MAKE_DIR
+    | confine::REFER
+    | confine::TRUNCATE;
+
 fn confine(grant: &Grant) -> Result<()> {
-    const CHANGE: u64 = confine::WRITE_FILE
-        | confine::REMOVE_FILE
-        | confine::REMOVE_DIR
-        | confine::MAKE_FILE
-        | confine::MAKE_DIR
-        | confine::REFER
-        | confine::TRUNCATE;
     // The first version refuses to move a file into another folder. There, and without any, what is left
     // is that `nfs_tree.rs` opens nothing outside.
     let rules = if confine::abi().unwrap_or(0) >= 2 { Some(Ruleset::new()?) } else { None };
@@ -189,7 +191,7 @@ fn confine(grant: &Grant) -> Result<()> {
         }
     }
     nix::sys::prctl::set_dumpable(false)?;
-    Ok(confine::enforce(rules.as_ref(), &Filter::new(DENIED, false)?.alone())?)
+    Ok(confine::enforce(rules.as_ref(), &Filter::new(DENIED, &[], false)?.alone())?)
 }
 
 /// Serves SFTP on its input and output. Everything it may do arrives as the first line on `CONTROL`;

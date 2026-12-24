@@ -330,6 +330,7 @@ pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> R
     let server = smb::recent_report(&status_directory().join("status.json")).unwrap_or_default();
     value["port"] = json!(server["port"].as_u64().unwrap_or(2222));
     value["host_keys"] = Some(server["host_keys"].clone()).filter(Value::is_array).unwrap_or_else(|| json!([]));
+    value["rsync"] = json!(server["rsync"].as_str().unwrap_or("missing"));
     value["v"] = json!(1);
     value["enabled"] = json!(control::feature_enabled(config, FEATURE)?);
     value["installed"] = json!(crate::components::has("sftp"));

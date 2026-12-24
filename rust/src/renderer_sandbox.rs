@@ -112,7 +112,7 @@ pub fn prepare(program: &OsStr, workspace: &Path, input_tree: &Path) -> Result<P
     rule(&ruleset, &executable(program)?, READ_FILE | EXECUTE, false)?;
     Ok(Policy {
         rules: ruleset,
-        filter: Filter::new(METADATA, true).context("render-sandbox-architecture-unsupported")?,
+        filter: Filter::new(METADATA, &[], true).context("render-sandbox-architecture-unsupported")?,
     })
 }
 

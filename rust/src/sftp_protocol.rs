@@ -45,6 +45,9 @@ const NAMES_AT_ONCE: usize = 100;
 pub const NO_LIMIT: u64 = u64::MAX;
 /// This much of a disk stays free for the NAS itself, or a twentieth of a small one.
 const SPARE: u64 = 1 << 30;
+pub fn spare(total: u64) -> u64 {
+    SPARE.min(total / 20)
+}
 /// How much may be written before the disk is asked again how much is free.
 const UNASKED: u64 = 64 << 20;
 
@@ -323,7 +326,7 @@ impl Session {
         self.written = self.written.saturating_add(written);
         if self.written >= UNASKED {
             let [total, _, free, ..] = share.tree.space()?;
-            if free < SPARE.min(total / 20).saturating_add(written) {
+            if free < spare(total).saturating_add(written) {
                 return refused(code::FAILED, "The disk is almost full");
             }
             self.written = 0;
@@ -416,7 +419,7 @@ impl Session {
             nfs_tree::apply(&file, &attr, Change { executable: change.executable, ..Change::default() })?;
         } else if flags & flag::EMPTY != 0 && attr.size > 0 {
             let [total, _, free, ..] = self.shares[share].tree.space()?;
-            if free.saturating_add(attr.size) < SPARE.min(total / 20) {
+            if free.saturating_add(attr.size) < spare(total) {
                 // The old content is worth more than an empty file.
                 return refused(code::FAILED, "The disk is almost full");
             }

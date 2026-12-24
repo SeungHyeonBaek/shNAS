@@ -34,7 +34,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # openssh-server is started only in the container `sftp`, never in the others.
 # bsdtar (libarchive-tools) reads the archives that are not ZIP files, in the sandbox of the converters.
 RUN addgroup -g 1000 nas && adduser -D -u 1000 -G nas nas \
- && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common openssh-server tzdata libarchive-tools \
+ && apk add --no-cache ca-certificates curl ffmpeg libheif-tools libgcc libcrypto3 rclone openssh-client-common openssh-server rsync tzdata libarchive-tools \
  && apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client zlib \
  && apk list --installed libcrypto3 libssl3 busybox zlib
 WORKDIR /app
