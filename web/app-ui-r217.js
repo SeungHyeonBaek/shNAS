@@ -2,11 +2,15 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261223-r265-item-menu','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261223-r269-lost-styles','storage-moves.js?v=20261223-r269-lost-styles','backup-locations-r239.js?v=20261222-r239-locations','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261224-r273-photos'];
-const toolFiles=new Map();
+const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261223-r265-item-menu','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261223-r269-lost-styles','storage-moves.js?v=20261223-r269-lost-styles','backup-locations-r239.js?v=20261224-r292-motion5','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261224-r273-photos'];
+const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js']};
 function loadTools(){
  return Promise.all(TOOL_FILES.map(file=>{
-  if(!toolFiles.has(file))toolFiles.set(file,new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/'+file;script.async=false;script.onload=resolve;script.onerror=()=>{toolFiles.delete(file);script.remove();reject(Error('ui-feature-load-failed'))};document.head.append(script)}));
+  if(!toolFiles.has(file))toolFiles.set(file,new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/'+file;script.async=false;script.onload=resolve;script.onerror=()=>{
+   // What builds on it ran without it and did nothing, so it has to run again as well.
+   const lost=[file.split('?')[0],...BUILT_ON[file.split('?')[0]]||[]];
+   for(const other of TOOL_FILES)if(lost.includes(other.split('?')[0]))toolFiles.delete(other);
+   script.remove();reject(Error('ui-feature-load-failed'))};document.head.append(script)}));
   return toolFiles.get(file);
  }));
 }
@@ -18,7 +22,7 @@ function withTools(page,show){const generation=sessionGeneration;return loadTool
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r292-motion4',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion4',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r288-nfs',unpack:'unpack-r291.js?v=20261224-r292-motion4',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r291-links'};
+ const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion5',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r288-nfs',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r291-links'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks})[name];
@@ -960,7 +964,7 @@ function applyPrivacyShell(){
  $('#galleryToggle')?.classList.toggle('hidden',privacyMode||!capabilities.media);
  if(privacyMode&&gallery){gallery=false;$('#galleryToggle')?.setAttribute('aria-pressed','false');$('#fileList').className='file-list'}
  window.ShNASPhotoLibrary?.sync();
- if(privacyMode){window.ShNASGallery?.reset();window.ShNASMediaExperience?.reset();offlineClear('api').catch(()=>{});}
+ if(privacyMode){window.ShNASGallery?.reset();window.ShNASMediaExperience?.reset();window.shnasStart?.forget();offlineClear('api').catch(()=>{});}
  if(currentPage==='files'&&items.length)renderFiles();
 }
 async function closeAnonymousSharedSession(token=csrf){
@@ -971,7 +975,10 @@ async function closeAnonymousSharedSession(token=csrf){
 async function boot(){const generation=sessionGeneration;try{const d=await json('/api/v2/me',{sessionGeneration:generation});if(generation!==sessionGeneration)return;if(d.user?.guest&&!anonymousSharedOpening){csrf=d.csrf||'';await closeAnonymousSharedSession(csrf);return}if(me&&me.id!==d.user.id){showLogin();return}applyCapabilities(d.capabilities);csrf=d.csrf;me=d.user;const instance=clientInstanceId();if(instance)post('/api/v2/me/device/bind',{v:1},{sessionGeneration:generation}).catch(()=>{});if(generation!==sessionGeneration)return;privacyMode=!!me.privacy_mode;applyPrivacyShell();applyAccountLocale();renderAccountButton();applyGuestShell();if(me.must_change_password||me.state==='password_change_required'){showPassword();return}$('#login').classList.add('hidden');$('#changePassword').classList.add('hidden');$('#app').classList.remove('hidden');revealShell();$('#adminNav').classList.toggle('hidden',me.role!=='admin');$('#adminBottom').classList.toggle('hidden',me.role!=='admin');const queueTask=capabilities.resumable_upload&&!uploads.length?restoreQueue():Promise.resolve();
  // Team tabs must exist before the stored scope is validated, otherwise a
  // shared-folder URL would be discarded as unknown on every reload.
- const teamTask=loadTeamFolders();await Promise.allSettled([queueTask,teamTask]);if(generation!==sessionGeneration)return;restoreRoute();planTools();openSyncEnrollmentFromQuery()}catch(e){
+ const teamTask=loadTeamFolders();await Promise.allSettled([queueTask,teamTask]);if(generation!==sessionGeneration)return;
+ // Asked early, the answers can be here before the rest of the page. Only the list of files needs none of it.
+ if(document.readyState==='loading'&&new URLSearchParams(location.search).has('page')){await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));if(generation!==sessionGeneration)return}
+ restoreRoute();planTools();openSyncEnrollmentFromQuery()}catch(e){
   if(generation!==sessionGeneration)return;
   if(['authentication-required','csrf-invalid'].includes(e.code))showLogin();else if(['password-change-required','password_change_required'].includes(e.code))showPassword();else{showLogin();toast(e.message,true)}
  }}
@@ -2584,7 +2591,7 @@ let modalReturnFocus=null;
 function modal(html){
  const dialog=$('#modal');
  if(!dialog.open){const active=document.activeElement;modalReturnFocus=active&&active!==document.body&&!dialog.contains(active)?active:null}
- $('#modalBody').innerHTML=html;
+ $('#modalBody').style.minHeight='';$('#modalBody').innerHTML=html;
  if(!dialog.open)dialog.showModal();
  window.ShNASUX?.enter(dialog,'dialog');
  if(window.ShNASUX)window.ShNASUX.focusDialog(dialog,$('#modalBody'));
@@ -2592,7 +2599,10 @@ function modal(html){
 }
 const modalDialog=$('#modal');
 modalDialog?.addEventListener('keydown',event=>{if(event.key==='Tab')trapFocus(modalDialog,event)});
-modalDialog?.addEventListener('close',()=>{if(modalDialog.open)return;const restore=modalReturnFocus;modalReturnFocus=null;queueMicrotask(()=>{if(!modalDialog.open&&modalReturnFocus===null)focusIfVisible(restore)})});
+modalDialog?.addEventListener('close',()=>{if(modalDialog.open)return;
+ // Secrets are wiped the moment it closes; it keeps its size while it goes.
+ const body=$('#modalBody');body.style.minHeight=body.offsetHeight+'px';setTimeout(()=>{body.style.minHeight=''},200);
+ const restore=modalReturnFocus;modalReturnFocus=null;queueMicrotask(()=>{if(!modalDialog.open&&modalReturnFocus===null)focusIfVisible(restore)})});
 let draggedPaths=[],draggedVaultPaths=[],vaultDragRenderPending=false,vaultDragBrowsePath="";
 // Internal drag and drop: move rows into a folder row, or up via the breadcrumb.
 function bindRowDrag(row,entry){
@@ -4296,14 +4306,16 @@ document.addEventListener('click',event=>{
  modal(`<h2 id="modalTitle">${esc(t('backup.drillAction'))}</h2><form id="drillRequestForm" class="form"><label>${esc(t('backup.restoreTarget'))}<input name="target" maxlength="255" required autocomplete="off" placeholder="disk:/backups"></label><label>${esc(t('backup.restoreSnapshot'))}<input name="snapshot_id" maxlength="128" pattern="[A-Za-z0-9._-]+" required autocomplete="off"></label><p class="muted">${esc(t('backup.drillSubtitle'))}</p><button class="lime" type="submit">${esc(t('action.continue'))}</button><p id="drillRequestError" class="error" role="alert"></p></form>`);
  $('#drillRequestForm').onsubmit=async formEvent=>{formEvent.preventDefault();const form=formEvent.currentTarget;try{await post('/api/v2/admin/backups/drill',{v:1,target:form.target.value.trim(),snapshot_id:form.snapshot_id.value.trim()});$('#modal').close();toast(t('backup.drillQueued'));loadBackups()}catch(error){$('#drillRequestError').textContent=error.message}};
 });
-async function openBackupWizard(preferred=''){
- if(!backupTargets.some(x=>x.ready!==false)){await loadTools();window.shnasBackupLocations.open(()=>loadBackups());return}
+const openBackupLocations=()=>loadTools().then(()=>window.shnasBackupLocations.open(()=>loadBackups())).catch(error=>toast(error.message,true));
+$('#manageBackupLocations').onclick=openBackupLocations;
+function openBackupWizard(preferred=''){
+ if(!backupTargets.some(x=>x.ready!==false))return openBackupLocations();
  const homeScopes=adminUsers.filter(u=>['active','password_change_required'].includes(u.state)).map(u=>['home:'+u.id,`${u.username} · ${t('page.files')}`]);
  const scopes=[['__all__','전체 NAS 보호 · 추천'],['system','shNAS 시스템 설정'],['vaults','보안폴더'],...(homeScopes.length?homeScopes:[['home',t('page.files')]]),['shared',scopeName('shared')],...teamFolders.map(f=>['team:'+f.id,f.name])];
  const direct=target=>backupTargets.some(x=>x.target===target&&(x.managed||x.category==='local'&&String(x.name).startsWith('disk:')));
  const targetOptions=backupTargets.filter(x=>x.ready!==false).map(x=>`<option value="${esc(x.target)}"${x.target===preferred?' selected':''}>${esc(backupTargetLabel(x.target))}</option>`).join('');
  modal(`<h2 id="modalTitle">백업 예약 만들기</h2><form id="backupForm" class="form"><label>백업 위치<select name="targetChoice" required>${targetOptions}</select></label><button id="addBackupLocation" type="button">새 위치 연결</button><label id="backupFolderRow">백업 폴더<input name="remotePath" value="shNAS-Backups" maxlength="240" required></label><label>${esc(t('backup.scope'))}<select name="scope">${scopes.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></label><label>${esc(t('backup.interval'))}<select name="interval">${BACKUP_INTERVALS.map(([value,key])=>`<option value="${value}"${value===86400?' selected':''}>${esc(t(key))}</option>`).join('')}</select></label><label>${esc(t('backup.keepLabel'))}<input name="keep" type="number" min="1" max="365" value="7" required></label><p class="muted">저장하면 연결을 먼저 확인합니다. 백업은 암호화·증분 중복제거 형식이며 복구/검증 기능과 동일하게 연동됩니다.</p><button class="lime" type="submit">연결 확인 후 예약 만들기</button><p id="backupError" class="error" role="alert"></p></form>`);
- const form=$('#backupForm');$('#addBackupLocation').onclick=()=>{$('#modal').close();void loadTools().then(()=>window.shnasBackupLocations.open(()=>loadBackups()))};
+ const form=$('#backupForm');$('#addBackupLocation').onclick=()=>loadTools().then(()=>{$('#modal').close();return openBackupLocations()}).catch(error=>toast(error.message,true));
  // Locations connected here already include their folder.
  const syncFolder=()=>{$('#backupFolderRow').classList.toggle('hidden',direct(form.targetChoice.value))};form.targetChoice.onchange=syncFolder;syncFolder();
  form.onsubmit=async event=>{event.preventDefault();const created=[];try{if(!form.targetChoice.value)throw new Error('백업 위치를 먼저 연결하세요');let target=form.targetChoice.value;if(!direct(target)){const match=String(target).match(/^rclone:\/\/([^/]+)/);if(!match)throw new Error('지원하지 않는 rclone remote입니다');const path=form.remotePath.value.trim().split('/').filter(Boolean).map(encodeURIComponent).join('/');target=`rclone://${match[1]}/${path}`}await post('/api/v2/admin/backup-targets/probe',{v:1,target});let scopesToCreate=[form.scope.value];if(form.scope.value==='__all__'){scopesToCreate=['system','vaults',...homeScopes.map(([value])=>value),'shared',...teamFolders.map(folder=>'team:'+folder.id)]}for(const backupScope of [...new Set(scopesToCreate)]){const result=await post('/api/v2/admin/backups',{v:1,scope:backupScope,target,interval_seconds:Number(form.interval.value),keep_count:Number(form.keep.value)});if(result?.id)created.push(result.id)}$('#modal').close();toast(form.scope.value==='__all__'?'전체 NAS 보호 예약을 만들었습니다':t('backup.created'));loadBackups()}catch(e){for(const id of created.reverse()){try{await request('/api/v2/admin/backups/'+encodeURIComponent(id),{method:'DELETE'})}catch{}}$('#backupError').textContent=e.message}};

@@ -100,8 +100,10 @@ def main():
             menu = "()=>document.querySelector('.file-row[data-path=\"a.txt\"] .more').click()"
             page.evaluate(menu)
             page.wait_for_selector('#rowMenu')
-            names = page.evaluate("()=>{closeRowMenu();const old=[...document.querySelectorAll('.row-menu')];return [old.length,old.every(x=>x.inert&&!x.id&&!x.querySelector('[id]')),!!document.querySelector('#rowMenu')]}")
-            check('a menu that leaves cannot be used and keeps no names', names == [1, True, False], names)
+            names = page.evaluate("""()=>{const item=document.querySelector('#rowMenu button[id]'),name=item.id;closeRowMenu();
+              const old=[...document.querySelectorAll('.row-menu')];
+              return [old.length,old.every(x=>x.inert&&!x.id&&!x.querySelector('[id]')),!!document.querySelector('#rowMenu'),item.id===name&&!item.isConnected]}""")
+            check('a menu is gone at once and only a picture of it fades', names == [1, True, False, True], names)
             page.wait_for_function("()=>!document.querySelector('.row-menu')")
             check('and is gone soon after', True)
 
@@ -112,6 +114,42 @@ def main():
             gone = quiet.evaluate("()=>{document.querySelector('.file-row .more').click();const was=!!document.querySelector('#rowMenu');closeRowMenu();return [was,!!document.querySelector('.row-menu')]}")
             check('nothing moves for who does not want it', gone == [True, False], gone)
             still.close()
+
+            # A phone that changes networks loses one of the tools; opening the settings gets it back.
+            lost = []
+
+            def lose(route):
+                lost.append(1)
+                route.abort() if len(lost) == 1 else route.continue_()
+            context.route('**/assets/connect-kit-*', lose)
+            page.reload()
+            page.wait_for_function("()=>window.ShNASAppCenter")
+            page.evaluate("setPage('settings')")
+            page.wait_for_function("()=>window.shnasNetworkDrive&&window.shnasInternetDrive&&document.querySelector('#networkDrive button')&&document.querySelector('#internetDrive button')")
+            check('a tool that got lost is fetched again, with what builds on it', len(lost) == 2, lost)
+            tabs = page.evaluate("()=>{const node=document.querySelector('#settingsPage');node.dataset.settling='1';const seen=[...node.children].map(x=>[x.className,getComputedStyle(x).transitionProperty,x.matches('.ui-settings-browser')]);const still=getComputedStyle(node.querySelector('.ui-settings-browser')).opacity;delete node.dataset.settling;return [seen.filter(x=>x[2]).length,still]}")
+            check('the tabs stay while a page is filled', tabs == [1, '1'], tabs)
+
+            def slow(route):
+                time.sleep(.8)
+                route.continue_()
+            context.route('**/assets/photo-library-*', slow)
+            page.goto(f'http://127.0.0.1:{port}/?page=photos')
+            page.wait_for_function("()=>window.ShNASPhotoLibrary?.active()")
+            check('photos open by their address, however late their script comes', page.is_hidden('#loginForm'))
+            context.route('**/assets/backup-locations-*', slow)
+            page.goto(f'http://127.0.0.1:{port}/?page=admin')
+            page.evaluate("document.querySelector('#manageBackupLocations').click()")
+            page.wait_for_selector('#backupLocationsDialog[open]')
+            check('a button waits for its tool', True)
+            page.evaluate("document.querySelector('#backupLocationsDialog').close()")
+            check('its content stays until it is gone', page.evaluate("document.querySelector('#backupLocationsDialog .backup-locations-body').children.length") > 0)
+            page.wait_for_function("()=>!document.querySelector('#backupLocationsDialog .backup-locations-body').children.length")
+
+            check('the last folder is remembered', page.evaluate("localStorage.getItem('shnas.start')") is not None)
+            page.evaluate("privacyMode=true;applyPrivacyShell()")
+            check('but not in privacy mode', page.evaluate("localStorage.getItem('shnas.start')") is None)
+            page.evaluate("privacyMode=false;applyPrivacyShell()")
 
             page.evaluate('signOut()')
             page.wait_for_selector('#loginForm [name=username]')

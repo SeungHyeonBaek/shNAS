@@ -24,16 +24,19 @@
   a.finished.then(done,done);
   return a;
  }
- /** Takes something off the screen the way it came. It can no longer be used from the first moment. */
+ /** Removes something at once, for the code as well as for the person. What fades away is a picture of it:
+     it has no names, cannot be used and is not read out. */
  function leave(node){
   if(!node?.isConnected)return;
   if(doc.hidden||reduced()||typeof node.animate!=='function'){node.remove();return}
-  stop(node);node.inert=true;
-  // What opens next may use the same names.
-  for(const named of [node,...node.querySelectorAll('[id]')])named.removeAttribute('id');
-  const gone=()=>node.remove();
-  try{node.animate([{},{opacity:0,transform:'translateY(4px) scale(.985)'}],{duration:120,easing:'ease-in',fill:'forwards'}).finished.then(gone,gone);root.setTimeout(gone,400)}catch{gone()}
+  stop(node);const picture=node.cloneNode(true),top=node.scrollTop;
+  for(const named of [picture,...picture.querySelectorAll('[id],[name]')]){named.removeAttribute('id');named.removeAttribute('name')}
+  picture.inert=true;picture.setAttribute('aria-hidden','true');picture.dataset.leaving='1';node.replaceWith(picture);picture.scrollTop=top;
+  const gone=()=>picture.remove();
+  try{picture.animate([{},{opacity:0,transform:'translateY(4px) scale(.985)'}],{duration:120,easing:'ease-in',fill:'forwards'}).finished.then(gone,gone);root.setTimeout(gone,400)}catch{gone()}
  }
+ /** For clearing a closed dialog: not before it has gone, and not when it is open again. */
+ function afterExit(dialog,clear){root.setTimeout(()=>{if(!dialog.open)clear()},200)}
  /** New content in the same place, such as another folder. */
  function swap(element){
   if(!element?.isConnected||doc.hidden||reduced()||typeof element.animate!=='function')return;
@@ -100,5 +103,5 @@
  motionQuery?.addEventListener?.('change',()=>{if(reduced())stopAll()});
  doc?.addEventListener('visibilitychange',()=>{if(doc.hidden)stopAll();for(const e of notices)e.visibility()});
  root.addEventListener?.('pagehide',reset);
- root.ShNASUX=Object.freeze({enter,leave,swap,stop,reset,toast,clearNotifications,beginLoading,focusDialog,outside,reduced,diagnostics:()=>({animations:active.size,loads:loads.size,notices:notices.length})});
+ root.ShNASUX=Object.freeze({enter,leave,afterExit,swap,stop,reset,toast,clearNotifications,beginLoading,focusDialog,outside,reduced,diagnostics:()=>({animations:active.size,loads:loads.size,notices:notices.length})});
 })(globalThis);

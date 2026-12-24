@@ -346,9 +346,9 @@ main>header{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap
 .workspace{display:flex;flex-direction:column;gap:16px;min-width:0;animation:shnas-page-in .22s var(--ease) both}
 @keyframes shnas-page-in{from{opacity:0;transform:translateY(4px)}}
 .workspace>*{transition:opacity .16s var(--ease)}
-.workspace[data-settling]>:not(.admin-top,.ui-section-nav,.ui-section-search){opacity:0}
+.workspace[data-settling]>:not(.admin-top,.ui-settings-browser){opacity:0}
 .scrim{position:fixed;inset:0;z-index:45;background:var(--scrim);transition:opacity .24s var(--ease),display .24s allow-discrete}
-.scrim[hidden]{opacity:0}
+.scrim[hidden]{opacity:0;pointer-events:none}
 @starting-style{.scrim:not([hidden]){opacity:0}}
 .bottom{display:none}
 
@@ -646,12 +646,16 @@ html[data-theme=dark] #shnasTooltip{background:#e9eee3;color:#141813}
 .row-menu hr{margin:4px 6px}
 
 dialog{color:var(--ink)}
-/* A dialog leaves the way it came. It stays in the top layer until it is gone. */
-dialog{opacity:0;transform:translateY(10px) scale(.98);transition:opacity var(--t-exit) ease-in,transform var(--t-exit) ease-in,overlay var(--t-exit) allow-discrete,display var(--t-exit) allow-discrete}
+dialog{transition:opacity var(--t-exit) ease-in,transform var(--t-exit) ease-in}
 dialog:not([open]){pointer-events:none}
 dialog[open]{opacity:1;transform:none;transition-duration:var(--t-enter);transition-timing-function:var(--ease)}
-dialog::backdrop{background:var(--scrim);opacity:0;transition:opacity var(--t-exit) ease-in,overlay var(--t-exit) allow-discrete,display var(--t-exit) allow-discrete}
+dialog::backdrop{background:var(--scrim);transition:opacity var(--t-exit) ease-in}
 dialog[open]::backdrop{opacity:1;transition-duration:var(--t-enter)}
+/* A dialog leaves the way it came, where the browser can keep it on top until it is gone. */
+@supports (overlay:auto){
+  dialog{opacity:0;transform:translateY(10px) scale(.98);transition-property:opacity,transform,overlay,display;transition-behavior:allow-discrete}
+  dialog::backdrop{opacity:0;transition-property:opacity,overlay,display;transition-behavior:allow-discrete}
+}
 @starting-style{dialog[open]{opacity:0;transform:translateY(10px) scale(.98)}dialog[open]::backdrop{opacity:0}}
 #modal{width:min(560px,calc(100vw - 24px));max-height:calc(var(--ui-viewport-height,100dvh) - 48px);padding:0;border:1px solid var(--line);border-radius:20px;background:var(--panel);box-shadow:var(--shadow-lg);overflow:hidden}
 #modal[open]{display:flex;flex-direction:column}
