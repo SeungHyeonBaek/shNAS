@@ -143,23 +143,47 @@ fn place(name: &str) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-fn from_zip(source: File, stage: &mut Stage) -> Result<()> {
+/// The bytes of the password that opens this file. Old Windows programs took them from its Korean code page.
+fn key(archive: &mut zip::ZipArchive<File>, locked: usize, password: &str) -> Result<Vec<u8>> {
+    if password.is_empty() {
+        bail!("archive-password-required")
+    }
+    for key in [password.as_bytes().to_vec(), encoding_rs::EUC_KR.encode(password).0.into_owned()] {
+        match archive.by_index_decrypt(locked, &key) {
+            Ok(_) => return Ok(key),
+            Err(zip::result::ZipError::InvalidPassword) => {}
+            Err(_) => bail!("invalid-archive"),
+        }
+    }
+    bail!("archive-password-wrong")
+}
+
+fn from_zip(source: File, password: &str, stage: &mut Stage) -> Result<()> {
     let mut archive = zip::ZipArchive::new(source).map_err(|_| anyhow::anyhow!("invalid-archive"))?;
-    let mut total = 0u64;
+    let (mut total, mut locked) = (0u64, None);
     for at in 0..archive.len() {
         let file = archive.by_index_raw(at)?;
-        if file.encrypted() {
-            bail!("archive-encrypted")
+        if file.encrypted() && !file.is_dir() {
+            locked = locked.or(Some(at))
         }
         total = total.saturating_add(file.size());
     }
+    let key = locked.map(|locked| key(&mut archive, locked, password)).transpose()?;
     if total > BYTES_MAX {
         bail!("archive-too-large")
     }
     // Said to be this much: when it does not fit, nothing needs to be written to find out.
     stage.hold(total)?;
     for at in 0..archive.len() {
-        let mut file = archive.by_index(at).map_err(|_| anyhow::anyhow!("invalid-archive"))?;
+        let file = match &key {
+            Some(key) => archive.by_index_decrypt(at, key),
+            None => archive.by_index(at),
+        };
+        let mut file = file.map_err(|error| match error {
+            zip::result::ZipError::InvalidPassword => anyhow::anyhow!("archive-password-wrong"),
+            _ => anyhow::anyhow!("invalid-archive"),
+        })?;
+        let encrypted = file.encrypted();
         let name = names::in_zip(&file).map_err(|_| anyhow::anyhow!("invalid-archive-member"))?;
         let Some(name) = place(&name)? else { continue };
         if file.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
@@ -167,7 +191,11 @@ fn from_zip(source: File, stage: &mut Stage) -> Result<()> {
         } else if file.is_dir() {
             stage.directory(&name)?
         } else {
-            stage.file(&name, &mut file, None)?
+            // The old kind of encryption lets one wrong password in 256 pass; then the content is nonsense.
+            stage.file(&name, &mut file, None).map_err(|error| match error.to_string().as_str() {
+                "archive-read-failed" if encrypted => anyhow::anyhow!("archive-password-wrong"),
+                _ => error,
+            })?
         }
     }
     Ok(())
@@ -252,7 +280,14 @@ pub(crate) fn clear_unfinished(data: &Path) {
     }
 }
 
-fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress: &Progress) -> Result<Value> {
+fn unpack(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    raw: &str,
+    password: &str,
+    progress: &Progress,
+) -> Result<Value> {
     let root = auth::scope_root(config, user, scope)?;
     mutations::require_scope_write(config, user, scope)?;
     let source = paths::user_path(&root, raw)?;
@@ -268,7 +303,7 @@ fn unpack(config: &Config, user: &SessionUser, scope: &str, raw: &str, progress:
     fs::create_dir(&folder)?;
     let mut stage = Stage { config, user, scope, root: &root, folder, held: Vec::new(), room: 0, progress };
     match kind {
-        documents::ArchiveKind::Zip => from_zip(archive, &mut stage).map_err(|error| {
+        documents::ArchiveKind::Zip => from_zip(archive, password, &mut stage).map_err(|error| {
             let broken = error.to_string() == "archive-read-failed";
             if broken { anyhow::anyhow!("invalid-archive") } else { error }
         })?,
@@ -344,8 +379,11 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         Ok(user) => user,
         Err(response) => return response,
     };
-    let (Some(3), Some(1), Some(scope), Some(path)) = (
-        body.as_object().map(|body| body.len()),
+    let password = body.get("password").map_or(Some(""), Value::as_str).filter(|word| word.len() <= 1024);
+    let fields = 3 + usize::from(body.get("password").is_some());
+    let (true, Some(password), Some(1), Some(scope), Some(path)) = (
+        body.as_object().is_some_and(|body| body.len() == fields),
+        password.map(|word| zeroize::Zeroizing::new(word.to_owned())),
         body["v"].as_i64(),
         body["scope"].as_str().map(str::to_owned),
         body["path"].as_str().map(str::to_owned),
@@ -372,7 +410,7 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
     let mut task = tokio::task::spawn_blocking(move || {
         // Also when it panics: a job without a result would keep its place forever.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            unpack(&config, &user, &scope, &path, &work.progress)
+            unpack(&config, &user, &scope, &path, &password, &work.progress)
         }));
         let result = result.unwrap_or_else(|_| Err(anyhow::anyhow!("archive-failed")));
         *work.result.lock().unwrap() = Some(result.map_err(|error| {

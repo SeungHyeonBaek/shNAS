@@ -197,7 +197,7 @@ nginx가 읽을 권한이 없는 파일이면 서버 전송으로 바꿉니다. 
 - 목록에 보이지 않는 `.uploads/extract-*`에 다 푼 뒤 `이름` 또는 `이름 (n)`으로 옮깁니다. 실패하거나 멈추면 임시 폴더를 지우고, 푸는 중에 서버가 꺼졌으면 다시 켜질 때 지웁니다.
 - 압축을 푼 크기는 미리 믿을 수 없어서, 할당량과 디스크 공간을 1MiB에서 256MiB씩 나눠 예약하며 씁니다. 한 번에 200GiB, 200,000개까지 풉니다.
 - 심볼릭 링크와 장치 파일은 만들지 않고 몇 개인지 `skipped`로 알려 줍니다. `..`이나 관리 폴더로 가는 이름이 있으면 전체를 거부합니다.
-- 비밀번호가 걸린 압축은 `archive-encrypted`로 거부합니다.
+- 비밀번호가 걸린 ZIP은 요청에 `password`를 넣으면 풉니다(ZipCrypto와 AES). 없으면 `archive-password-required`, 틀리면 `archive-password-wrong`입니다. 비밀번호는 저장하거나 기록하지 않습니다. 7z와 RAR은 `bsdtar`가 풀지 못해 `archive-encrypted`로 거부합니다.
 - Mac이 스스로 넣는 `__MACOSX`와 `.DS_Store`는 건너뜁니다. UTF-8이 아닌 이름은 옛 Windows의 한글 코드(CP949)인지 보고 읽습니다.
 
 ## 할당량

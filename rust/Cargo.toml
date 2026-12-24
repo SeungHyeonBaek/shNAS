@@ -70,7 +70,7 @@ webauthn-rs = "=0.5.5"
 dashmap = "6"
 data-encoding = "2"
 sha1 = "0.10"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate"] }
 zeroize = "1"
 
 # The processor's own SHA-256 instructions, five times faster for file checksums. Other
