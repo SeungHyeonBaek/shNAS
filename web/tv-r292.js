@@ -56,14 +56,14 @@ async function load(){
 async function settle(){for(let turn=0;turn<7&&['starting','notRunning'].includes(view(last));turn++){await new Promise(done=>setTimeout(done,2000));if(currentPage!=='admin')return;await load();if(last.error)return}}
 async function turn(enabled){
  // Folders that were shown before are open again at once.
- const proof=enabled?await requestStepUp('dlna-folder'):null;
+ const proof=enabled?await requestStepUp('dlna-folder','',{closeOnSuccess:true}):null;
  await post('/api/v2/admin/features',{v:1,name:'dlna',enabled,...(proof?{step_up_token:proof}:{})});
  await load();loadFeatures();
  if(enabled)await settle();
 }
 async function show(folder){
  if(!await confirmAction(L(`"${called(folder)}"의 사진, 동영상, 음악을 TV에 보일까요? TV에는 로그인이 없어서, 같은 공유기나 VPN(Tailscale 등)에 연결된 사람은 누구나 볼 수 있습니다.`,`Show the photos, videos and music of "${called(folder)}" on the TV? A TV has no sign-in, so everybody connected to the same router or VPN (such as Tailscale) can see them.`)))return;
- const proof=await requestStepUp('dlna-folder');
+ const proof=await requestStepUp('dlna-folder','',{closeOnSuccess:true});
  last=await post(api,{v:1,scope:folder.scope,show:true,step_up_token:proof});draw();loadFeatures();
  toast(L('TV에 보입니다.','Shown on the TV.'));await settle();
 }

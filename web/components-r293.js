@@ -41,6 +41,8 @@ function added(parts,name){
 }
 if(typeof module==='object'&&module.exports){module.exports={PARTS,ERRORS,phase,trouble,errorPair,amount,added};return}
 
+// Without the kit nothing can be drawn. Both are fetched again then (app-ui-r217.js).
+if(!root.shnasConnectKit)return;
 const api='/api/v2/admin/components',{L,element}=root.shnasConnectKit,say=pair=>L(...pair);
 const section=element('section',{id:'components',className:'ac-parts',hidden:true});section.setAttribute('aria-labelledby','componentsHeading');
 root.document.querySelector('#appCenterTabs').before(section);

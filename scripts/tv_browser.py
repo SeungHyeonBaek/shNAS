@@ -93,6 +93,7 @@ def main():
                 page.click('#stepUpForm [type=submit]')
                 # A machine without an address in a home network, such as a CI runner, is told so.
                 says('켜져 있습니다', '찾지 못했습니다')
+                check('the question for the password is gone', not page.query_selector('#modal[open]'))
                 check('the server answers', answers())
                 told = json.loads((control / 'dlna.json').read_text())
                 check('and knows only the chosen folder', [folder['path'] for folder in told['folders']] == ['teams/t1'], told)

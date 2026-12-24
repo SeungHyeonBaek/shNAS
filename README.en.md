@@ -52,6 +52,8 @@ Turn on "Network drive" under Features in the admin page and create a password f
 
 Linux computers and TV players connect over [NFS](docs/wiki/NFS.md), set up on the admin page.
 
+TVs and set-top boxes play your photos, videos and music without an app once you install "Watch on a TV" in the App Center. [Details](docs/wiki/DLNA.md) (Korean)
+
 ### Using your own address
 
 To reach the NAS from outside, choose 2 in the installer or give the address right away. Certificates, the Office editor, WebDAV and passkeys are all set up for it.

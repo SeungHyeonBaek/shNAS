@@ -33,6 +33,7 @@ shNAS 기능은 컨테이너를 설치하고 지웁니다. 기능 앱은 설치�
 | --- | --- | --- | --- | --- |
 | `smb` | 네트워크 드라이브 | `samba` | 25MB | 340MB |
 | `nfs` | NFS 공유 | `nfs` | 5MB | 없음 |
+| `tv` | [TV로 보기](DLNA.md) | `dlna` | 5MB | 없음 |
 | `antivirus` | 백신 | `clamav` | 1GB | 400MB |
 | `documents` | 문서 미리보기, 본문 검색, OCR | `docrender` | 10MB | 1.9GB |
 | `office` | Office 편집. 백신도 함께 설치 | `office` | 450MB | 5.4GB |

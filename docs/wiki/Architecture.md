@@ -25,13 +25,14 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 | --- | --- | --- |
 | `web` | `shnas server` | API, 웹 화면, 공유 링크, 캘린더와 주소록. `127.0.0.1:${NAS_WEB_PORT:-8080}`에만 엽니다 |
 | `webdav` | `shnas webdav` | 파일 WebDAV. `127.0.0.1:${NAS_WEBDAV_PORT:-56535}`에만 엽니다 |
-| `worker` | `shnas notification-worker` | 알림 발송, 네트워크 드라이브와 NFS의 접근 목록 발행 |
+| `worker` | `shnas notification-worker` | 알림 발송, 네트워크 드라이브, NFS, TV의 접근 목록 발행 |
 | `catalog-worker` | `shnas catalog-worker` | 파일 목록 색인, 본문 검색 색인, 사용량 관찰, 백신 검사, 휴지통과 버전 정리 |
 | `media-worker` | `shnas media-worker` | 사진 색인, 재생용 동영상 만들기 |
 | `archive-dedup-worker` | `shnas archive-dedup-worker` | 대기열로 들어온 압축과 중복 정리. `NAS_ARCHIVE_DEDUP_ENABLED=1`일 때만 일합니다 |
 | `maintenance-controller` | `shnas maintenance` | 백업, 복원, 스냅샷 예약, 감사 기록 봉인, 랜섬웨어 감시 |
 | `docker-helper` | `shnas docker-helper` | Docker 소켓을 가진 유일한 서비스 |
 | `nfs` | `shnas nfs-server` | Linux 컴퓨터에 폴더 공유. 데이터베이스와 키가 없습니다. [NFS](NFS.md) |
+| `dlna` | `shnas dlna-server` | TV에 사진, 동영상, 음악 보이기. 읽기만 하고 데이터베이스와 키가 없습니다. [TV로 보기](DLNA.md) |
 
 작업자가 무엇을 어떤 순서로 처리하는지는 [백그라운드 작업](Background-Jobs.md)에 있습니다.
 
@@ -84,7 +85,7 @@ flowchart LR
 5. `/api/v2/app-center/`는 데이터 폴더의 소켓 `.app-center/control.sock`으로 넘깁니다(`rust/src/app_center_proxy.rs`). 앱 센터는 세션, 관리자 역할, CSRF 토큰을 `web`에 되물어 스스로 확인합니다. 그래서 앱 센터는 포트를 열지 않습니다.
 6. 문서 변환이 필요하면 `web`이 `docrender`, `office`, `pdf-engine`을 부릅니다. 결과는 [미리보기와 문서](Media-Documents.md)의 규칙으로 저장합니다.
 
-네트워크 드라이브(SMB)와 NFS는 이 길을 지나지 않습니다. `samba`와 `nfs` 컨테이너가 호스트 네트워크에서 직접 연결을 받고 파일 권한은 발행된 목록을 따릅니다. [네트워크 드라이브](Network-Drive.md)와 [NFS](NFS.md)에 자세히 있습니다.
+네트워크 드라이브(SMB), NFS, TV는 이 길을 지나지 않습니다. `samba`, `nfs`, `dlna` 컨테이너가 호스트 네트워크에서 직접 연결을 받고 파일 권한은 발행된 목록을 따릅니다. [네트워크 드라이브](Network-Drive.md), [NFS](NFS.md), [TV로 보기](DLNA.md)에 자세히 있습니다.
 
 ### web의 공통 처리
 
@@ -158,6 +159,7 @@ sequenceDiagram
 | 호스트 네트워크 | `samba`, `nfs` | 집 네트워크에서 컴퓨터가 NAS를 찾고, 서버가 컴퓨터의 진짜 주소를 봅니다 |
 | `samba-control` | `worker`, `samba`, `web`(읽기) | 접근 목록과 SMB 상태 |
 | `nfs-control` | `worker`, `nfs`, `web`(읽기) | 접근 목록과 NFS 상태 |
+| `dlna-control` | `worker`, `dlna`, `web`(읽기) | TV에 보이는 폴더와 상태 |
 | `docker-helper-socket` | `docker-helper`, `maintenance-controller` | 좁은 Docker 요청 |
 | `maintenance-authority` | `maintenance-controller` | 유지보수 증명 |
 

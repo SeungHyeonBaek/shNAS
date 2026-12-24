@@ -55,6 +55,8 @@ sudo python3 scripts/recovery_kit.py save my-nas.kit
 
 Linux 컴퓨터와 TV 플레이어는 관리 화면에서 [NFS](docs/wiki/NFS.md)로 연결합니다.
 
+TV와 셋톱박스는 앱 센터에서 "TV로 보기"를 설치하면 앱 없이 재생합니다. [자세한 내용](docs/wiki/DLNA.md)
+
 ### 내 주소로 접속하기
 
 집 밖에서 쓰려면 설치할 때 2번을 고르거나 주소를 함께 넣으세요. 인증서 발급과 갱신, Office 편집기, WebDAV, 패스키가 그 주소에 맞춰 설정됩니다.

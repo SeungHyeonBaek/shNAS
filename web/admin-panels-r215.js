@@ -462,7 +462,7 @@ async function loadFeatures(){
    const next=button.getAttribute('aria-pressed')!=='true';
    try{
     // Televisions at home see the folders shown before without a sign-in.
-    const proof=next&&button.dataset.feature==='dlna'?{step_up_token:await requestStepUp('dlna-folder')}:{};
+    const proof=next&&button.dataset.feature==='dlna'?{step_up_token:await requestStepUp('dlna-folder','',{closeOnSuccess:true})}:{};
     await post('/api/v2/admin/features',{v:1,name:button.dataset.feature,enabled:next,...proof});
     toast(t(next?'feature.enabled':'feature.disabled',t('feature.name.'+button.dataset.feature)));
     loadFeatures();boot();
