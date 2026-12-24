@@ -113,5 +113,6 @@ for(const form of document.querySelectorAll('#login form,#changePassword form'))
 for(const id of ['login','changePassword'])observer(document.getElementById(id),{attributes:true,attributeFilter:['class']});
 observer(root,{attributes:true,attributeFilter:['lang']});
 window.ShNASUIDetails={sync,viewport,reveal,destroy(){if(dead)return;dead=true;abort.abort();observers.forEach(o=>o.disconnect());if(raf)cancelAnimationFrame(raf);passwords.forEach(p=>p.hide());}};
-viewport();sync();
+// Without a keyboard on the screen the style sheet knows the height itself, and asking here lays the page out once more.
+(window.requestIdleCallback||setTimeout)(viewport);sync();
 })();
