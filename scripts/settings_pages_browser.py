@@ -68,12 +68,13 @@ def main():
                     page.locator('.splash-retry button').wait_for()
                     shot('not-loaded')
                     page.click('.splash-retry button')
-                    page.wait_for_selector('#loginForm [name=username]')
+                    # Before the styles arrive the hidden form counts as visible, so the page itself has to open it.
+                    page.wait_for_selector('#login:not(.hidden) [name=username]')
                     check(f'{label}: a page that loaded in part can be loaded again', page.locator('#splash:not(.hidden)').count() == 0)
                     page.evaluate('sessionStorage.clear()')
                     lost[0] = 1
                     page.goto(address)
-                    page.wait_for_selector('#loginForm [name=username]')
+                    page.wait_for_selector('#login:not(.hidden) [name=username]')
                     check(f'{label}: the first time it does so by itself', lost[0] == 0)
                     context.unroute('**/assets/app-ui-r217.js*')
                     errors.clear()
