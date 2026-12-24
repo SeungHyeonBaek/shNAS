@@ -8,6 +8,7 @@ import argparse, io, os, shutil, sqlite3, struct, subprocess, sys, tarfile, temp
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r203_http_regression as f
+from locked_zip import locked_zip
 from r205_recovery_http import freeport
 
 parser = argparse.ArgumentParser()
@@ -57,8 +58,8 @@ def main():
             account(1 << 30)
             client.login('one')
 
-            def unpack(name, stop=False):
-                status, job = client.request('POST', '/api/v2/files/extract', {'v': 1, 'scope': 'home', 'path': name})
+            def unpack(name, stop=False, **more):
+                status, job = client.request('POST', '/api/v2/files/extract', {'v': 1, 'scope': 'home', 'path': name} | more)
                 if status not in (201, 202):
                     return job['error']['code']
                 if stop:
@@ -103,6 +104,20 @@ def main():
                 print(f'{path.name} -> {done["path"]}/')
             is_(unpack('seven.7z')['path'], 'seven (1)')
             is_(unpack('locked.7z'), 'archive-encrypted')
+
+            # ZIP files with a password: the old way, AES, and a Korean word as old Windows programs wrote it.
+            for name, method in (('old.zip', 'ZipCrypto'), ('aes.zip', 'AES256')):
+                subprocess.run(['7z', 'a', '-bso0', '-bsp0', '-tzip', f'-mem={method}', '-popen sesame', str(home / name), '.'], cwd=source, check=True)
+            (home / 'korean.zip').write_bytes(locked_zip(FILES, '열려라'.encode('cp949')))
+            for name, right in (('old.zip', 'open sesame'), ('aes.zip', 'open sesame'), ('korean.zip', '열려라')):
+                is_(unpack(name), 'archive-password-required', name)
+                is_(unpack(name, password='wrong'), 'archive-password-wrong', name)
+                clean()
+                is_(tree(home / unpack(name, password=right)['path']), FILES, name)
+                clean()
+            print('ZIP files with a password: the old way, AES, and a Korean word')
+            is_(unpack('plain.zip', password='not needed')['entries'], len(FILES) + 1)
+            is_(unpack('plain.zip', password=1), 'invalid-extract-dto')
             shutil.copy(home / 'plain.zip', home / '.versions.zip')
             is_(unpack('.versions.zip'), 'reserved-path')
 
@@ -159,13 +174,14 @@ def main():
             is_(unpack('bomb.tar.gz'), 'quota-exceeded')
             clean()
             account(1 << 40)
-            with tarfile.open(home / 'long.tar.xz', 'w:xz', preset=0) as pack:
-                entry = tarfile.TarInfo('zeros')
-                entry.size = 1 << 20
-                for number in range(150_000):
-                    entry.name, entry.size = f'{number}', 1
-                    pack.addfile(entry, io.BytesIO(b'x'))
-            is_(unpack('long.tar.xz', stop=True), 'archive-cancelled')
+            # Long enough that no computer is done before the first answer, after eight seconds.
+            with tarfile.open(home / 'long.tar.gz', 'w:gz', compresslevel=1) as pack:
+                entry, content = tarfile.TarInfo('zeros'), bytes(8192)
+                entry.size = len(content)
+                for number in range(190_000):
+                    entry.name = f'{number}'
+                    pack.addfile(entry, io.BytesIO(content))
+            is_(unpack('long.tar.gz', stop=True), 'archive-cancelled')
             clean()
             print('too much is refused while unpacking, and it can be stopped')
     print('all good')

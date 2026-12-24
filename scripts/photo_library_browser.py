@@ -11,12 +11,29 @@ from r205_recovery_http import freeport
 ADMIN = 'a1b2c3d4-0000-4000-8000-000000000002'
 
 
-def photo(shade, taken=''):
-    """A picture that says when it was taken, the way a camera writes it (EXIF in a PNG)."""
+def photo(shade, taken='', at=None):
+    """A picture that says when and where it was taken, the way a camera writes it (EXIF in a PNG)."""
     picture = g.png(shade)
     if not taken:
         return picture
-    tiff = b'II*\0' + struct.pack('<IHHHIII', 8, 1, 0x8769, 4, 1, 26, 0) + struct.pack('<HHHIII', 1, 0x9003, 2, 20, 44, 0) + taken.encode() + b'\0'
+    parts = [(0x8769, struct.pack('<HHHII', 1, 0x9003, 2, 20, 0) + bytes(4), taken.encode() + b'\0')]
+    if at:
+        numbers = b''.join(struct.pack('<6I', int(abs(x)), 1, round(abs(x) % 1 * 60 * 10000), 10000, 0, 1) for x in at)
+        north, east = b'NS'[at[0] < 0], b'EW'[at[1] < 0]
+        parts.append((0x8825, struct.pack('<HHHIBxxx', 4, 1, 2, 2, north) + struct.pack('<HHII', 2, 5, 3, 0) + struct.pack('<HHIBxxx', 3, 2, 2, east) + struct.pack('<HHII', 4, 5, 3, 24) + bytes(4), numbers))
+    front = 8 + 2 + 12 * len(parts) + 4
+    head, rest = b'II*\0' + struct.pack('<IH', 8, len(parts)), b''
+    for tag, entries, content in parts:
+        start = front + len(rest)
+        head += struct.pack('<HHII', tag, 4, 1, start)
+        # What does not fit into an entry lies behind the block; the entries so far count from there.
+        fixed = bytearray(entries)
+        for entry in range(2, len(entries) - 4, 12):
+            kind, count, value = struct.unpack_from('<HII', fixed, entry + 2)
+            if kind == 5 or count > 4:
+                struct.pack_into('<I', fixed, entry + 8, start + len(entries) + value)
+        rest += bytes(fixed) + content + bytes(len(content) % 2)
+    tiff = head + bytes(4) + rest
     at = picture.index(b'IDAT') - 4
     return picture[:at] + struct.pack('>I', len(tiff)) + b'eXIf' + tiff + struct.pack('>I', g.zlib.crc32(b'eXIf' + tiff)) + picture[at:]
 
@@ -42,8 +59,8 @@ def main():
             pass
         home = root / 'homes' / g.USER
         files = {
-            'old/first.png': photo(10, '2019:03:02 09:00:00'), 'trip/noon.png': photo(20, '2024:08:15 12:00:00'),
-            'trip/evening.png': photo(30, '2024:08:15 20:00:00'), 'trip/next.png': photo(40, '2024:08:16 07:00:00'),
+            'old/first.png': photo(10, '2019:03:02 09:00:00', (48.8584, 2.2945)), 'trip/noon.png': photo(20, '2024:08:15 12:00:00', (33.4996, 126.5312)),
+            'trip/evening.png': photo(30, '2024:08:15 20:00:00', (33.4589, 126.9425)), 'trip/next.png': photo(40, '2024:08:16 07:00:00'),
             'chat/KakaoTalk_20230512_153012345.png': photo(50), 'note.txt': b'hello',
         }
         for name, content in files.items():
@@ -127,6 +144,37 @@ def main():
                     shown(5)
                     check(f'{label}: the back button returns to the photos', photos.get_attribute('aria-current') == 'page')
 
+                    # Places: the cities without a map service, one with its photos, and back.
+                    busy = []
+
+                    def at_first(route):
+                        busy.append(route.request.url)
+                        route.fulfill(status=503, body='') if len(busy) == 1 else route.continue_()
+                    answers = []
+                    page.on('response', lambda reply: answers.append((round(time.monotonic(), 1), reply.status, reply.url.split('?')[1][-60:])) if '/files/thumbnail' in reply.url else None)
+                    page.route('**/api/v2/files/thumbnail?**', at_first)
+                    page.click('#photoPlaces')
+                    page.wait_for_selector('.place-card')
+                    cities = page.eval_on_selector_all('.place-about', 'n=>n.map(x=>x.innerText.replace(/\\s*\\n\\s*/g," / "))')
+                    check(f'{label}: the places photos were taken in', cities == ['제주 / 대한민국 · 2개', '파리 / 프랑스 · 1개'], cities)
+                    try:
+                        page.wait_for_function("[...document.querySelectorAll('.place-picture img')].filter(x=>x.complete&&x.naturalWidth).length===2")
+                    except Exception:
+                        print('asked', busy, 'answered', answers, 'now', round(time.monotonic(), 1), 'pictures', page.eval_on_selector_all('.place-picture', 'n=>n.map(x=>x.innerHTML)'), flush=True)
+                        raise
+                    check(f'{label}: a picture that was not ready comes a moment later', len(busy) == 3, busy)
+                    page.unroute('**/api/v2/files/thumbnail?**')
+                    shot('places')
+                    check(f'{label}: the places fit', page.evaluate("(x=>x.scrollWidth<=x.clientWidth)(document.querySelector('dialog[open]'))"))
+                    page.click('.place-card:has-text("제주")')
+                    shown(2)
+                    check(f'{label}: the photos of one place', [x for x in listed() if x[0] != '#'] == ['trip/evening.png', 'trip/noon.png'], listed())
+                    page.wait_for_function("document.querySelector('.gallery-bar>strong').textContent==='사진·동영상 2개'")
+                    page.wait_for_function("document.querySelector('#photoPlaces').textContent==='제주'&&document.querySelector('#photoPlaces').getAttribute('aria-pressed')==='true'")
+                    shot('place')
+                    page.click('.album-chip:has-text("전체")')
+                    shown(5)
+
                     # Albums: choose photos, put them into a new album, look at it, take one out, delete it.
                     chips = lambda: page.eval_on_selector_all('.album-row .album-chip', 'n=>n.map(x=>x.textContent)')
                     card = lambda name: page.locator(f'.media-card[data-media-path="{name}"]')
@@ -142,8 +190,8 @@ def main():
                     page.fill('#albumName input', '제주 여행')
                     shot('name')
                     page.click('#albumName button[type=submit]')
-                    page.wait_for_function("[...document.querySelectorAll('.album-chip')].some(x=>x.textContent==='제주 여행 2')")
-                    check(f'{label}: the new album is in the row', chips() == ['전체', '제주 여행 2', '+ 새 앨범'] and page.locator('dialog[open]').count() == 0, chips())
+                    page.wait_for_function("[...document.querySelectorAll('.album-chip')].some(x=>x.textContent==='제주 여행 2')&&!document.querySelector('dialog[open]')")
+                    check(f'{label}: the new album is in the row', chips() == ['전체', '장소', '제주 여행 2', '+ 새 앨범'] and page.locator('dialog[open]').count() == 0, chips())
                     page.click('.album-chip:has-text("제주 여행")')
                     shown(2)
                     check(f'{label}: an album shows its photos', [x for x in listed() if x[0] != '#'] == ['trip/noon.png', 'old/first.png'], listed())
@@ -168,7 +216,7 @@ def main():
                     shot('delete')
                     page.locator('dialog[open] button.danger, dialog[open] button.lime').last.click()
                     shown(5)
-                    check(f'{label}: deleting an album keeps the photos', chips() == ['전체', '+ 새 앨범'], chips())
+                    check(f'{label}: deleting an album keeps the photos', chips() == ['전체', '장소', '+ 새 앨범'], chips())
                     check(f'{label}: no script error', not errors, errors)
                     context.close()
                 browser.close()

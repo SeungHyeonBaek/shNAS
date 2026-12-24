@@ -2,7 +2,7 @@
  * All requests and publication are tied to one principal/scope/folder epoch. */
 (()=>{'use strict';if(window.ShNASGallery)return;
 const library=window.ShNASPhotoLibrary;
-let state=null,serial=0,shown={scope:'',album:''}; // the album stays open when the list is loaded again
+let state=null,serial=0,shown={scope:'',album:'',place:null}; // the album or place stays open when the list is loaded again
 const text=(ko,en)=>document.documentElement.lang.startsWith('ko')?ko:en;
 const viewerClosed=()=>document.getElementById('viewer')?.classList.contains('hidden');
 function live(s){return !!s&&state===s&&!s.abort.signal.aborted&&s.generation===sessionGeneration&&s.owner===me?.id&&s.scope===scope&&s.path===path&&gallery&&currentPage==='files';}
@@ -97,7 +97,7 @@ async function loadMore(){
  const task=(async()=>{
   try{
    if(!s.deep)return await loadListing(s,cursor);
-   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100',...(s.album?{album:s.album}:{})});if(cursor)params.set('cursor',cursor);else if(s.month)params.set('before',String(library.endOf(s.month)));
+   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100',...(s.album?{album:s.album}:s.place?{place:String(s.place.id)}:{})});if(cursor)params.set('cursor',cursor);else if(s.month)params.set('before',String(library.endOf(s.month)));
    const d=await json('/api/v2/media/gallery?'+params,{signal:s.abort.signal,sessionGeneration:s.generation});if(!live(s))return false;
    if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||d.items.length>100||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor.length<=8192))throw Error('invalid-gallery-page');
    if(!d.items.every(x=>x&&['id','path','kind','size','modified','created','url'].every(k=>Object.hasOwn(x,k))&&typeof x.id==='string'&&typeof x.path==='string'&&typeof x.kind==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error('invalid-gallery-entry');
@@ -108,12 +108,12 @@ async function loadMore(){
   finally{if(live(s)){s.loading=false;s.pending=null;renderPager(s);}}
  })();s.pending=task;return task;
 }
-async function open(month='',album=shown.scope===scope?shown.album:''){
+async function open(month='',album=shown.scope===scope?shown.album:'',place=shown.scope===scope?shown.place:null){
  reset();const host=document.getElementById('fileList');host.className='file-list media-gallery';host.replaceChildren();document.getElementById('listHeader').hidden=true;document.getElementById('listError').classList.add('hidden');document.getElementById('empty').classList.add('hidden');
  // Only the photo library looks into other folders, and only until another place is opened.
- const deep=!path&&library.active();if(!deep){galleryLibrary='';album='';}shown={scope,album};
- const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep,month:deep?month:'',album,day:'',folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
- if(deep){const options={signal:s.abort.signal,sessionGeneration:s.generation},go=(next,which)=>{if(live(s))void open(next,which);},bar=library.bar(s.month,next=>go(next,album));s.bar=document.createElement('div');s.bar.className='gallery-top';s.bar.append(bar.node,ShNASPhotoAlbums.row(album,id=>go('',id),options));s.picker=ShNASPhotoAlbums.picker({bar:bar.node,entries:()=>s.entries,album,refresh:()=>go(s.month,album)});host.before(s.bar);void bar.fill(options,album).catch(()=>{});}
+ const deep=!path&&library.active();if(!deep){galleryLibrary='';album='';place=null;}shown={scope,album,place};
+ const s=state={epoch:++serial,generation:sessionGeneration,owner:me?.id,scope,path,deep,month:deep?month:'',album,place,day:'',folders:0,others:0,abort:new AbortController(),rows:[],paths:new Set(),entries:new Map(),cursors:new Set(),cursor:'',loaded:false,loading:false,error:false,pending:null,active:0,queue:[]};
+ if(deep){const options={signal:s.abort.signal,sessionGeneration:s.generation},go=(next,which,where=null)=>{if(live(s))void open(next,which,where);},bar=library.bar(s.month,next=>go(next,album,place));s.bar=document.createElement('div');s.bar.className='gallery-top';s.bar.append(bar.node,ShNASPhotoAlbums.row(album,place,(id,where)=>go('',id,where),options));s.picker=ShNASPhotoAlbums.picker({bar:bar.node,entries:()=>s.entries,album,refresh:()=>go(s.month,album,place)});host.before(s.bar);void bar.fill(options,{album,place}).catch(()=>{});}
  const pager=document.createElement('div');pager.className='gallery-pager';pager.dataset.galleryPager='true';const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');const more=document.createElement('button');more.type='button';more.dataset.galleryMore='true';more.addEventListener('click',()=>{if(live(s))void loadMore();});pager.append(status,more);host.after(pager);Object.assign(s,{pager,status,more});
  if(typeof IntersectionObserver==='function'){
   s.observer=new IntersectionObserver(events=>{for(const item of events)if(item.isIntersecting){s.observer.unobserve(item.target);queueThumb(s,item.target,s.entries.get(item.target));}},{rootMargin:'180px 0px'});
@@ -149,5 +149,5 @@ async function ensureNeighbour(direction,kind){
  return false;
 }
 new MutationObserver(()=>{if(live(state)&&viewerClosed())pump(state);}).observe(document.getElementById('viewer'),{attributes:true,attributeFilter:['class']});
-window.ShNASGallery={open:()=>open(),showAll(){shown={scope:'',album:''};},has,remove,rename,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
+window.ShNASGallery={open:()=>open(),showAll(){shown={scope:'',album:'',place:null};},has,remove,rename,reset,current,loadMore,ensureNeighbour,setSearching,hasMore:()=>live(state)&&!!state.cursor,get rows(){return state?.rows||[];}};
 })();

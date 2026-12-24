@@ -108,3 +108,5 @@ python3 scripts/official_update.py check
 ## 라이선스
 
 [MIT](LICENSE)
+
+사진의 장소에 쓰는 도시 목록은 [GeoNames](https://www.geonames.org)의 자료이며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다.

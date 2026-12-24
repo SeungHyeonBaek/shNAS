@@ -5,6 +5,7 @@ import argparse, json, shutil, sqlite3, sys, tempfile, time, zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import r203_http_regression as f
+from locked_zip import locked_zip
 from r205_recovery_http import freeport
 
 USER = 'a1b2c3d4-0000-4000-8000-000000000072'
@@ -37,6 +38,7 @@ def main():
             for number in range(3):
                 pack.writestr(f'바다 {number}.txt', b'sea')
         (home / 'broken.zip').write_bytes(b'not a zip')
+        (home / 'locked.zip').write_bytes(locked_zip({'secret.txt': b'secret'}, b'open sesame'))
         for name in ('slow.7z', 'old.rar', 'backup.tar.gz', 'only.gz', 'words.txt'):
             (home / name).write_bytes(b'x')
         browser = pw.chromium.launch(headless=True, channel=a.channel)
@@ -93,6 +95,25 @@ def main():
             said = page.inner_text('[data-unpack] > span')
             check('a broken archive is explained', said.startswith('압축 파일을 읽을 수 없습니다.'), said)
             page.click('[data-unpack] >> text="닫기"')
+
+            menu('locked.zip')
+            page.click('#extract')
+            page.fill('#unpackForm [name=password]', 'wrong')
+            shot('password')
+            page.click('#unpackForm button')
+            page.wait_for_function("document.querySelector('#unpackHint')?.textContent.includes('맞지 않습니다')")
+            check('a wrong password is asked again', page.locator('[data-unpack]').count() == 0)
+            page.fill('#unpackForm [name=password]', 'open sesame')
+            page.press('#unpackForm [name=password]', 'Enter')
+            page.wait_for_selector('[data-unpack] >> text="열기"')
+            check('the right one opens it', (home / 'locked' / 'secret.txt').read_bytes() == b'secret')
+            page.click('[data-unpack] >> text="닫기"')
+            menu('locked.zip')
+            page.click('#extract')
+            page.wait_for_selector('#unpackForm')
+            page.keyboard.press('Escape')
+            page.wait_for_selector('#unpackForm', state='hidden')
+            check('closing the question leaves everything as it was', page.locator('[data-unpack]').count() == 0 and not (home / 'locked (1)').exists())
 
             stopped = []
 

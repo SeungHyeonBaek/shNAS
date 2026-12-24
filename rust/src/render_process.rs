@@ -2,8 +2,9 @@
 //!
 //! Each converter starts in its own Unix process group. Keep the direct child
 //! unreaped while draining its pipes so a timeout cannot signal a reused PGID.
-//! Limits are per process (NPROC is per real UID), not a replacement for a
-//! container/cgroup budget. A private working directory and a cleared environment
+//! Limits are per process, not a replacement for a container/cgroup budget.
+//! How many processes a converter starts is counted here: the kernel's own limit
+//! counts everything the user runs, in every container and on the desktop. A private working directory and a cleared environment
 //! do not restrict filesystem access. Document/media callers additionally use
 //! `isolated_command` to require OS filesystem, network and process confinement.
 //! The typed native-storage adapter uses the bounded runner without that policy.
@@ -117,7 +118,6 @@ unsafe fn child_limits(limits: Limits) -> io::Result<()> {
         (libc::RLIMIT_AS, limits.memory_bytes),
         (libc::RLIMIT_CPU, limits.cpu_seconds),
         (libc::RLIMIT_FSIZE, limits.file_bytes),
-        (libc::RLIMIT_NPROC, limits.processes),
         (libc::RLIMIT_NOFILE, limits.open_files),
         (libc::RLIMIT_CORE, 0),
     ] {
@@ -136,6 +136,34 @@ unsafe fn child_limits(limits: Limits) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// Threads of a process group. The sandbox does not let a converter leave its group.
+fn group_threads(group: i32) -> u64 {
+    let Ok(processes) = std::fs::read_dir("/proc") else { return 0 };
+    let threads = |entry: std::fs::DirEntry| {
+        entry.file_name().to_str()?.parse::<i32>().ok()?;
+        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+        // The name in the brackets may hold anything; after it come state, parent and group.
+        let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+        if fields.nth(2)?.parse() != Ok(group) {
+            return None;
+        }
+        fields.nth(14)?.parse::<u64>().ok()
+    };
+    processes.flatten().filter_map(threads).sum()
+}
+
+/// Ends with an error once the converter runs more than it may.
+async fn outgrown(group: i32, most: u64) -> anyhow::Error {
+    let mut pause = Duration::from_millis(50);
+    loop {
+        tokio::time::sleep(pause).await;
+        if tokio::task::spawn_blocking(move || group_threads(group)).await.is_ok_and(|now| now > most) {
+            return anyhow::anyhow!("render-too-many-processes");
+        }
+        pause = (pause * 2).min(Duration::from_millis(250));
+    }
 }
 
 /// Observe the leader's exit without reaping it. A zombie still reserves its
@@ -278,7 +306,8 @@ async fn run_with_files(
         bail!("render-stdout-missing");
     }
     let stderr = running.child.stderr.take().context("render-stderr-missing")?;
-    let result = timeout(duration, async {
+    let group = running.group.context("render-invalid-process-id")?;
+    let work = async {
         // Deliberately do not wait/reap concurrently with the readers: a helper
         // may outlive the group leader while retaining a pipe, even after exit 0.
         let (stdout, stderr) = tokio::try_join!(
@@ -290,13 +319,20 @@ async fn run_with_files(
             },
             read_limited(stderr, DIAGNOSTIC_STDERR)
         )?;
-        exited_unreaped(running.group.context("render-invalid-process-id")?).await?;
+        exited_unreaped(group).await?;
         // A successful leader can leave a helper alive after redirecting both
         // pipes. Stop that helper while the leader still reserves the PGID.
         running.stop();
         let status = running.child.wait().await.context("render-wait-failed")?;
         running.group = None; // No await between reap and disarming group signal.
         Ok::<_, anyhow::Error>(Output { status, stdout, stderr })
+    };
+    let result = timeout(duration, async {
+        tokio::select! {
+            biased;
+            output = work => output,
+            error = outgrown(group, limits.processes) => Err(error),
+        }
     })
     .await;
     match result {
@@ -479,6 +515,32 @@ mod tests {
         let mut next = Command::new("sh");
         next.args(["-c", "printf recovered"]);
         assert_eq!(run(next, Duration::from_secs(2), 1024).await.unwrap().stdout, b"recovered");
+    }
+
+    #[tokio::test]
+    async fn only_the_processes_of_the_converter_itself_count() {
+        let mut limits = Limits::for_duration(Duration::from_secs(8));
+        limits.processes = 16;
+        // What else this user runs, in other containers or on a desktop, is none of its business.
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+        let others: Vec<_> = (0..40)
+            .map(|_| {
+                let wait = std::sync::Arc::clone(&wait);
+                std::thread::spawn(move || wait.lock().unwrap().recv().unwrap_err())
+            })
+            .collect();
+        let children = |number: u32| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", &format!("for n in $(seq {number}); do sleep 0.6 & done; wait; printf done")]);
+            cmd
+        };
+        let output = run_with_limits(children(8), Duration::from_secs(8), 1024, limits).await.unwrap();
+        assert_eq!(output.stdout, b"done");
+        let error = run_with_limits(children(40), Duration::from_secs(8), 1024, limits).await.unwrap_err();
+        assert_eq!(error.to_string(), "render-too-many-processes");
+        drop(stop);
+        assert!(others.into_iter().all(|other| other.join().is_ok()));
     }
 
     #[tokio::test]

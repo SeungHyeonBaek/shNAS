@@ -109,3 +109,5 @@ Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.m
 ## License
 
 [MIT](LICENSE)
+
+The list of cities for the places of photos is from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -76,6 +76,8 @@ fn api_error(error: anyhow::Error) -> Response {
         "invalid-destination" => (StatusCode::CONFLICT, "invalid-destination"),
         "shared-owner-required" => (StatusCode::FORBIDDEN, "shared-owner-required"),
         "guest-scope-forbidden" => (StatusCode::FORBIDDEN, "guest-scope-forbidden"),
+        "links-not-allowed" => (StatusCode::FORBIDDEN, "links-not-allowed"),
+        "link-password-required" | "link-expiry-required" => (StatusCode::BAD_REQUEST, code.as_str()),
         "guest-folder-forbidden" => (StatusCode::FORBIDDEN, "guest-folder-forbidden"),
         "forbidden" | "account-not-active" => (StatusCode::FORBIDDEN, "forbidden"),
         "oidc-disabled" => (StatusCode::FORBIDDEN, "oidc-disabled"),
@@ -1511,8 +1513,9 @@ async fn shares_list(
         Err(response) => return response,
     };
     let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let path = query.get("path").cloned().unwrap_or_default();
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || shares::list(&config, &user, &scope)).await {
+    match tokio::task::spawn_blocking(move || shares::list(&config, &user, &scope, &path)).await {
         Ok(Ok(value)) => auth::v2_ok(value),
         Ok(Err(error)) => api_error(error),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
@@ -1528,18 +1531,12 @@ async fn shares_create(State(state): State<AppState>, headers: HeaderMap, Json(b
         Err(error) => api_error(error),
     }
 }
-async fn share_revoke(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
+async fn share_revoke(State(state): State<AppState>, AxumPath(id): AxumPath<String>, headers: HeaderMap) -> Response {
     let user = match auth::authenticate(&state.config, &headers, true, true, "/api/v2/shares/item") {
         Ok(value) => value,
         Err(response) => return response,
     };
-    let scope = query.get("scope").map(String::as_str).unwrap_or("home");
-    match shares::revoke(&state.config, &user, scope, &id) {
+    match shares::revoke(&state.config, &user, &id) {
         Ok(value) => auth::v2_ok(value),
         Err(error) => api_error(error),
     }
@@ -2656,10 +2653,12 @@ async fn media_gallery(
     let cursor = query.get("cursor").cloned().unwrap_or_default();
     let path = query.get("path").cloned().unwrap_or_default();
     let album = query.get("album").cloned().unwrap_or_default();
+    let place = query.get("place").and_then(|v| v.parse().ok()).unwrap_or(0);
     let before = query.get("before").and_then(|v| v.parse::<i64>().ok());
     let config = Arc::clone(&state.config);
     match tokio::task::spawn_blocking(move || {
-        media::gallery(&config, &user, &scope, &path, limit, &cursor, before, &album)
+        let only = photo_library::Only { album: &album, place };
+        media::gallery(&config, &user, &scope, &path, limit, &cursor, before, only)
     })
     .await
     {
@@ -2727,10 +2726,30 @@ async fn media_months(
     };
     let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
     let album = query.get("album").cloned().unwrap_or_default();
+    let place = query.get("place").and_then(|v| v.parse().ok()).unwrap_or(0);
     let offset = query.get("offset").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
     let config = Arc::clone(&state.config);
-    match tokio::task::spawn_blocking(move || photo_library::months(&config, &user, &scope, offset, &album)).await {
+    let only =
+        move || photo_library::months(&config, &user, &scope, offset, photo_library::Only { album: &album, place });
+    match tokio::task::spawn_blocking(only).await {
         Ok(Ok(months)) => auth::v2_ok(json!({"v":1,"months":months})),
+        Ok(Err(e)) => media_error(e),
+        Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+async fn media_places(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/media/places") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let config = Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move || crate::places::list(&config, &user, &scope)).await {
+        Ok(Ok(places)) => auth::v2_ok(json!({"v":1,"places":places})),
         Ok(Err(e)) => media_error(e),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
     }
@@ -5294,6 +5313,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/extract/{id}", get(crate::unpack::status).delete(crate::unpack::status))
         .route("/api/v2/media/gallery", get(media_gallery))
         .route("/api/v2/media/months", get(media_months))
+        .route("/api/v2/media/places", get(media_places))
         .route("/api/v2/albums", get(albums).post(albums))
         .route("/api/v2/albums/{id}", axum::routing::patch(albums).delete(albums))
         .route("/api/v2/media/index", post(media_index))

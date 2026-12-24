@@ -176,7 +176,7 @@ erDiagram
 | `catalog_terms` | 이름 검색용 조각 |
 | `core_events` | 파일 변경 사건. 랜섬웨어 감시도 이것을 읽습니다 |
 | `fulltext_documents`, `fulltext_segments`와 FTS5 표 | 본문 검색 |
-| `media_assets`, `albums`, `album_photos` | 사진 색인과 앨범 |
+| `media_assets`, `albums`, `album_photos` | 사진 색인(찍은 시각, 위치)과 앨범 |
 
 `album_photos.asset_id`에는 일부러 외래 키를 걸지 않았습니다. 휴지통에 간 사진은 `media_assets`에서 행이 빠졌다가 같은 id로 돌아옵니다. 외래 키가 있으면 복원한 사진이 앨범에서 사라집니다(`rust/src/db.rs`의 주석).
 
@@ -216,7 +216,7 @@ erDiagram
 
 ## 마이그레이션
 
-지금 스키마 버전은 96입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
+지금 스키마 버전은 97입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
 
 ```mermaid
 flowchart TD
@@ -225,7 +225,7 @@ flowchart TD
   C -->|없음| D[버전 46 스키마 만들기]
   C -->|있음| E[현재 버전 읽기]
   D --> E
-  E --> F{96인가}
+  E --> F{97인가}
   F -->|낮음| G[한 단계 올리기]
   G --> E
   F -->|높음| X[시작 거절]
@@ -234,7 +234,7 @@ flowchart TD
 
 - 모든 역할이 시작할 때 같은 절차를 거칩니다. 잠금 덕분에 한 프로세스만 실제로 올리고 나머지는 기다립니다.
 - 한 단계가 함수 하나이고 트랜잭션 하나입니다. 같은 트랜잭션에서 `schema_migrations`에 버전을 적으므로 중간에 꺼져도 그 단계만 다시 합니다.
-- 버전이 96보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
+- 버전이 97보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
 - 버전 46보다 낮으면 올리지 못합니다.
 - 데이터를 바꾸지 않는 색인 추가는 버전을 올리지 않습니다. `ensure_performance_indexes`가 매번 `IF NOT EXISTS`로 만듭니다.
 - root로 실행한 역할이 파일을 만들었으면 데이터 폴더 주인에게 소유권을 넘깁니다.

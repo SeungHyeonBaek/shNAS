@@ -34,6 +34,7 @@ mod http_file;
 mod jobs;
 mod ldap;
 mod lifecycle;
+mod link_rules;
 mod maintenance;
 mod media;
 mod mutations;
@@ -51,6 +52,7 @@ mod pdf_tools;
 mod perf;
 mod photo_library;
 mod pimdav;
+mod places;
 #[cfg(test)]
 mod public_contract_tests;
 mod public_files;

@@ -2,14 +2,14 @@
 //!
 //! Uploads add their own row (`media::process_index_outbox`). This module follows the file
 //! catalogue, so photos that arrived over the network drive, WebDAV or a sync client are in the
-//! library too, and it finds out when each one was taken. It never changes a file.
+//! library too, and it finds out when and where each one was taken. It never changes a file.
 
 use crate::{
     albums,
     auth::{self, SessionUser},
     catalog,
     config::Config,
-    db, media, paths,
+    db, media, paths, places,
 };
 use anyhow::Result;
 use chrono::{FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone};
@@ -27,6 +27,7 @@ use std::{
 /// More than any camera writes about a photo, and little enough to read for a hostile file.
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const RAW_PREFIX: u64 = 4 * 1024 * 1024;
+const VIDEO_NOTES: u64 = 256 * 1024;
 /// Seconds between 1904, where MP4 starts counting, and 1970.
 const MP4_EPOCH: i64 = 2_082_844_800;
 
@@ -62,7 +63,28 @@ fn timestamp(at: NaiveDateTime, offset_minutes: Option<i16>) -> Option<i64> {
     }
 }
 
-fn from_photo(path: &Path) -> Option<i64> {
+/// What a file says about itself.
+#[derive(Default)]
+struct Said {
+    taken: Option<i64>,
+    position: Option<places::Position>,
+}
+
+/// Degrees, minutes and seconds, and the letter of the half of the world.
+fn position(found: &exif::Exif) -> Option<places::Position> {
+    let side = |value: Tag, letter: Tag, back: u8| {
+        let ExifValue::Rational(parts) = &found.get_field(value, In::PRIMARY)?.value else { return None };
+        let degrees: f64 = parts.iter().zip([1.0, 60.0, 3600.0]).map(|(part, of)| part.to_f64() / of).sum();
+        let ExifValue::Ascii(letters) = &found.get_field(letter, In::PRIMARY)?.value else { return None };
+        let letter = letters.first()?.first()?.to_ascii_uppercase();
+        degrees.is_finite().then_some(if letter == back { -degrees } else { degrees })
+    };
+    let north = side(Tag::GPSLatitude, Tag::GPSLatitudeRef, b'S')?;
+    let east = side(Tag::GPSLongitude, Tag::GPSLongitudeRef, b'W')?;
+    Some((north, east)).filter(|at| places::valid(*at))
+}
+
+fn from_photo(path: &Path) -> Option<Said> {
     let mut file = File::open(path).ok()?;
     let mut magic = [0u8; 4];
     file.read_exact(&mut magic).ok()?;
@@ -82,7 +104,7 @@ fn from_photo(path: &Path) -> Option<i64> {
         ExifValue::Ascii(parts) => parts.first(),
         _ => None,
     };
-    [
+    let taken = [
         (Tag::DateTimeOriginal, Tag::OffsetTimeOriginal),
         (Tag::DateTimeDigitized, Tag::OffsetTimeDigitized),
         (Tag::DateTime, Tag::OffsetTime),
@@ -95,7 +117,8 @@ fn from_photo(path: &Path) -> Option<i64> {
         }
         let day = NaiveDate::from_ymd_opt(i32::from(at.year), u32::from(at.month), u32::from(at.day))?;
         timestamp(day.and_hms_opt(u32::from(at.hour), u32::from(at.minute), u32::from(at.second))?, at.offset)
-    })
+    });
+    Some(Said { taken, position: position(&found) })
 }
 
 /// The content of the first box called `name` between here and `end`: where it starts and ends.
@@ -121,10 +144,22 @@ fn mp4_box(file: &mut File, end: u64, name: &[u8; 4]) -> Option<(u64, u64)> {
     }
     None
 }
-fn from_video(path: &Path) -> Option<i64> {
+/// Phones write the position beside the pictures: Android and older iPhones under `udta`, newer ones under `meta`.
+fn video_position(file: &mut File, start: u64, end: u64) -> Option<places::Position> {
+    [b"udta", b"meta"].into_iter().find_map(|name| {
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let (from, to) = mp4_box(file, end, name)?;
+        file.seek(SeekFrom::Start(from)).ok()?;
+        let mut text = Vec::new();
+        file.take((to - from).min(VIDEO_NOTES)).read_to_end(&mut text).ok()?;
+        places::in_text(&text)
+    })
+}
+fn from_video(path: &Path) -> Option<Said> {
     let mut file = File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let (start, end) = mp4_box(&mut file, length, b"moov")?;
+    let position = video_position(&mut file, start, end);
     file.seek(SeekFrom::Start(start)).ok()?;
     let (start, _) = mp4_box(&mut file, end, b"mvhd")?;
     file.seek(SeekFrom::Start(start)).ok()?;
@@ -135,7 +170,7 @@ fn from_video(path: &Path) -> Option<i64> {
     } else {
         i64::from(u32::from_be_bytes(head[4..8].try_into().ok()?))
     };
-    Some(seconds - MP4_EPOCH)
+    Some(Said { taken: Some(seconds - MP4_EPOCH), position })
 }
 
 /// Messengers remove what the camera wrote, but the name often still says it:
@@ -152,12 +187,13 @@ fn from_name(name: &str) -> Option<i64> {
     timestamp(day.and_hms_opt(number(4).unwrap_or(12), number(5).unwrap_or(0), number(6).unwrap_or(0))?, None)
 }
 
-/// When a photo or video was taken, as far as the file or its name tells.
-fn taken_at(path: &Path, kind: &str) -> Option<i64> {
+/// When and where a photo or video was taken, as far as the file or its name tells.
+fn read(path: &Path, kind: &str) -> Said {
     let plausible = |at: &i64| *at > 0 && *at <= auth::now() + 86_400;
-    if kind == "video" { from_video(path) } else { from_photo(path) }
-        .filter(plausible)
-        .or_else(|| from_name(&path.file_name()?.to_string_lossy()).filter(plausible))
+    let said = if kind == "video" { from_video(path) } else { from_photo(path) }.unwrap_or_default();
+    let taken = said.taken.filter(plausible);
+    let taken = taken.or_else(|| from_name(&path.file_name()?.to_string_lossy()).filter(plausible));
+    Said { taken, ..said }
 }
 
 /// Where the worker is inside a space: its name, the state of the catalogue it follows, the last path seen.
@@ -208,10 +244,13 @@ fn add(conn: &Connection, root: &Path, namespace: &str, scope: &str, path: &str,
     }
     // A date the uploading device gave stays, until the file is another one.
     let given = known.and_then(|(dated, captured)| captured.filter(|_| !dated));
-    let taken = given.or_else(|| taken_at(&source, kind)).unwrap_or(modified);
+    let said = read(&source, kind);
+    let taken = given.or(said.taken).unwrap_or(modified);
+    let (latitude, longitude) = said.position.unzip();
+    let place = said.position.and_then(places::city_at);
     conn.execute(
-        "UPDATE media_assets SET captured_at=? WHERE scope=? AND path=? AND ? IN ('',owner_id)",
-        params![taken, scope, path, home],
+        "UPDATE media_assets SET captured_at=?,latitude=?,longitude=?,place=? WHERE scope=? AND path=? AND ? IN ('',owner_id)",
+        params![taken, latitude, longitude, place, scope, path, home],
     )?;
     Ok(())
 }
@@ -282,18 +321,25 @@ pub fn follow(config: &Config, state: &mut Follow, limit: usize) -> Result<usize
     Ok(rows.len().max(1))
 }
 
+/// Which photos of a space: those of an album, those of a city, or with the default all of them.
+#[derive(Clone, Copy, Default)]
+pub struct Only<'a> {
+    pub album: &'a str,
+    pub place: i64,
+}
+
 /// How many photos and videos each month has, newest first. `offset` is the caller's zone in minutes.
-pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64, album: &str) -> Result<Vec<Value>> {
+pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64, only: Only) -> Result<Vec<Value>> {
     media::require(config)?;
     auth::scope_root(config, user, scope)?;
     let everyone = scope != "home" && !user.guest;
     let conn = db::open_readonly(&config.db)?;
-    if !album.is_empty() {
-        albums::require_in(&conn, user, scope, album)?;
+    if !only.album.is_empty() {
+        albums::require_in(&conn, user, scope, only.album)?;
     }
     Ok(conn
-        .prepare("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?4*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE scope=?2 AND (owner_id=?1 OR ?3) AND (?5='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?5)) GROUP BY month ORDER BY month DESC")?
-        .query_map(params![user.id, scope, everyone, offset.clamp(-1080, 1080), album], |r| {
+        .prepare("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?4*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE scope=?2 AND (owner_id=?1 OR ?3) AND (?5='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?5)) AND (?6=0 OR place=?6) GROUP BY month ORDER BY month DESC")?
+        .query_map(params![user.id, scope, everyone, offset.clamp(-1080, 1080), only.album, only.place], |r| {
             Ok(json!({"month":r.get::<_,String>(0)?,"count":r.get::<_,i64>(1)?}))
         })?
         .collect::<rusqlite::Result<_>>()?)

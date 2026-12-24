@@ -193,7 +193,7 @@ flowchart TD
 | --- | --- | --- |
 | `/api/v2/search`, `recent`, `tags`, `dashboard` | GET | 찾기, 최근 파일, 태그, 첫 화면 |
 | `/api/v2/search/status`, `/api/v2/search/policy` | GET, GET와 POST | 색인 상태, 문자 인식 설정 |
-| `/api/v2/media/gallery`, `media/months` | GET | 사진 목록, 달마다의 수 |
+| `/api/v2/media/gallery`, `media/months`, `media/places` | GET | 사진 목록, 달마다의 수, 찍은 도시 |
 | `/api/v2/media/index`, `media/derivatives` | POST | 색인 요청, 재생용 동영상 요청 |
 | `/api/v2/media/derivatives/{id}[/artifact]`, `media/assets/{id}` | GET | 진행 상태와 결과, 원본 |
 | `/api/v2/albums[/{id}]` | GET, POST, PATCH, DELETE | 앨범 |
@@ -275,6 +275,7 @@ flowchart TD
 | `/api/v2/admin/{oidc,ldap}`, `{oidc,ldap}/links[/{user_id}]` | GET, POST, DELETE | 외부 계정 연결 |
 | `/api/v2/admin/federation/peers[/{domain}]` | GET, POST, DELETE | 믿는 서버 |
 | `/api/v2/admin/features`, `apps/{plan,install,state,uninstall}` | GET와 POST, POST | 기능 켜기 |
+| `/api/v2/admin/links` | GET, POST | 공개 링크의 규칙과 목록, 끝내기. [공유](Sharing.md#관리자가-정하는-규칙) |
 | `/api/v2/admin/nfs` | GET, POST | NFS로 공유한 폴더와 컴퓨터. [NFS](NFS.md) |
 | `/api/v2/admin/security/mfa-policy`, `security-advisor`, `antivirus[/rescan]`, `ransomware[/dismiss,/settings]` | GET, POST | 보안 |
 | `/api/v2/admin/retention[/run]`, `integrity/repair` | GET, POST | 보관 기간, 자동 정리 여부, 지금 정리될 개수, 정리 실행 |

@@ -1011,7 +1011,7 @@ fn remember_tx(conn: &Connection, trash: &str, owner: &str, scope: &str, path: &
     let here = format!("{KNOWN_BY} AND (path=?2 OR instr(path,?2||'/')=1)");
     let known = params![trash, path, owner, scope];
     conn.execute(&format!("INSERT INTO trash_file_metadata(trash_id,owner_id,path,tags,favorite,accessed) SELECT ?1,owner_id,path,tags,favorite,accessed FROM file_metadata WHERE {here}"), known)?;
-    conn.execute(&format!("INSERT OR IGNORE INTO trash_media_assets(trash_id,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated) SELECT ?1,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated FROM media_assets WHERE {here}"), known)?;
+    conn.execute(&format!("INSERT OR IGNORE INTO trash_media_assets(trash_id,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated,latitude,longitude,place) SELECT ?1,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated,latitude,longitude,place FROM media_assets WHERE {here}"), known)?;
     forget_tx(conn, owner, scope, path)?;
     if scope == "shared" {
         conn.execute("INSERT INTO trash_shared_owners(trash_id,path,owner_id,created) SELECT ?1,path,owner_id,created FROM shared_path_owners WHERE path=?2 OR instr(path,?2||'/')=1", params![trash, path])?;
@@ -1025,7 +1025,7 @@ fn recall_tx(conn: &Connection, owner: &str, scope: &str, row: &TrashRow) -> Res
     forget_tx(conn, owner, scope, &row.path)?;
     conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) SELECT owner_id,?2,path,tags,favorite,accessed FROM trash_file_metadata WHERE trash_id=?1 AND owner_id IN (SELECT id FROM users)", params![row.id, scope])?;
     // Without its row a photo is found again by the library; the file must come back either way.
-    conn.execute("INSERT OR IGNORE INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime,dated) SELECT id,owner_id,?2,path,kind,size,modified,created,content_sha256,captured_at,mime,dated FROM trash_media_assets WHERE trash_id=?1 AND owner_id IN (SELECT id FROM users)", params![row.id, scope])?;
+    conn.execute("INSERT OR IGNORE INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime,dated,latitude,longitude,place) SELECT id,owner_id,?2,path,kind,size,modified,created,content_sha256,captured_at,mime,dated,latitude,longitude,place FROM trash_media_assets WHERE trash_id=?1 AND owner_id IN (SELECT id FROM users)", params![row.id, scope])?;
     if scope == "shared" {
         forget_shared_tx(conn, &row.path)?;
         conn.execute("INSERT INTO shared_path_owners(path,owner_id,created) SELECT path,owner_id,created FROM trash_shared_owners WHERE trash_id=? AND owner_id IN (SELECT id FROM users)", params![row.id])?;

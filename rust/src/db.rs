@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 96;
+pub const SCHEMA_VERSION: i64 = 97;
 pub const FEATURE_NAMES: [&str; 11] = [
     "backup",
     "restore",
@@ -1473,6 +1473,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// Where each photo was taken. The library reads all photos once more to find out.
+fn migrate_96_to_97(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(include_str!("schema97_places.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(97,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Locks of WebDAV that several programs share, that are for one folder only, and who holds them.
 fn migrate_95_to_96(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction()?;
@@ -1683,6 +1692,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             93 => migrate_93_to_94(conn)?,
             94 => migrate_94_to_95(conn)?,
             95 => migrate_95_to_96(conn)?,
+            96 => migrate_96_to_97(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }
@@ -1883,6 +1893,8 @@ fn bootstrap_if_empty(config: &Config, conn: &mut Connection) -> Result<()> {
             let _ = fs::remove_dir_all(&stage);
             return Err(error.into());
         }
+        // Links to a folder are for those who may change it. An older installation keeps what it had.
+        tx.execute("INSERT OR IGNORE INTO settings(name,value) VALUES('links:who','writers')", [])?;
         // Nobody has files here yet, so the clean-up may run from the beginning.
         tx.execute("INSERT OR IGNORE INTO settings(name,value) VALUES('retention:auto','1')", [])?;
         if let Err(error) = fs::rename(&stage, &final_home) {
