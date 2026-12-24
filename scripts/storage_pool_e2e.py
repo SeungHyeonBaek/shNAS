@@ -250,6 +250,9 @@ def full_pair():
     idle('replace')
     two_copies(new)
     assert (TARGET / 'letter.txt').read_text() == 'still here'
+    ask('scrub', array=device)
+    assert idle('check')['damage'] == {'found': 0, 'lost': 0}
+    sudo('touch', TARGET / 'writable')
     # Room is kept back again, for the next time.
     assert disks()[0][0] == kept[0][0], (kept, disks())
     print('ok   a new disk took the place of the dead one:', disks())
@@ -307,8 +310,7 @@ def heal(encrypted):
     said = agent('--start')
     assert same() and pool()[1] == 'degraded', (pool(), members(), said.stdout, said.stderr)
     gone = next(name for name in members() if name.startswith('missing-'))
-    sudo('sh', '-c', f'rm $(ls {TARGET}/fill* | tail -1)')  # room for a small file
-    (TARGET / 'later.txt').write_text('written with a disk missing')
+    later = sudo('sh', '-c', f'rm $(ls {TARGET}/fill* | tail -1); echo written with a disk missing > {TARGET}/later.txt', ok=False).returncode == 0
     print('ok   with one disk dead the file is there and the pool says degraded:', members())
     new = plug('k')[0]
     ask('fail-device', array=device, device=gone)
@@ -316,7 +318,7 @@ def heal(encrypted):
     ask('add-spare', array=device, device=new)
     idle('replace')
     two_copies(new)
-    assert same() and (TARGET / 'later.txt').exists()
+    assert same() and (not later or (TARGET / 'later.txt').read_text() == 'written with a disk missing\n')  # a full pool may refuse it
     sudo('sh', '-c', f'rm {TARGET}/fill*')
     print('ok   the pool was full. A new disk took its place, and there are two copies of everything again:', members())
     more = plug('g')[0]

@@ -10,6 +10,7 @@ opened as /dev/mapper/shnas-<pool>-<start of its UUID>; the label shnas:<pool id
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -28,6 +29,7 @@ MIB = 1024 * 1024
 # pool they have none, so this much of every disk is kept back until then.
 KEPT_BACK = 4096 * MIB
 
+CHECKS = Path("/var/lib/shnas-pool-checks")
 CHECK_EVERY = 30 * 24 * 3600
 CHECK_HOURS = range(1, 5)
 
@@ -118,7 +120,7 @@ def members(place: str) -> list[dict[str, Any]]:
             for number, size, used, path in found]
 
 
-def set_room(place: str) -> None:
+def set_room(place: str, now: bool = False) -> None:
     """Use all of every disk but what is kept back."""
     for part in members(place):
         if not part["path"] or not part["id"]:
@@ -126,7 +128,7 @@ def set_room(place: str) -> None:
         size = block_size(part["path"])
         wanted = (size - min(KEPT_BACK, size // 4)) // MIB * MIB
         # What was written meanwhile may be in the way; moving it is work, so not twice a minute.
-        if abs(part["size"] - wanted) > 64 * MIB and (part["used"] <= wanted or datetime.now().minute == 0):
+        if abs(part["size"] - wanted) > 64 * MIB and (now or part["used"] <= wanted or datetime.now().minute == 0):
             run(["btrfs", "filesystem", "resize", f"{part['id']}:{wanted}", place], timeout=600)
 
 
@@ -139,6 +141,10 @@ def background(pool: sqlite3.Row, what: str, argv: list[str]) -> None:
     # systemd remembers one that failed until it is started again.
     run(["systemctl", "reset-failed", unit(pool, what)], timeout=60)
     must(what, ["systemd-run", "--quiet", "--unit=" + unit(pool, what), "--property=Nice=10", *argv], 60)
+
+
+def itself(*what: str) -> list[str]:
+    return [sys.executable, "-B", str(Path(__file__).resolve()), *what]
 
 
 def is_unit(pool: sqlite3.Row, state: str, *work: str) -> bool:
@@ -163,7 +169,9 @@ def progress(place: str) -> dict[str, Any]:
     _, out = run(["btrfs", "scrub", "status", place], timeout=60)
     if re.search(r"^Status:\s+running", out, re.M):
         found = re.search(r"scrubbed:.*\(([\d.]+)%\)", out)
-        return {"action": "check", "percent": float(found[1]) if found else 0.0}
+        last = last_check(place)
+        done = last.get("number", 0) + (float(found[1]) / 100 if found else 0)
+        return {"action": "check", "percent": min(100.0, 100 * done / last.get("disks", 1))}
     return {}
 
 
@@ -171,19 +179,49 @@ def damage(place: str) -> dict[str, int]:
     """Blocks found bad since the pool was made, and those the last check could not repair."""
     _, out = run(["btrfs", "device", "stats", place], timeout=60)
     bad = sum(int(count) for count in re.findall(r"\.corruption_errs\s+(\d+)", out))
-    _, out = run(["btrfs", "scrub", "status", place], timeout=60)
-    lost = re.search(r"Uncorrectable:\s+(\d+)", out)
-    return {"found": bad, "lost": int(lost[1]) if lost else 0}
+    return {"found": bad, "lost": int(last_check(place).get("lost", 0))}
+
+
+def check_file(place: str) -> Path:
+    _, uuid = run(["findmnt", "-n", "-o", "UUID", "--mountpoint", place], timeout=60)
+    return CHECKS / f"{uuid.split()[0] if uuid.split() else 'none'}.json"
+
+
+def last_check(place: str) -> dict[str, Any]:
+    try:
+        return json.loads(check_file(place).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def check_disks(place: str) -> None:
+    """Runs by itself. One disk after the other: Btrfs would begin with all of them at once, and in a full
+    pool those can get into each other's way until the kernel lets nobody write any more."""
+    file, lost = check_file(place), 0
+    disks = [part["path"] for part in members(place) if part["path"]]
+    file.parent.mkdir(parents=True, exist_ok=True)
+
+    def note(**what: Any) -> None:
+        file.with_suffix(".new").write_text(json.dumps(what))
+        os.replace(file.with_suffix(".new"), file)
+
+    for number, disk in enumerate(disks):
+        note(number=number, disks=len(disks), lost=lost)
+        code, out = run(["btrfs", "scrub", "start", "-B", disk], timeout=20 * 24 * 3600)
+        print(out, flush=True)
+        found = re.search(r"Uncorrectable:\s+(\d+)", out)
+        lost += int(found[1]) if found else 0
+        # 3: it is done, and there were errors that could not be repaired.
+        if code not in (0, 3):
+            sys.exit(f"{disk}: the check ended early")
+    note(finished=int(time.time()), lost=lost)
 
 
 def check_due(place: str, created: int, now: datetime) -> bool:
-    _, out = run(["btrfs", "scrub", "status", place], timeout=60)
-    found = re.search(r"^Scrub (?:started|resumed):\s+(.+)$", out, re.M)
-    try:
-        last = datetime.strptime(" ".join(found[1].split()), "%a %b %d %H:%M:%S %Y").timestamp() if found else created
-    except ValueError:
-        return False
-    return now.hour in CHECK_HOURS and now.timestamp() - last > CHECK_EVERY
+    last = last_check(place)
+    # One that was cut off, by a restart for example, begins again the next night.
+    since = last.get("finished", 0) if last else created
+    return now.hour in CHECK_HOURS and now.timestamp() - since > CHECK_EVERY
 
 
 # ── What an administrator orders ────────────────────────────────────────────
@@ -227,7 +265,7 @@ def add_disk(conn: sqlite3.Connection, pool: sqlite3.Row, disk: str) -> dict[str
         if pool["encrypted"]:
             must("pool-lock", ["cryptsetup", "close", Path(part).name], 180)
         raise Refused("replacement-too-small")
-    background(pool, "replace", [sys.executable, "-B", str(Path(__file__).resolve()), str(old["id"]), part, place])
+    background(pool, "replace", itself("replace", str(old["id"]), part, place))
     return {"device": disk, "replaces": old["id"]}
 
 
@@ -250,7 +288,7 @@ def grow(pool: sqlite3.Row, disks: list[str]) -> dict[str, Any]:
 
 
 def check(pool: sqlite3.Row) -> dict[str, Any]:
-    background(pool, "check", ["btrfs", "scrub", "start", "-B", mounted(pool)])
+    background(pool, "check", itself("check", mounted(pool)))
     return {"action": "check"}
 
 
@@ -296,7 +334,7 @@ def look_after(conn: sqlite3.Connection, pool: sqlite3.Row) -> int:
                          [(pool["id"], disk, role, block_size(disk) if disk.startswith("/dev/") else 0, int(time.time())) for disk, role in now.items()])
     conn.execute("UPDATE storage_pools SET state=?,usable_bytes=? WHERE id=?", (state, room.f_blocks * room.f_frsize, pool["id"]))
     conn.commit()
-    if not busy and not is_unit(pool, "active", "replace", "balance"):
+    if not busy and not is_unit(pool, "active", "replace", "balance", "check"):
         finish(pool, place, parts, came_back=any(disk.startswith("missing-") for disk in before) and "failed" not in now.values())
     return int(changed)
 
@@ -312,7 +350,7 @@ def finish(pool: sqlite3.Row, place: str, parts: list[dict[str, Any]], came_back
                 run(["wipefs", "-a", disk], timeout=300)
     if not all(part["path"] for part in parts):
         return
-    set_room(place)
+    set_room(place, now=came_back)
     try:
         _, out = run(["btrfs", "filesystem", "df", "--raw", place], timeout=60)
         if re.search(r"^(Data|Metadata|System), (?!RAID1:)", out, re.M):
@@ -322,7 +360,7 @@ def finish(pool: sqlite3.Row, place: str, parts: list[dict[str, Any]], came_back
                 background(pool, "balance", ["btrfs", "balance", "start", "-f", "-dconvert=raid1,soft", "-mconvert=raid1,soft", "-sconvert=raid1,soft", place])
         elif came_back or check_due(place, pool["created"], datetime.now()):
             # A disk that was away has old copies of what was written meanwhile.
-            background(pool, "check", ["btrfs", "scrub", "start", "-B", place])
+            background(pool, "check", itself("check", place))
     except Refused:
         pass  # it is tried again in half a minute
 
@@ -336,4 +374,4 @@ def follow(pool: sqlite3.Row) -> None:
 
 
 if __name__ == "__main__":
-    replace(*sys.argv[1:])
+    {"replace": replace, "check": check_disks}[sys.argv[1]](*sys.argv[2:])
