@@ -1310,7 +1310,6 @@ Object.assign(STRINGS.ko,{
  'search.emptyTitle':'검색 결과가 없습니다.',
  'search.emptyBody':'다른 검색어 또는 태그를 사용하세요.',
  'security.recoveryOnce':'이 창을 닫으면 코드를 다시 볼 수 없습니다.',
- 'security.unnamed':'식별자 없음',
  'security.expires':v=>`만료 ${v}`,
  'security.revoked':'해제됨',
  'security.revokeAction':'해제',

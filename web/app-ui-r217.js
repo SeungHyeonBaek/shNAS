@@ -2,7 +2,7 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r295-look9'];
+const TOOL_FILES=['security-r296.js?v=20261225-r296-split','settings-r296.js?v=20261225-r296-split','admin-forms-r296.js?v=20261225-r296-split','connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r295-look9'];
 const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','components-r293.js']};
 function loadTools(){
  return Promise.all(TOOL_FILES.map(file=>{
@@ -18,14 +18,14 @@ const NEEDS_TOOLS=new Set(['nfs','links','tv']);
 let toolsPlanned=false;
 function planTools(){if(toolsPlanned||me?.guest)return;toolsPlanned=true;const load=()=>loadTools().catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(load,{timeout:2500});else setTimeout(load,800)}
 /** Shows a page once its tools are there, unless another one has been opened meanwhile. */
-function withTools(page,show){const generation=sessionGeneration;return loadTools().then(()=>{if(generation===sessionGeneration&&currentPage===page)show()}).catch(error=>{if(generation===sessionGeneration&&currentPage===page)toast(error.message,true)})}
+function withTools(page,show){const generation=sessionGeneration;return loadTools().then(()=>{if(generation===sessionGeneration&&currentPage===page)return show()}).catch(error=>{if(generation===sessionGeneration&&currentPage===page)toast(error.message,true)})}
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261225-r295-look9',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv'};
+ const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261225-r295-look9',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
- const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks,tv:!!window.ShNASTv})[name];
+ const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
  if(ready())return Promise.resolve();
  const task=(NEEDS_TOOLS.has(name)?loadTools():Promise.resolve()).then(()=>new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name];script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);})).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
@@ -50,17 +50,6 @@ function setTwoFactorMode(recovery=false,focus=true){
  toggle.onclick=()=>setTwoFactorMode(!twoFactorRecovery);
  if(focus){if(recovery)recoveryInput.focus();else totp.focus()}
 }
-window.addEventListener('load',()=>{
- const baseUserActions=userActions;
- userActions=function(u){
-  baseUserActions(u);
-  if(!u||u.id===me?.id||me?.role!=='admin')return;
-  const button=document.createElement('button');
-  button.id='resetTotp';button.className='danger';button.textContent=t('admin.totpReset');
-  $('#modalBody')?.append(button);
-  button.onclick=async()=>{if(!await confirmAction(t('admin.confirmTotpReset',u.username)))return;button.disabled=true;try{const proof=await requestStepUp('admin-totp-reset',u.id);await post(`/api/v2/admin/users/${encodeURIComponent(u.id)}/totp/reset`,{step_up_token:proof});$('#modal').close();loadUsers();toast(t('admin.totpResetDone'))}catch(error){button.disabled=false;toast(error.message,true)}};
- };
-});
 window.addEventListener('load',()=>{
  const wrap=$('#challengeWrap'),error=$('#loginError');
  if(!wrap||!error)return;
@@ -110,11 +99,6 @@ function setLocalePreference(value){
 window.addEventListener('languagechange',()=>{if(!localePreference)useLocale(systemLocale()).catch(()=>{})});
 // Accepts a selector or an element, so nodes built at runtime can use it too.
 function setIcon(target,id){const el=typeof target==='string'?$(target):target;const use=el?.querySelector('use');if(use)use.setAttribute('href','#'+id)}
-function segmented(name,options,current){
- return `<div class="segmented" role="radiogroup" aria-label="${esc(name)}">`+options.map(o=>
-  `<button type="button" role="radio" aria-checked="${o.value===current}" data-value="${esc(o.value)}">${esc(o.label)}</button>`
- ).join('')+'</div>';
-}
 function openPasswordChange(){
  modal(`<h2 id="modalTitle">${esc(t('settings.changePassword'))}</h2>
   <form id="passwordChangeForm" class="form">
@@ -137,162 +121,6 @@ function openPasswordChange(){
    toast(t('toast.passwordChanged'));
    showLogin();
   }catch(error){$('#passwordChangeError').textContent=error.message}
- };
-}
-// Sync credentials bind exactly one namespace. Legacy credentials remain home-only.
-function syncScopeValid(value){return typeof value==='string'&&(value==='home'||value==='shared'||/^team:[A-Za-z0-9_-]{1,64}$/.test(value))}
-function syncProtocolScope(version,selected){return version===1?selected==='home':version===2&&syncScopeValid(selected)}
-function syncNameValid(value){return typeof value==='string'&&[...value].length>0&&[...value].length<=64&&!/[\u0000-\u001f\u007f-\u009f]/.test(value)}
-function syncTokenDto(value){
- if(!value||!syncProtocolScope(value.v,value.scope)||!syncNameValid(value.name)||!Number.isSafeInteger(value.created)||!Number.isSafeInteger(value.expires)||value.created<0||value.expires<=value.created||typeof value.token!=='string')return false;
- const match=/^st([12])\.([A-Za-z0-9_-]{20,64})\.([A-Za-z0-9_-]{40,64})$/.exec(value.token);
- return !!match&&Number(match[1])===value.v&&match[2]===value.id;
-}
-function syncTokenListDto(value){return !!value&&[1,2].includes(value.v)&&Array.isArray(value.items)&&value.items.every(item=>!!item&&typeof item.id==='string'&&/^[A-Za-z0-9_-]{20,64}$/.test(item.id)&&syncNameValid(item.name)&&syncProtocolScope(item.protocol_version??1,item.scope)&&Number.isSafeInteger(item.expires)&&typeof item.active==='boolean'&&typeof item.revoked==='boolean')}
-function syncScopeLabel(selected,name=''){const label=selected==='home'?t('sync.home'):selected==='shared'?t('sync.shared'):name||selected;return label===selected?selected:`${label} (${selected})`}
-function syncWritableScopes(value){
- if(value?.v!==1||!Array.isArray(value.folders)||value.folders.some(folder=>!folder||!syncScopeValid('team:'+folder.id)||typeof folder.name!=='string'||!['read','write','manage'].includes(folder.access)))throw Error(t('error.badResponse',t('sync.title')));
- const seen=new Set(['home','shared']),result=[{scope:'home',name:''},{scope:'shared',name:''}];
- for(const folder of value.folders)if(['write','manage'].includes(folder.access)&&!seen.has('team:'+folder.id)){seen.add('team:'+folder.id);result.push({scope:'team:'+folder.id,name:folder.name})}
- return result;
-}
-function syncEnrollmentDto(value,code){return !!value&&[1,2].includes(value.v)&&syncNameValid(value.name)&&Number.isSafeInteger(value.ttl_days)&&value.ttl_days>=1&&value.ttl_days<=365&&typeof value.user_code==='string'&&value.user_code===code.toUpperCase()&&['pending','approved','denied','delivered','acknowledged','expired'].includes(value.state)&&(value.v===1?(value.scope===undefined||value.scope==='home'):syncScopeValid(value.scope)&&typeof value.scope_name==='string')}
-function syncEnrollmentDecision(value){return Object.freeze(value.v===1?{v:1,user_code:value.user_code}:{v:2,user_code:value.user_code,scope:value.scope})}
-function syncDecisionDto(value,decision,approve){return !!value&&value.v===decision.v&&value.user_code===decision.user_code&&value.state===(approve?'approved':'denied')&&value.approved===approve&&(decision.v===1?(value.scope===undefined||value.scope==='home'):value.scope===decision.scope)}
-function syncShellArgument(value){return "'"+String(value).replaceAll("'","'\\''")+"'"}
-function syncLaunchCommand(value){if(!syncTokenDto(value))throw Error(t('error.badResponse',t('sync.title')));return `SHNAS_SYNC_TOKEN=${syncShellArgument(value.token)} shnas-sync --server ${syncShellArgument(location.origin)} --local FOLDER --scope ${syncShellArgument(value.scope)} --direction two-way --once`}
-// A late response must never populate or close a dialog belonging to another
-// account or action. Closing/replacing an owned dialog cancels its requests.
-function syncDialogLease(anchor,onCancel=()=>{}){
- const generation=sessionGeneration,owner=me?.id,dialog=$('#modal'),body=$('#modalBody'),controller=new AbortController();let finished=false;
- const current=()=>!finished&&!controller.signal.aborted&&generation===sessionGeneration&&owner===me?.id&&!!owner&&dialog.open&&anchor.isConnected&&body.contains(anchor);
- const finish=()=>{if(finished)return;finished=true;observer.disconnect();dialog.removeEventListener('close',cancel);window.removeEventListener('pagehide',cancel)};
- const cancel=()=>{if(finished)return;controller.abort();onCancel();finish()};
- const observer=new MutationObserver(()=>{if(!current())cancel()});observer.observe(body,{childList:true,subtree:true});dialog.addEventListener('close',cancel);window.addEventListener('pagehide',cancel);
- return {current,finish,cancel,options:{signal:controller.signal,sessionGeneration:generation},check(){if(!current())throw new DOMException('Sync dialog closed','AbortError')}};
-}
-async function copySyncText(value,message){try{await navigator.clipboard.writeText(value);toast(t(message))}catch{const input=$('#syncTokenValue');if(input){input.focus();input.select()}toast(t('totp.secretCopyFailed'),true)}}
-function showSyncToken(value){
- if(!syncTokenDto(value))throw Error(t('error.badResponse',t('sync.title')));
- let command=syncLaunchCommand(value),token=value.token;
- modal(`<section id="syncIssuedToken"><h2 id="modalTitle">${esc(t('sync.tokenCreated'))}</h2><p class="muted">${esc(t('sync.tokenOnce'))}</p><dl class="detail-list"><div><dt>${esc(t('sync.target'))}</dt><dd>${esc(syncScopeLabel(value.scope))}</dd></div></dl><label>${esc(t('sync.tokenName'))}<input value="${esc(value.name)}" readonly></label><label>SHNAS_SYNC_TOKEN<input id="syncTokenValue" value="${esc(token)}" readonly autocomplete="off" spellcheck="false"></label><div class="button-row"><button id="copySyncToken" class="lime" type="button">${esc(t('sync.tokenCopy'))}</button><button id="copySyncCommand" type="button">${esc(t('sync.commandCopy'))}</button></div><pre class="code-block"><code>${esc(command)}</code></pre></section>`);
- const anchor=$('#syncIssuedToken'),tokenButton=$('#copySyncToken'),commandButton=$('#copySyncCommand');
- const lease=syncDialogLease(anchor,()=>{token='';command='';anchor.querySelectorAll('input').forEach(input=>{input.value='';input.removeAttribute('value')});anchor.querySelector('code').textContent='';tokenButton.onclick=commandButton.onclick=null});
- tokenButton.onclick=()=>{if(lease.current())void copySyncText(token,'sync.tokenCopied')};commandButton.onclick=()=>{if(lease.current())void copySyncText(command,'sync.commandCopied')};
-}
-let syncTokenLoadGeneration=0;
-async function loadSyncTokens(){
- const card=$('#desktopSyncCard'),list=$('#syncTokenList'),status=$('#syncTokenStatus');if(!card||!list||!status)return;card.classList.toggle('hidden',!capabilities.sync_tokens||!!me?.guest);if(!capabilities.sync_tokens||me?.guest)return;
- const generation=sessionGeneration,owner=me?.id,load=++syncTokenLoadGeneration,current=()=>generation===sessionGeneration&&owner===me?.id&&load===syncTokenLoadGeneration&&$('#syncTokenList')===list;status.textContent=t('sync.tokensLoading');
- try{
-  const data=await json('/api/v2/sync/tokens',{sessionGeneration:generation});if(!current())return;if(!syncTokenListDto(data))throw Error(t('error.badResponse',t('sync.title')));
-  status.textContent=data.items.length?'':t('sync.tokensEmpty');
-  list.innerHTML=data.items.map(item=>{const state=item.revoked?t('sync.revoked'):item.active?'':t('sync.expired'),used=item.last_used?t('sync.lastUsed',dateTime(item.last_used)):t('sync.neverUsed');return `<article class="lifecycle-row"><div><b>${esc(item.name)}</b><small>${esc(syncScopeLabel(item.scope))} · ${esc(used)} · ${esc(t('sync.expires',dateTime(item.expires)))}${state?` · ${esc(state)}`:''}</small></div>${item.active?`<button class="danger" data-sync-revoke="${esc(item.id)}" data-sync-name="${esc(item.name)}">${esc(t('sync.revoke'))}</button>`:''}</article>`}).join('');
-  for(const button of list.querySelectorAll('[data-sync-revoke]'))button.onclick=async()=>{if(!current()||!await confirmAction(t('sync.revokeConfirm',button.dataset.syncName))||!current())return;button.disabled=true;try{await request(`/api/v2/sync/tokens/${encodeURIComponent(button.dataset.syncRevoke)}`,{method:'DELETE',sessionGeneration:generation});if(current()){toast(t('sync.tokenRevoked'));void loadSyncTokens()}}catch(error){if(current()){status.textContent=error.message;button.disabled=false}}};
- }catch(error){if(current())status.textContent=error.message}
-}
-async function createSyncToken(){
- modal(`<h2 id="modalTitle">${esc(t('sync.createToken'))}</h2><p class="muted">${esc(t('sync.tokenHint'))}</p><form id="syncTokenForm" class="form"><label>${esc(t('sync.tokenName'))}<input name="name" maxlength="64" autocomplete="off" required autofocus></label><label>${esc(t('sync.target'))}<select name="scope" required disabled></select></label><p class="muted">${esc(t('sync.scopeHint'))}</p><label>${esc(t('sync.tokenTtl'))}<input name="ttl" type="number" min="1" max="365" value="90" required></label><button class="lime" disabled>${esc(t('sync.tokenCreate'))}</button><p id="syncTokenCreateStatus" class="error" role="alert"></p></form>`);
- const form=$('#syncTokenForm'),status=$('#syncTokenCreateStatus'),button=form.querySelector('button'),lease=syncDialogLease(form);let choices=[],submitted=false;
- form.onsubmit=async event=>{
-  event.preventDefault();if(submitted||!lease.current())return;const requestedScope=form.elements.scope.value,name=form.elements.name.value.trim(),ttl=Number(form.elements.ttl.value);
-  if(!choices.some(choice=>choice.scope===requestedScope)||!syncNameValid(name)||!Number.isInteger(ttl)||ttl<1||ttl>365){status.textContent=t('error.badResponse',t('sync.title'));return}
-  submitted=true;button.disabled=true;form.elements.scope.disabled=true;status.textContent='';
-  try{
-   const value=await post('/api/v2/sync/tokens',{v:2,name,ttl_days:ttl,scope:requestedScope},lease.options);lease.check();
-   if(!syncTokenDto(value)||value.v!==2||value.scope!==requestedScope||value.name!==name)throw Error(t('error.badResponse',t('sync.title')));
-   lease.finish();showSyncToken(value);void loadSyncTokens();
-  }catch(error){if(lease.current()){const rejected=Number.isInteger(error.status)&&error.status>=400&&error.status<500;status.textContent=rejected?error.message:t('sync.createUncertain');if(rejected){submitted=false;button.disabled=false;form.elements.scope.disabled=false}}}
- };
- try{const value=await json('/api/v2/folders',lease.options);lease.check();choices=syncWritableScopes(value);form.elements.scope.innerHTML=choices.map(choice=>`<option value="${esc(choice.scope)}">${esc(syncScopeLabel(choice.scope,choice.name))}</option>`).join('');form.elements.scope.disabled=false;button.disabled=false;}catch(error){if(lease.current())status.textContent=error.message}
-}
-let syncEnrollmentShown='';
-function clearSyncEnrollmentQuery(expected){const url=new URL(location.href);if(expected&&url.searchParams.get('sync_enroll')?.toUpperCase()!==expected.toUpperCase())return;url.searchParams.delete('sync_enroll');history.replaceState(history.state,'',url.pathname+url.search+url.hash)}
-async function openSyncEnrollmentFromQuery(){
- const code=(new URLSearchParams(location.search).get('sync_enroll')||'').toUpperCase(),generation=sessionGeneration,owner=me?.id,key=`${generation}:${owner}:${code}`;
- if(!/^[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(code)||syncEnrollmentShown===key||!me||me.guest)return;syncEnrollmentShown=key;
- const body=$('#modalBody'),previous=body.firstChild,wasOpen=$('#modal').open,current=()=>generation===sessionGeneration&&owner===me?.id&&syncEnrollmentShown===key;
- try{
-  const value=await json(`/api/v2/sync/enroll/status?code=${encodeURIComponent(code)}`,{sessionGeneration:generation});if(!current())return;if(!syncEnrollmentDto(value,code))throw Error(t('error.badResponse',t('sync.title')));
-  if(value.state!=='pending'){clearSyncEnrollmentQuery(code);toast(t(['approved','delivered','acknowledged'].includes(value.state)?'sync.enrollApproved':'sync.enrollDenied'));return}
-  if(body.firstChild!==previous||$('#modal').open!==wasOpen){syncEnrollmentShown='';return}
-  const decision=syncEnrollmentDecision(value),selected=value.v===1?'home':value.scope;
-  modal(`<section id="syncEnrollmentReview"><h2 id="modalTitle">${esc(t('sync.enrollTitle'))}</h2><p>${esc(t('sync.enrollHint',value.name))}</p><dl class="detail-list"><div><dt>${esc(t('sync.enrollCode'))}</dt><dd><strong>${esc(value.user_code)}</strong></dd></div><div><dt>${esc(t('sync.tokenName'))}</dt><dd>${esc(value.name)}</dd></div><div><dt>${esc(t('sync.target'))}</dt><dd>${esc(syncScopeLabel(selected,value.scope_name))}</dd></div></dl><p class="muted">${esc(t('sync.enrollLifetime',value.ttl_days))}</p><div class="modal-actions"><button id="syncEnrollApprove" class="lime" type="button">${esc(t('sync.enrollApprove'))}</button><button id="syncEnrollDeny" class="danger" type="button">${esc(t('sync.enrollDeny'))}</button></div><p id="syncEnrollStatus" class="error" role="alert"></p></section>`);
-  const anchor=$('#syncEnrollmentReview'),allow=$('#syncEnrollApprove'),deny=$('#syncEnrollDeny'),status=$('#syncEnrollStatus'),lease=syncDialogLease(anchor);let submitted=false;
-  const decide=async approve=>{
-   if(submitted||!lease.current())return;submitted=true;allow.disabled=deny.disabled=true;
-   try{const result=await post(`/api/v2/sync/enroll/${approve?'approve':'deny'}`,decision,lease.options);lease.check();if(!syncDecisionDto(result,decision,approve))throw Error(t('error.badResponse',t('sync.title')));clearSyncEnrollmentQuery(code);lease.finish();$('#modal').close();toast(t(approve?'sync.enrollApproved':'sync.enrollDenied'));void loadSyncTokens();}
-   catch(error){if(lease.current()){const rejected=Number.isInteger(error.status)&&error.status>=400&&error.status<500;status.textContent=rejected?error.message:t('sync.approvalUncertain');if(rejected){submitted=false;allow.disabled=deny.disabled=false}}}
-  };allow.onclick=()=>decide(true);deny.onclick=()=>decide(false);
- }catch(error){if(current()){clearSyncEnrollmentQuery(code);toast(error.message,true)}}
-}
-function loadSettings(){
- const settingsGrid=$('#settingsPage .settings-grid');
- if(settingsGrid&&!$('#desktopSyncCard')){
-  settingsGrid.insertAdjacentHTML('beforeend',`<article id="desktopSyncCard" class="setting-card hidden"><h3 data-i18n="sync.title"></h3><p class="muted" data-i18n="sync.subtitle"></p><p class="muted" data-i18n="sync.tokenHint"></p><button id="syncTokenCreate" class="lime" type="button" data-i18n="sync.createToken"></button><p class="muted" data-i18n="sync.clientBuild"></p><p id="syncTokenStatus" class="muted" role="status"></p><div id="syncTokenList" class="lifecycle-list"></div></article>`);
- }
- if(settingsGrid&&!$('#privacyModeCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="privacyModeCard" class="setting-card"><h3 data-i18n="privacy.title"></h3><p class="muted" data-i18n="privacy.subtitle"></p><button id="privacyModeToggle" type="button" class="switch" role="switch" aria-checked="false"></button><p class="muted" data-i18n="privacy.hint"></p></article>`);
- if(settingsGrid&&!me?.guest&&!$('#oidcAccountCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="oidcAccountCard" class="setting-card hidden"><h3 data-i18n="oidc.title"></h3><p class="muted" data-i18n="oidc.subtitle"></p><p id="oidcAccountState" class="muted"></p><button id="oidcAccountConnect" class="lime" type="button" data-i18n="oidc.connect"></button><p id="oidcAccountStatus" class="muted" role="status"></p></article>`);
- if(settingsGrid&&!me?.guest&&!$('#ldapAccountCard'))settingsGrid.insertAdjacentHTML('beforeend',`<article id="ldapAccountCard" class="setting-card hidden"><h3 data-i18n="ldap.title"></h3><p class="muted" data-i18n="ldap.subtitle"></p><p id="ldapAccountState" class="muted"></p><button id="ldapAccountConnect" class="lime" type="button" data-i18n="ldap.connect"></button><p id="ldapAccountStatus" class="muted" role="status"></p></article>`);
- applyLocale();
- const render=()=>{
-  // Only two languages ship, so an explicit choice is clearer than a system option.
-  $('#localeChoice').innerHTML=segmented(t('settings.language'),[
-   {value:'ko',label:t('lang.ko')},{value:'en',label:t('lang.en')}],locale);
-  $('#themeChoice').innerHTML=segmented(t('settings.theme'),THEMES.map(v=>({value:v,label:t('theme.'+v)})),preferredTheme());
-  const bind=(host,apply)=>$$(`${host} button`).forEach(button=>button.onclick=()=>{
-   $$(`${host} button`).forEach(other=>other.setAttribute('aria-checked',String(other===button)));
-   apply(button.dataset.value);
-  });
-  bind('#localeChoice',value=>setLocalePreference(value).then(()=>{render();toast(t('settings.saved'))},error=>toast(error.message,true)));
-  bind('#themeChoice',value=>{setTheme(value);toast(t('settings.saved'))});
- };
- render();
- if(me){
-  $('#settingsUser').textContent=me.username;
-  $('#settingsRole').textContent=t('role.'+(me.role==='admin'?'admin':'user'));
-  $('#settingsQuota').textContent=me.quota_bytes?`${Number.isFinite(me.usage_bytes)?fmt(me.usage_bytes):'—'} / ${fmt(me.quota_bytes)}`:'—';
- }
- // applyLocale() rewrites every [data-i18n] node, so the key has to move with the
- // heading rather than being assigned as text.
- const setStorageHeading=key=>{
-  const node=$('#storageHeading');
-  if(!node)return;
-  node.dataset.i18n=key;
-  node.textContent=t(key);
- };
- // The storage card answers "how much room do I have", so a plain user sees their
- // own quota. Appliance-wide figures belong to the admin dashboard, and only an
- // administrator can act on them.
- if(me?.role==='admin'){
-  setStorageHeading('settings.storageAppliance');
-  json('/api/v2/storage?scope=home').then(d=>{
-   const storage=d.appliance||d;
-   $('#settingsDiskTotal').textContent=fmt(storage.total);
-   $('#settingsDiskFree').textContent=fmt(storage.free);
-   $('#settingsPolicy').textContent=t('policy.appliance');
-  }).catch(()=>{
-   ['#settingsDiskTotal','#settingsDiskFree','#settingsPolicy'].forEach(id=>{if($(id))$(id).textContent='—'});
-  });
- }else if(me){
-  setStorageHeading('settings.storageMine');
-  const quota=me.quota_bytes||0,used=me.usage_bytes||0;
-  $('#settingsDiskTotal').textContent=quota?fmt(quota):t('label.unlimited');
-  $('#settingsDiskFree').textContent=quota?fmt(Math.max(0,quota-used)):'—';
-  $('#settingsPolicy').textContent=t('policy.quota');
- }
- applyGuestSettings();
- if(me?.guest)return;
- loadProfile();
- syncPrivacyControls();
- loadOidcStatus();
- loadLdapStatus();
- loadSyncTokens();
- $('#syncTokenCreate').onclick=createSyncToken;
- $('#privacyModeToggle').onclick=async()=>{
-  const next=!privacyMode;const button=$('#privacyModeToggle');button.disabled=true;
-  try{const saved=await post('/api/v2/me/privacy',{v:1,enabled:next});privacyMode=!!saved.enabled;if(me)me.privacy_mode=privacyMode;applyPrivacyShell();syncPrivacyControls();toast(t('privacy.saved'))}
-  catch(error){toast(t('privacy.failed'),true)}finally{button.disabled=false}
  };
 }
 function syncPrivacyControls(){
@@ -459,38 +287,6 @@ function syncRetentionBar(){
 function durationLabel(seconds){
  const hours=seconds/3600;
  return hours<1?t('duration.minutes',Math.round(seconds/60)):t('duration.hours',hours);
-}
-// The profile lives on the account, so it follows the user across devices.
-function loadProfile(){
- const form=$('#profileForm');
- if(!form)return;
- const profile=me?.profile||{};
- form.display_name.value=profile.display_name||'';
- form.email.value=profile.email||'';
- form.timezone.value=profile.timezone||'';
- const options=$('#timezoneOptions');
- if(options&&!options.childElementCount){
-  const zones=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('timeZone'):[Intl.DateTimeFormat().resolvedOptions().timeZone];
-  options.innerHTML=zones.filter(Boolean).map(zone=>`<option value="${esc(zone)}"></option>`).join('');
- }
- if($('#settingsCreated'))$('#settingsCreated').textContent=me?.created?dateTime(me.created):'—';
- if($('#settingsPasswordAge'))$('#settingsPasswordAge').textContent=me?.password_changed?dateTime(me.password_changed):'—';
- form.onsubmit=async event=>{
-  event.preventDefault();
-  const status=$('#profileStatus');
-  const body={display_name:form.display_name.value,email:form.email.value,timezone:form.timezone.value,locale:me?.profile?.locale||''};
-  try{
-   const d=await post('/api/v2/me/profile',{v:1,...body});
-   if(me)me.profile=d.profile;
-   renderAccountButton();
-   status.textContent=t('settings.saved');
-   toast(t('settings.saved'));
-  }catch(e){status.textContent=e.message;toast(e.message,true)}
- };
- $('#settingsSignOutAll').onclick=async()=>{
-  if(!await confirmAction(t('confirm.signOutAll')))return;
-  try{await post('/api/v2/me/sessions/revoke',{v:1});toast(t('toast.signedOutAll'));showLogin()}catch(e){toast(e.message,true)}
- };
 }
 // A locale stored on the account wins on a device that has no explicit choice yet.
 // The inspector is not listed here: its visibility belongs to the capacity toggle,
@@ -742,6 +538,9 @@ function routeQuery(next={}){
  if(state.page!=='files')params.set('page',state.page);
  if(state.scope&&state.scope!=='home')params.set('scope',state.scope);
  if(state.path)params.set('path',state.path);
+ // Another program sent the browser here with these. They stay until the page they are for has read them.
+ const handed=new URLSearchParams(location.search);
+ for(const name of ['sync_enroll','google_calendar'])if(handed.has(name))params.set(name,handed.get(name));
  const query=params.toString();
  return location.pathname+(query?'?'+query:'');
 }
@@ -836,33 +635,6 @@ async function initLdapLogin(){
   button.onclick=async()=>{const generation=sessionGeneration;button.disabled=true;$('#loginError').textContent='';try{const body={username:$('#username').value,password:$('#password').value,remember:!!$('#rememberLogin')?.checked,totp_code:$('#totpCode').value.trim(),recovery_code:$('#recoveryCode').value.trim()};const result=await json(data.login_url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),sessionGeneration:generation});if(generation!==sessionGeneration)return;csrf=result.csrf;await boot()}catch(error){if(generation!==sessionGeneration)return;$('#loginError').textContent=error.message+(error.requestId?` (${error.requestId})`:'');if(error.code==='two-factor-required'){$('#challengeWrap').classList.remove('hidden');$('#totpCode').focus()}button.disabled=false}};host.append(separator,button);
  }catch{}
 }
-async function loadOidcStatus(){
- const card=$('#oidcAccountCard');if(!card||me?.guest)return;card.classList.toggle('hidden',!capabilities.oidc);if(!capabilities.oidc)return;
- const state=$('#oidcAccountState'),status=$('#oidcAccountStatus'),button=$('#oidcAccountConnect');status.textContent='';button.disabled=true;
- try{
-  const data=await json('/api/v2/oidc/status');if(data?.v!==1||data.enabled!==true||typeof data.linked!=='boolean')throw Error(t('error.badResponse',t('oidc.title')));
-  state.textContent=data.linked?`${t('oidc.linked')}${data.last_login?` · ${t('oidc.lastLogin',dateTime(data.last_login))}`:''}`:t('oidc.notLinked');button.classList.toggle('hidden',data.linked);button.disabled=data.linked;
-  if(!data.linked)button.onclick=async()=>{button.disabled=true;status.textContent=t('oidc.connecting');try{const result=await post('/api/v2/oidc/link/start',{});const target=new URL(result.authorization_url);if(target.protocol!=='https:'||target.username||target.password||!target.hostname)throw Error(t('error.badResponse',t('oidc.title')));location.assign(target.href)}catch(error){status.textContent=error.message;button.disabled=false}};
- }catch(error){state.textContent=error.message;button.classList.add('hidden')}
-}
-function ensureOidcAdminSection(){
- if($('#oidcAdminSection'))return;const anchor=$('#poolHeading')?.closest('.admin-section');if(!anchor)return;
- anchor.insertAdjacentHTML('beforebegin',`<section id="oidcAdminSection" class="admin-section hidden" aria-labelledby="oidcAdminHeading"><div class="admin-top"><div><h3 id="oidcAdminHeading" data-i18n="oidc.adminTitle"></h3><p class="muted" data-i18n="oidc.adminSubtitle"></p></div></div><p id="oidcAdminSummary" class="muted"></p><form id="oidcAdminLinkForm" class="filter-bar"><label><span data-i18n="admin.user"></span><select name="user_id" required></select></label><label><span data-i18n="oidc.subject"></span><input name="subject" maxlength="255" autocomplete="off" required></label><button class="lime" data-i18n="oidc.manualLink"></button></form><p id="oidcAdminStatus" class="muted" role="status"></p><div id="oidcAdminLinks" class="lifecycle-list"></div></section>`);applyLocale();
-}
-async function loadOidcAdmin(...args){return dispatchAdminUI('loadOidcAdmin',args);}
-function linkLdapAccount(){
- modal(`<h2 id="modalTitle">${esc(t('ldap.linkModalTitle'))}</h2><p class="muted">${esc(t('ldap.linkHint'))}</p><form id="ldapLinkForm" class="form"><label>${esc(t('ldap.directoryUsername'))}<input name="username" maxlength="256" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label><label>${esc(t('ldap.directoryPassword'))}<input name="password" type="password" maxlength="4096" autocomplete="current-password" required></label><button class="lime">${esc(t('ldap.connect'))}</button><p id="ldapLinkStatus" class="error" role="alert"></p></form>`);const form=$('#ldapLinkForm');form.onsubmit=async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;try{await post('/api/v2/ldap/link',{v:1,username:form.username.value.trim(),password:form.password.value});form.password.value='';$('#modal').close();toast(t('ldap.saved'));loadLdapStatus()}catch(error){form.password.value='';$('#ldapLinkStatus').textContent=error.message;button.disabled=false}};
-}
-async function loadLdapStatus(){
- const card=$('#ldapAccountCard');if(!card||me?.guest)return;card.classList.toggle('hidden',!capabilities.ldap);if(!capabilities.ldap)return;
- const state=$('#ldapAccountState'),status=$('#ldapAccountStatus'),button=$('#ldapAccountConnect');status.textContent='';button.disabled=true;
- try{const data=await json('/api/v2/ldap/status');if(data?.v!==1||data.enabled!==true||typeof data.linked!=='boolean')throw Error(t('error.badResponse',t('ldap.title')));state.textContent=data.linked?`${t('ldap.linked')}${data.directory_username?` · ${data.directory_username}`:''}${data.last_verified?` · ${t('ldap.lastLogin',dateTime(data.last_verified))}`:''}`:t('ldap.notLinked');button.classList.toggle('hidden',data.linked);button.disabled=data.linked;if(!data.linked)button.onclick=linkLdapAccount}catch(error){state.textContent=error.message;button.classList.add('hidden')}
-}
-function ensureLdapAdminSection(){
- if($('#ldapAdminSection'))return;const anchor=$('#poolHeading')?.closest('.admin-section');if(!anchor)return;
- anchor.insertAdjacentHTML('beforebegin',`<section id="ldapAdminSection" class="admin-section hidden" aria-labelledby="ldapAdminHeading"><div class="admin-top"><div><h3 id="ldapAdminHeading" data-i18n="ldap.adminTitle"></h3><p class="muted" data-i18n="ldap.adminSubtitle"></p></div></div><p id="ldapAdminSummary" class="muted"></p><form id="ldapAdminLinkForm" class="filter-bar"><label><span data-i18n="admin.user"></span><select name="user_id" required></select></label><label><span data-i18n="ldap.directoryUsername"></span><input name="directory_username" maxlength="256" autocomplete="off" required></label><button class="lime" data-i18n="ldap.manualLink"></button></form><p id="ldapAdminStatus" class="muted" role="status"></p><div id="ldapAdminLinks" class="lifecycle-list"></div></section>`);applyLocale();
-}
-async function loadLdapAdmin(...args){return dispatchAdminUI('loadLdapAdmin',args);}
 function post(url,data,opt={}){return json(url,{method:'POST',body:JSON.stringify(data),...opt,headers:{'Content-Type':'application/json',...opt.headers}})}
 function resetDirectUploadState({cooldown=0}={}){
  // Replace the state cell. Late cleanup may only touch its original cell.
@@ -986,7 +758,7 @@ async function boot(){const generation=sessionGeneration;try{const d=await json(
  const teamTask=loadTeamFolders();await Promise.allSettled([queueTask,teamTask]);if(generation!==sessionGeneration)return;
  // Asked early, the answers can be here before the rest of the page. Only the list of files needs none of it.
  if(document.readyState==='loading'&&new URLSearchParams(location.search).has('page')){await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));if(generation!==sessionGeneration)return}
- restoreRoute();planTools();openSyncEnrollmentFromQuery()}catch(e){
+ restoreRoute();planTools();if(new URLSearchParams(location.search).has('sync_enroll'))void loadTools().then(()=>openSyncEnrollmentFromQuery()).catch(()=>{})}catch(e){
   if(generation!==sessionGeneration)return;
   if(['authentication-required','csrf-invalid'].includes(e.code))showLogin();else if(['password-change-required','password_change_required'].includes(e.code))showPassword();else{showLogin();toast(e.message,true)}
  }}
@@ -2953,62 +2725,6 @@ function availablePdfTools(entries){
  if(entries.length===1&&PDF_DOCUMENT_EXTENSIONS.includes(extensions[0]))return ['file_to_pdf'];
  return [];
 }
-function pdfToolFieldHtml(operation){
- const label=(key,name,type='text',extra='')=>`<label><span>${esc(t(key))}</span><input name="${name}" type="${type}" ${extra}></label>`;
- const pages=()=>label('pdf.pages','pages','text',`value="all" maxlength="512" pattern="(?:all|[0-9,-]+)" placeholder="${esc(t('pdf.pagesHint'))}"`);
- const checkbox=(key,name,checked=false)=>`<label class="pdf-check"><input name="${name}" type="checkbox" ${checked?'checked':''}><span>${esc(t(key))}</span></label>`;
- if(['split','remove_pages','pdf_to_excel'].includes(operation))return pages();
- if(operation==='organize')return pages()+`<label><span>${esc(t('pdf.mode'))}</span><select name="mode"><option value="CUSTOM">Custom</option><option value="REVERSE_ORDER">Reverse</option><option value="DUPLEX_SORT">Duplex</option><option value="BOOKLET_SORT">Booklet</option><option value="ODD_EVEN_SPLIT">Odd / even</option><option value="DUPLICATE">Duplicate</option></select></label>`;
- if(operation==='rotate')return `<label><span>${esc(t('pdf.rotation'))}</span><select name="angle"><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>`;
- if(operation==='compress')return `<label><span>${esc(t('pdf.quality'))}</span><select name="level"><option value="2">${esc(t('pdf.level.light'))}</option><option value="5" selected>${esc(t('pdf.level.balanced'))}</option><option value="8">${esc(t('pdf.level.strong'))}</option></select></label>`+checkbox('pdf.option.grayscale','grayscale');
- if(operation==='ocr')return `<fieldset class="pdf-language"><legend>${esc(t('pdf.languages'))}</legend>${checkbox('pdf.lang.ko','lang_kor',true)}${checkbox('pdf.lang.en','lang_eng',true)}${checkbox('pdf.lang.ja','lang_jpn')}${checkbox('pdf.lang.zh','lang_chi')}</fieldset>`+checkbox('pdf.option.deskew','deskew',true)+checkbox('pdf.option.force','force');
- if(operation==='page_numbers')return pages()+label('pdf.text','text','text','value="{n}" maxlength="80"')+`<div class="pdf-field-pair">${label('pdf.position','position','number','value="8" min="1" max="9"')}${label('pdf.start','start','number','value="1" min="0" max="1000000"')}</div>`;
- if(operation==='watermark')return label('pdf.text','text','text','required maxlength="200"')+`<div class="pdf-field-pair">${label('pdf.opacity','opacity','number','value="0.35" min="0.05" max="1" step="0.05"')}${label('pdf.rotation','rotation','number','value="45" min="-360" max="360"')}</div>`+label('pdf.fontSize','size','number','value="30" min="6" max="144"');
- if(['protect','unlock'].includes(operation))return label('pdf.password','password','password','required maxlength="256" autocomplete="new-password"');
- if(operation==='sanitize')return checkbox('pdf.option.metadata','metadata',true)+checkbox('pdf.option.links','links');
- if(operation==='flatten')return checkbox('pdf.option.formsOnly','forms_only',true);
- if(operation==='remove_blanks')return label('pdf.whitePercent','white_percent','number','value="99.8" min="90" max="100" step="0.1"');
- if(operation==='redact_text')return label('pdf.text','text','text','required maxlength="1000"')+checkbox('pdf.option.regex','regex')+checkbox('pdf.option.wholeWord','whole_word',true);
- if(operation==='merge')return checkbox('pdf.option.toc','toc');
- if(operation==='images_to_pdf')return checkbox('pdf.option.autoRotate','auto_rotate',true)+checkbox('pdf.option.grayscale','grayscale');
- if(operation==='pdf_to_images')return pages()+`<div class="pdf-field-pair"><label><span>${esc(t('pdf.format'))}</span><select name="format"><option value="jpeg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>${label('pdf.dpi','dpi','number','value="150" min="72" max="600"')}</div>`+checkbox('pdf.option.grayscale','grayscale');
- if(operation==='pdf_to_word')return `<label><span>${esc(t('pdf.format'))}</span><select name="format"><option value="docx">DOCX</option><option value="odt">ODT</option></select></label>`;
- if(operation==='pdf_to_presentation')return `<label><span>${esc(t('pdf.format'))}</span><select name="format"><option value="pptx">PPTX</option><option value="odp">ODP</option></select></label>`;
- if(operation==='pdf_to_pdfa')return `<label><span>${esc(t('pdf.format'))}</span><select name="format"><option value="pdfa-2b">PDF/A-2b</option><option value="pdfa-1">PDF/A-1</option><option value="pdfa-3b">PDF/A-3b</option></select></label>`+checkbox('pdf.option.strict','strict');
- if(operation==='extract_images')return `<label><span>${esc(t('pdf.format'))}</span><select name="format"><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>`;
- return '';
-}
-function pdfToolOptions(form,operation){
- const value=name=>form.elements[name]?.value,checked=name=>!!form.elements[name]?.checked;
- if(['split','remove_pages','organize','pdf_to_images','pdf_to_excel','page_numbers'].includes(operation))var options={pages:value('pages')||'all'};else var options={};
- if(operation==='organize')options.mode=value('mode');
- if(operation==='rotate')options.angle=Number(value('angle'));
- if(operation==='compress'){options.level=Number(value('level'));options.grayscale=checked('grayscale')}
- if(operation==='ocr'){options.languages=[['lang_kor','kor'],['lang_eng','eng'],['lang_jpn','jpn'],['lang_chi','chi_sim']].filter(([name])=>checked(name)).map(([,code])=>code);options.deskew=checked('deskew');options.force=checked('force');options.clean=false}
- if(operation==='page_numbers'){options.text=value('text');options.position=Number(value('position'));options.start=Number(value('start'));options.size=12}
- if(operation==='watermark'){options.text=value('text');options.opacity=Number(value('opacity'));options.rotation=Number(value('rotation'));options.size=Number(value('size'));options.color='#707070'}
- if(['protect','unlock'].includes(operation))options.password=value('password');
- if(operation==='sanitize'){options.metadata=checked('metadata');options.links=checked('links')}
- if(operation==='flatten')options.forms_only=checked('forms_only');
- if(operation==='remove_blanks')options.white_percent=Number(value('white_percent'));
- if(operation==='redact_text'){options.text=value('text');options.regex=checked('regex');options.whole_word=checked('whole_word')}
- if(operation==='merge')options.toc=checked('toc');
- if(operation==='images_to_pdf'){options.fit='maintainAspectRatio';options.auto_rotate=checked('auto_rotate');options.grayscale=checked('grayscale')}
- if(operation==='pdf_to_images'){options.format=value('format');options.dpi=Number(value('dpi'));options.grayscale=checked('grayscale')}
- if(['pdf_to_word','pdf_to_presentation','pdf_to_pdfa','extract_images'].includes(operation))options.format=value('format');
- if(operation==='pdf_to_pdfa')options.strict=checked('strict');
- return options;
-}
-function pdfToolDefaultName(entries,operation){const stem=entries.length===1?entries[0].name.replace(/\.[^.]+$/,''):'merged';return `${stem}-${operation.replace(/_/g,'-')}`}
-function openPdfTools(entries){
- const operations=availablePdfTools(entries);if(!operations.length)return;
- closeRowMenu();
- modal(`<section class="pdf-tool"><header class="pdf-tool-head"><p class="kicker">DOCUMENT LAB</p><h2 id="modalTitle">${esc(t('pdf.title'))}</h2><p class="muted">${esc(t('pdf.subtitle',entries.length))}</p></header><div class="pdf-source-list"><b>${esc(t('pdf.sourceList'))}</b>${entries.map(entry=>`<span>${esc(entry.name)}</span>`).join('')}</div><form id="pdfToolForm" class="form"><label><span>${esc(t('pdf.operation'))}</span><select name="operation">${operations.map(operation=>`<option value="${operation}">${esc(t('pdf.op.'+operation))}</option>`).join('')}</select></label><div id="pdfToolFields" class="pdf-tool-fields"></div><label><span>${esc(t('pdf.outputName'))}</span><input name="name" maxlength="255" required></label><p id="pdfToolStatus" class="muted" role="status"></p><div class="modal-actions"><button class="lime" id="pdfToolSubmit">${esc(t('pdf.run'))}</button></div></form></section>`);
- const form=$('#pdfToolForm'),fields=$('#pdfToolFields'),status=$('#pdfToolStatus'),submit=$('#pdfToolSubmit');
- const refresh=()=>{fields.innerHTML=pdfToolFieldHtml(form.operation.value);form.name.value=pdfToolDefaultName(entries,form.operation.value)};
- form.operation.onchange=refresh;refresh();
- form.onsubmit=async event=>{event.preventDefault();submit.disabled=true;form.operation.disabled=true;status.textContent=t('pdf.running');try{const operation=form.operation.value;const result=await post('/api/v2/files/pdf-tool',{v:1,scope,paths:entries.map(entry=>entry.path),operation,options:pdfToolOptions(form,operation),destination:path,name:form.name.value.trim()});$('#modal').close();selected.clear();toast(t('pdf.done',result.name));await loadFiles();loadQuota()}catch(error){status.textContent=error.message;status.classList.add('error');submit.disabled=false;form.operation.disabled=false}};
-}
 const baseFileActions=actions;
 actions=function(entry,anchor){
  baseFileActions(entry,anchor);
@@ -3017,12 +2733,12 @@ actions=function(entry,anchor){
  if(me?.guest||scopeAccess()==='read'||entry.encrypted_vault_item||!availablePdfTools([entry]).length)return;
  const menu=$('#rowMenu .row-menu-items'),danger=menu?.querySelector('.danger');if(!menu)return;
  const button=document.createElement('button');button.id='pdfDocumentTools';button.setAttribute('role','menuitem');button.textContent=t('pdf.menu');
- menu.insertBefore(button,danger||null);dressMenu($('#rowMenu'));if(anchor)placeRowMenu($('#rowMenu'),anchor);button.onclick=()=>openPdfTools([entry]);
+ menu.insertBefore(button,danger||null);dressMenu($('#rowMenu'));if(anchor)placeRowMenu($('#rowMenu'),anchor);button.onclick=()=>dispatchUI('pdf','ShNASPdfTools','open',[[entry]]);
 };
 const pdfSelectionButton=document.createElement('button');
 pdfSelectionButton.id='pdfToolsSelected';pdfSelectionButton.className='icon-button hidden';pdfSelectionButton.title=t('pdf.selectionTip');pdfSelectionButton.setAttribute('aria-label',t('pdf.selectionTip'));pdfSelectionButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-auto"/></svg>';
 $('#selectionActions')?.insertBefore(pdfSelectionButton,$('#downloadSelected'));
-pdfSelectionButton.onclick=()=>{const byPath=new Map(items.map(entry=>[entry.path,entry]));openPdfTools([...selected].map(value=>byPath.get(value)).filter(Boolean))};
+pdfSelectionButton.onclick=()=>{const byPath=new Map(items.map(entry=>[entry.path,entry]));void dispatchUI('pdf','ShNASPdfTools','open',[[...selected].map(value=>byPath.get(value)).filter(Boolean)])};
 const baseSyncSelectionUi=syncSelectionUi;
 syncSelectionUi=function(){baseSyncSelectionUi();const byPath=new Map(items.map(entry=>[entry.path,entry]));const entries=[...selected].map(value=>byPath.get(value)).filter(Boolean);pdfSelectionButton.classList.toggle('hidden',me?.guest||scopeAccess()==='read'||!availablePdfTools(entries).length)};
 async function saveMetadata(x,tags,favorite){try{await json(`/api/v2/files/${encodeURIComponent(x.path)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope,tags,favorite})});$('#modal').close();toast(t('toast.metadataSaved'));loadFiles()}catch(e){toast(e.message,true)}}
@@ -3794,7 +3510,7 @@ function showTogether(node,parts){
  node.dataset.ready='1';node.dataset.settling='1';
  void Promise.race([Promise.allSettled(parts),new Promise(resolve=>setTimeout(resolve,500))]).then(()=>requestAnimationFrame(()=>delete node.dataset.settling));
 }
-function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page==='nas'&&!capabilities.federation)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#appcenterPage')?.classList.toggle('hidden',page!=='appcenter');$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);$('#nasPage').classList.toggle('hidden',page!=='nas');currentPage=page;if(page==='appcenter')void withTools(page,()=>{window.ShNASAppCenter.load();window.shnasComponents.load()});else window.ShNASAppCenter?.leave();$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});window.ShNASPhotoLibrary?.sync();if(admin){showTogether($('#adminPage'),[loadUsers(),loadDashboard(),loadAdvisor()]);loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();void withTools(page,()=>window.shnasSystemUpdate.load());loadDisks();loadPools();void dispatchUI('nfs','ShNASNfs','load',[]);void dispatchUI('tv','ShNASTv','load',[]);void dispatchUI('links','ShNASLinks','load',[]);loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus()}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(page==='nas')void dispatchUI('nas','ShNASOtherNas','load',[]);if(settings){showTogether($('#settingsPage'),[loadSettings(),me?.guest?null:loadSecurity()]);if(!me?.guest){loadSnapshots();loadMyTeams();loadActivity()}}$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');window.ShNASUIDetails?.sync();setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
+function setPage(page){const previousPage=currentPage;const admin=page==='admin',trash=page==='trash',settings=page==='settings',calendar=page==='calendar',contacts=page==='contacts';if(admin&&me?.role!=='admin')return;if(me?.guest&&page!=='files')return;if(calendar&&!capabilities.calendar)return;if(contacts&&!capabilities.contacts)return;if(page==='nas'&&!capabilities.federation)return;if(page!==currentPage){invalidateSearch();clearSearchSurface();window.ShNASGallery?.reset();}if(page!=='files')lockVault(false);$('#filesPage').classList.toggle('hidden',page!=='files');$('#trashPage').classList.toggle('hidden',!trash);$('#adminPage').classList.toggle('hidden',!admin);$('#settingsPage').classList.toggle('hidden',!settings);$('#appcenterPage')?.classList.toggle('hidden',page!=='appcenter');$('#calendarPage')?.classList.toggle('hidden',!calendar);$('#contactsPage')?.classList.toggle('hidden',!contacts);$('#nasPage').classList.toggle('hidden',page!=='nas');currentPage=page;if(page==='appcenter')void withTools(page,()=>{window.ShNASAppCenter.load();window.shnasComponents.load()});else window.ShNASAppCenter?.leave();$('#title').dataset.i18n='page.'+page;$('#title').textContent=t('page.'+page);syncDocumentTitle();$$('[data-page]').forEach(x=>{const active=x.dataset.page===page;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});window.ShNASPhotoLibrary?.sync();if(admin){void loadUIFeature('admin').catch(()=>{});showTogether($('#adminPage'),[withTools(page,()=>{loadAudit();loadSignups();loadPasswordResets();loadGroups();loadBackups();loadMonitor();window.shnasSystemUpdate.load();loadDisks();loadPools();void dispatchUI('nfs','ShNASNfs','load',[]);void dispatchUI('tv','ShNASTv','load',[]);void dispatchUI('links','ShNASLinks','load',[]);loadFeatures();loadGuestAccess();loadSharedQuota();loadRetention();loadOidcAdmin();loadLdapAdmin();loadApps();loadAntivirus();return Promise.allSettled([loadUsers(),loadDashboard(),loadAdvisor()])})])}if(trash){renderTrashScopes();loadTrash()}if(calendar)loadCalendar();if(contacts)loadContacts();if(page==='nas')void dispatchUI('nas','ShNASOtherNas','load',[]);if(settings)showTogether($('#settingsPage'),[withTools(page,()=>{loadSettings();if(me?.guest)return;loadSnapshots();loadMyTeams();loadActivity();return loadSecurity()})]);$$('.files-only').forEach(node=>node.classList.toggle('hidden',page!=='files'));syncRetentionBar();if(page!=='files')$('#inspector')?.classList.add('hidden');else if(!me?.guest&&localStorage.getItem(CAPACITY_KEY)==='1')$('#inspector')?.classList.remove('hidden');window.ShNASUIDetails?.sync();setDrawer(false);syncRoute();syncVaultHomeAction();if(previousPage!==page)window.ShNASUX?.enter($('#'+page+'Page'));if(previousPage!==page&&page==='files'&&gallery&&!vaultBrowsePath())void loadGallery();}
 $$('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='files'&&currentPage==='files'&&window.ShNASPhotoLibrary.leave())return;setPage(b.dataset.page)});$('#home').onclick=navigateHome;
 async function loadUsers(...args){return dispatchAdminUI('loadUsers',args);}
 $('#closeModal').onclick=()=>$('#modal').close();
@@ -4027,335 +3743,6 @@ function openGroupMembers(groupId){
  };
  render();
 }
-let folderPools=[];
-async function loadFolders(){
- const status=$('#folderStatus');
- try{
-  const d=await json('/api/v2/admin/folders');
-  const folders=Array.isArray(d.folders)?d.folders:[];
-  // Remembered so the create dialog can offer pool placement without a
-  // second round trip.
-  folderPools=Array.isArray(d.pools)?d.pools:[];
-  rowList('#folderList',folders,f=>`<article class="lifecycle-row"><div><b>${esc(f.name)}</b>`
-   +`<small>${esc(t('admin.grantCount',f.grants.length))} · ${esc(folderCapacity(f))}</small></div>`
-   +`<button data-grants="${esc(f.id)}">${esc(t('admin.access'))}</button>`
-   +`<button data-admin-quota="${esc(f.id)}">${esc(t('folder.limit'))}</button></article>`);
-  for(const button of $$('[data-admin-quota]'))button.onclick=()=>{
-   const folder=folders.find(f=>f.id===button.dataset.adminQuota);
-   if(folder)folderQuotaForm(folder,'/api/v2/admin/folders/quota',loadFolders);
-  };
-  $('#folderEmpty').classList.toggle('hidden',!!folders.length);
-  if(status)status.textContent='';
-  $$('[data-grants]').forEach(b=>b.onclick=()=>openFolderGrants(folders.find(f=>f.id===b.dataset.grants)));
- }catch(e){if(status)status.textContent=e.message}
-}
-function openFolderGrants(folder){
- if(!folder)return;
- const levels=['none','read','write','manage'];
- const current=(kind,id)=>{
-  const grant=folder.grants.find(g=>g.subject_kind===kind&&g.subject_id===id);
-  return grant?grant.access:'none';
- };
- const row=(kind,id,label,detail)=>`<article class="lifecycle-row"><div><b>${esc(label)}</b><small>${esc(detail)}</small></div>`
-  +`<div class="segmented" role="radiogroup" aria-label="${esc(label)}">`
-  +levels.map(level=>`<button type="button" role="radio" aria-checked="${current(kind,id)===level}" data-tip="${esc(t('access.hint.'+level))}"`
-   +` data-grant-kind="${kind}" data-grant-id="${esc(id)}" data-grant-level="${level}">${esc(t('access.'+level))}</button>`).join('')
-  +'</div></article>';
- modal(`<h2 id="modalTitle">${esc(folder.name)}</h2><p class="muted">${esc(t('access.legend'))}</p><div id="grantList" class="lifecycle-list">`
-  +adminGroups.map(g=>row('group',g.id,g.name,t('admin.group'))).join('')
-  +adminUsers.map(u=>row('user',u.id,u.username,t('admin.user'))).join('')
-  +'</div>');
- $$('[data-grant-level]').forEach(b=>b.onclick=async()=>{
-  const {grantKind,grantId,grantLevel}=b.dataset;
-  try{
-   await post('/api/v2/admin/folders/grant',{v:1,folder_id:folder.id,subject_kind:grantKind,subject_id:grantId,access:grantLevel});
-   folder.grants=folder.grants.filter(g=>!(g.subject_kind===grantKind&&g.subject_id===grantId));
-   if(grantLevel!=='none')folder.grants.push({subject_kind:grantKind,subject_id:grantId,access:grantLevel});
-   for(const peer of $$(`[data-grant-kind="${grantKind}"][data-grant-id="${grantId}"]`))
-    peer.setAttribute('aria-checked',String(peer===b));
-   loadFolders();loadTeamFolders();
-  }catch(e){toast(e.message,true)}
- });
-}
-// A folder's own ceiling, shown next to what it is already holding.
-function folderCapacity(folder){
- const used=fmt(folder.usage_bytes||0);
- return folder.quota_bytes?`${used} / ${fmt(folder.quota_bytes)}`:t('folder.unlimitedUsage',used);
-}
-function folderQuotaForm(folder,endpoint,reload){
- const current=folder.quota_bytes?Math.round(folder.quota_bytes/1024**3*100)/100:0;
- modal(`<h2 id="modalTitle">${esc(folder.name)}</h2>`
-  +`<p class="muted">${esc(t('folder.limitHint'))}</p>`
-  +`<form id="folderQuotaForm" class="form"><label><span>${esc(t('folder.limitGb'))}</span>`
-  +`<input name="gb" type="number" min="0" step="0.01" value="${current}" autofocus></label>`
-  +`<p class="muted">${esc(t('folder.currentUsage',fmt(folder.usage_bytes||0)))}</p>`
-  +`<button class="lime">${esc(t('action.save'))}</button></form><p id="folderQuotaError" class="error" role="alert"></p>`);
- $('#folderQuotaForm').onsubmit=async event=>{
-  event.preventDefault();
-  const gb=Number(event.currentTarget.gb.value);
-  if(!Number.isFinite(gb)||gb<0){$('#folderQuotaError').textContent=t('error.invalid-folder-quota');return}
-  try{
-   await post(endpoint,{v:1,folder_id:folder.id,quota_bytes:Math.round(gb*1024**3)});
-   $('#modal').close();
-   toast(t('settings.saved'));
-   reload();
-  }catch(e){$('#folderQuotaError').textContent=e.message}
- };
-}
-function askName(title,submit){
- modal(`<h2 id="modalTitle">${esc(title)}</h2><form id="nameForm" class="form">`
-  +`<label>${esc(t('admin.name'))}<input name="name" maxlength="64" required autocomplete="off"></label>`
-  +`<button class="lime" type="submit">${esc(t('action.save'))}</button>`
-  +`<p id="nameError" class="error" role="alert"></p></form>`);
- $('#nameForm').onsubmit=async event=>{
-  event.preventDefault();
-  const name=event.currentTarget.name.value.trim();
-  if(!name)return;
-  try{await submit(name);$('#modal').close()}
-  catch(e){$('#nameError').textContent=e.message}
- };
-}
-$('#createGroup').onclick=()=>askName(t('admin.newGroup'),async name=>{
- await post('/api/v2/admin/groups',{v:1,name});toast(t('admin.groupCreated'));loadGroups();
-});
-// Team folders can live on the main disk or on an attached pool. The picker is
-// only shown when a pool is actually available, so the common case keeps the
-// one-field dialog.
-function askFolderName(){
- const pools=folderPools||[];
- const options=["<option value=''>"+esc(t('pool.storageTargetMain'))+'</option>']
-  .concat(pools.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' (' +esc(fmt(p.usable_bytes||0))+ ')</option>')).join('');
- modal('<h2 id="modalTitle">'+esc(t('admin.newFolder'))+'</h2><form id="folderForm" class="form">'
-  +'<label>'+esc(t('admin.name'))+'<input name="name" maxlength="64" required autocomplete="off" autofocus></label>'
-  +(pools.length?'<label>'+esc(t('pool.storageTarget'))+'<select name="pool">'+options+'</select>'
-    +'<small class="muted">'+esc(t('pool.storageTargetHint'))+'</small></label>':'')
-  +'<button class="lime" type="submit">'+esc(t('action.save'))+'</button>'
-  +'<p id="folderFormError" class="error" role="alert"></p></form>');
- const form=$('#folderForm');
- form.onsubmit=async event=>{
-  event.preventDefault();
-  const name=form.name.value.trim();
-  if(!name)return;
-  const pool=form.pool?form.pool.value:'';
-  try{
-   await post('/api/v2/admin/folders',pool?{v:1,name,pool}:{v:1,name});
-   $('#modal').close();
-   toast(t('admin.folderCreated'));
-   loadFolders();loadTeamFolders();
-  }catch(e){$('#folderFormError').textContent=e.message}
- };
-}
-$('#createFolder2').onclick=()=>askFolderName();
-const SNAPSHOT_INTERVALS=[[3600,'backup.hourly'],[86400,'backup.daily'],[604800,'backup.weekly'],[2592000,'backup.monthly']];
-function snapshotScopeName(id){
- if(id==='home')return t('page.files');
- if(id==='shared')return scopeName('shared');
- const folder=teamFolders.find(f=>'team:'+f.id===id);
- return folder?folder.name:id;
-}
-function snapshotRestorePathDialog(id){
- modal(`<h2 id="modalTitle">${esc(t('snapshot.partialRestore'))}</h2><form id="snapshotRestorePathForm" class="form">`
-  +`<label>${esc(t('snapshot.restorePath'))}<input name="path" maxlength="1024" required autocomplete="off" placeholder="Documents/report.docx"></label>`
-  +`<p class="muted">${esc(t('snapshot.restorePathHint'))}</p>`
-  +`<button class="lime" type="submit">${esc(t('action.continue'))}</button>`
-  +`<p id="snapshotRestorePathError" class="error" role="alert"></p></form>`);
- $('#snapshotRestorePathForm').onsubmit=async event=>{
-  event.preventDefault();const path=event.currentTarget.path.value.trim();if(!path)return;
-  if(!await confirmAction(t('snapshot.confirmPartialRestore')))return;
-  try{await post('/api/v2/snapshots/restore-path',{v:1,id,path});$('#modal').close();toast(t('snapshot.pathRestored'));loadSnapshots();if(currentPage==='files')loadFiles()}
-  catch(e){$('#snapshotRestorePathError').textContent=e.message}
- };
-}
-async function loadSnapshots(){
- const status=$('#snapshotStatus');
- try{
-  const d=await json('/api/v2/snapshots');
-  const rows=Array.isArray(d.snapshots)?d.snapshots:[];
-  const scopeName=snapshotScopeName;
-  renderSnapshotSchedules(Array.isArray(d.schedules)?d.schedules:[]);
-  const now=Date.now()/1000;
-  rowList('#snapshotList',rows,x=>{const locked=Number(x.locked_until)>now;return `<article class="lifecycle-row${locked?' is-locked':''}"><div><b>${esc(x.label)}</b>`
-   +`<small>${esc(scopeName(x.scope))} · ${dateTime(x.created)} · ${esc(t('snapshot.files',x.files))} · ${esc(fmt(x.bytes))}</small>`
-   +(locked?`<span class="snapshot-lock-badge">${esc(t('snapshot.lockedUntil',dateTime(x.locked_until)))}</span>`:'')+`</div>`
-   +`<button class="quiet" data-verify-snapshot="${esc(x.id)}">${esc(t('snapshot.verify'))}</button>`
-   +`<button class="quiet" data-restore-path-snapshot="${esc(x.id)}">${esc(t('snapshot.partialRestore'))}</button>`
-   +`<button data-restore-snapshot="${esc(x.id)}">${esc(t('snapshot.restore'))}</button>`
-   +`<button class="quiet" data-lock-snapshot="${esc(x.id)}" data-locked-until="${Number(x.locked_until)||0}">${esc(t(locked?'snapshot.lockExtend':'snapshot.lock'))}</button>`
-   +(locked?'':`<button class="quiet danger" data-drop-snapshot="${esc(x.id)}">${esc(t('admin.delete'))}</button>`)+`</article>`});
-  $$('[data-lock-snapshot]').forEach(b=>b.onclick=()=>snapshotLockDialog(b.dataset.lockSnapshot,Number(b.dataset.lockedUntil)||0));
-  $('#snapshotEmpty').classList.toggle('hidden',!!rows.length);
-  if(status){const health=d.health||{},backend=health.backend||{};status.textContent=health.invalid?t('snapshot.healthCritical'):health.legacy?t('snapshot.healthLegacy',health.legacy):backend.fallback?t('snapshot.healthFallback'):'';}
-  $$('[data-verify-snapshot]').forEach(b=>b.onclick=async()=>{
-   b.disabled=true;
-   try{const d=await post('/api/v2/snapshots/verify',{v:1,id:b.dataset.verifySnapshot});const state=d.integrity?.status||'corrupt';toast(t(state==='ok'?'snapshot.verifiedOk':state==='legacy'?'snapshot.verifiedLegacy':'snapshot.verifiedCorrupt'),state==='corrupt')}
-   catch(e){toast(e.message,true)}finally{b.disabled=false}
-  });
-  $$('[data-restore-path-snapshot]').forEach(b=>b.onclick=()=>snapshotRestorePathDialog(b.dataset.restorePathSnapshot));
-  $$('[data-restore-snapshot]').forEach(b=>b.onclick=async()=>{
-   if(!await confirmAction(t('snapshot.confirmRestore')))return;
-   b.disabled=true;
-   try{
-    await post('/api/v2/snapshots/restore',{v:1,id:b.dataset.restoreSnapshot});
-    toast(t('snapshot.restored'));loadSnapshots();
-    if(currentPage==='files')loadFiles();
-   }catch(e){toast(e.message,true)}
-   finally{b.disabled=false}
-  });
-  $$('[data-drop-snapshot]').forEach(b=>b.onclick=async()=>{
-   try{await request('/api/v2/snapshots/'+b.dataset.dropSnapshot,{method:'DELETE'});toast(t('snapshot.deleted'));loadSnapshots()}
-   catch(e){toast(e.message,true)}
-  });
- }catch(e){if(status)status.textContent=e.message}
-}
-$('#createSnapshot').onclick=()=>{
- if(scope==='shared'&&me?.role!=='admin'){toast(t('snapshot.sharedAdminOnly'),true);return}
- askName(t('snapshot.create'),async label=>{
-  await post('/api/v2/snapshots',{v:1,scope,label});
-  toast(t('snapshot.created'));loadSnapshots();
- });
-};
-function snapshotIntervalLabel(seconds){
- const match=SNAPSHOT_INTERVALS.find(([value])=>value===seconds);
- return match?t(match[1]):t('backup.everyHours',Math.round(seconds/3600));
-}
-// Scheduled snapshots are what makes rollback useful in practice: nobody
-// remembers to capture a folder before the mistake that needs undoing.
-function snapshotLockDialog(id,lockedUntil){
- const remaining=Math.max(0,Math.ceil((lockedUntil-Date.now()/1000)/86400)),min=Math.min(365,remaining+1),initial=Math.min(365,Math.max(min,30));
- modal(`<h2 id="modalTitle">${esc(t('snapshot.lockTitle'))}</h2><p class="muted">${esc(t('snapshot.lockHint'))}</p><form id="snapshotLockForm" class="form">`
-  +`<label>${esc(t('snapshot.lockDays'))}<input name="days" type="number" inputmode="numeric" min="${min}" max="365" value="${initial}" required></label>`
-  +`<button class="lime" type="submit">${esc(t('snapshot.lock'))}</button><p id="snapshotLockError" class="error" role="alert"></p></form>`);
- $('#snapshotLockForm').onsubmit=async event=>{
-  event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]');button.disabled=true;
-  try{await post('/api/v2/snapshots/lock',{v:1,id,days:Number(form.days.value)});$('#modal').close();toast(t('snapshot.locked'));loadSnapshots()}
-  catch(e){$('#snapshotLockError').textContent=e.message}finally{button.disabled=false}
- };
-}
-function renderSnapshotSchedules(rows){
- const host=$('#snapshotScheduleList');
- if(!host)return;
- rowList('#snapshotScheduleList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(snapshotScopeName(x.scope))}</b>`
-  +`<small>${esc(snapshotIntervalLabel(x.interval_seconds))} · ${esc(t('backup.keep',x.keep_count))}`
-  +`${x.lock_days>0?` · ${esc(t('snapshot.lockDaysShort',Number(x.lock_days)))}`:''} · ${esc(x.last_state?t('backup.last',t('backup.state.'+x.last_state,x.last_state),dateTime(x.last_run)):t('snapshot.nextRun',dateTime(x.next_run)))}</small></div>`
-  +`<button data-edit-snapshot-schedule="${esc(x.scope)}" data-interval="${x.interval_seconds}" data-keep="${x.keep_count}" data-lock-days="${Number(x.lock_days)||0}" data-enabled="${x.enabled}">${esc(t('snapshot.scheduleEdit'))}</button>`
-  +`<button class="quiet danger" data-drop-snapshot-schedule="${esc(x.id)}">${esc(t('admin.delete'))}</button></article>`);
- $$('[data-edit-snapshot-schedule]').forEach(b=>b.onclick=()=>snapshotScheduleDialog({
-  scope:b.dataset.editSnapshotSchedule,interval_seconds:Number(b.dataset.interval),
-  keep_count:Number(b.dataset.keep),lock_days:Number(b.dataset.lockDays)||0,enabled:b.dataset.enabled==='true'}));
- $$('[data-drop-snapshot-schedule]').forEach(b=>b.onclick=async()=>{
-  try{await request('/api/v2/snapshots/schedule/'+b.dataset.dropSnapshotSchedule,{method:'DELETE'});
-   toast(t('snapshot.scheduleDeleted'));loadSnapshots()}
-  catch(e){toast(e.message,true)}
- });
-}
-function snapshotScheduleDialog(existing){
- const current=existing||{scope,interval_seconds:86400,keep_count:7,lock_days:0,enabled:true};
- const scopes=[['home',t('page.files')],...(me?.role==='admin'?[['shared',scopeName('shared')]]:[]),...teamFolders.map(f=>['team:'+f.id,f.name])];
- modal(`<h2 id="modalTitle">${esc(t('snapshot.schedule'))}</h2><form id="snapshotScheduleForm" class="form">`
-  +`<label>${esc(t('backup.scope'))}<select name="scope">`
-  +scopes.map(([value,label])=>`<option value="${esc(value)}"${value===current.scope?' selected':''}>${esc(label)}</option>`).join('')+'</select></label>'
-  +`<label>${esc(t('backup.interval'))}<select name="interval">`
-  +SNAPSHOT_INTERVALS.map(([value,key])=>`<option value="${value}"${value===current.interval_seconds?' selected':''}>${esc(t(key))}</option>`).join('')+'</select></label>'
-  +`<label>${esc(t('backup.keepLabel'))}<input name="keep" type="number" min="1" max="20" value="${current.keep_count}" required><small class="muted">${esc(t('snapshot.retentionHint'))}</small></label>`
-  +`<label>${esc(t('snapshot.scheduleLockDays'))}<input name="lockDays" type="number" inputmode="numeric" min="0" max="365" value="${Number(current.lock_days)||0}" required></label>`
-  +`<label><input name="enabled" type="checkbox"${current.enabled?' checked':''}> ${esc(t('snapshot.scheduleEnabled'))}</label>`
-  +`<button class="lime" type="submit">${esc(t('action.save'))}</button>`
-  +`<p id="snapshotScheduleError" class="error" role="alert"></p></form>`);
- $('#snapshotScheduleForm').onsubmit=async event=>{
-  event.preventDefault();
-  const form=event.currentTarget;
-  try{
-   await post('/api/v2/snapshots/schedule',{v:1,scope:form.scope.value,
-    interval_seconds:Number(form.interval.value),keep_count:Number(form.keep.value),lock_days:Number(form.lockDays.value),enabled:form.enabled.checked});
-   $('#modal').close();toast(t('snapshot.scheduleSaved'));loadSnapshots();
-  }catch(e){$('#snapshotScheduleError').textContent=e.message}
- };
-}
-$('#scheduleSnapshot').onclick=()=>snapshotScheduleDialog(null);
-const BACKUP_INTERVALS=[[3600,'backup.hourly'],[86400,'backup.daily'],[604800,'backup.weekly'],[2592000,'backup.monthly']];
-function ensureRestorePanel(){
- if($('#restoreList'))return;
- const anchor=$('#backupEmpty');
- if(!anchor)return;
- anchor.insertAdjacentHTML('afterend',`<div class="admin-top backup-restore-head"><div><h4 data-i18n="backup.restoreTitle">복구와 점검</h4><p class="muted" data-i18n="backup.restoreSubtitle">외부 백업을 검증하거나 현재 보관함으로 복구합니다.</p></div><button id="requestRestore" data-i18n="backup.restoreAction">복구 요청</button></div><div id="restoreList" class="lifecycle-list" aria-live="polite"></div><div id="restoreEmpty" class="empty hidden"><b data-i18n="backup.restoreEmpty">복구 요청이 없습니다.</b></div><div class="admin-top backup-restore-head"><div><h4 data-i18n="backup.drillTitle">복구 드릴</h4><p class="muted" data-i18n="backup.drillSubtitle">현재 보관함을 건드리지 않고 격리 공간에 실제 복구하여 RPO/RTO를 측정합니다.</p></div><button id="requestDrill" data-i18n="backup.drillAction">복구 드릴 요청</button></div><div id="drillList" class="lifecycle-list" aria-live="polite"></div><div id="drillEmpty" class="empty hidden"><b data-i18n="backup.drillEmpty">복구 드릴 기록이 없습니다.</b></div>`);
- applyLocale();
-}
-function backupTargetLabel(target){const own=backupTargets.find(x=>x.target===target&&x.label);if(own)return own.label;const m=String(target||'').match(/^rclone:\/\/([^/]+)/);if(!m)return target||'';const row=backupTargets.find(x=>x.name===m[1]);if(!row)return m[1];const kind=row.category==='google_drive'?'Google Drive':row.category==='nas'?'다른 NAS / 서버':row.category==='object'?'S3 / Object Storage':row.category==='local'?'외장·마운트 디스크':'rclone';return `${kind} · ${row.name}`}
-function matchesEntireBackupScopeValue(scope){return scope==='system'||scope==='vaults'||scope==='home'||scope==='shared'||String(scope||'').startsWith('team:')}
-let backupRefreshTimer=0;
-const BACKUP_PROGRESS_REFRESH_MS=5000;
-function activeBackupRun(schedule){return (Array.isArray(schedule?.runs)?schedule.runs:[]).find(run=>run.state==='running')||null}
-function backupDurationLabel(seconds){if(!Number.isFinite(seconds)||seconds<0)return '';if(seconds>=86400)return `${(seconds/86400).toFixed(1)}일`;if(seconds>=3600)return `${(seconds/3600).toFixed(1)}시간`;if(seconds>=60)return `${Math.max(1,Math.round(seconds/60))}분`;return `${Math.max(1,Math.round(seconds))}초`}
-function backupProgressModel(run){
- const p=run?.progress;if(!p)return {known:false,percent:null,fraction:0,label:'진행량 계산 중',metrics:'',eta:''};
- const phase=String(p.phase||''),labels={scanning:'스캔 중',preparing:'백업 준비 중',uploading:'업로드 중',verifying:'검증 중',finalizing:'마무리 중'},label=labels[phase]||'진행 중';
- const filesDone=Math.max(0,Number(p.files_done)||0),filesTotal=p.files_total!==null&&p.files_total!==undefined&&Number.isFinite(Number(p.files_total))?Math.max(0,Number(p.files_total)):null,bytesDone=Math.max(0,Number(p.bytes_done)||0),bytesTotal=p.bytes_total!==null&&p.bytes_total!==undefined&&Number.isFinite(Number(p.bytes_total))?Math.max(0,Number(p.bytes_total)):null;
- let phaseFraction=null,overall=0;
- if(phase==='preparing'){if(bytesTotal!==null)phaseFraction=bytesTotal===0?1:Math.min(1,bytesDone/bytesTotal);else if(filesTotal!==null)phaseFraction=filesTotal===0?1:Math.min(1,filesDone/filesTotal);overall=.05+.20*(phaseFraction??0)}
- else if(phase==='uploading'){if(bytesTotal!==null)phaseFraction=bytesTotal===0?1:Math.min(1,bytesDone/bytesTotal);else if(filesTotal!==null)phaseFraction=filesTotal===0?1:Math.min(1,filesDone/filesTotal);overall=.25+.70*(phaseFraction??0)}
- else if(phase==='verifying')overall=.97;else if(phase==='finalizing')overall=.99;else overall=0;
- const known=phase!=='scanning'&&(phaseFraction!==null||['verifying','finalizing'].includes(phase)),percent=known?Math.max(0,Math.min(99,Math.round(overall*100))):null;
- const pieces=[];if(phase==='uploading'&&bytesTotal!==null)pieces.push(`${fmt(bytesDone)} / ${fmt(bytesTotal)}`);if(filesTotal!==null)pieces.push(`${filesDone.toLocaleString()} / ${filesTotal.toLocaleString()} 파일`);
- let eta='';if(phase==='uploading'&&bytesTotal!==null&&bytesDone>0&&bytesDone<bytesTotal&&Number.isFinite(Number(run.started))){const elapsed=Math.max(1,(Number(p.updated)||Date.now()/1000)-Number(run.started)),speed=bytesDone/elapsed;if(speed>0){eta=backupDurationLabel((bytesTotal-bytesDone)/speed);pieces.push(`${fmt(speed)}/s`);if(eta)pieces.push(`예상 ${eta} 남음`)}}
- return {known,percent,fraction:known?overall:0,label,metrics:pieces.join(' · '),eta};
-}
-function backupProgressMarkup(run,compact=false){
- const model=backupProgressModel(run),value=model.percent===null?'':` value="${model.percent}"`;return `<div class="backup-progress${compact?' compact':''}" data-phase="${esc(run?.progress?.phase||'unknown')}"><div class="backup-progress-line"><span>${esc(model.label)}${model.percent===null?'':` · ${model.percent}%`}</span>${model.metrics?`<small>${esc(model.metrics)}</small>`:''}</div><progress max="100"${value} aria-label="${esc(model.label)}"></progress></div>`;
-}
-let recoveryLoadGeneration=0;
-async function loadRecoveryEvidence(){
- if(me?.role!=='admin')return;
- const account=me,generation=++recoveryLoadGeneration;
- const current=()=>me===account&&me?.role==='admin'&&generation===recoveryLoadGeneration;
- const list=$('#backupList');if(!list)return;
- let panel=$('#recoveryEvidence');
- if(!panel){
-  panel=document.createElement('section');panel.id='recoveryEvidence';panel.className='recovery-evidence';panel.setAttribute('aria-labelledby','recoveryEvidenceHeading');
-  const ko=document.documentElement.lang.startsWith('ko');
-  panel.innerHTML='<div class="admin-top"><h4 id="recoveryEvidenceHeading">'+(ko?'복구 검증 현황':'Recovery evidence')+'</h4><button type="button" id="refreshRecoveryEvidence">'+(ko?'새로 고침':'Refresh')+'</button></div><div id="recoveryEvidenceBody" aria-live="polite"></div>';
-  list.before(panel);$('#refreshRecoveryEvidence').onclick=()=>loadRecoveryEvidence();
- }
- const body=$('#recoveryEvidenceBody');body.setAttribute('aria-busy','true');
- try{
-  const value=await json('/api/v2/admin/recovery-evidence');
-  if(!current())return;
-  body.innerHTML=ShNASRecovery.markup(value,document.documentElement.lang);
- }catch(_){if(current())body.innerHTML=ShNASRecovery.markup(null,document.documentElement.lang);}
- finally{if(current())body.removeAttribute('aria-busy');}
-}
-
-async function loadBackups(...args){return dispatchAdminUI('loadBackups',args);}
-document.addEventListener('click',event=>{
- if(event.target.id!=='requestRestore')return;
- modal(`<h2 id="modalTitle">${esc(t('backup.restoreAction'))}</h2><form id="restoreRequestForm" class="form"><label>${esc(t('backup.restoreTarget'))}<input name="target" maxlength="255" required autocomplete="off" placeholder="disk:/backups"></label><label>${esc(t('backup.restoreSnapshot'))}<input name="snapshot_id" maxlength="128" pattern="[A-Za-z0-9._-]+" required autocomplete="off"></label><label>${esc(t('backup.restoreMode'))}<select name="mode"><option value="verify">${esc(t('backup.restoreVerify'))}</option><option value="restore">${esc(t('backup.restoreCommit'))}</option></select></label><p class="muted">${esc(t('backup.restoreVerifyHint'))}</p><button class="lime" type="submit">${esc(t('action.continue'))}</button><p id="restoreRequestError" class="error" role="alert"></p></form>`);
- $('#restoreRequestForm').onsubmit=async formEvent=>{
-  formEvent.preventDefault();
-  const form=formEvent.currentTarget;
-  if(form.mode.value==='restore'&&!await confirmAction(t('backup.restoreConfirm')))return;
-  try{await post('/api/v2/admin/backups/restore',{v:1,target:form.target.value.trim(),snapshot_id:form.snapshot_id.value.trim(),mode:form.mode.value});$('#modal').close();toast(t('backup.restoreQueued'));loadBackups()}
-  catch(error){$('#restoreRequestError').textContent=error.message}
- };
-});
-document.addEventListener('click',event=>{
- if(event.target.id!=='requestDrill')return;
- modal(`<h2 id="modalTitle">${esc(t('backup.drillAction'))}</h2><form id="drillRequestForm" class="form"><label>${esc(t('backup.restoreTarget'))}<input name="target" maxlength="255" required autocomplete="off" placeholder="disk:/backups"></label><label>${esc(t('backup.restoreSnapshot'))}<input name="snapshot_id" maxlength="128" pattern="[A-Za-z0-9._-]+" required autocomplete="off"></label><p class="muted">${esc(t('backup.drillSubtitle'))}</p><button class="lime" type="submit">${esc(t('action.continue'))}</button><p id="drillRequestError" class="error" role="alert"></p></form>`);
- $('#drillRequestForm').onsubmit=async formEvent=>{formEvent.preventDefault();const form=formEvent.currentTarget;try{await post('/api/v2/admin/backups/drill',{v:1,target:form.target.value.trim(),snapshot_id:form.snapshot_id.value.trim()});$('#modal').close();toast(t('backup.drillQueued'));loadBackups()}catch(error){$('#drillRequestError').textContent=error.message}};
-});
-const openBackupLocations=()=>loadTools().then(()=>window.shnasBackupLocations.open(()=>loadBackups())).catch(error=>toast(error.message,true));
-$('#manageBackupLocations').onclick=openBackupLocations;
-function openBackupWizard(preferred=''){
- if(!backupTargets.some(x=>x.ready!==false))return openBackupLocations();
- const homeScopes=adminUsers.filter(u=>['active','password_change_required'].includes(u.state)).map(u=>['home:'+u.id,`${u.username} · ${t('page.files')}`]);
- const scopes=[['__all__','전체 NAS 보호 · 추천'],['system','shNAS 시스템 설정'],['vaults','보안폴더'],...(homeScopes.length?homeScopes:[['home',t('page.files')]]),['shared',scopeName('shared')],...teamFolders.map(f=>['team:'+f.id,f.name])];
- const direct=target=>backupTargets.some(x=>x.target===target&&(x.managed||x.category==='local'&&String(x.name).startsWith('disk:')));
- const targetOptions=backupTargets.filter(x=>x.ready!==false).map(x=>`<option value="${esc(x.target)}"${x.target===preferred?' selected':''}>${esc(backupTargetLabel(x.target))}</option>`).join('');
- modal(`<h2 id="modalTitle">백업 예약 만들기</h2><form id="backupForm" class="form"><label>백업 위치<select name="targetChoice" required>${targetOptions}</select></label><button id="addBackupLocation" type="button">새 위치 연결</button><label id="backupFolderRow">백업 폴더<input name="remotePath" value="shNAS-Backups" maxlength="240" required></label><label>${esc(t('backup.scope'))}<select name="scope">${scopes.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></label><label>${esc(t('backup.interval'))}<select name="interval">${BACKUP_INTERVALS.map(([value,key])=>`<option value="${value}"${value===86400?' selected':''}>${esc(t(key))}</option>`).join('')}</select></label><label>${esc(t('backup.keepLabel'))}<input name="keep" type="number" min="1" max="365" value="7" required></label><p class="muted">저장하면 연결을 먼저 확인합니다. 백업은 암호화·증분 중복제거 형식이며 복구/검증 기능과 동일하게 연동됩니다.</p><button class="lime" type="submit">연결 확인 후 예약 만들기</button><p id="backupError" class="error" role="alert"></p></form>`);
- const form=$('#backupForm');$('#addBackupLocation').onclick=()=>loadTools().then(()=>{$('#modal').close();return openBackupLocations()}).catch(error=>toast(error.message,true));
- // Locations connected here already include their folder.
- const syncFolder=()=>{$('#backupFolderRow').classList.toggle('hidden',direct(form.targetChoice.value))};form.targetChoice.onchange=syncFolder;syncFolder();
- form.onsubmit=async event=>{event.preventDefault();const created=[];try{if(!form.targetChoice.value)throw new Error('백업 위치를 먼저 연결하세요');let target=form.targetChoice.value;if(!direct(target)){const match=String(target).match(/^rclone:\/\/([^/]+)/);if(!match)throw new Error('지원하지 않는 rclone remote입니다');const path=form.remotePath.value.trim().split('/').filter(Boolean).map(encodeURIComponent).join('/');target=`rclone://${match[1]}/${path}`}await post('/api/v2/admin/backup-targets/probe',{v:1,target});let scopesToCreate=[form.scope.value];if(form.scope.value==='__all__'){scopesToCreate=['system','vaults',...homeScopes.map(([value])=>value),'shared',...teamFolders.map(folder=>'team:'+folder.id)]}for(const backupScope of [...new Set(scopesToCreate)]){const result=await post('/api/v2/admin/backups',{v:1,scope:backupScope,target,interval_seconds:Number(form.interval.value),keep_count:Number(form.keep.value)});if(result?.id)created.push(result.id)}$('#modal').close();toast(form.scope.value==='__all__'?'전체 NAS 보호 예약을 만들었습니다':t('backup.created'));loadBackups()}catch(e){for(const id of created.reverse()){try{await request('/api/v2/admin/backups/'+encodeURIComponent(id),{method:'DELETE'})}catch{}}$('#backupError').textContent=e.message}};
-}
-$('#createBackup').onclick=async()=>{if(!backupTargets.length)await loadBackups();openBackupWizard()};
 // Save each selected file on its own, the way picking them one by one would.
 // Folders cannot be written as a single file, so those still come down as a zip.
 async function downloadOne(entry){
@@ -4391,216 +3778,6 @@ $('#downloadSelected').onclick=async()=>{
    if(folder&&key)await downloadVaultFolder(folder,key);
   }
   if(!files.length&&!secureFiles.length&&!folders.length&&!secureFolders.length)toast(t('select.needed'),true);
- }catch(e){toast(e.message,true)}
-};
-async function loadMonitor(...args){return dispatchAdminUI('loadMonitor',args);}
-$('#refreshMonitor').onclick=loadMonitor;
-// Disks are reported, not managed: partitioning and array rebuilds need host
-// tooling and would put a destructive operation behind a web button.
-
-// Storage pools live in storage-pools-r266.js.
-async function loadPools(...args){return dispatchUI('pools','ShNASPools','loadPools',args);}
-
-async function loadDisks(...args){return dispatchAdminUI('loadDisks',args);}
-$('#refreshDisks').onclick=loadDisks;
-// Observing needs the SMART feature on; the button says so rather than failing quietly.
-$('#observeDisks')?.addEventListener('click',async()=>{
- const status=$('#diskStatus');
- try{
-  const d=await post('/api/v2/admin/disks/observe',{v:1});
-  const devices=Array.isArray(d.devices)?d.devices:[];
-  toast(devices.length?t('disk.observed',devices.length):t('disk.observedNone'));
-  loadDisks();
- }catch(e){
-  if(status)status.textContent=e.message;
-  toast(e.message,true);
- }
-});
-let myGroups=[],directory=[];
-async function loadMyTeams(){
- const folderStatus=$('#myFolderStatus'),groupStatus=$('#myGroupStatus');
- try{
-  const [folders,groups,people]=await Promise.all([
-   json('/api/v2/folders'),json('/api/v2/groups'),json('/api/v2/directory')]);
-  teamFolders=Array.isArray(folders.folders)?folders.folders:[];
-  myGroups=Array.isArray(groups.groups)?groups.groups:[];
-  directory=Array.isArray(people.users)?people.users:[];
-  renderScopeTabs();
-  rowList('#myFolderList',teamFolders,f=>`<article class="lifecycle-row"><div><b>${esc(f.name)}</b>`
-   +`<small>${esc(t('access.'+f.access))} · ${esc(folderCapacity(f))}${f.manageable&&f.grants?' · '+esc(t('team.shareCount',f.grants.length)):''}</small></div>`
-   +(f.manageable?`<button data-share-folder="${esc(f.id)}">${esc(t('team.share'))}</button>`
-                 +`<button data-folder-quota="${esc(f.id)}">${esc(t('folder.limit'))}</button>`
-                 +`<button class="quiet danger" data-drop-folder="${esc(f.id)}">${esc(t('admin.delete'))}</button>`
-                 :'<span></span><span></span>')+'</article>');
-  for(const button of $$('[data-folder-quota]'))button.onclick=()=>{
-   const folder=teamFolders.find(f=>f.id===button.dataset.folderQuota);
-   if(folder)folderQuotaForm(folder,'/api/v2/folders/quota',loadMyTeams);
-  };
-  $('#myFolderEmpty').classList.toggle('hidden',!!teamFolders.length);
-  rowList('#myGroupList',myGroups,g=>`<article class="lifecycle-row"><div><b>${esc(g.name)}</b>`
-   +`<small>${esc(t('admin.memberCount',g.members.length))}</small></div>`
-   +(g.manageable?`<button data-my-members="${esc(g.id)}">${esc(t('admin.members'))}</button>`
-                 +`<button class="quiet danger" data-drop-my-group="${esc(g.id)}">${esc(t('admin.delete'))}</button>`
-                 :'<span></span><span></span>')+'</article>');
-  $('#myGroupEmpty').classList.toggle('hidden',!!myGroups.length);
-  if(folderStatus)folderStatus.textContent='';
-  if(groupStatus)groupStatus.textContent='';
-  $$('[data-share-folder]').forEach(b=>b.onclick=()=>openFolderSharing(teamFolders.find(f=>f.id===b.dataset.shareFolder)));
-  $$('[data-my-members]').forEach(b=>b.onclick=()=>openMyGroupMembers(myGroups.find(g=>g.id===b.dataset.myMembers)));
-  $$('[data-drop-folder]').forEach(b=>b.onclick=()=>confirmFolderDelete(b.dataset.dropFolder));
-  $$('[data-drop-my-group]').forEach(b=>b.onclick=async()=>{
-   try{await request('/api/v2/groups/'+b.dataset.dropMyGroup,{method:'DELETE'});toast(t('admin.groupDeleted'));loadMyTeams()}
-   catch(e){toast(e.message,true)}
-  });
- }catch(e){
-  if(folderStatus)folderStatus.textContent=e.message;
-  if(groupStatus)groupStatus.textContent=e.message;
- }
-}
-async function confirmFolderDelete(folderId){
- const folder=teamFolders.find(f=>f.id===folderId);
- const name=folder?folder.name:'';
- const drop=async force=>{
-  await request('/api/v2/folders/'+folderId+(force?'?force=1':''),{method:'DELETE'});
-  toast(t('team.folderDeleted'));loadMyTeams();
-  if(scope==='team:'+folderId){scope='home';path='';syncRoute();loadFiles();loadQuota()}
- };
- // Deleting a shared folder affects everyone it was shared with, so always ask first.
- modal(`<h2 id="modalTitle">${esc(t('team.deleteTitle'))}</h2>`
-  +`<p>${esc(t('team.deleteWarning',name))}</p>`
-  +`<div class="modal-actions"><button id="confirmFolderDrop" class="danger">${esc(t('admin.delete'))}</button>`
-  +`<button id="cancelFolderDrop">${esc(t('action.cancel'))}</button></div>`
-  +`<p id="folderDropError" class="error" role="alert"></p>`);
- $('#cancelFolderDrop').onclick=()=>$('#modal').close();
- $('#confirmFolderDrop').onclick=async()=>{
-  try{await drop(false);$('#modal').close()}
-  catch(error){
-   if(error.code!=='folder-not-empty'){$('#folderDropError').textContent=error.message;return}
-   // A second, explicit confirmation is required to discard the contents.
-   $('#folderDropError').textContent=t('team.confirmForce');
-   const again=$('#confirmFolderDrop');
-   again.textContent=t('team.deleteEverything');
-   again.onclick=async()=>{
-    try{await drop(true);$('#modal').close()}
-    catch(final){$('#folderDropError').textContent=final.message}
-   };
-  }
- };
-}
-function openFolderSharing(folder){
- if(!folder)return;
- const levels=['none','read','write','manage'];
- const current=(kind,id)=>{
-  const grant=(folder.grants||[]).find(g=>g.subject_kind===kind&&g.subject_id===id);
-  return grant?grant.access:'none';
- };
- const row=(kind,id,label,detail)=>`<article class="lifecycle-row"><div><b>${esc(label)}</b><small>${esc(detail)}</small></div>`
-  +`<div class="segmented" role="radiogroup" aria-label="${esc(label)}">`
-  +levels.map(level=>`<button type="button" role="radio" aria-checked="${current(kind,id)===level}" data-tip="${esc(t('access.hint.'+level))}"`
-   +` data-grant-kind="${kind}" data-grant-id="${esc(id)}" data-grant-level="${level}">${esc(t('access.'+level))}</button>`).join('')
-  +'</div></article>';
- modal(`<h2 id="modalTitle">${esc(folder.name)}</h2><p class="muted">${esc(t('access.legend'))}</p><div class="lifecycle-list">`
-  +myGroups.map(g=>row('group',g.id,g.name,t('admin.group'))).join('')
-  +directory.filter(u=>u.id!==me?.id).map(u=>row('user',u.id,u.username,t('admin.user'))).join('')
-  +'</div>');
- $$('[data-grant-level]').forEach(b=>b.onclick=async()=>{
-  const {grantKind,grantId,grantLevel}=b.dataset;
-  try{
-   await post('/api/v2/folders/grant',{v:1,folder_id:folder.id,subject_kind:grantKind,subject_id:grantId,access:grantLevel});
-   folder.grants=(folder.grants||[]).filter(g=>!(g.subject_kind===grantKind&&g.subject_id===grantId));
-   if(grantLevel!=='none')folder.grants.push({subject_kind:grantKind,subject_id:grantId,access:grantLevel});
-   for(const peer of $$(`[data-grant-kind="${grantKind}"][data-grant-id="${grantId}"]`))
-    peer.setAttribute('aria-checked',String(peer===b));
-   loadMyTeams();
-  }catch(e){toast(e.message,true)}
- });
-}
-function openMyGroupMembers(group){
- if(!group)return;
- modal(`<h2 id="modalTitle">${esc(group.name)}</h2><div id="myMemberList" class="lifecycle-list"></div>`);
- const render=()=>{
-  rowList('#myMemberList',directory.filter(u=>u.id!==me?.id),u=>`<article class="lifecycle-row"><div><b>${esc(u.username)}</b></div>`
-   +`<button data-toggle-my-member="${esc(u.id)}" aria-pressed="${group.members.includes(u.id)}">`
-   +`${esc(group.members.includes(u.id)?t('admin.remove'):t('admin.add'))}</button><span></span></article>`);
-  $$('[data-toggle-my-member]').forEach(b=>b.onclick=async()=>{
-   const uid=b.dataset.toggleMyMember,member=!group.members.includes(uid);
-   try{
-    await post('/api/v2/groups/members',{v:1,group_id:group.id,user_id:uid,member});
-    if(member)group.members.push(uid);else group.members=group.members.filter(x=>x!==uid);
-    render();loadMyTeams();
-   }catch(e){toast(e.message,true)}
-  });
- };
- render();
-}
-$('#createMyFolder').onclick=()=>askName(t('team.newFolder'),async name=>{
- await post('/api/v2/folders',{v:1,name});toast(t('team.folderCreated'));loadMyTeams();
-});
-$('#createMyGroup').onclick=()=>askName(t('team.newGroup'),async name=>{
- await post('/api/v2/groups',{v:1,name});toast(t('admin.groupCreated'));loadMyTeams();
-});
-$('#settingsPassword').onclick=openPasswordChange;
-$('#refreshActivity').onclick=loadActivity;
-$('#refreshFeatures').onclick=loadFeatures;
-// Retention keeps the appliance budget honest: without it, deleted files and old
-// versions quietly consume the quota forever.
-async function loadSharedQuota(...args){return dispatchAdminUI('loadSharedQuota',args);}
-$('#sharedQuotaForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,gb=Number(String(form.quota_gb.value??'').trim()),status=$('#sharedQuotaStatus'),submit=form.querySelector('button[type="submit"]');if(!Number.isFinite(gb)||gb<0){status.textContent=t('sharedQuota.invalid');return}const bytes=gb===0?0:Math.round(gb*BYTES_PER_GB/1024)*1024;if(!Number.isSafeInteger(bytes)||bytes>(2**50)){status.textContent=t('sharedQuota.invalid');return}submit.disabled=true;try{await post('/api/v2/admin/shared-quota',{v:1,quota_bytes:bytes});await loadSharedQuota();if(scope==='shared')void loadQuota();toast(t('sharedQuota.saved'))}catch(e){status.textContent=e.message}finally{submit.disabled=false}};
-
-// What the last look at the policy found: whether it runs by itself and what it would take now.
-let retentionState={automatic:false,overdue:''};
-async function loadRetention(...args){return dispatchAdminUI('loadRetention',args);}
-$('#retentionForm').onsubmit=async event=>{
- event.preventDefault();
- const form=event.currentTarget;
- try{
-  const automatic=form.automatic.checked;
-  if(automatic&&!retentionState.automatic&&retentionState.overdue){
-   if(!await confirmAction(t('retention.confirmAuto',retentionState.overdue)))return;
-  }
-  await post('/api/v2/admin/retention',{v:1,automatic,
-   trash_days:Number(form.trash_days.value),
-   version_keep:Number(form.version_keep.value),
-   version_days:Number(form.version_days.value)});
-  toast(t('settings.saved'));
-  loadRetention();loadRetentionChoice();
- }catch(e){toast(e.message,true)}
-};
-$('#retentionRun').onclick=async()=>{
- if(!await confirmAction(t('retention.confirmRun',retentionState.overdue)))return;
- try{
-  const d=await post('/api/v2/admin/retention/run',{v:1});
-  toast(t('retention.swept',d.trash_removed,d.versions_removed,d.shared_removed)+(d.failed?' '+t('retention.failed',d.failed):''),Boolean(d.failed));
-  loadRetention();loadQuota();
- }catch(e){toast(e.message,true)}
-};
-// The advisor states a finding and where to fix it; it never changes settings on
-// its own, because every remedy has a tradeoff the operator should choose.
-async function loadAdvisor(...args){return dispatchAdminUI('loadAdvisor',args);}
-function advisorDetail(finding){
- const d=finding.detail||{};
- const parts=[];
- if(Array.isArray(d.accounts)&&d.accounts.length)parts.push(d.accounts.join(', '));
- else if(typeof d.accounts==='number')parts.push(t('advisor.accountCount',d.accounts));
- if(typeof d.count==='number'&&!Array.isArray(d.accounts))parts.push(t('advisor.itemCount',d.count));
- if(typeof d.days==='number')parts.push(t('advisor.days',d.days));
- return parts.length?' · '+esc(parts.join(' · ')):'';
-}
-$('#refreshAdvisor').onclick=loadAdvisor;
-function openRecoveryKit(){return dispatchUI('kit','ShNASRecoveryKit','open',[]);}
-$('#makeRecoveryKit').onclick=openRecoveryKit;
-async function loadGuestAccess(...args){return dispatchAdminUI('loadGuestAccess',args);}
-function applyGuestButton(enabled){
- const button=$('#guestToggle');
- setSwitch(button,enabled,t('guest.title'));
-}
-$('#guestToggle').onclick=async()=>{
- const next=$('#guestToggle').getAttribute('aria-checked')!=='true';
- if(next&&!await confirmAction(t('guest.confirmEnable')))return;
- try{
-  await post('/api/v2/admin/guest',{v:1,enabled:next});
-  applyGuestButton(next);
-  toast(t(next?'guest.enabled':'guest.disabled'));
  }catch(e){toast(e.message,true)}
 };
 // Drop files or whole folders anywhere on the window, the way a cloud drive does.
@@ -4699,9 +3876,7 @@ const shnasSignOut=signOut;
 signOut=function(){anonymousSharedOpening=false;return shnasSignOut()};
 const shnasSetPage=setPage;
 setPage=function(page){if(me?.guest&&page!=='files')page='files';shnasSetPage(page)};
-document.addEventListener('shnas:locale',()=>{syncSort();railStorage();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))loadSettings();});applyLocale();syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
-function clearTotpHandoff(){if(!totpHandoffActive||$('#modal').open)return;totpHandoffActive=false;const enrollmentId=totpEnrollmentId;totpEnrollmentId='';const secret=$('#totpSecret');if(secret)secret.value='';$('#modalBody').replaceChildren();if(enrollmentId)post('/api/v2/security/totp/cancel',{enrollment_id:enrollmentId}).catch(()=>{}).then(()=>{if(!$('#settingsPage').classList.contains('hidden'))loadSecurity()})}
-$('#modal').addEventListener('close',clearTotpHandoff);
+document.addEventListener('shnas:locale',()=>{syncSort();railStorage();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))void withTools('settings',()=>loadSettings());});applyLocale();syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
 $('#modal').addEventListener('close',()=>{if(vaultDialogSession){window.ShNASVault?.clearVaultModalRender();vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 // A service-worker update must never reload the page behind an active upload.
 // The new worker can take control immediately; the current document continues
@@ -4747,30 +3922,11 @@ $('#deleteSelected').onclick=async()=>{
  if(generation===sessionGeneration){selected.clear();toast(failed.length?t('toast.partial',targets.length-failed.length,failed.length):t('toast.trashedMany'),!!failed.length);await loadVaultSummary({summary:true});await loadFiles();await loadQuota()}
 };
  $('#moveSelected').onclick=()=>{if(!selected.size)return toast(t('select.needed'),true);const entries=[...selected].map(value=>items.find(item=>item.path===value)).filter(Boolean),secureEntries=entries.filter(entry=>entry.encrypted_vault_item||entry.encrypted_vault_folder);if(entries.some(entry=>entry.encrypted_vault)||secureEntries.length&&secureEntries.length!==entries.length)return toast(t('vault.moveUnavailable'),true);if(secureEntries.length)return ShNASVault.vaultTargetPicker('move',secureEntries);folderPicker('move',[...selected])};
-function userState(state){return ['active','disabled','password_change_required'].includes(state)?t('user.state.'+state):state}
-function userActions(u){const self=u.id===me?.id;modal(`<h2 id="modalTitle">${esc(u.username)}</h2><form id="quotaForm" class="form"><label>${esc(t('admin.quotaBytes'))}<input name="quota" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(quotaBytesToGb(u.quota_bytes))}" required></label><p class="muted">${esc(t('admin.quotaGbHint'))}</p><p id="quotaError" class="error" role="alert"></p><button class="lime" type="submit">${esc(t('admin.saveQuota'))}</button></form>${self?'':`<form id="stateForm" class="form"><label>${esc(t('admin.state'))}<select name="state"><option value="active">${esc(t('user.state.active'))}</option><option value="disabled">${esc(t('user.state.disabled'))}</option></select></label><button>${esc(t('admin.changeState'))}</button></form><button id="retire" class="danger">${esc(t('admin.retire'))}</button><button id="purge" class="danger">${esc(t('admin.purge'))}</button>`}<p class="muted">${esc(t('admin.userId'))}: <code>${esc(u.id)}</code></p>`);$('#quotaForm').onsubmit=async e=>{e.preventDefault();const bytes=quotaGbToBytes(e.target.quota.value),error=$('#quotaError'),submit=e.currentTarget.querySelector('button[type="submit"]');if(!bytes){error.textContent=t('admin.quotaInvalid');return}error.textContent='';submit.disabled=true;try{await post(`/api/v2/admin/users/${u.id}/quota`,{quota_bytes:bytes});loadUsers();toast(t('admin.quotaSaved'))}catch(err){error.textContent=err.message}finally{submit.disabled=false}};if(!self){$('#stateForm').state.value=['active','disabled'].includes(u.state)?u.state:'disabled';$('#stateForm').onsubmit=async e=>{e.preventDefault();try{await post(`/api/v2/admin/users/${u.id}/state`,{state:e.target.state.value});$('#modal').close();loadUsers();toast(t('admin.stateChanged'))}catch(err){toast(err.message,true)}};$('#retire').onclick=async()=>{if(await confirmAction(t('admin.confirmRetire')))try{await request(`/api/v2/admin/users/${u.id}`,{method:'DELETE'});$('#modal').close();loadUsers()}catch(e){toast(e.message,true)}}}
- if($('#purge'))$('#purge').onclick=()=>{modal(`<h2 id="modalTitle">${esc(t('admin.purge'))}</h2>`+`<p>${esc(t('admin.purgeWarning',u.username))}</p>`+`<form id="purgeForm" class="form"><label>${esc(t('admin.purgeConfirm'))}`+`<input name="confirm" autocomplete="off" required></label>`+`<button class="danger" type="submit">${esc(t('admin.purge'))}</button>`+`<p id="purgeError" class="error" role="alert"></p></form>`);$('#purgeForm').onsubmit=async event=>{event.preventDefault();if(event.currentTarget.confirm.value.trim()!==u.username){$('#purgeError').textContent=t('admin.purgeMismatch');return}try{await request('/api/v2/admin/users/'+encodeURIComponent(u.id)+'/purge',{method:'DELETE'});$('#modal').close();toast(t('admin.purged'));loadUsers();loadGroups();loadFolders()}catch(error){$('#purgeError').textContent=error.message}};};
-}
-$('#createUser').onclick=()=>{modal(`<h2 id="modalTitle">${esc(t('admin.createUser'))}</h2><form id="createForm" class="form"><label>${esc(t('field.username'))}<input name="username" required></label><label>${esc(t('admin.tempPassword'))}<input name="password" type="password" minlength="8" required></label><label>${esc(t('admin.role'))}<select name="role"><option value="user">user</option><option value="admin">admin</option></select></label><label>${esc(t('admin.quotaBytes'))}<input name="quota" type="number" min="0.01" step="0.01" inputmode="decimal" value="100" required></label><p class="muted">${esc(t('admin.quotaGbHint'))}</p><p id="quotaError" class="error" role="alert"></p><button class="lime" type="submit">${esc(t('admin.create'))}</button></form>`);$('#createForm').onsubmit=async e=>{e.preventDefault();const f=e.target,bytes=quotaGbToBytes(f.quota.value),error=$('#quotaError'),submit=e.currentTarget.querySelector('button[type="submit"]');if(!bytes){error.textContent=t('admin.quotaInvalid');return}error.textContent='';submit.disabled=true;try{await post('/api/v2/admin/users',{username:f.username.value,password:f.password.value,role:f.role.value,quota_bytes:bytes});$('#modal').close();loadUsers();toast(t('admin.userCreated'))}catch(err){error.textContent=err.message}finally{submit.disabled=false}}};
 function rowList(target,rows,render){$(target).innerHTML=rows.map(render).join('')}
-// Feature flags decide whether uploads, the gallery and WebDAV are reachable.
-async function loadFeatures(...args){return dispatchAdminUI('loadFeatures',args);}
 async function confirmAction(message){const generation=sessionGeneration,owner=me?.id,requestedScope=scope;try{await loadUIFeature('actions');if(generation!==sessionGeneration||owner!==me?.id||requestedScope!==scope)return false;return window.ShNASFileActions.confirm(message);}catch(error){toast(error.message,true);return false;}}
 async function deleteFileWithReceipt(fileScope,filePath,options={}){const owner={generation:sessionGeneration,owner:me?.id,scope:fileScope};const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:fileScope,path:filePath}),{method:'DELETE',...options,sessionGeneration:owner.generation});if(value?.trash_id&&owner.generation===sessionGeneration&&owner.owner===me?.id)loadUIFeature('actions').then(()=>{if(owner.generation===sessionGeneration&&owner.owner===me?.id)window.ShNASFileActions.receipt(value,fileScope,owner);}).catch(()=>{});return value;}
 // Audit actions are dotted codes; fall back to the code when no phrase exists.
 function actionLabel(action){const key='audit.'+action;const label=t(key);return label===key?action:label}
-async function loadActivity(){
- const status=$('#activityStatus');
- if(!status)return;
- status.textContent=t('activity.loading');
- try{
-  const d=await json('/api/v2/me/activity?limit=25');
-  const rows=Array.isArray(d.events)?d.events:[];
-  rowList('#activityList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(actionLabel(x.action))}</b><small>${esc(dateTime(x.created))}${x.path?` · ${esc(x.path)}`:''}</small></div></article>`);
-  $('#activityEmpty').classList.toggle('hidden',!!rows.length);
-  status.textContent='';
- }catch(e){$('#activityList').replaceChildren();$('#activityEmpty').classList.add('hidden');status.textContent=e.message}
-}
 function query(params){return new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!==false&&v!=null)).toString()}
 // Search lives inside the archive view: results replace the list, and clearing
 // the query returns to the folder the user was browsing.
@@ -4937,208 +4093,6 @@ $('#toolsMenu')?.addEventListener('click',event=>{
  $('#toolUploadFolder')?.addEventListener('click',()=>{folderInput?.click();closeRowMenu()});
 });
 $('#showRecent').onclick=()=>loadMetadataView('recent');$('#showFavorites').onclick=()=>loadMetadataView('favorites');
-function notificationStateText(config){if(!config.enabled)return t('notify.off');const p=config.provider;if(p.kind==='email')return t('notify.usingEmail',p.email_to);if(p.kind==='web_push')return t('notify.usingPush');return t('notify.using',p.destination_env)}
-function notificationConfigDto(d){if(!exactDto(d,['enabled','provider'])||typeof d.enabled!=='boolean'||!d.provider)return false;const p=d.provider;if(p.kind==='webhook')return Object.keys(p).length===2&&typeof p.destination_env==='string';if(p.kind==='email')return Object.keys(p).length===8&&typeof p.email_to==='string'&&typeof p.smtp_host==='string'&&Number.isInteger(p.smtp_port)&&typeof p.smtp_security==='string'&&typeof p.smtp_from==='string'&&typeof p.smtp_username_env==='string'&&typeof p.smtp_password_env==='string';if(p.kind==='web_push')return Object.keys(p).length===1;return false}
-// Minimal QR encoder (byte mode, version 1-10, level M). An authenticator needs a
-// scannable code and pulling a library in for one screen is not worth the weight.
-const QR_ECC_M={1:[10,1],2:[16,1],3:[26,1],4:[18,2],5:[24,2],6:[16,4],7:[18,4],8:[22,4],9:[22,5],10:[26,5]},
- QR_TOTAL={1:26,2:44,3:70,4:100,5:134,6:172,7:196,8:242,9:292,10:346},
- QR_ALIGN={1:[],2:[6,18],3:[6,22],4:[6,26],5:[6,30],6:[6,34],7:[6,22,38],8:[6,24,42],9:[6,26,46],10:[6,28,50]};
-function qrGf(){const exp=new Uint8Array(512),log=new Uint8Array(256);let x=1;for(let i=0;i<255;i++){exp[i]=x;log[x]=i;x<<=1;if(x&256)x^=0x11d}for(let i=255;i<512;i++)exp[i]=exp[i-255];return{exp,log}}
-const QR_GF=qrGf();
-function qrMul(a,b){return a&&b?QR_GF.exp[QR_GF.log[a]+QR_GF.log[b]]:0}
-function qrGenerator(degree){let poly=[1];for(let i=0;i<degree;i++){const next=new Array(poly.length+1).fill(0);for(let j=0;j<poly.length;j++){next[j]^=qrMul(poly[j],1);next[j+1]^=qrMul(poly[j],QR_GF.exp[i])}poly=next}return poly}
-function qrRemainder(data,degree){const gen=qrGenerator(degree),rest=new Array(degree).fill(0);for(const byte of data){const factor=byte^rest[0];rest.shift();rest.push(0);for(let i=0;i<degree;i++)rest[i]^=qrMul(gen[i+1],factor)}return rest}
-function qrCapacity(version){const [eccPerBlock,blocks]=QR_ECC_M[version];return QR_TOTAL[version]-eccPerBlock*blocks}
-function qrEncodeData(text,version){const bytes=new TextEncoder().encode(text),bits=[],push=(value,length)=>{for(let i=length-1;i>=0;i--)bits.push((value>>i)&1)};
- push(4,4);push(bytes.length,version<10?8:16);for(const byte of bytes)push(byte,8);
- const capacityBits=qrCapacity(version)*8;if(bits.length>capacityBits)return null;
- for(let i=0;i<4&&bits.length<capacityBits;i++)bits.push(0);
- while(bits.length%8)bits.push(0);
- const data=[];for(let i=0;i<bits.length;i+=8)data.push(parseInt(bits.slice(i,i+8).join(''),2));
- for(let pad=0;data.length<qrCapacity(version);pad++)data.push(pad%2?0x11:0xec);
- const [eccPerBlock,blocks]=QR_ECC_M[version],shortLength=Math.floor(data.length/blocks),longBlocks=data.length%blocks,groups=[],eccGroups=[];
- let cursor=0;
- for(let b=0;b<blocks;b++){const length=shortLength+(b>=blocks-longBlocks?1:0),chunk=data.slice(cursor,cursor+length);cursor+=length;groups.push(chunk);eccGroups.push(qrRemainder(chunk,eccPerBlock))}
- const out=[],longest=shortLength+(longBlocks?1:0);
- for(let i=0;i<longest;i++)for(const group of groups)if(i<group.length)out.push(group[i]);
- for(let i=0;i<eccPerBlock;i++)for(const group of eccGroups)out.push(group[i]);
- return out}
-function qrFormatBits(mask){let value=(0<<3)|mask,rest=value<<10;for(let i=0;i<5;i++)if(rest&(1<<(14-i)))rest^=0x537<<(4-i);return((value<<10)|(rest&0x3ff))^0x5412}
-function qrVersionBits(version){let rest=version<<12;for(let i=0;i<6;i++)if(rest&(1<<(17-i)))rest^=0x1f25<<(5-i);return(version<<12)|(rest&0xfff)}
-function qrMatrix(text){let version=1;while(version<=10&&new TextEncoder().encode(text).length+(version<10?2:3)>qrCapacity(version))version++;
- if(version>10)return null;
- const codewords=qrEncodeData(text,version);if(!codewords)return null;
- const size=version*4+17,grid=Array.from({length:size},()=>new Array(size).fill(null)),
-  finder=(row,col)=>{for(let r=-1;r<8;r++)for(let c=-1;c<8;c++){const y=row+r,x=col+c;if(y<0||x<0||y>=size||x>=size)continue;const edge=Math.max(Math.abs(r-3),Math.abs(c-3));grid[y][x]=edge!==2&&edge!==4?1:0}};
- finder(0,0);finder(0,size-7);finder(size-7,0);
- for(const row of QR_ALIGN[version])for(const col of QR_ALIGN[version]){if(grid[row][col]!==null)continue;for(let r=-2;r<=2;r++)for(let c=-2;c<=2;c++)grid[row+r][col+c]=Math.max(Math.abs(r),Math.abs(c))!==1?1:0}
- for(let i=8;i<size-8;i++){if(grid[6][i]===null)grid[6][i]=i%2?0:1;if(grid[i][6]===null)grid[i][6]=i%2?0:1}
- grid[size-8][8]=1;
- const reserve=(y,x)=>{if(grid[y][x]===null)grid[y][x]=2};
- for(let i=0;i<9;i++){reserve(8,i);reserve(i,8)}
- for(let i=0;i<8;i++){reserve(8,size-1-i);reserve(size-1-i,8)}
- if(version>=7)for(let i=0;i<18;i++){reserve(Math.floor(i/3),size-11+(i%3));reserve(size-11+(i%3),Math.floor(i/3))}
- const mask=0,bitAt=index=>(codewords[index>>3]>>(7-(index&7)))&1;let bit=0,upward=true;
- for(let col=size-1;col>0;col-=2){if(col===6)col--;
-  for(let step=0;step<size;step++){const row=upward?size-1-step:step;
-   for(const x of [col,col-1]){if(grid[row][x]!==null)continue;
-    let value=bit<codewords.length*8?bitAt(bit++):0;
-    if(((row+x)%2)===0)value^=1;
-    grid[row][x]=value}}
-  upward=!upward}
- const format=qrFormatBits(mask),bitOf=index=>(format>>(14-index))&1;
- for(let i=0;i<6;i++)grid[8][i]=bitOf(i);
- grid[8][7]=bitOf(6);grid[8][8]=bitOf(7);grid[7][8]=bitOf(8);
- for(let i=9;i<15;i++)grid[14-i][8]=bitOf(i);
- for(let i=0;i<7;i++)grid[size-1-i][8]=bitOf(i);
- for(let i=7;i<15;i++)grid[8][size-15+i]=bitOf(i);
- if(version>=7){const info=qrVersionBits(version);for(let i=0;i<18;i++){const b=(info>>i)&1;grid[Math.floor(i/3)][size-11+(i%3)]=b;grid[size-11+(i%3)][Math.floor(i/3)]=b}}
- return grid.map(row=>row.map(cell=>cell===1?1:0))}
-function qrDataUri(text){const grid=qrMatrix(text);if(!grid)return '';const size=grid.length,quiet=4,span=size+quiet*2,parts=[];
- for(let y=0;y<size;y++){let x=0;while(x<size){if(!grid[y][x]){x++;continue}let run=0;while(x+run<size&&grid[y][x+run])run++;parts.push(`M${x+quiet} ${y+quiet}h${run}v1h-${run}z`);x+=run}}
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" shape-rendering="crispEdges"><rect width="${span}" height="${span}" fill="#ffffff"/><path fill="#101010" d="${parts.join('')}"/></svg>`;
- return 'data:image/svg+xml;base64,'+btoa(svg)}
-function stepUpBase64ToBytes(value){const raw=atob(String(value).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
-function stepUpBytesToBase64(value){return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-async function stepUpPasskey(purpose,target,signal){
- if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
- if(typeof ShNASAndroid!=='undefined'&&typeof ShNASAndroid.beginPasskeyReauthentication==='function'){
-  return new Promise((resolve,reject)=>{
-   const requestId=crypto.randomUUID(),timeout=setTimeout(()=>finish(null,new Error(t('error.passkey-challenge-invalid'))),300000);
-   const cleanup=()=>{clearTimeout(timeout);window.removeEventListener('shnas:android-step-up',onResult);signal?.removeEventListener('abort',onAbort)};
-   const finish=(value,error)=>{cleanup();error?reject(error):resolve(value)};
-   const onAbort=()=>{try{ShNASAndroid.cancelPasskeyReauthentication?.(requestId)}catch(_){}finish(null,new DOMException('Cancelled','AbortError'))};
-   const onResult=event=>{const detail=event.detail||{};if(detail.request_id!==requestId)return;if(detail.error){const error=Error(t('error.'+detail.error));error.code=detail.error;finish(null,error)}else finish(detail.proof,null)};
-   window.addEventListener('shnas:android-step-up',onResult);signal?.addEventListener('abort',onAbort,{once:true});
-   try{if(!ShNASAndroid.beginPasskeyReauthentication(JSON.stringify({csrf,user:me?.username||'',guest:!!me?.guest,purpose,target,request_id:requestId})))finish(null,Error(t('error.step-up-method-unavailable')))}catch(error){finish(null,error)}
-  });
- }
- if(!window.PublicKeyCredential||!navigator.credentials?.get)throw Error(t('error.step-up-method-unavailable'));
- const start=await post('/api/v2/passkeys/reauth/start',{v:1,purpose,target},{signal});
- const options={...start.options,challenge:stepUpBase64ToBytes(start.options.challenge),allowCredentials:(start.options.allowCredentials||[]).map(item=>({...item,id:stepUpBase64ToBytes(item.id)}))};
- const credential=await navigator.credentials.get({publicKey:options,signal});
- if(!credential)throw Error(t('error.passkey-verification-failed'));
- const response=credential.response;
- return post('/api/v2/passkeys/reauth/finish',{v:1,challenge_id:start.challenge_id,credential:{id:credential.id,rawId:stepUpBytesToBase64(credential.rawId),type:credential.type,response:{authenticatorData:stepUpBytesToBase64(response.authenticatorData),clientDataJSON:stepUpBytesToBase64(response.clientDataJSON),signature:stepUpBytesToBase64(response.signature),userHandle:response.userHandle?stepUpBytesToBase64(response.userHandle):null},extensions:credential.getClientExtensionResults()}},{signal});
-}
-let stepUpPendingAbort=null;
-async function requestStepUp(purpose,target='',options={}){
- const generation=sessionGeneration,controller=new AbortController(),external=options.signal;
- stepUpPendingAbort?.();
- let cancel=()=>controller.abort();stepUpPendingAbort=cancel;
- const onExternal=()=>cancel();external?.addEventListener('abort',onExternal,{once:true});
- try{
-  if(external?.aborted)controller.abort();
-  if(controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
-  const methods=await json('/api/v2/security/reauth/methods',{signal:controller.signal});
-  if(controller.signal.aborted||generation!==sessionGeneration)throw new DOMException('Cancelled','AbortError');
-  if(methods.v!==1||typeof methods.totp!=='boolean'||typeof methods.passkey!=='boolean'||typeof methods.existing_factor_required!=='boolean')throw Error(t('error.badResponse',t('stepup.title')));
-  return await new Promise((resolve,reject)=>{
-   let settled=false,observer=null;
-  modal(`<h2 id="modalTitle">${esc(t('stepup.title'))}</h2><p class="muted">${esc(t('stepup.hint'))}</p>${['totp-enroll','totp-disable','passkey-register','passkey-revoke','admin-totp-reset'].includes(purpose)?`<p class="muted">${esc(t('stepup.impact'))}</p>`:''}${methods.federated?`<p class="muted">${esc(t('stepup.federated'))}</p>`:''}<form id="stepUpForm" class="form">${methods.totp?`<label>${esc(t('stepup.totp'))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>`:!methods.existing_factor_required?`<label>${esc(t('stepup.password'))}<input name="current_password" type="password" autocomplete="current-password" required autofocus></label>`:''}${methods.totp||!methods.existing_factor_required?`<button type="submit" class="lime">${esc(t('stepup.confirm'))}</button>`:''}${methods.passkey?`<button type="button" id="stepUpPasskey">${esc(t('stepup.passkey'))}</button>`:''}<button type="button" id="stepUpCancel">${esc(t('upload.action.cancel'))}</button><p id="stepUpStatus" class="error" role="alert"></p></form>`);
-   const dialog=$('#modal'),form=$('#stepUpForm'),status=$('#stepUpStatus');
-   const owns=()=>dialog.querySelector('#stepUpForm')===form;
-   const cleanup=()=>{observer?.disconnect();dialog.removeEventListener('close',onClose);for(const input of form.querySelectorAll('input'))input.value=''};
-   cancel=()=>{if(settled)return;settled=true;controller.abort();const owned=owns();cleanup();if(owned&&dialog.open)dialog.close();reject(new DOMException('Cancelled','AbortError'))};
-   stepUpPendingAbort=cancel;
-   const onClose=()=>{if(dialog.open&&owns())return;cancel()};
-   dialog.addEventListener('close',onClose);
-   observer=new MutationObserver(()=>{if(!owns())cancel()});observer.observe($('#modalBody'),{childList:true});
-   $('#stepUpCancel').onclick=cancel;
-   const verify=async mode=>{
-    if(settled)return;if(!owns()||generation!==sessionGeneration||controller.signal.aborted){cancel();return}
-    for(const button of form.querySelectorAll('button:not(#stepUpCancel)'))button.disabled=true;status.textContent=t('stepup.working');
-    try{
-     const value=mode==='passkey'?await stepUpPasskey(purpose,target,controller.signal):await post('/api/v2/security/reauth',{v:1,purpose,target,method:methods.totp?'totp':'password',code:form.elements.code?.value?.trim()||'',current_password:form.elements.current_password?.value||''},{signal:controller.signal});
-     if(settled)return;if(!owns()||generation!==sessionGeneration||controller.signal.aborted){cancel();return}
-     if(!exactEnvelope(value,['v','step_up_token','purpose','target','expires'])||value.v!==1||value.purpose!==purpose||(target&&value.target!==target)||!Number.isInteger(value.expires)||typeof value.step_up_token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(value.step_up_token))throw Error(t('error.badResponse',t('stepup.title')));
-     settled=true;cleanup();status.textContent='';if(options.closeOnSuccess===true&&owns()&&generation===sessionGeneration&&dialog.open)dialog.close();resolve(value.step_up_token);
-    }catch(error){if(settled)return;if(error.name==='AbortError'||!owns()||generation!==sessionGeneration){cancel();return}status.textContent=error.name==='NotAllowedError'?t('error.passkey-verification-failed'):error.message;for(const button of form.querySelectorAll('button'))button.disabled=false}
-   };
-   form.onsubmit=event=>{event.preventDefault();verify('code')};
-   if($('#stepUpPasskey'))$('#stepUpPasskey').onclick=()=>verify('passkey');
-  });
- }finally{external?.removeEventListener('abort',onExternal);if(stepUpPendingAbort===cancel)stepUpPendingAbort=null}
-}
-function securityStatusDto(d){return exactEnvelope(d,['totp_enabled','totp_pending','totp_available','recovery_unused','recovery_total'])&&typeof d.totp_enabled==='boolean'&&typeof d.totp_pending==='boolean'&&typeof d.totp_available==='boolean'&&Number.isInteger(d.recovery_unused)&&Number.isInteger(d.recovery_total)&&d.recovery_unused>=0&&d.recovery_total>=d.recovery_unused}
-function totpSetupDto(d){if(!exactEnvelope(d,['secret','otpauth_uri','enrollment_id'])||typeof d.enrollment_id!=='string'||!/^[A-Za-z0-9_-]{20,128}$/.test(d.enrollment_id)||typeof d.secret!=='string'||!/^[A-Z2-7]{16,128}$/.test(d.secret)||typeof d.otpauth_uri!=='string')return false;try{const uri=new URL(d.otpauth_uri);return uri.protocol==='otpauth:'&&uri.hostname==='totp'&&uri.pathname.length>1&&uri.searchParams.get('secret')===d.secret&&uri.searchParams.get('issuer')==='shNAS'}catch{return false}}
-function recoveryDto(d,fields=['recovery_codes']){return exactEnvelope(d,fields)&&Array.isArray(d.recovery_codes)&&d.recovery_codes.length>0&&d.recovery_codes.every(code=>typeof code==='string'&&code.length>0)}
-function showRecoveryCodes(codes){modal(`<h2 id="modalTitle">${esc(t('security.recovery'))}</h2><p class="muted">${esc(t('security.recoveryOnce'))}</p><pre id="transientCodes" class="recovery-codes"></pre><div class="card-actions"><button type="button" id="saveCodes" class="lime">${esc(t('security.recoverySave'))}</button><button type="button" id="copyCodes">${esc(t('security.recoveryCopy'))}</button></div>`);
- const list=codes.join('\n'),work=(button,action)=>{$(button).onclick=async()=>{try{await action()}catch(error){toast(error.message,true)}}};$('#transientCodes').textContent=list;
- work('#saveCodes',()=>shnasSaveFile(new Blob([`shNAS ${t('security.recovery')}\n${location.host} · ${me?.username||''}\n\n${list}\n`],{type:'text/plain'}),'shnas-recovery-codes.txt'));
- work('#copyCodes',async()=>{try{await navigator.clipboard.writeText(list)}catch{throw Error(t('totp.secretCopyFailed'))}toast(t('security.recoveryCopied'))})}
-function showTotpSetup(uri,secret,enrollmentId){modal(`<h2 id="modalTitle">${esc(t('totp.setupTitle'))}</h2><p class="muted">${esc(t('totp.setupHint'))}</p><div class="totp-handoff"><figure class="totp-qr"><img id="totpQr" alt="${esc(t('totp.qrAlt'))}" width="212" height="212"><figcaption class="muted">${esc(t('totp.qrHint'))}</figcaption></figure><a id="totpAppLink" class="button-link lime">${esc(t('totp.openApp'))}</a><label>${esc(t('totp.secret'))}<input id="totpSecret" readonly autocomplete="off" spellcheck="false"></label><button id="copyTotpSecret" type="button">${esc(t('totp.copySecret'))}</button></div><form id="totpVerify" class="form"><label>${esc(t('totp.code'))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label><button class="lime">${esc(t('totp.verify'))}</button></form>`);totpHandoffActive=true;totpEnrollmentId=enrollmentId;$('#totpAppLink').href=uri;$('#totpSecret').value=secret;const qr=qrDataUri(uri),qrImage=$('#totpQr');if(qr)qrImage.src=qr;else qrImage.closest('.totp-qr').classList.add('hidden');$('#copyTotpSecret').onclick=async()=>{try{await navigator.clipboard.writeText(secret);toast(t('totp.secretCopied'))}catch{toast(t('totp.secretCopyFailed'),true)}}}
-async function revokeAccess(kind,id){
- if(!await confirmAction(t(kind==='session'?'security.confirmRevokeSession':'security.confirmRevokeDevice')))return;
- try{await request(`/api/v2/${kind==='session'?'sessions':'devices'}/${encodeURIComponent(id)}`,{method:'DELETE'});toast(t('security.revoked'));loadSecurity()}catch(e){toast(e.message,true)}
-}
-async function loadSecurity(){const status=$('#securityStatus'),renderRows=(target,empty,rows,label,kind)=>{if(!Array.isArray(rows))throw Error(t('error.badResponse',label));rowList(target,rows,x=>`<article class="lifecycle-row"><div><b>${esc(x.label||x.id||t('security.unnamed'))}</b><small>${dateTime(x.last_seen||x.created)}${x.expires?` · ${esc(t('security.expires',dateTime(x.expires)))}`:''}${x.revoked?` · ${esc(t('security.revoked'))}`:''}</small></div>${x.revoked?'':`<button data-revoke-${kind}="${esc(x.id)}" class="danger">${esc(t('security.revokeAction'))}</button>`}</article>`);for(const button of $$(`[data-revoke-${kind}]`))button.onclick=()=>revokeAccess(kind,button.dataset[kind==='session'?'revokeSession':'revokeDevice']);$(empty).classList.toggle('hidden',!!rows.length)};$('#totpState').after($('#totpStatus'));$('#sessionsList').before($('#sessionsStatus'));$('#devicesList').before($('#devicesStatus'));status.classList.add('hidden');$('#notificationCard').classList.toggle('hidden',!capabilities.notifications);const results=await Promise.allSettled([json('/api/v2/security/status'),json('/api/v2/sessions'),json('/api/v2/devices'),capabilities.notifications?json('/api/v2/notifications/config'):Promise.resolve(null)]);const [security,sessions,devices,notifications]=results;if(security.status==='fulfilled'){try{const d=security.value;if(!securityStatusDto(d))throw Error(t('error.badResponse',t('security.totp')));const enabled=d.totp_enabled,available=capabilities.totp&&d.totp_available;$('#totpState').textContent=!available?t('totp.unavailable'):enabled?t('totp.enabled'):d.totp_pending?t('totp.pending'):t('totp.disabled');$('#totpEnroll').classList.toggle('hidden',!available);$('#totpEnroll').textContent=d.totp_pending?t('security.totpRestart'):enabled?t('stepup.replaceTotp'):t('security.totpSetup');$('#totpResume').classList.toggle('hidden',!available||!d.totp_pending);$('#totpDisable').classList.toggle('hidden',!enabled||!available);$('#recoveryCard').classList.toggle('hidden',!enabled||!available);$('#recoveryRemaining').textContent=enabled?t('security.recoveryRemaining',d.recovery_unused,d.recovery_total):'';$('#recoveryRemaining').classList.toggle('warn',enabled&&d.recovery_unused<=2);$('#totpStatus').textContent=''}catch(e){$('#totpStatus').textContent=t('security.totpFailed',e.message)}}else $('#totpStatus').textContent=t('security.totpFailed',security.reason.message);if(sessions.status==='fulfilled'){try{renderRows('#sessionsList','#sessionsEmpty',sessions.value.sessions,t('security.sessions'),'session');$('#sessionsStatus').textContent=''}catch(e){$('#sessionsStatus').textContent=t('security.sessionsFailed',e.message)}}else $('#sessionsStatus').textContent=t('security.sessionsFailed',sessions.reason.message);if(devices.status==='fulfilled'){try{renderRows('#devicesList','#devicesEmpty',devices.value.devices,t('security.devices'),'device');$('#devicesStatus').textContent=''}catch(e){$('#devicesStatus').textContent=t('security.devicesFailed',e.message)}}else $('#devicesStatus').textContent=t('security.devicesFailed',devices.reason.message);if(capabilities.notifications){if(notifications.status==='fulfilled'&&notificationConfigDto(notifications.value)){$('#notificationState').textContent=notificationStateText(notifications.value)}else{$('#notificationState').textContent=t('notify.unavailable')}}}
-loadSecurity=async function(){
- void withTools('settings',()=>{window.shnasNetworkDrive?.refresh();window.shnasInternetDrive?.refresh()});
- const status=$('#securityStatus');
- const renderRows=(target,empty,rows,kind)=>{
-  if(!Array.isArray(rows))throw Error(t('error.badResponse',kind==='session'?t('security.sessions'):t('security.devices')));
-  rowList(target,rows,x=>{
-   const current=x.current?` · ${esc(t('device.thisDevice'))}`:'';
-   const label=kind==='session'?(x.device_label||t('device.unknown')):(x.label||t('device.unknown'));
-   const last=x.device_last_seen||x.last_seen||x.created;
-   const extra=kind==='device'?t('device.sessions',Number(x.session_count||0)):(x.device_id?t('device.id',String(x.device_id).slice(0,12)):t('device.unknown'));
-   return `<article class="lifecycle-row"><div><b>${esc(label)}${current}</b><small>${esc(extra)} · ${esc(t('device.lastSeen',dateTime(last)))}${kind==='device'?` · ${esc(t('device.created',dateTime(x.created)))}`:''}${x.expires?` · ${esc(t('security.expires',dateTime(x.expires)))}`:''}${x.revoked?` · ${esc(t('device.revoked'))}`:''}</small></div>${x.revoked?'':`<button data-revoke-${kind}="${esc(x.id)}" class="danger">${esc(t('security.revokeAction'))}</button>`}</article>`;
-  });
-  for(const button of $$(`[data-revoke-${kind}]`))button.onclick=()=>revokeAccess(kind,button.dataset[kind==='session'?'revokeSession':'revokeDevice']);
-  $(empty).classList.toggle('hidden',!!rows.length);
- };
- $('#totpState').after($('#totpStatus'));$('#sessionsList').before($('#sessionsStatus'));$('#devicesList').before($('#devicesStatus'));status.classList.add('hidden');$('#notificationCard').classList.toggle('hidden',!capabilities.notifications);
- const results=await Promise.allSettled([json('/api/v2/security/status'),json('/api/v2/sessions'),json('/api/v2/devices'),capabilities.notifications?json('/api/v2/notifications/config'):Promise.resolve(null)]);const [security,sessions,devices,notifications]=results;
- if(security.status==='fulfilled'){try{const d=security.value;if(!securityStatusDto(d))throw Error(t('error.badResponse',t('security.totp')));const enabled=d.totp_enabled,available=capabilities.totp&&d.totp_available;$('#totpState').textContent=!available?t('totp.unavailable'):enabled?t('totp.enabled'):d.totp_pending?t('totp.pending'):t('totp.disabled');$('#totpEnroll').classList.toggle('hidden',!available);$('#totpEnroll').textContent=d.totp_pending?t('security.totpRestart'):enabled?t('stepup.replaceTotp'):t('security.totpSetup');$('#totpResume').classList.toggle('hidden',!available||!d.totp_pending);$('#totpDisable').classList.toggle('hidden',!enabled||!available);$('#recoveryCard').classList.toggle('hidden',!enabled||!available);$('#recoveryRemaining').textContent=enabled?t('security.recoveryRemaining',d.recovery_unused,d.recovery_total):'';$('#recoveryRemaining').classList.toggle('warn',enabled&&d.recovery_unused<=2);$('#totpStatus').textContent=''}catch(error){$('#totpStatus').textContent=t('security.totpFailed',error.message)}}else $('#totpStatus').textContent=t('security.totpFailed',security.reason.message);
- if(sessions.status==='fulfilled'){try{renderRows('#sessionsList','#sessionsEmpty',sessions.value.sessions,'session');$('#sessionsStatus').textContent=''}catch(error){$('#sessionsStatus').textContent=t('security.sessionsFailed',error.message)}}else $('#sessionsStatus').textContent=t('security.sessionsFailed',sessions.reason.message);
- if(devices.status==='fulfilled'){try{renderRows('#devicesList','#devicesEmpty',devices.value.devices,'device');$('#devicesStatus').textContent=''}catch(error){$('#devicesStatus').textContent=t('security.devicesFailed',error.message)}}else $('#devicesStatus').textContent=t('security.devicesFailed',devices.reason.message);
- if(capabilities.notifications){if(notifications.status==='fulfilled'&&notificationConfigDto(notifications.value))$('#notificationState').textContent=notificationStateText(notifications.value);else $('#notificationState').textContent=t('notify.unavailable')}
-};
-$('#refreshSecurity').onclick=loadSecurity;
-// Confirming takes a moment. Closing the window meanwhile must not cancel an accepted code.
-async function confirmTotp(event,enrollmentId){
- event.preventDefault();const form=event.target,button=form.querySelector('button'),label=button.textContent,generation=sessionGeneration;
- if(button.disabled)return;button.disabled=true;button.textContent=t('stepup.working');totpHandoffActive=false;
- try{
-  const result=await post('/api/v2/security/totp/confirm',{code:form.elements.code.value,enrollment_id:enrollmentId});
-  if(generation!==sessionGeneration)return;
-  if(!recoveryDto(result,['enabled','recovery_codes'])||result.enabled!==true)throw Error(t('error.badResponse',t('security.recovery')));
-  totpEnrollmentId='';if($('#modal').open)$('#modal').close();loadSecurity();showRecoveryCodes(result.recovery_codes);toast(t('totp.activated'));
- }catch(error){
-  if(generation!==sessionGeneration)return;
-  button.disabled=false;button.textContent=label;totpHandoffActive=totpEnrollmentId===enrollmentId;clearTotpHandoff();toast(error.message,true);
-  if(form.isConnected)form.elements.code.select();
- }
-}
-$('#totpEnroll').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('totp-enroll');const d=await post('/api/v2/security/totp/enroll',{step_up_token:proof});if(!totpSetupDto(d))throw Error(t('error.badResponse',t('security.totp')));showTotpSetup(d.otpauth_uri,d.secret,d.enrollment_id);$('#totpVerify').onsubmit=e=>confirmTotp(e,d.enrollment_id)}catch(e){toast(e.message,true)}};
-$('#totpResume').onclick=async()=>{try{const d=await json('/api/v2/security/totp/pending');if(!totpSetupDto(d))throw Error(t('error.badResponse',t('security.totp')));showTotpSetup(d.otpauth_uri,d.secret,d.enrollment_id);$('#totpVerify').onsubmit=e=>confirmTotp(e,d.enrollment_id)}catch(error){toast(error.message,true)}};
-$('#totpDisable').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('totp-disable');const d=await post('/api/v2/security/totp/disable',{step_up_token:proof});if(!exactEnvelope(d,['enabled'])||d.enabled!==false)throw Error(t('error.badResponse',t('security.totp')));$('#modal').close();loadSecurity();toast(t('totp.disabled2'))}catch(error){if(error.name!=='AbortError')toast(error.message,true)}};
-$('#recoveryCodes').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('recovery-regenerate');const d=await post('/api/v2/security/recovery/regenerate',{step_up_token:proof});if(!recoveryDto(d))throw Error(t('error.badResponse',t('security.recovery')));showRecoveryCodes(d.recovery_codes)}catch(e){toast(e.message,true)}};
-// Web push, browser side.
-//
-// The VAPID public key has to reach pushManager.subscribe as raw bytes, not
-// base64, so it is decoded here. Browsers hand out unpadded URL-safe base64,
-// which atob cannot read directly.
-function pushKeyBytes(value){const normalized=String(value).replace(/-/g,"+").replace(/_/g,"/");const padded=normalized+"=".repeat((4-normalized.length%4)%4);const raw=atob(padded);const out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i+=1)out[i]=raw.charCodeAt(i);return out}
-function pushSupported(){return "serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window}
-// Register this browser. Returns a message key on failure so the caller can
-// show one toast rather than each step inventing its own wording.
-async function pushSubscribe(){if(!pushSupported())return "notify.pushUnsupported";let key;try{const d=await json("/api/v2/notifications/push/key");if(!d||d.configured!==true||typeof d.public_key!=="string"||!d.public_key)return "notify.pushNotConfigured";key=d.public_key}catch(e){return "notify.pushNotConfigured"}const permission=await Notification.requestPermission();if(permission!=="granted")return "notify.pushDenied";const registration=await navigator.serviceWorker.ready;let subscription=await registration.pushManager.getSubscription();
-// A subscription made against a different application key cannot be reused,
-// and re-subscribing with a new key silently fails on some browsers, so the
-// stale one is dropped first.
-if(subscription){const existing=subscription.options&&subscription.options.applicationServerKey;const wanted=pushKeyBytes(key);const same=existing&&new Uint8Array(existing).every((b,i)=>b===wanted[i])&&new Uint8Array(existing).length===wanted.length;if(!same){try{await subscription.unsubscribe()}catch(e){}subscription=null}}
-if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(key)});const raw=subscription.toJSON();if(!raw||!raw.endpoint||!raw.keys||!raw.keys.p256dh||!raw.keys.auth)return "notify.pushUnsupported";await json("/api/v2/notifications/push/subscribe",{method:"POST",body:{v:1,endpoint:raw.endpoint,keys:{p256dh:raw.keys.p256dh,auth:raw.keys.auth},label:pushLabel()}});return ""}
-// A short, human label so a person can tell their phone from their laptop in
-// the list. Deliberately coarse: the full user agent string is fingerprinting.
-function pushLabel(){const ua=navigator.userAgent||"";const platform=/Android/i.test(ua)?"Android":/iPhone|iPad|iPod/i.test(ua)?"iOS":/Macintosh/i.test(ua)?"macOS":/Windows/i.test(ua)?"Windows":/Linux/i.test(ua)?"Linux":"";const browser=/Edg\//.test(ua)?"Edge":/OPR\//.test(ua)?"Opera":/Chrome\//.test(ua)?"Chrome":/Firefox\//.test(ua)?"Firefox":/Safari\//.test(ua)?"Safari":"";return [browser,platform].filter(Boolean).join(" ")||"Browser"}
-async function pushUnsubscribe(){const body={v:1};if(pushSupported()){try{const registration=await navigator.serviceWorker.ready;const subscription=await registration.pushManager.getSubscription();if(subscription){body.endpoint=subscription.endpoint;try{await subscription.unsubscribe()}catch(e){}}}catch(e){}}if(!body.endpoint)return false;await json("/api/v2/notifications/push/unsubscribe",{method:"POST",body});return true}
-
-$('#notificationSettings').onclick=async()=>{if(!capabilities.notifications)return;try{const current=await json('/api/v2/notifications/config');if(!notificationConfigDto(current))throw Error(t('error.badResponse',t('security.notifications')));const p=current.provider,isEmail=p.kind==='email',admin=me?.role==='admin';const webhookEnv='NAS_NOTIFICATION_[A-Z0-9_]{1,100}',mailEnv='NAS_SMTP_[A-Z0-9_]{1,100}';modal('<h2 id="modalTitle">'+esc(t('security.notificationSettings'))+'</h2>'+'<form id="notificationForm" class="form">'+'<label><input name="enabled" type="checkbox"> '+esc(t('notify.enable'))+'</label>'+'<label>'+esc(t('notify.channel'))+'<select name="channel">'+'<option value="web_push">'+esc(t('notify.channelPush'))+'</option>'+(admin?'<option value="email">'+esc(t('notify.channelEmail'))+'</option><option value="webhook">'+esc(t('notify.channelWebhook'))+'</option>':'')+'</select></label>'+'<div id="notifyWebhookFields" class="form">'+'<label>'+esc(t('notify.destinationEnv'))+'<input name="destinationEnv" autocomplete="off" pattern="'+webhookEnv+'"></label>'+'<p class="muted">'+esc(t('notify.hint'))+'</p></div>'+'<div id="notifyEmailFields" class="form">'+'<label>'+esc(t('notify.emailTo'))+'<input name="emailTo" type="email" autocomplete="off" inputmode="email"></label>'+'<label>'+esc(t('notify.smtpHost'))+'<input name="smtpHost" autocomplete="off" spellcheck="false"></label>'+'<label>'+esc(t('notify.smtpSecurity'))+'<select name="smtpSecurity">'+'<option value="starttls">'+esc(t('notify.securityStarttls'))+'</option>'+'<option value="implicit_tls">'+esc(t('notify.securityImplicit'))+'</option>'+'</select></label>'+'<label>'+esc(t('notify.smtpPort'))+'<input name="smtpPort" type="number" min="1" max="65535" inputmode="numeric"></label>'+'<label>'+esc(t('notify.smtpFrom'))+'<input name="smtpFrom" type="email" autocomplete="off" inputmode="email"></label>'+'<label>'+esc(t('notify.smtpUsernameEnv'))+'<input name="smtpUsernameEnv" autocomplete="off" pattern="'+mailEnv+'"></label>'+'<label>'+esc(t('notify.smtpPasswordEnv'))+'<input name="smtpPasswordEnv" autocomplete="off" pattern="'+mailEnv+'"></label>'+'<p class="muted">'+esc(t('notify.emailHint'))+'</p></div>'+'<div id="notifyPushFields" class="form">'+'<p class="muted">'+esc(t('notify.pushHint'))+'</p>'+'<p id="notifyPushState" class="muted"></p>'+'<div class="button-row">'+'<button type="button" id="notifyPushEnable">'+esc(t('notify.pushSubscribe'))+'</button>'+'<button type="button" id="notifyPushRemove">'+esc(t('notify.pushUnsubscribe'))+'</button>'+'<button type="button" id="notifyPushTest">'+esc(t('notify.pushTest'))+'</button>'+'</div></div>'+'<button class="lime">'+esc(t('action.save'))+'</button></form>');const form=$('#notificationForm');form.enabled.checked=current.enabled;form.channel.value=admin&&(current.enabled||isEmail)?p.kind:'web_push';form.destinationEnv.value=p.destination_env||'NAS_NOTIFICATION_WEBHOOK_URL';form.emailTo.value=isEmail?p.email_to:'';form.smtpHost.value=isEmail?p.smtp_host:'';form.smtpPort.value=isEmail?String(p.smtp_port):'587';form.smtpSecurity.value=isEmail&&p.smtp_security==='implicit_tls'?'implicit_tls':'starttls';form.smtpFrom.value=isEmail?p.smtp_from:'';form.smtpUsernameEnv.value=isEmail&&p.smtp_username_env||'NAS_SMTP_USERNAME';form.smtpPasswordEnv.value=isEmail&&p.smtp_password_env||'NAS_SMTP_PASSWORD';const refreshPushState=async()=>{const target=$('#notifyPushState');if(!target)return;try{const d=await json('/api/v2/notifications/push/subscriptions');const rows=Array.isArray(d.subscriptions)?d.subscriptions:[];target.textContent=rows.length?t('notify.pushDevices',rows.length)+' · '+rows.map(x=>x.label||t('label.unknown')).join(', '):t('notify.pushNone')}catch(e){target.textContent=t('notify.pushNone')}};const syncFields=()=>{const channel=form.channel.value,email=channel==='email',push=channel==='web_push';$('#notifyWebhookFields').classList.toggle('hidden',email||push);$('#notifyEmailFields').classList.toggle('hidden',!email);$('#notifyPushFields').classList.toggle('hidden',!push);if(push)refreshPushState()};form.channel.onchange=syncFields;syncFields();$('#notifyPushEnable').onclick=async()=>{try{const problem=await pushSubscribe();if(problem){toast(t(problem),true);return}toast(t('notify.pushSubscribed'));refreshPushState()}catch(e){toast(e.message,true)}};$('#notifyPushRemove').onclick=async()=>{try{const removed=await pushUnsubscribe();toast(removed?t('notify.pushRemoved'):t('notify.pushNone'),!removed);refreshPushState()}catch(e){toast(e.message,true)}};$('#notifyPushTest').onclick=async()=>{try{await json('/api/v2/notifications/push/test',{method:'POST',body:{v:1}});toast(t('notify.pushTestQueued'))}catch(e){toast(e.message,true)}};form.onsubmit=async e=>{e.preventDefault();const enabled=form.enabled.checked,channel=form.channel.value;let provider;if(channel==='email'){const email_to=form.emailTo.value.trim(),smtp_host=form.smtpHost.value.trim(),smtp_from=form.smtpFrom.value.trim();const smtp_username_env=form.smtpUsernameEnv.value.trim(),smtp_password_env=form.smtpPasswordEnv.value.trim();const smtp_port=Number(form.smtpPort.value)||587;if(enabled){if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email_to)){toast(t('notify.badEmail'),true);return}if(!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(smtp_from)){toast(t('notify.badEmail'),true);return}if(!smtp_host){toast(t('notify.badHost'),true);return}if(!new RegExp('^'+mailEnv+'$').test(smtp_username_env)||!new RegExp('^'+mailEnv+'$').test(smtp_password_env)){toast(t('notify.badEnv'),true);return}}provider={kind:'email',email_to,smtp_host,smtp_port,smtp_security:form.smtpSecurity.value,smtp_from,smtp_username_env,smtp_password_env}}else if(channel==='web_push'){provider={kind:'web_push'}}else{const destination_env=form.destinationEnv.value.trim();if(enabled&&!new RegExp('^'+webhookEnv+'$').test(destination_env)){toast(t('notify.badEnv'),true);return}provider={kind:'webhook',destination_env:enabled?destination_env:''}}try{const saved=await post('/api/v2/notifications/config',{v:1,enabled,provider});if(!notificationConfigDto(saved))throw Error(t('error.badResponse',t('security.notifications')));$('#modal').close();loadSecurity();toast(t('notify.saved'))}catch(error){toast(error.message,true)}}}catch(e){toast(e.message,true)}};
-async function loadDashboard(...args){return dispatchAdminUI('loadDashboard',args);}
-async function loadAudit(...args){return dispatchAdminUI('loadAudit',args);}$('#exportAudit').onclick=()=>{location.href='/api/v2/audit.csv?limit=100'};
 // Calendar and contacts live in pim-r266.js. Both stay hidden until the server reports the
 // opt-in capability. The texts index.html shows before that file arrives are in strings-*.js.
 function pimGuest(){return !!me?.guest}
@@ -5153,69 +4107,4 @@ async function loadCalendar(...args){return dispatchPimUI('loadCalendar',args);}
 async function loadContacts(...args){return dispatchPimUI('loadContacts',args);}
 // Google sends the browser back here after the account was connected; the calendar file reports it.
 if(new URLSearchParams(location.search).has('google_calendar'))loadUIFeature('pim').catch(()=>{});
-
-// ---------------------------------------------------------------------------
-// App store and antivirus.
-//
-// The core ships files, sharing, WebDAV and recovery. Editors, viewers and the
-// virus scanner are apps: an operator installs one, points it at a sidecar and
-// grants only the capabilities that app declared. Nothing here loads code into
-// the browser or the server; it only records where a sidecar lives.
-
-function ensureAppsSection(){
- if($('#appsSection'))return true;
- const anchor=$('#auditHeading')?.closest('.admin-section');
- if(!anchor)return false;
- anchor.insertAdjacentHTML('beforebegin',
-  '<section id="appsSection" class="admin-section" aria-labelledby="appsHeading">'+
-  '<div class="admin-top"><div><h3 id="appsHeading" data-i18n="apps.title"></h3>'+
-  '<p class="muted" data-i18n="apps.subtitle"></p></div>'+
-  '<button id="refreshApps" data-i18n="action.retry"></button></div>'+
-  '<p id="appsStatus" class="muted" role="status"></p>'+
-  '<div id="appsList" class="app-grid"></div></section>'+
-  '<section id="avSection" class="admin-section" aria-labelledby="avHeading">'+
-  '<div class="admin-top"><div><h3 id="avHeading" data-i18n="av.title"></h3>'+
-  '<p class="muted" data-i18n="av.subtitle"></p></div></div>'+
-  '<p id="avStatus" class="muted" role="status"></p>'+
-  '<form id="avRescanForm" class="filter-bar"><label><span data-i18n="av.rescanScope"></span>'+
-  '<input name="namespace" maxlength="128" placeholder="home:USERID" required></label>'+
-  '<button data-i18n="av.rescan"></button></form>'+
-  '<div id="avList" class="lifecycle-list"></div>'+
-  '<p id="avEmpty" class="muted hidden" data-i18n="av.none"></p></section>');
- applyLocale();
- $('#refreshApps').onclick=()=>{loadApps();loadAntivirus()};
- $('#avRescanForm').onsubmit=async event=>{
-  event.preventDefault();
-  const form=event.currentTarget,submit=form.querySelector('button');
-  submit.disabled=true;
-  try{
-   const result=await post('/api/v2/admin/antivirus/rescan',{v:1,namespace:form.namespace.value.trim()});
-   toast(t('av.rescanQueued',Number(result?.queued)||0));
-   loadAntivirus();
-  }catch(failure){$('#avStatus').textContent=failure.message}
-  finally{submit.disabled=false}
- };
- return true;
-}
-
-function capabilityChips(list){
- if(!Array.isArray(list)||!list.length)return '';
- return '<div class="app-caps">'+list.map(cap=>'<span class="app-cap">'+esc(t('apps.cap.'+cap)||cap)+'</span>').join('')+'</div>';
-}
-
-function appPermissionControls(app){
- const selected=new Set(app.installed&&Array.isArray(app.granted)?app.granted:[]);
- const caps=Array.isArray(app.capabilities)?app.capabilities:[];
- return '<fieldset class="app-permissions"><legend>'+esc(t('apps.grants'))+'</legend><p class="muted">'+esc(t('apps.grantsHint'))+'</p>'+caps.map(cap=>'<label class="app-permission"><input type="checkbox" name="capability" value="'+esc(cap)+'"'+(selected.has(cap)?' checked':'')+'><span>'+esc(t('apps.cap.'+cap)||cap)+'</span></label>').join('')+'</fieldset>';
-}
-let appsLoadGeneration=0;
-async function loadApps(...args){return dispatchAdminUI('loadApps',args);}
-
-async function loadAntivirus(...args){return dispatchAdminUI('loadAntivirus',args);}
-
-// Media player strings. The player is first-party, so its controls need labels in
-// both languages rather than relying on the browser's own localised chrome.
-
-// Clear privileged recovery evidence before a logout transition; late responses are account-fenced.
-document.addEventListener('click',event=>{if(event.target.closest?.('#accountSignOut,#logout,[data-action="logout"]')){recoveryLoadGeneration++;document.getElementById('recoveryEvidence')?.remove();}});
 

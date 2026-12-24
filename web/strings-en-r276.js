@@ -1310,7 +1310,6 @@ Object.assign(STRINGS.en,{
  'search.emptyTitle':'No results.',
  'search.emptyBody':'Try a different query or tag.',
  'security.recoveryOnce':'Once you close this window the codes cannot be shown again.',
- 'security.unnamed':'No identifier',
  'security.expires':v=>`expires ${v}`,
  'security.revoked':'Revoked',
  'security.revokeAction':'Revoke',

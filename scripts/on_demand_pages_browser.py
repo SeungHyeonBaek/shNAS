@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Pages whose code arrives only when they are opened, in a real browser against a real server:
-events and contacts can be made, changed, found and deleted, and every storage pool dialog opens."""
-import argparse, shutil, sqlite3, sys, tempfile, time
+events and contacts can be made, changed, found and deleted, every storage pool dialog opens, and the
+settings, the password question before a delicate step and the PDF tools work once their files are there."""
+import argparse, base64, json, shutil, sqlite3, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 import r203_http_regression as f
@@ -45,16 +46,21 @@ def main():
                 db.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created,guest,must_change_password) VALUES(?,'root1','admin',?,1073741824,'active',?,0,0)", (ADMIN, f.verifier(), int(time.time())))
                 db.execute("INSERT INTO settings(name,value) VALUES('admin_mfa_required','0') ON CONFLICT(name) DO UPDATE SET value='0'")
             db.close()
-            with f.server(a.binary.resolve(), root, web, port):
+            home = root / 'homes' / USER
+            home.mkdir(parents=True, exist_ok=True)
+            (home / 'paper.pdf').write_bytes(b'%PDF-1.4\n%%EOF\n')
+            second_factor = {'NAS_TOTP_KEYRING': json.dumps({'1': base64.b64encode(bytes([7]) * 32).decode()}), 'NAS_TOTP_ACTIVE_KEY_VERSION': '1'}
+            with f.server(a.binary.resolve(), root, web, port, second_factor):
                 errors, scripts = [], []
 
-                def signed_in(name):
+                def signed_in(name, query='', prepare=lambda context: None):
                     context = browser.new_context(viewport={'width': width, 'height': height}, locale=language, service_workers='block')
+                    prepare(context)
                     page = context.new_page()
                     page.set_default_timeout(12000)
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.on('request', lambda request: scripts.append(request.url.split('/assets/')[1].split('-r')[0]) if '/assets/pim-' in request.url or '/assets/storage-pools-' in request.url else None)
-                    page.goto(f'http://127.0.0.1:{port}/')
+                    page.goto(f'http://127.0.0.1:{port}/{query}')
                     page.fill('#loginForm [name=username]', name)
                     page.fill('#loginForm [name=password]', f.PASSWORD)
                     page.click('#loginForm button[type=submit]')
@@ -109,9 +115,66 @@ def main():
                     raw = missing('#calendarPage *,#contactsPage *', 'calendar|contacts|googleCalendar')
                     check(f'{label}: every calendar and contact text is there', not raw, raw)
 
+                    check(f'{label}: only the calendar code arrived so far, once', scripts == ['pim'], scripts)
+                    page.context.close()
+                    lost = []
+                    page = signed_in('ann', prepare=lambda context: context.route('**/assets/settings-r296.js*', lambda route: (lost.append(1), route.abort('connectionreset')) if len(lost) < 2 else route.continue_()))
+                    # Lost once while the page was idle; the first time the settings are opened it is lost again.
+                    page.wait_for_function("()=>!toolFiles.has(TOOL_FILES.find(file=>file.startsWith('settings-')))")
+                    page.evaluate("setPage('settings')")
+                    page.wait_for_selector('.toast.bad', state='attached')
+                    page.evaluate("setPage('files')")
+                    page.evaluate("setPage('settings')")
+                    page.wait_for_selector('#localeChoice button', state='attached')
+                    check(f'{label}: settings whose code was lost on the way open the next time', len(lost) == 2 and not errors, (lost, errors))
+                    raw = missing('#settingsPage *', 'settings|security|sync|team|backup|notify|profile|snapshot')
+                    for button, form in (('#createMyFolder', '#modal form input'), ('#createMyGroup', '#modal form input'), ('#settingsPassword', '#modal form [type=password]'), ('#createSnapshot', '#modal form'), ('#scheduleSnapshot', '#modal form'), ('#notificationSettings', '#modal form'), ('#syncTokenCreate', '#modal form')):
+                        page.evaluate("name=>{document.querySelector('#modal').close();document.querySelector(name).click()}", button)
+                        page.wait_for_selector(form)
+                        raw += missing('#modal *', 'settings|security|sync|team|backup|notify|profile|snapshot|field|action')
+                    check(f'{label}: every form of the settings opens with all its texts', not raw, raw)
+                    page.evaluate("document.querySelector('#modal').close();document.querySelector('#totpEnroll').click()")
+                    page.fill('#stepUpForm [name=current_password]', f.PASSWORD)
+                    page.click('#stepUpForm button[type=submit]')
+                    page.wait_for_function("()=>document.querySelector('#totpQr')?.naturalWidth>0")
+                    check(f'{label}: after the password the code for the second factor is drawn', len(page.input_value('#totpSecret')) >= 16)
+                    shot('totp')
+                    page.evaluate("document.querySelector('#modal').close()")
+                    page.wait_for_function("()=>!totpEnrollmentId")
+                    check(f'{label}: closing it takes the secret off the page', page.evaluate("()=>!document.querySelector('#totpSecret')?.value"))
+
+                    page.evaluate("setPage('files')")
+                    # This machine may have no converter, and then the tools are not offered.
+                    page.evaluate("()=>{pdfToolsInstalled=true}")
+                    row = page.locator('.file-row[data-path="paper.pdf"]')
+                    row.locator('.more').click()
+                    page.click('#pdfDocumentTools')
+                    page.wait_for_selector('#pdfToolForm')
+                    asked = []
+                    for choice in page.eval_on_selector_all('#pdfToolForm [name=operation] option', 'n=>n.map(x=>x.value)'):
+                        page.select_option('#pdfToolForm [name=operation]', choice)
+                        asked.append(page.input_value('#pdfToolForm [name=name]'))
+                    raw = missing('#modal *', 'pdf|action')
+                    check(f'{label}: the PDF tools open from the menu of a file', len(set(asked)) > 5 and not raw, (asked, raw))
+                    shot('pdf')
+                    page.context.close()
+
+                    # The desktop app opens the NAS with a code in the address.
+                    asks = {'v': 2, 'name': 'Laptop', 'ttl_days': 90, 'user_code': 'ABCD-EFGH', 'state': 'pending', 'scope': 'home', 'scope_name': 'ann', 'expires': int(time.time()) + 600}
+                    page = signed_in('ann', '?sync_enroll=ABCD-EFGH', lambda context: context.route('**/api/v2/sync/enroll/status*', lambda route: route.fulfill(json=asks)))
+                    expect(page.locator('#modal')).to_contain_text('Laptop')
+                    check(f'{label}: a link from the desktop app asks whether to connect it', not errors, errors)
+                    shot('enroll')
+                    page.context.close()
+                    page = signed_in('ann')
+                    page.goto(f'http://127.0.0.1:{port}/?page=calendar&google_calendar=denied')
+                    page.wait_for_selector('.toast.bad', state='attached')
+                    page.wait_for_function("()=>!location.search.includes('google_calendar')")
+                    check(f'{label}: coming back from Google tells how it went, once', page.locator('.toast.bad').count() == 1 and page.evaluate("currentPage") == 'calendar')
+
                     page.context.close()
                     page = signed_in('root1')
-                    check(f'{label}: only the calendar code arrived so far, once', scripts == ['pim'], scripts)
+                    scripts.clear()
                     page.route('**/api/v2/admin/storage/pools', lambda route: route.fulfill(json=POOLS))
                     page.evaluate("setPage('admin')")
                     page.wait_for_selector('#poolList [data-pool-delete]', state='attached')
@@ -136,7 +199,7 @@ def main():
                         raw += missing('#modal *', 'pool')
                     check(f'{label}: the six pool dialogs open', len(set(opened)) == 6, opened)
                     check(f'{label}: every pool text is there', not raw, raw)
-                    check(f'{label}: the pool code arrived once', scripts == ['pim', 'storage-pools'], scripts)
+                    check(f'{label}: the pool code arrived once', scripts == ['storage-pools'], scripts)
                     check(f'{label}: no script error', not errors, errors)
                 except Exception as error:
                     shot('failed')
