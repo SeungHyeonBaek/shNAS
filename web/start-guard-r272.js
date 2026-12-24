@@ -18,3 +18,27 @@ window.addEventListener('error',event=>{
 },true);
 window.addEventListener('load',()=>{ended=true;if(!missing)return;if(retried())offer();else again()});
 })();
+/* r292: whoever is signed in waits for the account, then the folders, then the files. What was on the
+   screen last time tells what will be asked again, so all of it is asked for while the scripts load. */
+(()=>{'use strict';
+const KEY='shnas.start',KNOWN=/^\/api\/v2\/(?:me$|folders$|vault\?summary=1$|files\/list\?)/,FRESH=8000;
+const asked=new Map(),began=performance.now();
+let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
+if(saved?.v===1&&Array.isArray(saved.urls)){
+ const here=location.pathname+location.search+location.hash;
+ let instance='';try{instance=localStorage.getItem('shnas-client-instance-v1')||''}catch{}
+ for(const url of ['/api/v2/me','/api/v2/folders',...(saved.at===here?saved.urls.slice(0,4):[])]){
+  if(typeof url!=='string'||!KNOWN.test(url)||asked.has(url))continue;
+  const answer=fetch(url,{credentials:'same-origin',cache:'no-store',headers:instance?{'X-NAS-Client-Instance':instance}:{}});
+  answer.catch(()=>{});asked.set(url,answer);
+ }
+}
+window.shnasStart=Object.freeze({
+ /** The answer that is already on its way, once. */
+ take(url){const answer=asked.get(url);asked.delete(url);return answer&&performance.now()-began<FRESH?answer:null},
+ /** What this screen needed, for the next time it is opened. */
+ remember(urls){asked.clear();try{localStorage.setItem(KEY,JSON.stringify({v:1,at:location.pathname+location.search+location.hash,urls}))}catch{}},
+ /** Somebody signs out, or nobody is signed in. */
+ forget(){asked.clear();try{localStorage.removeItem(KEY)}catch{}},
+});
+})();
