@@ -216,6 +216,7 @@ jobs:
           node scripts/r210_stepup_ui_test.js
           node scripts/r210_sync_ui_test.js
           node scripts/storage_native_ui_test.js
+          node scripts/reason_words_test.js
           node scripts/storage_moves_ui_test.js
           python3 deploy/samba/network_drive_test.py
           node scripts/connect_ui_test.js

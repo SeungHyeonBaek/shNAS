@@ -137,7 +137,7 @@ async function submit(input){
 async function refresh(){
  if(!eligible()||busy||!section)return;clearTimeout(timer);controller?.abort();controller=new AbortController();const generation=++epoch,scope=selected(),user=me.id;message(text('checking'));
  try{
-  const value=await get(`${API}?scope=${encodeURIComponent(scope)}`,controller.signal);if(!live(generation))return;current=checkedStatus(value,scope,user);render();message(text('contract'));
+  const value=await get(`${API}?scope=${encodeURIComponent(scope)}`,controller.signal);if(!live(generation))return;current=checkedStatus(value,scope,user);render();const empty=!current.targets.length&&!current.moves.length&&!current.location;section.dataset.empty=String(empty);message(text(empty?'none':'contract'));
   if(current.moves.some(move=>['queued','running'].includes(move.job_state)))timer=setTimeout(refresh,2000);
  }catch(error){if(live(generation)&&error.name!=='AbortError'){current=null;render();message(errorText(error),true);}}
 }

@@ -306,7 +306,7 @@ async function loadPools(){
   const parts=[t('pool.poolCount',pools.length),t('pool.eligibleCount',d.eligible_devices||0)];
   if(agent.age!=null)parts.push(t('pool.agentAge',agent.age));
   status.textContent=parts.join(' · ');
-  status.classList.toggle('warn',Boolean(agent.stale)||pools.some(p=>p.state==='degraded'||p.state==='failed'));
+  status.classList.toggle('warn',Boolean(agent.stale&&pools.length)||pools.some(p=>p.state==='degraded'||p.state==='failed'));
  }catch(e){status.textContent=e.message}
 }
 

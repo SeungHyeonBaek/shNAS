@@ -324,6 +324,12 @@ legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 .rail nav button.active,.rail nav button[aria-current=page]{background:var(--lime);color:var(--accent-ink)}
 .rail nav button svg{width:19px;height:19px}
 .rail :focus-visible{outline-color:var(--lime)}
+.switch{position:relative;flex:none;width:46px;min-width:46px;height:28px;min-height:28px;padding:0;border:1px solid var(--line-2,var(--line));border-radius:99px;background:var(--sunken);transition:background-color .16s var(--ease),border-color .16s var(--ease)}
+.switch::before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .16s var(--ease),background-color .16s var(--ease)}
+.switch::after{content:"";position:absolute;inset:-9px}
+.switch[aria-checked=true]{border-color:transparent;background:var(--lime)}
+.switch[aria-checked=true]::before{background:var(--accent-ink);transform:translateX(18px)}
+.setting-card>.switch{justify-self:start}
 .rail-storage{display:grid;gap:7px;margin-top:auto;padding:12px;color:var(--frame-muted);font-size:12.5px;font-weight:600}
 .rail-storage[hidden]{display:none}
 .rail-storage .meter{height:5px;background:var(--frame-2)}
@@ -901,7 +907,10 @@ tr:last-child td{border-bottom:0}
 .recovery-card>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .recovery-state{padding:2px 9px;border:1px solid currentColor;border-radius:99px;font-size:12px;font-weight:600}
 .recovery-card{display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
-.recovery-stats{display:flex;flex-wrap:wrap;gap:12px;font-size:13px}
+.recovery-stats{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px}
+.recovery-stats>div{display:flex;flex-direction:row-reverse;gap:6px;color:var(--ink-2)}
+.recovery-stats strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.native-storage[data-empty=true]>:not(.admin-top,label,[data-native-message]),.storage-moves[data-empty=true]>:not(.admin-top,label,[data-move-message]){display:none}
 .recovery-codes{columns:2;line-height:1.7;padding:14px;border-radius:var(--r-sm);background:var(--sunken);font-family:var(--mono);font-size:13px}
 .recovery-error{color:var(--danger)}
 .recovery-disclaimer,.recovery-next,.recovery-evidence{font-size:12.5px;color:var(--muted)}
@@ -1258,6 +1267,8 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
 .app-permissions{min-width:0;margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-sm)}
 .app-permissions legend{padding:0 6px;font-size:13px;font-weight:600}
 .app-permission{display:flex;align-items:center;gap:10px;min-height:36px}
+.app-setup>summary{font-size:13.5px;font-weight:600;cursor:pointer}
+.app-setup[open]>summary{margin-bottom:10px}
 .app-actions{display:flex;flex-wrap:wrap;gap:8px}
 .app-installed>header>.app-state{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent);opacity:1}
 .app-failed>header>.app-state{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent);opacity:1}

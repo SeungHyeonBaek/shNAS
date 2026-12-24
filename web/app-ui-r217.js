@@ -2,7 +2,7 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261223-r269-lost-styles','storage-moves.js?v=20261223-r269-lost-styles','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look3','components-r293.js?v=20261225-r295-look3'];
+const TOOL_FILES=['connect-kit-r264.js?v=20261223-r263-network-drive','network-drive-r263.js?v=20261224-r293-parts7','internet-drive-r264.js?v=20261223-r263-network-drive','storage-native.js?v=20261225-r295-look4','storage-moves.js?v=20261225-r295-look4','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look4','components-r293.js?v=20261225-r295-look4'];
 const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','components-r293.js']};
 function loadTools(){
  return Promise.all(TOOL_FILES.map(file=>{
@@ -22,7 +22,7 @@ function withTools(page,show){const generation=sessionGeneration;return loadTool
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261224-r294-tv4',pim:'pim-r266.js?v=20261225-r295-look3',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv'};
+ const files={gallery:'gallery-r215.js?v=20261224-r292-motion5',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261225-r295-look4',pim:'pim-r266.js?v=20261225-r295-look4',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261224-r291-places',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,links:!!window.ShNASLinks,tv:!!window.ShNASTv})[name];
@@ -297,7 +297,7 @@ function loadSettings(){
 }
 function syncPrivacyControls(){
  const button=$('#privacyModeToggle');if(!button)return;
- button.setAttribute('aria-pressed',String(privacyMode));button.textContent=t(privacyMode?'privacy.enabled':'privacy.disabled');button.classList.toggle('lime',privacyMode);
+ setSwitch(button,privacyMode,t('privacy.title'));
 }
 const VAULT_CLIENT_CHUNK=8*1024*1024,VAULT_DESKTOP_CHUNK=16*1024*1024,VAULT_VIDEO_CHUNK=4*1024*1024,VAULT_VIDEO_MOBILE_CHUNK=2*1024*1024,VAULT_MAX_CHUNK=32*1024*1024,VAULT_DEFAULT_ITERATIONS=600000,VAULT_MIN_PASSPHRASE=10,VAULT_CHECK_TEXT='shNAS-vault-check-v1',VAULT_HOME_PATH='.shnas-vault',VAULT_HOME_PATTERN='\\.shnas-vault';
 let vaultDialogSession=false,vaultSessionId='',vaultFolders=[];
@@ -693,6 +693,8 @@ function setQuotaMeter(pct,bar=$('#meter')){
  const gauge=bar.parentElement;
  if(gauge&&gauge.getAttribute('role')==='progressbar')gauge.setAttribute('aria-valuenow',String(Math.round(value)));
 }
+// On or off, which a button with the word "Off" on it leaves open.
+function setSwitch(button,on,label){button.classList.add('switch');button.setAttribute('role','switch');button.setAttribute('aria-checked',String(!!on));button.setAttribute('aria-label',label)}
 // The space of this account stays in sight, whatever folder is open.
 function railStorage(used,quota){
  const box=$('#railStorage'),metered=quota>0;box.hidden=used===null;if(box.hidden)return;
@@ -4587,11 +4589,10 @@ $('#makeRecoveryKit').onclick=openRecoveryKit;
 async function loadGuestAccess(...args){return dispatchAdminUI('loadGuestAccess',args);}
 function applyGuestButton(enabled){
  const button=$('#guestToggle');
- button.setAttribute('aria-pressed',String(enabled));
- button.textContent=t(enabled?'feature.on':'feature.off');
+ setSwitch(button,enabled,t('guest.title'));
 }
 $('#guestToggle').onclick=async()=>{
- const next=$('#guestToggle').getAttribute('aria-pressed')!=='true';
+ const next=$('#guestToggle').getAttribute('aria-checked')!=='true';
  if(next&&!await confirmAction(t('guest.confirmEnable')))return;
  try{
   await post('/api/v2/admin/guest',{v:1,enabled:next});
