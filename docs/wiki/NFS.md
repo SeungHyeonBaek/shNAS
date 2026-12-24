@@ -123,5 +123,6 @@ RAID 풀이 잠시 떨어지면 그 폴더를 쓰던 컴퓨터는 기다리고, 
 | --- | --- |
 | `access denied by server` | 그 컴퓨터의 주소가 목록에 있는지, 공유 이름이 맞는지. 일반 프로그램이면 "일반 프로그램의 연결도 허용" |
 | `Connection refused` | 기능이 꺼져 있거나 공유한 폴더가 없음 |
+| 쓰기를 다시 허용했는데 파일 하나만 계속 `Read-only file system` | 쓰기가 막히는 순간에 쓰던 파일입니다. Linux 커널이 그 실패를 기억하는 것이므로 그 컴퓨터에서 `umount`하고 다시 `mount`합니다. 다른 파일에는 영향이 없습니다 |
 | 화면에 "다른 프로그램이 NFS 포트를 쓰고 있어" | 서버의 `nfs-kernel-server`를 끔 |
 | 그 밖 | `docker logs shnas-nfs` |
