@@ -6,7 +6,7 @@ const el=(tag,name='',content='')=>{const node=document.createElement(tag);if(na
 const button=(content,action,name='')=>{const node=el('button',name,content);node.addEventListener('click',()=>{node.disabled=true;Promise.resolve(action()).catch(error=>{if(error.name!=='AbortError')toast(error.message,true);}).finally(()=>{node.disabled=false;});});return node;};
 const call=(url,method,body)=>json(url,{method,sessionGeneration,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,...body})}:{})});
 const one=id=>'/api/v2/albums/'+encodeURIComponent(id);
-let listed=[],places=[];
+let listed=[],places=[],shownFor='';
 async function load(options={}){
  const data=await json('/api/v2/albums?'+new URLSearchParams({scope}),options);
  listed=(Array.isArray(data?.albums)?data.albums:[]).filter(x=>typeof x?.id==='string'&&typeof x.name==='string'&&Number.isSafeInteger(x.count));
@@ -33,7 +33,9 @@ function row(current,place,show,options){
   if(album?.mine&&mayWrite())node.append(manage(album,show));
   node.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
  };
- places=[];draw();void load(options).then(draw,()=>{});void loadPlaces(options).then(draw,()=>{});
+ // What was there stays until the new answers are, and both come together, so that nothing jumps aside.
+ const whose=`${me?.id} ${scope}`;if(whose!==shownFor){places=[];listed=[];shownFor=whose;}
+ draw();void Promise.allSettled([load(options),loadPlaces(options)]).then(()=>{if(node.isConnected)draw();});
  return node;
 }
 /** Rename and delete, for who made the album. */
