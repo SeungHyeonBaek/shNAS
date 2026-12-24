@@ -1,6 +1,6 @@
 use crate::{
     antivirus::CleanArtifact, auth::SessionUser, config::Config, content_identity, files, http_clients, media,
-    mutations, paths,
+    mutations, names, paths,
 };
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -510,7 +510,7 @@ async fn public_archive_member(
         let target = cached.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
             let mut archive = zip::ZipArchive::new(artifact.file).map_err(|_| anyhow::anyhow!("invalid-archive"))?;
-            let mut member = archive.by_name(&wanted).map_err(|_| anyhow::anyhow!("archive-member-missing"))?;
+            let mut member = zip_member(&mut archive, &wanted)?;
             if member.is_dir() {
                 bail!("archive-member-is-directory")
             }
@@ -725,12 +725,18 @@ fn zip_entries_open(source: File) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for i in 0..archive.len().min(ARCHIVE_MAX_ENTRIES) {
         let file = archive.by_index(i)?;
-        let Ok(name) = file.name().map_err(anyhow::Error::from).and_then(|raw| safe_member(&raw)) else { continue };
+        let Ok(name) = names::in_zip(&file).and_then(|raw| safe_member(&raw)) else { continue };
         let directory = file.is_dir();
         let encrypted = file.encrypted();
         out.push(json!({"name":name.trim_end_matches('/'),"directory":directory,"size":if directory{0}else{file.size()},"modified":zip_modified(&file),"encrypted":encrypted}))
     }
     Ok(out)
+}
+fn zip_member<'a>(archive: &'a mut zip::ZipArchive<File>, wanted: &str) -> Result<zip::read::ZipFile<'a, File>> {
+    let count = archive.len();
+    let mut named = |at: usize| archive.by_index_raw(at).ok().and_then(|file| names::in_zip(&file).ok());
+    let at = (0..count).find(|at| named(*at).as_deref() == Some(wanted)).context("archive-member-missing")?;
+    Ok(archive.by_index(at)?)
 }
 async fn all_archive_entries(source: &Path) -> Result<Vec<Value>> {
     let ext = suffix(source);
@@ -820,8 +826,7 @@ pub async fn archive_member(
             tokio::task::spawn_blocking(move || -> Result<()> {
                 let mut archive = zip::ZipArchive::new(open_regular_nofollow(&source_for_worker)?)
                     .map_err(|_| anyhow::anyhow!("invalid-archive"))?;
-                let mut f =
-                    archive.by_name(&wanted_for_worker).map_err(|_| anyhow::anyhow!("archive-member-missing"))?;
+                let mut f = zip_member(&mut archive, &wanted_for_worker)?;
                 if f.is_dir() {
                     bail!("archive-member-is-directory")
                 };
@@ -861,18 +866,22 @@ pub async fn archive_member(
     Ok((cached, label))
 }
 
-fn extract_name(name: &str) -> Result<PathBuf> {
-    let cleaned = safe_member(name)?;
-    let p = PathBuf::from(cleaned);
-    if p.components().any(|c| matches!(c,std::path::Component::Normal(s) if s.to_string_lossy().starts_with('.'))) {
+/// Where a file of a ZIP file goes. What a Mac puts into every ZIP file for itself goes nowhere.
+fn extract_name(file: &zip::read::ZipFile<'_, File>) -> Result<Option<PathBuf>> {
+    let name = names::in_zip(file).map_err(|_| anyhow::anyhow!("invalid-archive-member"))?;
+    let p = PathBuf::from(safe_member(&name)?);
+    if p.starts_with("__MACOSX") || p.file_name().is_some_and(|name| name == ".DS_Store") {
+        return Ok(None);
+    }
+    if paths::reserved_scope_path(&p) {
         bail!("invalid-archive-member")
-    };
+    }
     for c in p.components() {
         if let std::path::Component::Normal(s) = c {
             paths::valid_name(s.to_str().context("invalid-archive-member")?)?;
         }
     }
-    Ok(p)
+    Ok(Some(p))
 }
 pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<Value> {
     let root = crate::auth::scope_root(config, user, scope)?;
@@ -899,8 +908,7 @@ pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) 
         if f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             bail!("invalid-archive-member")
         };
-        let _ = extract_name(&f.name().map_err(|_| anyhow::anyhow!("invalid-archive-member"))?)?;
-        if !f.is_dir() {
+        if extract_name(&f)?.is_some() && !f.is_dir() {
             total = total.checked_add(f.size()).context("archive-too-large")?;
             if total > ARCHIVE_MAX_BYTES {
                 bail!("archive-too-large")
@@ -930,8 +938,8 @@ pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) 
         let mut count = 0u64;
         for i in 0..archive.len() {
             let mut f = archive.by_index(i)?;
+            let Some(name) = extract_name(&f)? else { continue };
             count += 1;
-            let name = extract_name(&f.name().map_err(|_| anyhow::anyhow!("invalid-archive-member"))?)?;
             let target = stage.join(name);
             if f.is_dir() {
                 fs::create_dir_all(&target)?;
@@ -984,6 +992,12 @@ pub fn extract_zip(config: &Config, user: &SessionUser, scope: &str, raw: &str) 
     Ok(json!({"v":1,"path":rel,"entries":count,"bytes":written}))
 }
 
+/// The usual form, as Windows shows it, unless another file has that name already.
+fn zip_name(path: &Path, seen: &std::collections::HashSet<String>) -> String {
+    let own = path.to_string_lossy();
+    let usual = names::composed(&own);
+    if seen.contains(&*usual) { own.into_owned() } else { usual.into_owned() }
+}
 pub fn archive_bundle(
     config: &Config,
     user: &SessionUser,
@@ -1032,7 +1046,7 @@ pub(crate) fn archive_bundle_cancellable(
             bail!("archive-entry-missing")
         };
         if meta.is_file() {
-            let name = target.strip_prefix(base)?.to_string_lossy().replace('\\', "/");
+            let name = zip_name(target.strip_prefix(base)?, &seen);
             if seen.insert(name.clone()) {
                 total = total.saturating_add(meta.len());
                 if total > ARCHIVE_MAX_BYTES {
@@ -1041,7 +1055,7 @@ pub(crate) fn archive_bundle_cancellable(
                 entries.push((name, Some(target.clone())));
             }
         } else {
-            let marker = format!("{}/", target.strip_prefix(base)?.to_string_lossy().replace('\\', "/"));
+            let marker = format!("{}/", zip_name(target.strip_prefix(base)?, &seen));
             if seen.insert(marker.clone()) {
                 entries.push((marker, None));
             }
@@ -1063,7 +1077,7 @@ pub(crate) fn archive_bundle_cancellable(
                 if paths::reserved_scope_path(e.path().strip_prefix(&root)?) {
                     continue;
                 }
-                let mut name = rel.to_string_lossy().replace('\\', "/");
+                let mut name = zip_name(rel, &seen);
                 if e.file_type().is_dir() {
                     name.push('/');
                     if seen.insert(name.clone()) {

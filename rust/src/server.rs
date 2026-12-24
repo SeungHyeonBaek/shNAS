@@ -1,8 +1,8 @@
 use crate::{
     albums, auth, backup, comments, config::Config, control, db, documents, editors, federation, federation_open,
-    files, http_clients, ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library,
-    pimdav, retention, scheduler, security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads,
-    vault,
+    files, http_clients, ldap, lifecycle, media, mutations, names, oidc, passkeys, paths, pdf_tools, perf,
+    photo_library, pimdav, retention, scheduler, security, shares, snapshots, sync_catalog, sync_enrollment,
+    sync_tokens, uploads, vault,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -1209,7 +1209,7 @@ async fn file_mutation(
     let result = (|| -> Result<Response> {
         match action.as_str() {
             "mkdir" => {
-                let name = paths::valid_name(field_str(&body, "name", ""))?;
+                let name = names::settled(&src, paths::valid_name(field_str(&body, "name", ""))?);
                 let dst = src.join(name);
                 paths::user_path(&root, &files::rel(&dst, &root)?)?;
                 if dst == root {
@@ -1226,8 +1226,8 @@ async fn file_mutation(
                 Ok(auth::v2_json(StatusCode::CREATED, json!({})))
             }
             "rename" => {
-                let name = paths::valid_name(field_str(&body, "name", ""))?;
-                let dst = src.with_file_name(name);
+                let name = names::composed(paths::valid_name(field_str(&body, "name", ""))?);
+                let dst = src.with_file_name(&*name);
                 let old_path = files::rel(&src, &root)?;
                 let new_path = files::rel(&dst, &root)?;
                 let journal =
@@ -2179,11 +2179,7 @@ async fn file_archive_member(
             if !download {
                 response.headers_mut().insert(
                     "content-disposition",
-                    HeaderValue::from_str(&format!(
-                        "inline; filename*=UTF-8''{}",
-                        percent_encoding::utf8_percent_encode(&label, &percent_encoding::NON_ALPHANUMERIC)
-                    ))
-                    .unwrap(),
+                    HeaderValue::from_str(&names::disposition("inline", &label)).unwrap(),
                 );
             }
             response
@@ -2285,14 +2281,8 @@ fn editor_error(error: anyhow::Error) -> Response {
     auth::v2_error(public, status)
 }
 pub(crate) fn attachment(mut r: Response, label: &str) -> Response {
-    r.headers_mut().insert(
-        "content-disposition",
-        HeaderValue::from_str(&format!(
-            "attachment; filename*=UTF-8''{}",
-            percent_encoding::utf8_percent_encode(label, &percent_encoding::NON_ALPHANUMERIC)
-        ))
-        .unwrap(),
-    );
+    r.headers_mut()
+        .insert("content-disposition", HeaderValue::from_str(&names::disposition("attachment", label)).unwrap());
     r
 }
 async fn editor_session_handler(kind: &'static str, state: AppState, headers: HeaderMap, body: Value) -> Response {

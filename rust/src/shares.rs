@@ -9,7 +9,6 @@ use axum::{
 };
 use futures_util::StreamExt;
 use once_cell::sync::Lazy;
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -26,7 +25,6 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
 static SHARE_FAILED: Lazy<Mutex<HashMap<String, Vec<i64>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
-const URL_QUOTE_SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
 #[derive(Clone, Debug)]
 pub struct ShareGrant {
@@ -468,7 +466,6 @@ pub async fn public_get(config: &Config, id: &str, remote: &str, headers: &Heade
     let method = if head { Method::HEAD } else { Method::GET };
     let selection = crate::http_file::select(headers, &method, artifact.size, &etag, artifact.modified);
     let mime = mime_guess::from_path(&label).first_raw().unwrap_or("application/octet-stream");
-    let encoded = percent_encoding::utf8_percent_encode(&label, URL_QUOTE_SET).to_string();
     let count = selection.length;
     let modified = artifact.modified;
     let body = if head || !selection.has_representation() {
@@ -505,7 +502,7 @@ pub async fn public_get(config: &Config, id: &str, remote: &str, headers: &Heade
     response.headers_mut().insert("content-type", HeaderValue::from_str(mime).unwrap());
     response.headers_mut().insert(
         "content-disposition",
-        HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}")).unwrap(),
+        HeaderValue::from_str(&crate::names::disposition("attachment", &label)).unwrap(),
     );
     response
 }

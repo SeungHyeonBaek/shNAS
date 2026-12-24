@@ -239,10 +239,7 @@ pub async fn serve_opened(
         response.headers_mut().insert("content-type", value);
     }
     response.headers_mut().insert("cache-control", HeaderValue::from_static("private, no-store"));
-    if let Ok(value) = HeaderValue::from_str(&format!(
-        "inline; filename*=UTF-8''{}",
-        percent_encoding::utf8_percent_encode(label, &percent_encoding::NON_ALPHANUMERIC)
-    )) {
+    if let Ok(value) = HeaderValue::from_str(&crate::names::disposition("inline", label)) {
         response.headers_mut().insert("content-disposition", value);
     }
     response

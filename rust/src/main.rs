@@ -37,6 +37,7 @@ mod lifecycle;
 mod maintenance;
 mod media;
 mod mutations;
+mod names;
 mod namespace_move;
 mod nfs;
 mod nfs_server;

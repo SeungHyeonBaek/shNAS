@@ -2783,6 +2783,7 @@ dependencies = [
  "cookie",
  "dashmap",
  "data-encoding",
+ "encoding_rs",
  "flate2",
  "futures-util",
  "hex",
