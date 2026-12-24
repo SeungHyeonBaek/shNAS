@@ -19,7 +19,7 @@ use std::{
 
 const BASE_SCHEMA_VERSION: i64 = 46;
 pub const SCHEMA_VERSION: i64 = 97;
-pub const FEATURE_NAMES: [&str; 11] = [
+pub const FEATURE_NAMES: [&str; 12] = [
     "backup",
     "restore",
     "media",
@@ -27,6 +27,7 @@ pub const FEATURE_NAMES: [&str; 11] = [
     "webdav",
     "network_drive",
     "nfs",
+    "dlna",
     "resumable_upload",
     "dedupe",
     "pim",

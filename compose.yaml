@@ -119,6 +119,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/.shnas-rclone:/run/shnas-rclone:ro
       - samba-control:/run/shnas-smb:ro
       - nfs-control:/run/shnas-nfs:ro
+      - dlna-control:/run/shnas-dlna:ro
     networks:
       - default
       - document-engine
@@ -303,6 +304,7 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}:/data
       - samba-control:/run/shnas-smb
       - nfs-control:/run/shnas-nfs
+      - dlna-control:/run/shnas-dlna
     # This unprivileged boundary has no /dev mount or elevated capabilities.
   archive-dedup-worker:
     image: shnas-rust:r290-9ff1bb1
@@ -542,6 +544,39 @@ services:
       - ${NAS_DATA_ROOT:-/srv/shnas-data}/teams:/shares/teams
       - nfs-control:/run/shnas-nfs
 
+  # Photos, videos and music for televisions at home (DLNA). It can only read, and has no database,
+  # no keys and no homes (rust/src/dlna_server.rs).
+  dlna:
+    image: shnas-rust:r290-9ff1bb1
+    container_name: shnas-dlna
+    restart: unless-stopped
+    # Televisions find it by calls that do not pass a container network. Nothing is listened on
+    # until an administrator shows a folder.
+    network_mode: host
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["shnas", "dlna-server"]
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    healthcheck:
+      test: ["CMD", "shnas", "dlna-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    user: "1000:1000"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/shared:/shares/shared:ro
+      - ${NAS_DATA_ROOT:-/srv/shnas-data}/teams:/shares/teams:ro
+      - dlna-control:/run/shnas-dlna
+
   # Antivirus sidecar. Installed and enabled from the app store rather than being
   # a core dependency: with the app uninstalled, shNAS runs unchanged and this
   # container can be stopped. Holds no shNAS credentials and mounts no user data;
@@ -574,6 +609,7 @@ volumes:
   samba-state:
   samba-control:
   nfs-control:
+  dlna-control:
   maintenance-authority:
   docker-helper-socket:
   office-fonts:
