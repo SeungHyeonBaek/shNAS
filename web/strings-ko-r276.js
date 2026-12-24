@@ -199,6 +199,8 @@ Object.assign(STRINGS.ko,{
  'audit.admin.integrity.repaired':'파일 무결성 복구',
  'audit.admin.ldap.linked':'LDAP 계정 연결',
  'audit.admin.ldap.unlinked':'LDAP 계정 연결 해제',
+ 'audit.admin.link.ended':'공개 링크 끝냄',
+ 'audit.admin.links.updated':'공개 링크 규칙 변경',
  'audit.admin.oidc.linked':'외부 로그인 연결',
  'audit.admin.oidc.unlinked':'외부 로그인 연결 해제',
  'audit.admin.retention.updated':'보관 기간 변경',

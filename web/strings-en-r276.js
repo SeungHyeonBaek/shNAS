@@ -199,6 +199,8 @@ Object.assign(STRINGS.en,{
  'audit.admin.integrity.repaired':'File integrity repaired',
  'audit.admin.ldap.linked':'LDAP account linked',
  'audit.admin.ldap.unlinked':'LDAP account unlinked',
+ 'audit.admin.link.ended':'Public link ended',
+ 'audit.admin.links.updated':'Public link rules changed',
  'audit.admin.oidc.linked':'Single sign-on linked',
  'audit.admin.oidc.unlinked':'Single sign-on unlinked',
  'audit.admin.retention.updated':'Retention changed',
