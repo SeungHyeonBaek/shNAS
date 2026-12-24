@@ -35,7 +35,9 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 
 작업자가 무엇을 어떤 순서로 처리하는지는 [백그라운드 작업](Background-Jobs.md)에 있습니다.
 
-### 따로 만든 엔진
+### 골라서 설치하는 서비스
+
+아래 서비스와 `nfs`는 [앱 센터](App-Center.md#shnas-기능)에서 설치한 것만 있습니다. 없어도 나머지는 그대로 동작합니다.
 
 | 서비스 | 내용 |
 | --- | --- |
@@ -43,7 +45,7 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 | `office` | OnlyOffice Document Server |
 | `pdf-engine` | PDF 도구(Stirling PDF) |
 | `samba` | 네트워크 드라이브(SMB). `deploy/samba/`에서 빌드합니다 |
-| `clamav` | 백신 엔진. Compose 프로필 `apps`에 속합니다 |
+| `clamav` | 백신 엔진. 공유 링크와 Office 편집에 필요합니다 |
 
 ### Compose 밖에서 실행하는 것
 

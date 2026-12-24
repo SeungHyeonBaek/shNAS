@@ -293,7 +293,7 @@ pub fn status(conn: &Connection, config: &Config, user: &auth::SessionUser) -> R
         .filter(|value| value["time"].as_i64().is_some_and(|time| (auth::now() - time).abs() <= STATUS_MAX_AGE));
     Ok(json!({
         "v":1,"enabled":enabled(conn)?,"issued":created.is_some(),"created":created.unwrap_or(0),
-        "username":user.username,"folders":folders,"running":server.is_some(),
+        "username":user.username,"folders":folders,"running":server.is_some(),"installed":crate::components::has("smb"),
         "addresses":server.map(|value| value["addresses"].clone()).filter(Value::is_array).unwrap_or_else(|| json!([])),
     }))
 }

@@ -64,8 +64,14 @@ fn local_archive_suffixes() -> HashSet<&'static str> {
     ["zip", "cbz", "jar", "war", "apk"].into_iter().collect()
 }
 fn local_thumb_suffixes() -> HashSet<&'static str> {
-    ["jpg", "jpeg", "png", "webp", "mp4", "mov", "webm"].into_iter().collect()
+    ["jpg", "jpeg", "png", "webp", "heic", "heif", "mp4", "mov", "webm"].into_iter().collect()
 }
+/// Photos of a phone that few browsers show. This server converts them itself, so photos are whole
+/// on a NAS without the document service.
+fn phone_photo(ext: &str) -> bool {
+    matches!(ext, "heic" | "heif")
+}
+const PHOTO_EDGE: u32 = 2048;
 fn suffix(path: &Path) -> String {
     path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase()
 }
@@ -81,7 +87,7 @@ fn docrender_base() -> Option<String> {
         &std::env::var("NAS_DOCRENDER_URL").unwrap_or_default(),
     )
 }
-fn docrender_enabled() -> bool {
+pub fn docrender_enabled() -> bool {
     docrender_base().is_some() && std::env::var("NAS_DOCRENDER_SECRET").ok().is_some_and(|v| !v.is_empty())
 }
 
@@ -437,7 +443,13 @@ async fn public_document(
     };
     let cached = public_cache_path(config, "document", &artifact.digest, &ext, kind, out_ext)?;
     let fill = crate::derivative_cache::reserve(config, &cached, DOC_MAX)?;
-    if !fill.cached() {
+    if !fill.cached() && phone_photo(&ext) {
+        let (target, ext) = (cached.clone(), ext.clone());
+        tokio::task::spawn_blocking(move || {
+            media::build_thumbnail_from_open_file(artifact.file, &ext, &target, PHOTO_EDGE)
+        })
+        .await??;
+    } else if !fill.cached() {
         let response = docrender_open_response(endpoint, artifact.file, &ext, &[]).await?;
         cache_response(response, &cached, DOC_MAX).await?;
     }
@@ -636,11 +648,11 @@ pub async fn document(
     if user.guest {
         return public_document(config, user, scope, raw).await;
     }
-    if !docrender_enabled() {
-        bail!("preview-disabled")
-    };
     let root = crate::auth::scope_root(config, user, scope)?;
     let source = paths::user_path(&root, raw)?;
+    if !phone_photo(&suffix(&source)) && !docrender_enabled() {
+        bail!("preview-disabled")
+    };
     let meta = fs::symlink_metadata(&source)?;
     if meta.file_type().is_symlink() || !meta.is_file() {
         bail!("not-found")
@@ -666,7 +678,10 @@ pub async fn document(
             .await??
             .sha256;
     let cached = cache_path(&root, "docrender", &relative, &meta, kind, out_ext, Some(&digest))?;
-    if !cached.is_file() {
+    if !cached.is_file() && phone_photo(&ext) {
+        let (source, target) = (source.clone(), cached.clone());
+        tokio::task::spawn_blocking(move || media::build_thumbnail(&source, &target, PHOTO_EDGE)).await??;
+    } else if !cached.is_file() {
         docrender_to_cache(endpoint, &source, &[], &cached, DOC_MAX).await?;
     }
     let etag = format!("\"{}\"", cached.file_stem().and_then(|v| v.to_str()).unwrap_or(""));

@@ -237,10 +237,10 @@ class RealFiles(unittest.TestCase):
     def test_every_built_service_of_the_real_compose_files_has_an_image(self):
         with tempfile.TemporaryDirectory(prefix='shnas-update-') as tmp:
             home = Path(tmp)
-            (home / 'scripts').mkdir()
-            for source in (*REPO.glob('compose*.yaml'), REPO / '.env.example', *(REPO / 'scripts' / name for name in ('setup.py', 'update.py'))):
+            for source in (*REPO.glob('compose*.yaml'), REPO / '.env.example', REPO / 'rust/src/components.json', *(REPO / 'scripts' / name for name in ('setup.py', 'update.py', 'components.py'))):
+                (home / source.relative_to(REPO)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(source, home / source.relative_to(REPO))
-            subprocess.run([sys.executable, '-B', 'scripts/setup.py'], cwd=home, check=True, capture_output=True)
+            subprocess.run([sys.executable, '-B', 'scripts/setup.py', '--features', 'all'], cwd=home, check=True, capture_output=True)
             done = subprocess.run([sys.executable, '-B', '-c', "import json,sys;sys.path.insert(0,'scripts');import update;plan=update.layout();print(json.dumps([list(plan['built'].items()),plan['ours'],str(plan['data'])]))"],
                                   cwd=home, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)

@@ -261,6 +261,23 @@ async fn system_update_request(State(state): State<AppState>, headers: HeaderMap
     }
 }
 
+async fn components_view(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = require_admin(&state.config, &headers, false, "/api/v2/admin/components") {
+        return response;
+    }
+    auth::v2_ok(crate::components::view(&state.config.root, source_build()))
+}
+async fn components_request(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let user = match require_admin(&state.config, &headers, true, "/api/v2/admin/components") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    match crate::components::request(&state.config.root, &state.config.db, &user.id, &body, source_build()) {
+        Ok(value) => auth::v2_json(StatusCode::ACCEPTED, value),
+        Err(error) => crate::system_update::failure(&error),
+    }
+}
+
 async fn admin_readiness(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = require_admin(&state.config, &headers, false, "/api/v2/admin/readiness") {
         return response;
@@ -5190,6 +5207,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/admin/readiness", get(admin_readiness))
         .route("/api/v2/admin/recovery-evidence", get(admin_recovery_evidence))
         .route("/api/v2/admin/system-update", get(system_update_view).post(system_update_request))
+        .route("/api/v2/admin/components", get(components_view).post(components_request))
         .route("/api/v2/login", post(login))
         .route("/api/login", post(login))
         .route("/api/v2/guest", post(guest_login_handler))

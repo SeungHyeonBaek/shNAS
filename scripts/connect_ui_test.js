@@ -12,6 +12,9 @@ assert.deepEqual(order(['192.168.0.5','100.64.1.2'],'100.64.1.2')[0],'100.64.1.2
 const on={enabled:true,running:true,issued:true,addresses:['192.168.0.5']};
 assert.deepEqual(view({...on,enabled:false},false),{text:'off',actions:[]});
 assert.deepEqual(view({...on,enabled:false},true).actions,['enable']);
+// Left out of this NAS: turning it on would do nothing.
+assert.deepEqual(view({...on,enabled:false,installed:false},true),{text:'missingAdmin',actions:['add']});
+assert.deepEqual(view({...on,installed:false},false),{text:'off',actions:[]});
 assert.deepEqual(view({...on,issued:false},false).actions,['issue']);
 assert.equal(view({...on,addresses:[]},false).text,'noAddress');
 // A forgotten computer must be removable even while the service is down.

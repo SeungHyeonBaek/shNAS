@@ -313,8 +313,10 @@ pub fn set_state(config: &Config, actor: &SessionUser, id: &str, enabled: bool) 
     let state = if enabled { "installed" } else { "disabled" };
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let changed =
-        tx.execute("UPDATE app_installs SET state=?,updated=? WHERE app_id=?", params![state, auth::now(), id])?;
+    let changed = tx.execute(
+        "UPDATE app_installs SET state=?,last_error='',updated=? WHERE app_id=?",
+        params![state, auth::now(), id],
+    )?;
     if changed == 0 {
         bail!("app-not-installed")
     }
@@ -417,9 +419,8 @@ pub fn catalog_for(config: &Config, actor: &SessionUser) -> Result<Value> {
 /// and an operator can disable or replace them from the UI instead of editing
 /// compose files. Adoption never overwrites a real install and never invents an
 /// endpoint: a variable that is absent or not an internal address is skipped.
-fn adopt_one(config: &Config, id: &str, raw: &str) -> Result<bool> {
+fn adopt_one(conn: &mut rusqlite::Connection, id: &str, raw: &str) -> Result<bool> {
     let Some(endpoint) = authority_of(raw) else { return Ok(false) };
-    let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let managed: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM app_installs WHERE app_id=?) OR EXISTS(SELECT 1 FROM settings WHERE name=?)",
@@ -444,19 +445,28 @@ fn adopt_one(config: &Config, id: &str, raw: &str) -> Result<bool> {
     Ok(true)
 }
 pub fn adopt_environment(config: &Config) -> Result<usize> {
+    adopt_with(config, crate::components::chosen().as_ref())
+}
+/// `chosen` are the features of this NAS, or `None` where all of them are installed.
+pub fn adopt_with(config: &Config, chosen: Option<&BTreeSet<String>>) -> Result<usize> {
+    let mut conn = db::open(&config.db)?;
     let mut adopted = 0;
     for (id, key) in
         [("onlyoffice", "NAS_OFFICE_INTERNAL_URL"), ("rhwp", "NAS_DOCRENDER_URL"), ("clamav", "NAS_ANTIVIRUS_URL")]
     {
-        if adopt_one(config, id, &std::env::var(key).unwrap_or_default())? {
+        if adopt_one(&mut conn, id, &std::env::var(key).unwrap_or_default())? {
             adopted += 1
         }
+    }
+    if let Some(names) = chosen {
+        crate::components::follow(&mut conn, names)?;
+        invalidate();
     }
     Ok(adopted)
 }
 
 /// `host:port` from a URL, or from a bare authority that is already in that form.
-fn authority_of(raw: &str) -> Option<String> {
+pub fn authority_of(raw: &str) -> Option<String> {
     if raw.is_empty()
         || raw.len() > 512
         || raw.chars().any(|c| c.is_whitespace() || c.is_control() || "@%?#\\".contains(c))
@@ -538,6 +548,10 @@ mod tests {
         }
     }
 
+    fn adopt_one(config: &Config, id: &str, raw: &str) -> Result<bool> {
+        let mut conn = db::open(&config.db)?;
+        super::adopt_one(&mut conn, id, raw)
+    }
     fn fixture() -> (tempfile::TempDir, Config, SessionUser, SessionUser) {
         let dir = tempfile::tempdir().unwrap();
         let config = Config::test(dir.path());
@@ -834,5 +848,30 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = Config::test(d.path());
         assert_eq!(service_url(Some(&c), "documents.preview", "rhwp", "http://renderer:8090"), None);
+    }
+
+    #[test]
+    fn the_catalogue_follows_the_choice_and_keeps_other_decisions() {
+        let (_dir, config, admin, _) = fixture();
+        let names = |list: &str| list.split(',').map(str::to_owned).collect::<BTreeSet<_>>();
+        let state = |app: &str| -> String {
+            db::open_readonly(&config.db)
+                .unwrap()
+                .query_row("SELECT state FROM app_installs WHERE app_id=?", [app], |row| row.get(0))
+                .unwrap()
+        };
+        install_for_test(&config, "clamav", "clamav:3310").unwrap();
+        install_for_test(&config, "onlyoffice", "office:80").unwrap();
+        install_for_test(&config, "rhwp", "192.168.0.9:8090").unwrap();
+        adopt_with(&config, Some(&names("smb"))).unwrap();
+        assert_eq!([state("clamav"), state("onlyoffice"), state("rhwp")], ["disabled", "disabled", "installed"]);
+        assert!(!crate::antivirus::enabled(&config));
+        adopt_with(&config, Some(&names("antivirus"))).unwrap();
+        assert_eq!([state("clamav"), state("onlyoffice")], ["installed", "disabled"]);
+        assert!(crate::antivirus::enabled(&config));
+        // Turned off on purpose: choosing it again does not turn it on.
+        set_state(&config, &admin, "clamav", false).unwrap();
+        adopt_with(&config, Some(&names("antivirus"))).unwrap();
+        assert_eq!(state("clamav"), "disabled");
     }
 }

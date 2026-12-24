@@ -38,6 +38,7 @@
 | `operations.rs` | 버전, 진행 시각, 준비 상태 |
 | `lifecycle.rs` | 데이터베이스 검사, 비상 읽기 전용, 안전한 종료 |
 | `perf.rs`, `buffer_pool.rs` | 성능 숫자, 버퍼 재사용 |
+| `components.rs` | 골라서 설치하는 기능. 목록은 `components.json` |
 | `system_update.rs` | 업데이트 버튼의 요청을 호스트에 남깁니다 |
 
 ### 로그인과 보안
@@ -170,7 +171,7 @@
 | 관리 | `admin-panels-r215.js`, `operations-r203.js`, `setup-checklist-r232.js`, `system-update-r249.js` |
 | 다른 NAS, 공개 링크 | `nas-sharing-r286.js`, `share-links-r291.js` |
 | 백업과 저장소 | `backup-locations-r239.js`, `recovery-r205.js`, `recovery-kit-r268.js`, `storage-pools-r266.js`, `storage-native.js`, `storage-moves.js` |
-| 앱 센터 | `app-center-r217.js` |
+| 앱 센터 | `app-center-r217.js`, `components-r293.js` |
 | 편집기 | `office.html`, `office.js`, `text.html`, `text.js`, `hwp.html`, `hwp.js`, `hwp-preview.html`, `hwp-preview.js`, `rhwp-studio-r186.html`, `editor-picker.js` |
 | 파일 요청 페이지 | `request.js` |
 | 외부 코드 | `vendor/`(pdf.js, pptx-preview, rhwp) |

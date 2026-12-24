@@ -1,18 +1,22 @@
 # 앱 센터와 애드온
 
-shNAS에 기능을 더하는 방법은 두 가지입니다. 이름이 비슷하지만 서로 다른 코드가 맡습니다.
+shNAS에 기능을 더하는 방법은 세 가지입니다. 이름이 비슷하지만 서로 다른 코드가 맡습니다.
 
 | 종류 | 예 | 관리하는 코드 |
 | --- | --- | --- |
-| 기능 앱 | 백신, 문서 편집기, 한글 뷰어, Google 캘린더 | `rust/src/apps.rs` |
+| shNAS 기능 | 네트워크 드라이브, 백신, Office 편집, PDF 도구 | `rust/src/components.rs`, `scripts/components.py` |
+| 기능 앱 | 백신, 문서 편집기, 한글 뷰어, Google 캘린더의 연결과 권한 | `rust/src/apps.rs` |
 | 앱 센터의 앱 | 직접 추가한 Docker 앱 | `scripts/app_center.py` |
 
-기능 앱은 shNAS의 기능을 채웁니다. 앱 센터의 앱은 shNAS 옆에서 따로 도는 프로그램이고, shNAS의 파일이나 데이터베이스를 보지 못합니다.
+shNAS 기능은 컨테이너를 설치하고 지웁니다. 기능 앱은 설치된 서비스의 주소와 권한을 정합니다. 앱 센터의 앱은 shNAS 옆에서 따로 도는 프로그램이고, shNAS의 파일이나 데이터베이스를 보지 못합니다.
 
 ## 관련 코드
 
 | 파일 | 하는 일 |
 | --- | --- |
+| `rust/src/components.json` | 골라서 설치하는 기능의 목록. 서버와 스크립트가 함께 읽음 |
+| `rust/src/components.rs`, `web/components-r293.js` | 설치 여부, 웹의 요청, 화면 |
+| `scripts/components.py`, `compose.components.yaml` | 실제 설치와 제거 |
 | `rust/src/apps.rs` | 기능 앱의 등록, 권한, 연결 주소 |
 | `rust/src/antivirus.rs` | 백신 검사 대기열과 판정 |
 | `rust/src/app_center_proxy.rs` | `/api/v2/app-center/` 요청을 앱 센터 서비스로 전달 |
@@ -20,6 +24,58 @@ shNAS에 기능을 더하는 방법은 두 가지입니다. 이름이 비슷하�
 | `scripts/app_center_manifest.py` | 애드온 매니페스트 검사 |
 | `deploy/app-center/` | 카탈로그, 설정 예제, systemd 서비스 |
 | `web/app-center-r217.js` | 화면 |
+
+## shNAS 기능
+
+기본 설치에는 파일, 사진, 동기화, 백업처럼 모두가 쓰는 것만 있습니다. 무거운 기능은 필요할 때 설치합니다. 설치하지 않은 기능은 컨테이너가 없어 메모리와 디스크를 쓰지 않습니다.
+
+| 이름 | 기능 | 컨테이너 | 메모리 | 디스크 |
+| --- | --- | --- | --- | --- |
+| `smb` | 네트워크 드라이브 | `samba` | 25MB | 340MB |
+| `nfs` | NFS 공유 | `nfs` | 5MB | 없음 |
+| `antivirus` | 백신 | `clamav` | 1GB | 400MB |
+| `documents` | 문서 미리보기, 본문 검색, OCR | `docrender` | 10MB | 1.9GB |
+| `office` | Office 편집. 백신도 함께 설치 | `office` | 450MB | 5.4GB |
+| `pdf` | PDF 도구 | `pdf-engine` | 850MB | 3.3GB |
+
+메모리는 쉬고 있을 때 잰 어림값입니다.
+
+웹에서는 **앱 센터 > shNAS 기능**에서 설치합니다. 서버에서는 설치 폴더에서 실행합니다.
+
+```sh
+sudo python3 scripts/components.py                # 목록
+sudo python3 scripts/components.py add office
+sudo python3 scripts/components.py remove office
+```
+
+제거하면 컨테이너와 이미지를 지웁니다. 설정과 볼륨은 남아서 다시 설치하면 이어서 쓸 수 있습니다. 저장한 파일은 건드리지 않습니다.
+
+```mermaid
+sequenceDiagram
+  participant W as web
+  participant I as .updater/inbox
+  participant U as shnas-updater.service
+  participant D as Docker
+  W->>W: 감사 로그에 기록
+  W->>I: 이름과 설치 여부만 남김
+  I->>U: shnas-updater.path가 깨움
+  U->>U: 디스크와 메모리 확인
+  U->>D: 이미지 빌드 또는 내려받기
+  U->>D: .env를 바꾸고 docker compose up
+  alt 서버가 응답함
+    U->>W: components.json에 완료
+  else 응답 없음
+    U->>D: 이전 .env로 되돌림
+  end
+```
+
+- 웹 서버는 Docker를 만지지 못합니다. 정해진 이름 하나와 켜고 끄기만 요청할 수 있고, 호스트의 서비스가 이름을 다시 검사합니다.
+- 고른 결과는 `.env`의 `COMPOSE_PROFILES`에 있습니다. `compose.components.yaml`이 이 값을 읽어 컨테이너를 고르고, 서버에는 `NAS_COMPONENTS`로 알려 줍니다.
+- `COMPOSE_FILE`에 `compose.components.yaml`이 없는 예전 설치는 모든 기능이 켜져 있습니다. 처음 제거할 때 이 파일을 추가합니다.
+- 설치하지 않은 서비스의 주소는 서버가 시작할 때 지웁니다. 그래서 그 기능의 화면과 API가 저절로 꺼집니다.
+- `components.json`에 새 기능을 더하고 `compose.components.yaml`에 프로필을 적으면 설치와 제거가 함께 됩니다. 화면의 이름과 설명은 `web/components-r293.js`에 적습니다. `scripts/components_ui_test.js`가 빠진 것을 찾아냅니다.
+
+API는 `GET`, `POST /api/v2/admin/components`이고 관리자만 씁니다. 감사 로그에는 `component.added`, `component.removed`로 남습니다.
 
 ## 앱 센터의 구조
 
@@ -238,12 +294,7 @@ stateDiagram-v2
 
 ### 백신 켜기
 
-`./install.sh`는 메모리가 넉넉하면 백신을 함께 설치합니다. 없이 설치했다면 `.env`에 다음을 넣고 `docker compose up -d --build`를 실행합니다.
-
-```sh
-COMPOSE_PROFILES=apps
-NAS_ANTIVIRUS_URL=http://clamav:3310
-```
+[shNAS 기능](#shnas-기능)에서 백신을 설치합니다. 서버에서는 `sudo python3 scripts/components.py add antivirus`를 실행합니다.
 
 처음 켤 때 검사 목록을 받느라 몇 분 걸립니다. 목록을 받지 못하면 백신을 시작하지 않습니다. 빈 목록으로 켜면 모든 파일이 깨끗하다고 나오기 때문입니다(`clamav-entrypoint.sh`). 이후에는 하루 12번 새 목록을 확인합니다.
 

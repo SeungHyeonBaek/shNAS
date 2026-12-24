@@ -1,4 +1,4 @@
-use crate::docker_helper::{self, WRITERS, Writer};
+use crate::docker_helper::{self, Writer};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +28,9 @@ impl Writers {
     fn ids(found: &BTreeMap<String, Writer>) -> BTreeMap<String, String> {
         found.iter().map(|(service, writer)| (service.clone(), writer.id.clone())).collect()
     }
+    fn names(saved: &BTreeMap<String, String>) -> Vec<&str> {
+        saved.keys().map(String::as_str).collect()
+    }
     fn unchanged(saved: &BTreeMap<String, String>) -> Result<BTreeMap<String, Writer>> {
         let found = docker_helper::writers()?;
         if &Self::ids(&found) != saved {
@@ -44,7 +47,7 @@ impl Writers {
     fn start(&mut self) -> Result<()> {
         let Some(saved) = self.ids.clone() else { return Ok(()) };
         Self::unchanged(&saved)?;
-        docker_helper::switch(&WRITERS, true).context("maintenance-start-failed")?;
+        docker_helper::switch(&Self::names(&saved), true).context("maintenance-start-failed")?;
         if let Some((service, _)) = Self::unchanged(&saved)?.iter().find(|(_, writer)| !writer.running) {
             bail!("maintenance-writer-not-running:{service}")
         }
@@ -54,7 +57,7 @@ impl Writers {
     fn stop(&mut self) -> Result<()> {
         let saved = Self::ids(&docker_helper::writers()?);
         self.ids = Some(saved.clone());
-        let result = docker_helper::switch(&WRITERS, false)
+        let result = docker_helper::switch(&Self::names(&saved), false)
             .context("maintenance-stop-failed")
             .and_then(|()| Self::all_stopped(&Self::unchanged(&saved)?));
         if result.is_err() {
@@ -72,8 +75,12 @@ const UNGATED: [&str; 2] = ["samba", "nfs"];
 
 pub fn set_ungated_read_only(enabled: bool) -> Result<Value> {
     let found = docker_helper::writers()?;
-    let before = UNGATED.iter().any(|service| found[*service].running);
-    let wrong = UNGATED.into_iter().filter(|service| found[*service].running == enabled).collect::<Vec<_>>();
+    let running = |found: &BTreeMap<String, Writer>, state: bool| {
+        // One that this NAS leaves out writes nothing and has nothing to start.
+        UNGATED.into_iter().filter(|name| found.get(*name).is_some_and(|w| w.running == state)).collect::<Vec<_>>()
+    };
+    let before = !running(&found, true).is_empty();
+    let wrong = running(&found, enabled);
     if !wrong.is_empty() {
         docker_helper::switch(&wrong, !enabled).context(if enabled {
             "maintenance-samba-stop-failed"
@@ -81,12 +88,8 @@ pub fn set_ungated_read_only(enabled: bool) -> Result<Value> {
             "maintenance-samba-start-failed"
         })?
     }
-    let now = Writers::unchanged(&Writers::ids(&found))?;
-    if enabled && UNGATED.iter().any(|service| now[*service].running) {
-        bail!("maintenance-samba-live")
-    }
-    if !enabled && !UNGATED.iter().all(|service| now[*service].running) {
-        bail!("maintenance-samba-not-running")
+    if !running(&Writers::unchanged(&Writers::ids(&found))?, enabled).is_empty() {
+        bail!(if enabled { "maintenance-samba-live" } else { "maintenance-samba-not-running" })
     }
     Ok(json!({"v":1,"services":UNGATED,"read_only":enabled,"was_running":before,"running":!enabled}))
 }

@@ -14,6 +14,7 @@ function order(addresses,here){
 }
 /** What the section says and offers, from what the server reports. */
 function view(d,admin){
+ if(d.installed===false)return{text:admin?'missingAdmin':'off',actions:admin?['add']:[]};
  if(!d.enabled)return{text:admin?'offAdmin':'off',actions:admin?['enable']:[]};
  if(!d.running)return{text:'notRunning',actions:d.issued?['revoke']:[]};
  if(!d.issued)return{text:'ready',actions:['issue']};
@@ -26,12 +27,14 @@ const {L,row}=kit;
 const TEXT={
  off:()=>L('관리자가 네트워크 드라이브를 켜면 여기서 연결할 수 있습니다.','You can connect here once an administrator turns the network drive on.'),
  offAdmin:()=>L('꺼져 있습니다. 켜면 집 안 네트워크와 VPN에서만 접속할 수 있고, 인터넷에는 열리지 않습니다.','It is off. Once on, it answers in your home network and VPN only, never on the internet.'),
+ missingAdmin:()=>L('이 기능은 아직 설치되지 않았습니다. 앱 센터에서 설치한 뒤 켤 수 있습니다.','This feature is not installed yet. Install it in the App Center, then turn it on here.'),
  notRunning:()=>L('네트워크 드라이브 서비스가 응답하지 않습니다. 켠 직후라면 잠시 뒤 새로고침하세요.','The network drive service is not answering. If it was just turned on, refresh in a moment.'),
  ready:()=>L('연결용 비밀번호를 만들면 바로 쓸 수 있습니다. 로그인 비밀번호와는 다른 것입니다.','Create a password for it to start. It is separate from your sign-in password.'),
  issued:d=>L(`${new Date(d.created*1000).toLocaleDateString('ko')}에 만든 비밀번호로 연결할 수 있습니다.`,`Connect with the password created on ${new Date(d.created*1000).toLocaleDateString('en')}.`),
  noAddress:()=>L('이 서버에서 집 안 네트워크 주소를 찾지 못했습니다. 클라우드 서버라면 VPN(예: Tailscale)으로 연결하세요.','This server has no home network address. On a cloud server, connect through a VPN such as Tailscale.'),
 };
 const ACTIONS={
+ add:{label:()=>L('설치하러 가기','Go to install'),primary:true,run:()=>root.shnasComponents.offer('smb')},
  enable:{label:()=>L('켜기','Turn on'),primary:true,run:enable},
  issue:{label:d=>d.issued?L('새 비밀번호','New password'):L('비밀번호 만들기','Create password'),primary:d=>!d.issued,run:issue},
  how:{label:()=>L('연결 방법','How to connect'),primary:true,run:d=>guide(d,'')},

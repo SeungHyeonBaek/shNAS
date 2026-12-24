@@ -155,7 +155,7 @@ python3 scripts/http_benchmark.py https://nas.example.com/api/health --requests 
 | 화면이 열리지 않음 | `docker compose ps`에서 `web`이 `healthy`인지 확인 |
 | 저장이 모두 503 | 비상 읽기 전용 상태 |
 | 업로드가 507 | 할당량이나 디스크 공간 |
-| 공유 링크가 "검사 중" | `clamav`가 켜져 있는지, 목록을 받았는지 |
+| 공유 링크가 "검사 중" | 앱 센터에서 백신을 설치했는지, `clamav`가 켜져 있고 목록을 받았는지 |
 | 새 파일이 검색에 안 나옴 | `catalog-worker` |
 | 썸네일이 안 나옴 | `docrender`와 `media-worker` |
 | 네트워크 드라이브가 끊김 | 비상 읽기 전용이면 일부러 멈춤. 아니면 `samba`의 기록 |

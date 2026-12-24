@@ -47,6 +47,11 @@ function form(entry,uploadOnly=false){
   if(!policy)return;
   node.hidden=!policy.allowed;
   if(!policy.allowed){status.textContent=t('error.links-not-allowed');return;}
+  if(policy.scanner===false&&!uploadOnly&&!$('#shareScanner')){
+   const admin=me?.role==='admin',note=element('p',{id:'shareScanner',className:'notice',textContent:text('이 NAS에는 백신이 없어 링크를 받은 사람이 파일을 열 수 없습니다. 검사하지 않은 파일은 밖으로 내보내지 않습니다. ','This NAS has no virus scanner, so people with the link cannot open the file. Unscanned files are never handed out. ')+(admin?'':text('관리자에게 백신 설치를 요청하세요.','Ask the administrator to install it.'))});
+   if(admin)note.append(button(text('백신 설치하러 가기','Install the scanner'),()=>loadTools().then(()=>window.shnasComponents.offer('antivirus'))));
+   node.before(note);
+  }
   password.required=!!policy.password;expires.required=policy.days>0;
   if(policy.days>0){expires.max=local(Date.now()+policy.days*86400000);if(!expires.value)expires.value=expires.max;}
   const said=[policy.password?text('비밀번호가 필요합니다.','A password is required.'):'',policy.days?text(`${policy.days}일까지 쓸 수 있습니다.`,`It may last up to ${policy.days} days.`):''].filter(Boolean).join(' ');

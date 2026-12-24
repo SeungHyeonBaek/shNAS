@@ -258,9 +258,11 @@ pub fn status(conn: &Connection, config: &Config) -> Result<Value> {
         .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
         .filter(|value| value["time"].as_i64().is_some_and(|time| (auth::now() - time).abs() <= STATUS_MAX_AGE));
     let told = |name: &str| server.as_ref().map_or(Value::Null, |value| value[name].clone());
-    Ok(json!({"v":1,"enabled":control::feature_enabled(config, FEATURE)?,"running":server.is_some(),
+    Ok(
+        json!({"v":1,"enabled":control::feature_enabled(config, FEATURE)?,"running":server.is_some(),"installed":crate::components::has("nfs"),
         "listening":told("listening") == json!(true),"problem":told("problem").as_str().unwrap_or(""),
-        "addresses":Some(told("addresses")).filter(Value::is_array).unwrap_or_else(|| json!([])),"folders":folders}))
+        "addresses":Some(told("addresses")).filter(Value::is_array).unwrap_or_else(|| json!([])),"folders":folders}),
+    )
 }
 
 /// Shares a folder with the named computers, or stops sharing it. The caller has checked who asks.

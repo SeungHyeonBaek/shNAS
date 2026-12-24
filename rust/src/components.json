@@ -1,0 +1,8 @@
+[
+  {"name": "smb", "service": "samba", "memory_mb": 25, "disk_mb": 340},
+  {"name": "nfs", "service": "nfs", "memory_mb": 5, "disk_mb": 0},
+  {"name": "antivirus", "service": "clamav", "app": "clamav", "variable": "NAS_ANTIVIRUS_URL", "address": "http://clamav:3310", "memory_mb": 1000, "disk_mb": 400},
+  {"name": "documents", "service": "docrender", "app": "rhwp", "variable": "NAS_DOCRENDER_URL", "address": "http://docrender:8090", "memory_mb": 10, "disk_mb": 1850},
+  {"name": "office", "service": "office", "app": "onlyoffice", "variable": "NAS_OFFICE_INTERNAL_URL", "address": "http://office", "needs": ["antivirus"], "memory_mb": 450, "disk_mb": 5400},
+  {"name": "pdf", "service": "pdf-engine", "variable": "NAS_PDF_ENGINE_URL", "address": "http://pdf-engine:8080", "memory_mb": 850, "disk_mb": 3300}
+]

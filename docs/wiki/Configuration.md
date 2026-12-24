@@ -62,7 +62,8 @@ services:
 | `NAS_BOOTSTRAP_TOKEN` | 없음 | `.env` | 첫 관리자 생성용 토큰 |
 | `COMPOSE_PROJECT_NAME` | `shnas` | `.env` | 컨테이너 묶음의 이름. `docker-helper`가 이 이름으로 자기 NAS를 구별 |
 | `COMPOSE_FILE` | 설치할 때 정함 | `.env` | 함께 쓸 compose 파일 |
-| `COMPOSE_PROFILES` | 백신이 있으면 `apps` | `.env` | `clamav`를 켬 |
+| `COMPOSE_PROFILES` | 설치할 때 정함 | `.env` | 설치한 [shNAS 기능](App-Center.md#shnas-기능). 직접 고치지 말고 `scripts/components.py`를 씀 |
+| `NAS_COMPONENTS` | `compose.components.yaml`이 `COMPOSE_PROFILES`의 값을 넣음 | 고정 | 서버가 설치된 기능을 아는 값. 없으면 모두 설치된 것으로 봄 |
 | `NAS_ROOT` | `./data`. 이미지는 `/data` | 고정 | 컨테이너 안의 파일 폴더 |
 | `NAS_DB` | `<NAS_ROOT>/.shnas.db` | 고정 | SQLite 파일 |
 | `NAS_STATIC` | 이미지는 `/app/web` | 고정 | 웹 화면 파일 |

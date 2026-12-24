@@ -174,6 +174,8 @@ pub fn list(config: &Config, user: &auth::SessionUser, scope: &str, path: &str) 
     let rules = crate::link_rules::read(&conn)?;
     let mut policy = rules.json();
     policy["allowed"] = json!(rules.permit(config, user, scope).is_ok());
+    // Without it a link leads to nothing: unscanned files are never handed out.
+    policy["scanner"] = json!(crate::antivirus::enabled(config));
     Ok(json!({"shares":rows,"policy":policy}))
 }
 
