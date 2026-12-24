@@ -172,8 +172,8 @@ NAS_TRUSTED_PROXIES=127.0.0.1,::1,<앞자리>.1,<앞자리>.129,<앞자리>.2
 | `NAS_SHARE_UNLOCK_TTL` | 1800초(최소 60) | 비밀번호 공유를 연 뒤 유지 시간 |
 | `NAS_SHARE_RATE_LIMIT` | 5 | 공유 비밀번호 실패 허용 횟수 |
 | `NAS_SHARE_RATE_MAX_KEYS` | 10000 | 실패를 기억할 최대 개수 |
-| `NAS_FEDERATION_DOMAIN` | 없음 | 다른 서버와 공유할 때 알릴 도메인 |
-| `NAS_FEDERATION_ALLOW_PRIVATE_PEERS`, `NAS_FEDERATION_ALLOW_PLAINTEXT_PEERS` | 끔 | `1`이면 사설 주소나 http 서버와도 공유. 시험용 |
+| `NAS_FEDERATION_DOMAIN` | `NAS_PUBLIC_ORIGIN`의 도메인 | 다른 서버와 공유할 때 알릴 도메인 |
+| `NAS_FEDERATION_ALLOW_PRIVATE_PEERS`, `NAS_FEDERATION_ALLOW_PLAINTEXT_PEERS` | 끔 | `1`이면 사설 주소나 http 서버와도 공유. 믿을 수 있는 내부망에서만 |
 
 모두 재정의 파일로 바꿉니다. 동작은 [공유와 게스트](Sharing.md)에 있습니다.
 

@@ -69,7 +69,7 @@ pub fn etag_list_matches(raw: &str, current: &str, weak: bool) -> bool {
     })
 }
 
-fn http_date(raw: &str) -> Option<i64> {
+pub fn http_date(raw: &str) -> Option<i64> {
     if let Ok(value) = DateTime::parse_from_rfc2822(raw) {
         return Some(value.timestamp());
     }

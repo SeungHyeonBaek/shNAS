@@ -219,6 +219,7 @@ flowchart TD
 | `/api/v2/groups[/members]`, `/api/v2/groups/{id}` | GET, POST, DELETE | 그룹 |
 | `/api/v2/folders[/grant,/quota]`, `/api/v2/folders/{id}`, `/api/v2/directory` | GET, POST, DELETE | 공유 폴더와 초대할 사람 |
 | `/api/v2/federation/{shares,incoming,invites}` | GET, POST, DELETE | 다른 서버와 공유 |
+| `/api/v2/federation/incoming/{id}/list?path=`, `…/file?path=` | GET | 받은 공유의 폴더 목록과 파일 |
 | `/.well-known/ocm`, `/ocm-provider`, `/ocm/shares`, `/ocm/invite-accepted`, `/ocm/dav/{provider_id}/…` | | 다른 서버가 부르는 경로 |
 
 ### 동기화

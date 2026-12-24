@@ -123,7 +123,7 @@ fn allow_url_with(url: &Url, policy: PeerPolicy) -> bool {
     }
 }
 
-fn endpoint(raw: &str) -> Result<Url> {
+pub fn endpoint(raw: &str) -> Result<Url> {
     endpoint_with(raw, PeerPolicy::from_env())
 }
 
@@ -138,7 +138,7 @@ fn endpoint_with(raw: &str, policy: PeerPolicy) -> Result<Url> {
 /// True when an address is safe to connect to. Blocks loopback, private,
 /// link-local (including cloud metadata at 169.254.169.254), CGNAT and
 /// unspecified ranges.
-fn global_address(ip: IpAddr) -> bool {
+pub fn global_address(ip: IpAddr) -> bool {
     global_address_with(ip, PeerPolicy::from_env())
 }
 
@@ -193,10 +193,9 @@ pub fn public_address(ip: IpAddr) -> bool {
 
 /// Resolve the target and refuse non-global addresses before connecting, so an
 /// allowlisted domain that resolves inward (DNS rebinding, split-horizon DNS)
-/// cannot be used to reach internal services. This narrows but cannot fully
-/// close the gap: resolution here and inside the HTTP client are separate
-/// lookups, so a record flipping between them is still theoretically possible.
-async fn assert_public_target(url: &Url) -> Result<()> {
+/// cannot be used to reach internal services. `http_clients::peer` applies the
+/// same rule to the address it really connects to; this gives the clear error.
+pub async fn assert_public_target(url: &Url) -> Result<()> {
     if cfg!(test) {
         return Ok(());
     }
@@ -262,7 +261,8 @@ pub fn local_domain(config: &Config) -> Result<String> {
         }
     }
     let base = config.upload_public_base.as_str().trim().to_owned();
-    if base.is_empty() {
+    let base = if base.is_empty() { crate::public_origin::configured().unwrap_or_default() } else { base };
+    if base.trim().is_empty() {
         bail!("federation-local-domain-unset")
     }
     let url = Url::parse(&base).context("federation-local-domain-invalid")?;
@@ -300,7 +300,7 @@ pub fn discovery_document(config: &Config) -> Value {
         "resourceTypes":[{
             "name":"file",
             "shareTypes":["user"],
-            "protocols":{"webdav":"/dav/"}
+            "protocols":{"webdav":"/ocm/dav/"}
         }]
     })
 }
@@ -352,7 +352,7 @@ fn parse_discovery(doc: &Value) -> Result<PeerDiscovery> {
 
 async fn fetch_json(url: &Url) -> Result<Value> {
     assert_public_target(url).await?;
-    let response = http_clients::webhook()
+    let response = http_clients::peer()
         .get(url.clone())
         .header("accept", "application/json")
         .timeout(Duration::from_secs(15))
@@ -507,7 +507,8 @@ pub async fn create_outgoing(config: &Config, user: &SessionUser, body: &Value) 
     let scope = body.get("scope").and_then(Value::as_str).unwrap_or("home");
     let raw_path = body.get("path").and_then(Value::as_str).unwrap_or_default();
     let permissions = body.get("permissions").and_then(Value::as_str).unwrap_or("read");
-    if !matches!(permissions, "read" | "write") {
+    // What is given can only be read, so a promise to write would be a false one.
+    if permissions != "read" {
         bail!("federation-invalid-permissions")
     }
     if domain == local_domain(config)? {
@@ -564,15 +565,15 @@ pub async fn create_outgoing(config: &Config, user: &SessionUser, body: &Value) 
             "name":"webdav",
             "webdav":{
                 "sharedSecret":secret,
-                "permissions":if permissions=="write"{vec!["read","write"]}else{vec!["read"]},
-                "uri":format!("{}://{}/dav/",dav_scheme,local_domain(config)?)
+                "permissions":["read"],
+                "uri":format!("{}://{}/ocm/dav/{}",dav_scheme,local_domain(config)?,provider_id)
             }
         }
     });
 
     let url = endpoint(&format!("{}/shares", found.end_point))?;
     assert_public_target(&url).await?;
-    let response = http_clients::webhook().post(url).json(&payload).timeout(Duration::from_secs(20)).send().await?;
+    let response = http_clients::peer().post(url).json(&payload).timeout(Duration::from_secs(20)).send().await?;
     let status = response.status();
     if !status.is_success() {
         let detail = response.text().await.unwrap_or_default();
@@ -692,7 +693,9 @@ pub fn present_secret(header: Option<&str>) -> Option<String> {
     let rest = value.strip_prefix("Basic ")?;
     let decoded = security::base64_standard_decode(rest.trim())?;
     let text = String::from_utf8(decoded).ok()?;
-    let (_, password) = text.split_once(':')?;
+    let (name, password) = text.split_once(':')?;
+    // Some servers put the secret where the user name goes and leave the password empty.
+    let password = if password.is_empty() { name } else { password };
     (!password.is_empty() && password.len() <= 512).then(|| password.to_owned())
 }
 
@@ -719,10 +722,13 @@ pub fn resolve_in_grant(grant: &OutgoingGrant, relative: &str) -> Result<PathBuf
         return Ok(grant.root.clone());
     }
     // The listing leaves these names out; asking for one directly must not get it either.
-    if paths::decode_path(trimmed)?.split('/').any(|segment| segment.starts_with('.')) {
+    // Nor does a name that would be one of them when decoded once more.
+    let hidden = |path: &str| path.replace('\\', "/").split('/').any(|segment| segment.starts_with('.'));
+    if hidden(trimmed) || paths::decode_path(trimmed).is_ok_and(|path| hidden(&path)) {
         bail!("federation-share-path-invalid")
     }
-    let resolved = paths::safe_path(&grant.root, trimmed)?;
+    // The web server has decoded the address already; a % left in it belongs to the name.
+    let resolved = paths::safe_path(&grant.root, &trimmed.replace('%', "%25"))?;
     if fs::symlink_metadata(&resolved).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
         bail!("federation-share-path-invalid")
     }
@@ -777,7 +783,10 @@ fn propstat(href: &str, is_dir: bool, size: u64, mtime: i64, name: &str) -> Stri
         resourcetype,
         length,
         xml_escape(name),
-        mtime
+        u64::try_from(mtime)
+            .ok()
+            .and_then(|v| crate::http_file::last_modified(std::time::UNIX_EPOCH + Duration::from_secs(v)))
+            .unwrap_or_default()
     )
 }
 
@@ -922,6 +931,13 @@ pub fn receive_share(config: &Config, body: &Value, raw_len: usize) -> Result<Va
     Ok(json!({"recipientDisplayName":local_user}))
 }
 
+/// The secret of a received share, as `receive_share` put it away.
+pub fn open_secret(config: &Config, provider_id: &str, cipher: &[u8], nonce: &[u8]) -> Result<String> {
+    let plain = security::aes_gcm_decrypt(&secret_key(config), nonce, provider_id.as_bytes(), cipher)
+        .context("federation-secret-invalid")?;
+    Ok(String::from_utf8(plain)?)
+}
+
 fn secret_key(config: &Config) -> [u8; 32] {
     let mut data = b"shNAS-federation-secret-v1\0".to_vec();
     data.extend_from_slice(&config.secret);
@@ -942,16 +958,18 @@ pub fn list_incoming(config: &Config, user: &SessionUser) -> Result<Value> {
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"v":1,"enabled":feature_enabled(config)?,"shares":rows}))
+    Ok(
+        json!({"v":1,"enabled":feature_enabled(config)?,"address":local_address(config,&user.username).unwrap_or_default(),"shares":rows}),
+    )
 }
 
-/// Accept or decline an inbound federated share.
+/// Accept or decline an inbound federated share. One that was accepted can be put away later.
 pub fn respond_incoming(config: &Config, user: &SessionUser, id: &str, accept: bool) -> Result<Value> {
     require_feature(config)?;
     let conn = db::open(&config.db)?;
     let state = if accept { "accepted" } else { "declined" };
     let affected = conn.execute(
-        "UPDATE federation_incoming_shares SET state=?,updated=? WHERE id=? AND recipient_id=? AND state='pending'",
+        "UPDATE federation_incoming_shares SET state=?1,updated=?2 WHERE id=?3 AND recipient_id=?4 AND (state='pending' OR (state='accepted' AND ?1='declined'))",
         params![state, auth::now(), id, user.id],
     )?;
     if affected == 0 {
