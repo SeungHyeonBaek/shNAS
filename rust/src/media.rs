@@ -433,8 +433,8 @@ pub fn queue_derivative(
     mac.update(data.as_bytes());
     let id = hex::encode(mac.finalize().into_bytes());
     let artifact = artifact_path(config, user, scope, &id)?;
-    let rel_source = source.strip_prefix(&config.root)?.to_string_lossy().replace('\\', "/");
-    let rel_artifact = artifact.strip_prefix(artifact_root(config)?)?.to_string_lossy().replace('\\', "/");
+    let rel_source = source.strip_prefix(&config.root)?.to_string_lossy().into_owned();
+    let rel_artifact = artifact.strip_prefix(artifact_root(config)?)?.to_string_lossy().into_owned();
     let payload = json!({"v":1,"submitter_id":user.id,"scope":scope,"source":rel_source,"derivative_id":id,"artifact":rel_artifact,"preset":preset,"source_bytes":size,"source_sha256":digest});
     let payload_text = serde_json::to_string(&payload)?;
     let now = auth::now();
@@ -505,7 +505,7 @@ pub fn derivative_artifact(config: &Config, user: &SessionUser, id: &str) -> Res
         }
     }
     let expected = artifact_path(config, user, scope, id)?;
-    let rel = expected.strip_prefix(artifact_root(config)?)?.to_string_lossy().replace('\\', "/");
+    let rel = expected.strip_prefix(artifact_root(config)?)?.to_string_lossy().into_owned();
     if p["artifact"].as_str() != Some(&rel)
         || !expected.is_file()
         || expected.symlink_metadata()?.file_type().is_symlink()
@@ -811,7 +811,7 @@ pub fn run_derivative_payload(config: &Config, payload: &Value) -> Result<String
         bail!("media-source-changed")
     };
     let target = artifact_path(config, &user, scope, id)?;
-    let expected = target.strip_prefix(artifact_root(config)?)?.to_string_lossy().replace('\\', "/");
+    let expected = target.strip_prefix(artifact_root(config)?)?.to_string_lossy().into_owned();
     if payload["artifact"].as_str() != Some(&expected) {
         bail!("media-artifact-not-canonical")
     };

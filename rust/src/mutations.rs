@@ -754,10 +754,10 @@ pub fn prepare_mutation(
     root: &Path,
 ) -> Result<String> {
     require_scope_write(config, user, scope)?;
-    paths::known_path(root, new_path)?;
+    paths::user_path(root, new_path)?;
     let ident = security::random_token(24);
     let now = auth::now();
-    let identity = mutation_identity(&paths::known_path(root, old_path)?)?;
+    let identity = mutation_identity(&paths::user_path(root, old_path)?)?;
     let conn = db::open(&config.db)?;
     conn.execute("INSERT INTO mutation_journal(id,actor_id,scope,operation,source_path,target_path,state,created,updated,source_device,source_inode,source_mode,source_ctime_ns,source_size,source_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,operation,old_path,new_path,"prepared",now,now,identity.0,identity.1,identity.2,identity.3,identity.4,identity.5])?;
     Ok(ident)
@@ -771,7 +771,7 @@ pub fn discard_mutation(config: &Config, ident: &str) {
 
 fn finalize_mutation_tx(config: &Config, conn: &Connection, journal: &MutationJournal) -> Result<()> {
     let root = mutation_root(config, &journal.actor_id, &journal.scope, conn)?;
-    let target = paths::safe_path(&root, &paths::literal(&journal.target_path))?;
+    let target = paths::safe_path(&root, &&journal.target_path)?;
     if !journal_identity_matches(journal, &target) {
         bail!("mutation-identity-conflict")
     }
@@ -855,8 +855,8 @@ pub fn finalize_mutation(config: &Config, ident: &str) -> Result<()> {
 
 fn reconcile_mutation(config: &Config, conn: &Connection, journal: &MutationJournal) -> Result<bool> {
     let root = mutation_root(config, &journal.actor_id, &journal.scope, conn)?;
-    let source = paths::safe_path(&root, &paths::literal(&journal.source_path))?;
-    let target = paths::safe_path(&root, &paths::literal(&journal.target_path))?;
+    let source = paths::safe_path(&root, &&journal.source_path)?;
+    let target = paths::safe_path(&root, &&journal.target_path)?;
     let source_exists = fs::symlink_metadata(&source).is_ok();
     let target_exists = fs::symlink_metadata(&target).is_ok();
     if target_exists && !source_exists && journal_identity_matches(journal, &target) {
@@ -1113,7 +1113,7 @@ pub fn restore_from_trash(config: &Config, user: &SessionUser, scope: &str, root
         bail!("forbidden")
     }
     let storage = paths::safe_path(root, &row.storage)?;
-    let destination = paths::known_path(root, &row.path)?;
+    let destination = paths::user_path(root, &row.path)?;
     if fs::symlink_metadata(&destination).is_ok() {
         bail!("destination-exists")
     }
@@ -1217,7 +1217,7 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
     if root != auth::scope_write_root(config, user, scope)? {
         bail!("forbidden")
     }
-    paths::known_path(root, &files::rel(source, root)?)?;
+    paths::user_path(root, &files::rel(source, root)?)?;
     let meta = fs::symlink_metadata(source)?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         bail!("version-file-required")
@@ -1323,7 +1323,7 @@ pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: 
         .optional()?
         .context("not-found")?;
     drop(conn);
-    let destination = paths::known_path(&root, &row.0)?;
+    let destination = paths::user_path(&root, &row.0)?;
     let storage = paths::safe_path(&root, &row.1)?;
     let size = fs::symlink_metadata(&storage)?.len();
     let old = fs::symlink_metadata(&destination).ok();
@@ -1377,8 +1377,8 @@ pub fn reconcile_trash_journal(config: &Config) -> Result<()> {
     };
     for (id, actor, scope, operation, trash_id, source_path, target_path) in rows {
         let root = mutation_root(config, &actor, &scope, &tx)?;
-        let source = paths::safe_path(&root, &paths::literal(&source_path))?;
-        let target = paths::safe_path(&root, &paths::literal(&target_path))?;
+        let source = paths::safe_path(&root, &&source_path)?;
+        let target = paths::safe_path(&root, &&target_path)?;
         let source_exists = fs::symlink_metadata(&source).is_ok();
         let target_exists = fs::symlink_metadata(&target).is_ok();
         let tracked: i64 = tx.query_row(

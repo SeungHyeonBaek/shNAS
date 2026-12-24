@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail};
-use percent_encoding::percent_decode_str;
 use std::{
     fs,
     path::{Component, Path, PathBuf},
@@ -13,8 +12,7 @@ pub const RESERVED_SCOPE_COMPONENTS: &[&str] =
 /// Encrypted folders have no path on the server. The web app used to show them under this
 /// address and a dropped file could be stored there unencrypted.
 pub fn former_vault_address(raw: &str) -> bool {
-    let Ok(decoded) = decode_path(raw) else { return false };
-    let mut parts = decoded.split('/').filter(|part| !part.is_empty() && *part != ".");
+    let mut parts = raw.split('/').filter(|part| !part.is_empty() && *part != ".");
     parts.next() == Some("__shnas_secure_folder__") && parts.next().is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
@@ -52,11 +50,13 @@ pub fn reserved_scope_path(path: &Path) -> bool {
     false
 }
 
+/// `raw` is the name itself. Whoever takes it from an address decodes it, once: decoding it again here
+/// would make `100%25.txt` another file, `100%.txt`.
+///
 /// Public file APIs use this boundary. Dedicated trash/version/staging code
 /// continues to use safe_path after checking its own opaque resource ID.
 pub fn user_path(root: &Path, raw: &str) -> Result<PathBuf> {
-    let decoded = decode_path(raw)?;
-    if reserved_scope_path(Path::new(&decoded)) {
+    if reserved_scope_path(Path::new(raw)) {
         bail!("reserved-path")
     }
     let candidate = safe_path(root, raw)?;
@@ -73,27 +73,11 @@ pub fn user_path(root: &Path, raw: &str) -> Result<PathBuf> {
     Ok(candidate)
 }
 
-/// Like `user_path` for a name that comes from the file system or the database and not from an address.
-/// `100%25.txt` is then the file with exactly that name.
-pub fn known_path(root: &Path, name: &str) -> Result<PathBuf> {
-    user_path(root, &literal(name))
-}
-
-/// The way to write a name for functions that decode what they are given.
-pub fn literal(name: &str) -> String {
-    name.replace('%', "%25")
-}
-
-pub fn decode_path(raw: &str) -> Result<String> {
-    Ok(percent_decode_str(raw).decode_utf8().context("invalid-percent-encoding")?.replace('\\', "/"))
-}
-
 pub fn safe_path(root: &Path, raw: &str) -> Result<PathBuf> {
-    let decoded = decode_path(raw)?;
-    if decoded.contains('\0') {
+    if raw.contains('\0') {
         bail!("invalid-path");
     }
-    let rel = Path::new(&decoded);
+    let rel = Path::new(raw);
     if rel.is_absolute() {
         bail!("invalid-path");
     }
@@ -151,9 +135,8 @@ pub fn create_user_directories(root: &Path, raw: &str, mode: u32) -> Result<Vec<
             },
         },
     };
-    let decoded = decode_path(raw)?;
-    let relative = Path::new(&decoded);
-    if reserved_scope_path(relative) || decoded.contains('\0') || relative.components().count() > 256 {
+    let relative = Path::new(raw);
+    if reserved_scope_path(relative) || raw.contains('\0') || relative.components().count() > 256 {
         bail!("invalid-path")
     }
     let canonical = fs::canonicalize(root)?;
@@ -227,7 +210,8 @@ mod directory_creation_tests {
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         assert!(create_user_directories(&root, "link/escaped", 0o770).is_err());
         assert!(!outside.join("escaped").exists());
-        assert!(create_user_directories(&root, "%2eversions/hidden", 0o770).is_err());
+        assert!(create_user_directories(&root, ".versions/hidden", 0o770).is_err());
+        assert_eq!(create_user_directories(&root, "%2eversions", 0o770).unwrap(), [root.join("%2eversions")]);
         assert!(!root.join(".versions").exists());
         assert!(create_user_directories(&root, "../outside/escaped", 0o770).is_err());
         assert_eq!(create_user_directories(&root, "project/.uploads/nested", 0o770).unwrap().len(), 3);

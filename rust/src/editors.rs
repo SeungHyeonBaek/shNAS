@@ -1142,7 +1142,7 @@ fn save_edited(
     drop(conn);
     let target = match &session {
         // A name from the file system, not one from an address.
-        Some(session) => paths::known_path(root, &session.path)?,
+        Some(session) => paths::user_path(root, &session.path)?,
         None => paths::user_path(root, asked)?,
     };
     let there = fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_file());

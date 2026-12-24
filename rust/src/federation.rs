@@ -724,11 +724,12 @@ pub fn resolve_in_grant(grant: &OutgoingGrant, relative: &str) -> Result<PathBuf
     // The listing leaves these names out; asking for one directly must not get it either.
     // Nor does a name that would be one of them when decoded once more.
     let hidden = |path: &str| path.replace('\\', "/").split('/').any(|segment| segment.starts_with('.'));
-    if hidden(trimmed) || paths::decode_path(trimmed).is_ok_and(|path| hidden(&path)) {
+    let again = percent_encoding::percent_decode_str(trimmed).decode_utf8();
+    if hidden(trimmed) || again.is_ok_and(|path| hidden(&path)) {
         bail!("federation-share-path-invalid")
     }
     // The web server has decoded the address already; a % left in it belongs to the name.
-    let resolved = paths::safe_path(&grant.root, &trimmed.replace('%', "%25"))?;
+    let resolved = paths::safe_path(&grant.root, trimmed)?;
     if fs::symlink_metadata(&resolved).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
         bail!("federation-share-path-invalid")
     }

@@ -154,7 +154,6 @@ fn conflict_entries(body: &Value, resolve: bool) -> Result<(String, Vec<(String,
         let raw_path = value["path"].as_str().unwrap();
         let name = value["name"].as_str().unwrap();
         paths::valid_name(name)?;
-        paths::decode_path(raw_path)?;
         out.push((raw_path.to_owned(), name.to_owned()));
     }
     Ok((scope, out))
@@ -174,9 +173,8 @@ fn conflict_kind(meta: &fs::Metadata) -> &'static str {
 // target. A folder upload can otherwise fail with ENOTDIR before the client
 // gets a chance to choose what to do with the conflicting ancestor.
 fn existing_conflict_target(root: &Path, raw_path: &str, name: &str) -> Result<Option<(PathBuf, &'static str)>> {
-    let decoded = paths::decode_path(raw_path)?;
     let mut current = root.to_path_buf();
-    for component in Path::new(&decoded).components() {
+    for component in Path::new(raw_path).components() {
         match component {
             Component::Normal(value) => {
                 let part = value.to_str().context("invalid-upload-conflicts-dto")?;
@@ -464,8 +462,7 @@ fn validate_media_create_values(
 }
 
 fn ensure_destination(root: &Path, raw_path: &str) -> Result<PathBuf> {
-    let decoded = paths::decode_path(raw_path)?;
-    let relative = Path::new(&decoded);
+    let relative = Path::new(raw_path);
     if relative.is_absolute() {
         bail!("invalid-upload-destination")
     }
@@ -3092,12 +3089,7 @@ mod crash_recovery_tests {
         let id = "8c3574d3-1a7f-4ed6-91d2-66a40940fa9f";
         let old = format!("__shnas_secure_folder__/{id}");
         fs::create_dir_all(t.path().join(&old)).unwrap();
-        for path in [
-            old.clone(),
-            format!("/{old}/trip"),
-            format!(".shnas-vault/{id}"),
-            format!("__shnas_secure_folder__%2F{id}"),
-        ] {
+        for path in [old.clone(), format!("/{old}/trip"), format!(".shnas-vault/{id}")] {
             assert_eq!(
                 upload_target_path(t.path(), &path, "a.png").unwrap_err().to_string(),
                 "reserved-path",

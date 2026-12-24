@@ -397,7 +397,7 @@ pub(super) async fn put_file(
     if auth::scope_write_root(&state.config, user, &place.scope).map_err(|_| DavError::Forbidden)? != place.root {
         return Err(DavError::Forbidden);
     }
-    paths::known_path(&place.root, &place.relative(&target)?).map_err(|_| DavError::Forbidden)?;
+    paths::user_path(&place.root, &place.relative(&target)?).map_err(|_| DavError::Forbidden)?;
     if lifecycle::require_writable(&state.config).is_err() {
         return Err(DavError::Status(StatusCode::SERVICE_UNAVAILABLE));
     }

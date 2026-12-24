@@ -101,13 +101,15 @@ fn storage_paths_never_leave_the_root() {
         }
     }
     assert!(accepted > 0);
-    for raw in
-        ["escape", "escape/x", "%2e%2e/outside", "..%2foutside", "inside/..%2f..%2foutside", "%5c..%5coutside", "a%00b"]
-    {
+    for raw in ["escape", "escape/x", "../outside", "..", "inside/../../outside", "/outside", "a\0b"] {
         assert!(paths::safe_path(&root, raw).is_err(), "{raw}")
     }
-    for raw in [".trash/x", "%2etrash", ".uploads"] {
+    for raw in [".trash/x", "./.trash", ".uploads"] {
         assert!(paths::user_path(&root, raw).is_err(), "{raw}")
+    }
+    // Whoever reads an address has decoded it. What looks like an escape now is a name like any other.
+    for raw in ["%2e%2e/outside", "..%2foutside", "%2etrash", "100%25.txt", "%ff", "..\\outside"] {
+        assert_eq!(paths::user_path(&root, raw).unwrap(), canonical.join(raw), "{raw}")
     }
 }
 

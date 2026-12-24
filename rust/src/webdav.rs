@@ -175,7 +175,7 @@ fn foreign_write_lock(file: &File) -> bool {
     rc == 0 && lock.l_type != libc::F_UNLCK as libc::c_short
 }
 fn private_component(raw: &str) -> bool {
-    paths::decode_path(raw).map(|decoded| paths::reserved_scope_path(Path::new(&decoded))).unwrap_or(true)
+    decoded(raw).map(|name| paths::reserved_scope_path(Path::new(&name))).unwrap_or(true)
 }
 fn db_file_fingerprint(path: &Path) -> io::Result<DbFileFingerprint> {
     let m = fs::metadata(path)?;
@@ -415,7 +415,7 @@ fn resource(
     user: &SessionUser,
     raw_path: &str,
 ) -> std::result::Result<(PathBuf, PathBuf, String), DavError> {
-    let decoded = paths::decode_path(raw_path).map_err(|_| DavError::Bad)?;
+    let decoded = decoded(raw_path).map_err(|_| DavError::Bad)?;
     if !decoded.starts_with(DAV_PREFIX) {
         return Err(DavError::NotFound);
     }
@@ -445,9 +445,12 @@ fn resource(
         return Err(DavError::NotFound);
     }
     let root = dav_scope_root(config, user, &scope).map_err(|_| DavError::NotFound)?;
-    // The address has been decoded: what looks like an escape now is part of the name.
-    let target = paths::known_path(&root, &name).map_err(|_| DavError::NotFound)?;
+    let target = paths::user_path(&root, &name).map_err(|_| DavError::NotFound)?;
     Ok((root, target, std::mem::take(&mut scope)))
+}
+/// This service reads its addresses itself, so nothing has decoded them before.
+fn decoded(raw: &str) -> Result<String> {
+    Ok(percent_encoding::percent_decode_str(raw).decode_utf8().context("invalid-percent-encoding")?.into_owned())
 }
 fn normalized_authority(raw: &str, scheme: &str) -> Option<(String, u16)> {
     let authority = raw.parse::<axum::http::uri::Authority>().ok()?;
@@ -1523,11 +1526,15 @@ mod authorization_contract_tests {
         }
         fs::write(root.join(".env"), b"user configuration").unwrap();
         std::os::unix::fs::symlink(root.join(".uploads"), root.join("alias")).unwrap();
-        for path in [".uploads/data", "%2euploads/data", "./.uploads/data", "alias/data"] {
+        for path in [".uploads/data", "./.uploads/data", "alias/data"] {
             assert!(files::transfer_target(&c, &u, "home", path).is_err(), "{path}");
             assert!(resource(&c, &u, &format!("/dav/home/{path}")).is_err(), "{path}");
             assert!(mutations::mutation_boundary(&c, &u, "home", path, false).is_err(), "{path}");
         }
+        // An address is decoded once. In a web request that has happened before, so there it is only a name.
+        assert!(resource(&c, &u, "/dav/home/%2euploads/data").is_err());
+        let named = mutations::mutation_boundary(&c, &u, "home", "%2euploads/data", false).unwrap().1;
+        assert_eq!(named, root.canonicalize().unwrap().join("%2euploads/data"));
         for path in [".env", "project/.uploads/data"] {
             assert!(files::transfer_target(&c, &u, "home", path).is_ok(), "{path}");
             assert!(resource(&c, &u, &format!("/dav/home/{path}")).is_ok(), "{path}");
