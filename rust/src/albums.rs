@@ -219,14 +219,18 @@ mod tests {
         assert_eq!((count(&nas, "home", &albums[0]), count(&nas, "shared", &albums[1])), (1, 1));
         let home = auth::scope_root(&nas.config, &ann, "home").unwrap();
         let shared = auth::scope_root(&nas.config, &ann, "shared").unwrap();
-        let trashed = crate::mutations::move_to_trash(&nas.config, &ann, "home", &home, &home.join("a.jpg")).unwrap();
-        crate::mutations::delete_shared_permanently(&nas.config, &ann, &shared, &shared.join("a.jpg")).unwrap();
-        // While the first one is in the trash, and after it is gone for good.
+        let places = [("home", &home), ("shared", &shared)];
+        let trashed = places.map(|(scope, root)| {
+            crate::mutations::move_to_trash(&nas.config, &ann, scope, root, &root.join("a.jpg")).unwrap()
+        });
+        // While the first ones are in the trash, and after they are gone for good.
         for purge in [false, true] {
             if purge {
-                let row = crate::mutations::owned_trash(&nas.config, &ann, "home", &trashed).unwrap();
-                crate::mutations::purge_from_trash(&nas.config, &ann, "home", &home, &row).unwrap();
-                std::fs::remove_file(home.join("a.jpg")).unwrap();
+                for ((scope, root), id) in places.iter().zip(&trashed) {
+                    let row = crate::mutations::owned_trash(&nas.config, &ann, scope, id).unwrap();
+                    crate::mutations::purge_from_trash(&nas.config, &ann, scope, root, &row).unwrap();
+                    std::fs::remove_file(root.join("a.jpg")).unwrap();
+                }
                 nas.settle();
             }
             for file in &files {

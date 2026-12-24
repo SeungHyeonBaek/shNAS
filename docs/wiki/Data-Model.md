@@ -130,7 +130,7 @@ SQL 함수 `file_suffix`를 직접 등록합니다. 검색이 파일 종류를 �
 | --- | --- |
 | `file_metadata` | 태그, 즐겨찾기, 마지막으로 연 시각 |
 | `versions`, `trash` | 이전 버전과 휴지통 |
-| `trash_file_metadata`, `trash_media_assets` | 복원할 때 되돌릴 태그와 사진 정보 |
+| `trash_file_metadata`, `trash_media_assets`, `trash_shared_owners` | 복원할 때 되돌릴 태그, 사진 정보, Shared 파일을 올린 사람 |
 | `mutation_journal`, `trash_journal` | 진행 중인 파일 변경 |
 | `shared_path_owners`, `shared_expiries`, `guest_file_credentials` | 공유 공간 파일의 주인, 만료, 게스트 비밀번호 |
 | `file_comments`, `comment_mentions` | 댓글과 언급 |
@@ -214,7 +214,7 @@ erDiagram
 
 ## 마이그레이션
 
-지금 스키마 버전은 91입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
+지금 스키마 버전은 93입니다(`SCHEMA_VERSION`). 지원하는 가장 낮은 버전은 46입니다(`BASE_SCHEMA_VERSION`).
 
 ```mermaid
 flowchart TD
@@ -223,7 +223,7 @@ flowchart TD
   C -->|없음| D[버전 46 스키마 만들기]
   C -->|있음| E[현재 버전 읽기]
   D --> E
-  E --> F{91인가}
+  E --> F{93인가}
   F -->|낮음| G[한 단계 올리기]
   G --> E
   F -->|높음| X[시작 거절]
@@ -232,7 +232,7 @@ flowchart TD
 
 - 모든 역할이 시작할 때 같은 절차를 거칩니다. 잠금 덕분에 한 프로세스만 실제로 올리고 나머지는 기다립니다.
 - 한 단계가 함수 하나이고 트랜잭션 하나입니다. 같은 트랜잭션에서 `schema_migrations`에 버전을 적으므로 중간에 꺼져도 그 단계만 다시 합니다.
-- 버전이 91보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
+- 버전이 93보다 높으면 `unsupported-schema-version`으로 멈춥니다. 새 버전을 쓴 뒤 옛 이미지로 돌아가려면 데이터베이스도 되돌려야 합니다. [업데이트](Updates.md)가 이 일을 합니다.
 - 버전 46보다 낮으면 올리지 못합니다.
 - 데이터를 바꾸지 않는 색인 추가는 버전을 올리지 않습니다. `ensure_performance_indexes`가 매번 `IF NOT EXISTS`로 만듭니다.
 - root로 실행한 역할이 파일을 만들었으면 데이터 폴더 주인에게 소유권을 넘깁니다.

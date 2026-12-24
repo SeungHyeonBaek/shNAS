@@ -1293,13 +1293,7 @@ async fn file_mutation(
                 }
                 Ok(auth::v2_json(StatusCode::CREATED, json!({})))
             }
-            "delete" => {
-                if scope == "shared" {
-                    Ok(auth::v2_ok(mutations::delete_shared_permanently(&state.config, &user, &root, &src)?))
-                } else {
-                    Ok(auth::v2_ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&src)?})))
-                }
-            }
+            "delete" => Ok(auth::v2_ok(mutations::delete(&state.config, &user, scope, &root, &src)?)),
             // Keep this defensive branch even though the allow-list above
             // currently makes it unreachable.  A future action added to the
             // route must become a normal API error instead of taking down the
@@ -1343,11 +1337,7 @@ async fn delete_file(
         } else {
             mutations::require_shared_owner(&state.config, &user, scope, &files::rel(&path, &root)?, path.is_dir())?
         };
-        if scope == "shared" {
-            mutations::delete_shared_permanently(&state.config, &user, &root, &path)
-        } else {
-            Ok(json!({"trash_id":mutations::move_to_trash(&state.config,&user,scope,&root,&path)?}))
-        }
+        mutations::delete(&state.config, &user, scope, &root, &path)
     })();
     match result {
         Ok(value) => auth::v2_ok(value),

@@ -76,14 +76,6 @@ fn metadata_rename_tx(conn: &Connection, owner: &str, scope: &str, old_path: &st
     Ok(())
 }
 
-fn metadata_delete_tx(conn: &Connection, owner: &str, scope: &str, path: &str) -> Result<()> {
-    conn.execute(
-        "DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",
-        params![owner, scope, path, format!("{path}/")],
-    )?;
-    Ok(())
-}
-
 pub fn internal_dir(root: &Path, name: &str) -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let path = root.join(name);
@@ -917,7 +909,7 @@ pub fn require_shared_owner(
     if scope != "shared" || user.role == "admin" || user.guest {
         return Ok(());
     }
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let owner = conn
         .query_row("SELECT owner_id FROM shared_path_owners WHERE path=?", params![path], |r| r.get::<_, String>(0))
         .optional()?;
@@ -997,6 +989,54 @@ fn discard_trash_journal(config: &Config, ident: &str) {
     }
 }
 
+/// Takes what is known about `path` along into the trash: everyone's tags and stars in a folder that
+/// several people use, the photos, and who put which file into Shared.
+fn remember_tx(conn: &Connection, trash: &str, owner: &str, scope: &str, path: &str) -> Result<()> {
+    let here = format!("{KNOWN_BY} AND (path=?2 OR instr(path,?2||'/')=1)");
+    let known = params![trash, path, owner, scope];
+    conn.execute(&format!("INSERT INTO trash_file_metadata(trash_id,owner_id,path,tags,favorite,accessed) SELECT ?1,owner_id,path,tags,favorite,accessed FROM file_metadata WHERE {here}"), known)?;
+    conn.execute(&format!("INSERT OR IGNORE INTO trash_media_assets(trash_id,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated) SELECT ?1,id,owner_id,path,kind,size,modified,created,content_sha256,captured_at,mime,dated FROM media_assets WHERE {here}"), known)?;
+    forget_tx(conn, owner, scope, path)?;
+    if scope == "shared" {
+        conn.execute("INSERT INTO trash_shared_owners(trash_id,path,owner_id,created) SELECT ?1,path,owner_id,created FROM shared_path_owners WHERE path=?2 OR instr(path,?2||'/')=1", params![trash, path])?;
+        forget_shared_tx(conn, path)?;
+    }
+    Ok(())
+}
+
+/// Puts it back, except for accounts that are gone.
+fn recall_tx(conn: &Connection, owner: &str, scope: &str, row: &TrashRow) -> Result<()> {
+    forget_tx(conn, owner, scope, &row.path)?;
+    conn.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) SELECT owner_id,?2,path,tags,favorite,accessed FROM trash_file_metadata WHERE trash_id=?1 AND owner_id IN (SELECT id FROM users)", params![row.id, scope])?;
+    // Without its row a photo is found again by the library; the file must come back either way.
+    conn.execute("INSERT OR IGNORE INTO media_assets(id,owner_id,scope,path,kind,size,modified,created,content_sha256,captured_at,mime,dated) SELECT id,owner_id,?2,path,kind,size,modified,created,content_sha256,captured_at,mime,dated FROM trash_media_assets WHERE trash_id=?1 AND owner_id IN (SELECT id FROM users)", params![row.id, scope])?;
+    if scope == "shared" {
+        forget_shared_tx(conn, &row.path)?;
+        conn.execute("INSERT INTO shared_path_owners(path,owner_id,created) SELECT path,owner_id,created FROM trash_shared_owners WHERE trash_id=? AND owner_id IN (SELECT id FROM users)", params![row.id])?;
+    }
+    Ok(())
+}
+
+fn forget_tx(conn: &Connection, owner: &str, scope: &str, path: &str) -> Result<()> {
+    for table in ["file_metadata", "media_assets"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE {KNOWN_BY} AND (path=?2 OR instr(path,?1)=1)"),
+            params![format!("{path}/"), path, owner, scope],
+        )?;
+    }
+    Ok(())
+}
+
+fn forget_shared_tx(conn: &Connection, path: &str) -> Result<()> {
+    for table in ["shared_path_owners", "shared_expiries", "guest_file_credentials"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE path=? OR instr(path,?)=1"),
+            params![path, format!("{path}/")],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn move_to_trash(config: &Config, user: &SessionUser, scope: &str, root: &Path, source: &Path) -> Result<String> {
     if fs::symlink_metadata(source)?.file_type().is_symlink() {
         bail!("symlink-mutation-forbidden")
@@ -1016,13 +1056,7 @@ pub fn move_to_trash(config: &Config, user: &SessionUser, scope: &str, root: &Pa
         "INSERT INTO trash VALUES(?,?,?,?,?,?,?)",
         params![tid, user.id, scope, original, storage_rel, growth_size(&storage) as i64, auth::now()],
     )?;
-    tx.execute("INSERT INTO trash_file_metadata SELECT ?,path,tags,favorite,accessed FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",params![tid,user.id,scope,original,format!("{original}/")])?;
-    tx.execute("INSERT INTO trash_media_assets SELECT ?,id,path,kind,size,modified,created FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",params![tid,user.id,scope,original,format!("{original}/")])?;
-    metadata_delete_tx(&tx, &user.id, scope, &original)?;
-    tx.execute(
-        "DELETE FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",
-        params![user.id, scope, original, format!("{original}/")],
-    )?;
+    remember_tx(&tx, &tid, &user.id, scope, &original)?;
     audit_tx(&tx, &user.id, "trash.move", &original, json!({"trash_id":tid}))?;
     commit_trash_journal_tx(&tx, &journal)?;
     tx.commit()?;
@@ -1040,7 +1074,7 @@ fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
 }
 
 pub fn owned_trash(config: &Config, user: &SessionUser, scope: &str, ident: &str) -> Result<TrashRow> {
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     conn.query_row(
         "SELECT * FROM trash WHERE id=? AND owner_id=? AND scope=?",
         params![ident, user.id, scope],
@@ -1066,17 +1100,7 @@ pub fn restore_from_trash(config: &Config, user: &SessionUser, scope: &str, root
     }
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
-    tx.execute(
-        "DELETE FROM file_metadata WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",
-        params![user.id, scope, row.path, format!("{}/", row.path)],
-    )?;
-    tx.execute(
-        "DELETE FROM media_assets WHERE owner_id=? AND scope=? AND (path=? OR instr(path,?)=1)",
-        params![user.id, scope, row.path, format!("{}/", row.path)],
-    )?;
-    tx.execute("INSERT INTO file_metadata(owner_id,scope,path,tags,favorite,accessed) SELECT ?,?,path,tags,favorite,accessed FROM trash_file_metadata WHERE trash_id=?",params![user.id,scope,row.id])?;
-    // Without its row a photo is found again by the library; the file must come back either way.
-    tx.execute("INSERT OR IGNORE INTO media_assets(id,owner_id,scope,path,kind,size,modified,created) SELECT id,?,?,path,kind,size,modified,created FROM trash_media_assets WHERE trash_id=?",params![user.id,scope,row.id])?;
+    recall_tx(&tx, &user.id, scope, row)?;
     audit_tx(&tx, &user.id, "trash.restore", &row.path, json!({"trash_id":row.id}))?;
     tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?", params![row.id, user.id, scope])?;
     commit_trash_journal_tx(&tx, &journal)?;
@@ -1109,7 +1133,17 @@ pub fn purge_from_trash(config: &Config, user: &SessionUser, scope: &str, root: 
     Ok(())
 }
 
-pub fn delete_shared_permanently(config: &Config, user: &SessionUser, root: &Path, source: &Path) -> Result<Value> {
+/// Deletes what somebody asked to delete. It goes to their trash, but guests have none: they share one
+/// account, so what one of them deleted would be there for all of them.
+pub fn delete(config: &Config, user: &SessionUser, scope: &str, root: &Path, source: &Path) -> Result<Value> {
+    if user.guest {
+        delete_shared_permanently(config, user, root, source)
+    } else {
+        Ok(json!({"trash_id":move_to_trash(config, user, scope, root, source)?}))
+    }
+}
+
+fn delete_shared_permanently(config: &Config, user: &SessionUser, root: &Path, source: &Path) -> Result<Value> {
     files::invalidate_enforcement_usage(root);
     let meta = fs::symlink_metadata(source)?;
     if meta.file_type().is_symlink() {
@@ -1125,14 +1159,8 @@ pub fn delete_shared_permanently(config: &Config, user: &SessionUser, root: &Pat
     let tx = conn.transaction()?;
     let pattern = format!("{original}/");
     tx.execute("DELETE FROM album_photos WHERE asset_id IN (SELECT id FROM media_assets WHERE scope='shared' AND (path=? OR instr(path,?)=1))",params![original,pattern])?;
-    for table in ["file_metadata", "media_assets"] {
-        let sql = format!("DELETE FROM {table} WHERE scope='shared' AND (path=? OR instr(path,?)=1)");
-        tx.execute(&sql, params![original, pattern])?;
-    }
-    for table in ["shared_path_owners", "shared_expiries", "guest_file_credentials"] {
-        let sql = format!("DELETE FROM {table} WHERE path=? OR instr(path,?)=1");
-        tx.execute(&sql, params![original, pattern])?;
-    }
+    forget_tx(&tx, &user.id, "shared", &original)?;
+    forget_shared_tx(&tx, &original)?;
     audit_tx(&tx, &user.id, "trash.purged", &original, json!({"permanent":true,"scope":"shared"}))?;
     tx.commit()?;
     Ok(json!({"permanent":true}))
@@ -1422,6 +1450,10 @@ mod authorization_tests {
         assert!(root.join(".trash/trash-one").exists());
     }
 }
+
+#[cfg(test)]
+#[path = "trash_tests.rs"]
+mod trash_tests;
 
 #[cfg(test)]
 mod folder_rename_tests {

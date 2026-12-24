@@ -112,10 +112,21 @@ def main():
             shot('shared')
             seen = {name: page.evaluate("name=>items.find(x=>x.name===name).expires||0", name) for name in ('kept.txt', 'hour.txt')}
             check('one stays and the other has an hour', seen['kept.txt'] == 0 and 3400 < seen['hour.txt'] - time.time() <= 3600, seen)
+            for name in ('kept.txt', 'hour.txt'):
+                page.evaluate("name=>void deleteFileEntry(items.find(x=>x.name===name))", name)
+                page.wait_for_selector('[data-confirm-accept]')
+                asked = page.evaluate("document.querySelector('[data-confirm-accept]').closest('dialog,[role=dialog],[role=alertdialog]').textContent")
+                page.click('[data-confirm-accept]')
+                page.wait_for_function("name=>!items.some(x=>x.name===name)", arg=name)
+                check(f'deleting {name} in Shared says that it goes to the trash', '휴지통으로' in asked and '되돌릴 수 없' not in asked and not (shared / name).exists(), asked)
+                if name == 'kept.txt':
+                    page.click('[data-undo-trash]')
+                    page.wait_for_function("items.some(x=>x.name==='kept.txt')")
+                    check('and undo brings it back', (shared / name).read_text() == 'kept')
             page.evaluate("setPage('trash')")
             page.click('#trashScopes [data-scope=shared]')
             page.wait_for_function("document.querySelector('#trashList').textContent.includes('past.txt')")
-            check('the file from Shared is in the trash', True)
+            check('both files from Shared are in the trash', 'hour.txt' in page.text_content('#trashList'))
             shot('trash')
             check('no script error', not errors, errors)
         browser.close()

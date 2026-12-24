@@ -18,7 +18,7 @@ use std::{
 };
 
 const BASE_SCHEMA_VERSION: i64 = 46;
-pub const SCHEMA_VERSION: i64 = 92;
+pub const SCHEMA_VERSION: i64 = 93;
 pub const FEATURE_NAMES: [&str; 10] = [
     "backup",
     "restore",
@@ -1472,6 +1472,15 @@ fn migrate_82_to_83(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The trash remembers everything that is known about a file, of everyone who uses its folder.
+fn migrate_92_to_93(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(include_str!("schema93_trash_owners.sql"))?;
+    tx.execute("INSERT INTO schema_migrations(version,applied_at) VALUES(93,?)", params![crate::auth::now()])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// What keeps the copies of a pool: Linux arrays (md), or Btrfs, which also repairs damaged blocks. The
 /// level of a Btrfs pool is stored as raid1, because the list of levels in the table cannot be changed.
 fn migrate_91_to_92(conn: &mut Connection) -> Result<()> {
@@ -1641,6 +1650,7 @@ fn apply_schema_migrations(conn: &mut Connection) -> Result<()> {
             89 => migrate_89_to_90(conn)?,
             90 => migrate_90_to_91(conn)?,
             91 => migrate_91_to_92(conn)?,
+            92 => migrate_92_to_93(conn)?,
             value if value > SCHEMA_VERSION => bail!("unsupported-schema-version:{value}; expected:{SCHEMA_VERSION}"),
             value => bail!("unsupported-schema-version:{value}; migration-base:{BASE_SCHEMA_VERSION}"),
         }

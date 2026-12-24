@@ -3,7 +3,7 @@ const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,ar
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261223-r269-lost-styles',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security'};
+ const files={gallery:'gallery-r215.js?v=20261224-r274-albums',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r282-room2',admin:'admin-panels-r215.js?v=20261224-r281-room',pim:'pim-r266.js?v=20261223-r266-split',pools:'storage-pools-r266.js?v=20261224-r280-healing',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault})[name];
@@ -2743,7 +2743,7 @@ async function deleteFileEntry(x,button=null){
   const settled=gallery&&!!window.ShNASGallery?.has(x.path);
   applyLocalDelete(x);closeRowMenu();
   // The message with the undo button already says it.
-  if(!done?.trash_id||from==='shared')toast(t('toast.trashed'));
+  if(!done?.trash_id)toast(t('toast.trashed'));
   if(!settled)void loadFiles();void loadQuota();
  }catch(error){if(button){button.disabled=false;button.textContent=t('menu.trash')}toast(error.message,true)}
 }
@@ -4671,7 +4671,7 @@ function rowList(target,rows,render){$(target).innerHTML=rows.map(render).join('
 // Feature flags decide whether uploads, the gallery and WebDAV are reachable.
 async function loadFeatures(...args){return dispatchAdminUI('loadFeatures',args);}
 async function confirmAction(message){const generation=sessionGeneration,owner=me?.id,requestedScope=scope;try{await loadUIFeature('actions');if(generation!==sessionGeneration||owner!==me?.id||requestedScope!==scope)return false;return window.ShNASFileActions.confirm(message);}catch(error){toast(error.message,true);return false;}}
-async function deleteFileWithReceipt(fileScope,filePath,options={}){const owner={generation:sessionGeneration,owner:me?.id,scope:fileScope};const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:fileScope,path:filePath}),{method:'DELETE',...options,sessionGeneration:owner.generation});if(value?.trash_id&&fileScope!=='shared'&&owner.generation===sessionGeneration&&owner.owner===me?.id)loadUIFeature('actions').then(()=>{if(owner.generation===sessionGeneration&&owner.owner===me?.id)window.ShNASFileActions.receipt(value,fileScope,owner);}).catch(()=>{});return value;}
+async function deleteFileWithReceipt(fileScope,filePath,options={}){const owner={generation:sessionGeneration,owner:me?.id,scope:fileScope};const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:fileScope,path:filePath}),{method:'DELETE',...options,sessionGeneration:owner.generation});if(value?.trash_id&&owner.generation===sessionGeneration&&owner.owner===me?.id)loadUIFeature('actions').then(()=>{if(owner.generation===sessionGeneration&&owner.owner===me?.id)window.ShNASFileActions.receipt(value,fileScope,owner);}).catch(()=>{});return value;}
 // Audit actions are dotted codes; fall back to the code when no phrase exists.
 function actionLabel(action){const key='audit.'+action;const label=t(key);return label===key?action:label}
 async function loadActivity(){

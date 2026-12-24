@@ -261,11 +261,7 @@ pub fn resolve_conflicts(config: &Config, user: &SessionUser, body: &Value) -> R
             missing += 1;
             continue;
         }
-        if scope == "shared" {
-            mutations::delete_shared_permanently(config, user, &root, &target)?;
-        } else {
-            mutations::move_to_trash(config, user, &scope, &root, &target)?;
-        }
+        mutations::delete(config, user, &scope, &root, &target)?;
         resolved += 1;
     }
     Ok(json!({"v":1,"resolved":resolved,"missing":missing}))

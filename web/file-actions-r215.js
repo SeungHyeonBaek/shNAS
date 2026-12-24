@@ -36,7 +36,7 @@ function banner(message,origin){
  return {node,copy,dismiss,settled,undoable,hold,current:()=>current(origin)};
 }
 function receipt(data,fileScope,origin){
- if(!current(origin)||fileScope==='shared'||typeof data?.trash_id!=='string'||!data.trash_id||data.trash_id.length>256)return;
+ if(!current(origin)||typeof data?.trash_id!=='string'||!data.trash_id||data.trash_id.length>256)return;
  const view=banner(text('휴지통으로 이동했습니다.','Moved to trash.'),origin);
  const undo=makeButton('실행 취소','Undo',async()=>{if(!view.current()){view.dismiss();return;}undo.disabled=true;view.hold();
   try{await post('/api/v2/trash/restore',{scope:fileScope,id:data.trash_id},{sessionGeneration:origin.generation});if(!view.current())return;view.copy.textContent=text('원래 위치로 복원했습니다.','Restored to its original location.');undo.remove();view.settled();if(scope===fileScope){void loadFiles();void loadQuota();}}
@@ -45,17 +45,16 @@ function receipt(data,fileScope,origin){
 }
 async function deleteFiles(entries){
  const origin=stamp();if(pendingBatch||!current(origin)||me.guest||!entries.length||entries.some(x=>!x||x.encrypted_vault||x.encrypted_vault_item||x.encrypted_vault_folder))return false;
- const description=text(entries.length+'개 항목 · '+origin.scope+'\n',''+entries.length+' items · '+origin.scope+'\n')+entries.slice(0,4).map(x=>x.name).join('\n')+(entries.length>4?'\n…':'')+'\n'+(origin.scope==='shared'?text('영구 삭제하며 복원할 수 없습니다.','Permanently deleted; this cannot be undone.'):text('휴지통으로 이동합니다.','Items will be moved to trash.'));
+ const description=text(entries.length+'개 항목 · '+origin.scope+'\n',''+entries.length+' items · '+origin.scope+'\n')+entries.slice(0,4).map(x=>x.name).join('\n')+(entries.length>4?'\n…':'')+'\n'+text('휴지통으로 이동합니다.','Items will be moved to trash.');
  if(!await confirm(description,{title:text('선택 항목 삭제','Delete selected items')}))return false;
  if(!current(origin)||scope!==origin.scope)return false;pendingBatch=true;const failed=[],restorable=[];let succeeded=0;
  try{
   for(const entry of entries){if(!current(origin)||scope!==origin.scope)return false;
-   try{const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:origin.scope,path:entry.path}),{method:'DELETE',sessionGeneration:origin.generation});if(!current(origin))return false;succeeded++;if(scope===origin.scope)applyLocalDelete(entry);if(origin.scope!=='shared'&&typeof value.trash_id==='string'&&value.trash_id.length<=256)restorable.push(value.trash_id);}
+   try{const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:origin.scope,path:entry.path}),{method:'DELETE',sessionGeneration:origin.generation});if(!current(origin))return false;succeeded++;if(scope===origin.scope)applyLocalDelete(entry);if(typeof value.trash_id==='string'&&value.trash_id.length<=256)restorable.push(value.trash_id);}
    catch(error){if(!current(origin))return false;failed.push({entry,error:error.message});}
   }
   if(!current(origin))return false;selected.clear();if(scope===origin.scope){void loadFiles();void loadQuota();}
-  const gone=origin.scope==='shared'?['개 삭제',' deleted']:['개를 휴지통으로 옮겼습니다',' moved to trash'];
-  const view=banner(text(succeeded+gone[0]+(failed.length?' · '+failed.length+'개 실패':''),succeeded+gone[1]+(failed.length?' · '+failed.length+' failed':'')),origin);
+  const view=banner(text(succeeded+'개를 휴지통으로 옮겼습니다'+(failed.length?' · '+failed.length+'개 실패':''),succeeded+' moved to trash'+(failed.length?' · '+failed.length+' failed':'')),origin);
   if(failed.length){const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent=text('실패 내용','Failure details');details.append(summary);for(const f of failed){const p=document.createElement('p');p.textContent=f.entry.name+': '+f.error;details.append(p);}view.node.append(details);
    const retry=makeButton('실패한 항목만 다시 시도','Retry failed items',()=>{if(!view.current()||scope!==origin.scope)return;view.dismiss();void deleteFiles(failed.map(x=>x.entry));});retry.dataset.retryFailed='true';view.node.append(retry);
   }
