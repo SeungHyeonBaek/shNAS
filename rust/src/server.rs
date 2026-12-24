@@ -1,7 +1,8 @@
 use crate::{
-    albums, auth, backup, comments, config::Config, control, db, documents, editors, federation, files, http_clients,
-    ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library, pimdav, retention,
-    scheduler, security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads, vault,
+    albums, auth, backup, comments, config::Config, control, db, documents, editors, federation, federation_open,
+    files, http_clients, ldap, lifecycle, media, mutations, oidc, passkeys, paths, pdf_tools, perf, photo_library,
+    pimdav, retention, scheduler, security, shares, snapshots, sync_catalog, sync_enrollment, sync_tokens, uploads,
+    vault,
 };
 use anyhow::{Context, Result, bail};
 use axum::{
@@ -2272,7 +2273,7 @@ fn editor_error(error: anyhow::Error) -> Response {
     };
     auth::v2_error(public, status)
 }
-fn attachment(mut r: Response, label: &str) -> Response {
+pub(crate) fn attachment(mut r: Response, label: &str) -> Response {
     r.headers_mut().insert(
         "content-disposition",
         HeaderValue::from_str(&format!(
@@ -3902,6 +3903,13 @@ fn federation_error(error: anyhow::Error) -> Response {
         | "not-found"
         | "federation-invite-unknown"
         | "federation-share-unknown" => StatusCode::NOT_FOUND,
+        "federation-share-gone" => StatusCode::GONE,
+        "federation-file-not-ready" => StatusCode::SERVICE_UNAVAILABLE,
+        "federation-file-refused" => StatusCode::UNPROCESSABLE_ENTITY,
+        "federation-peer-unreachable"
+        | "federation-peer-failed"
+        | "federation-peer-answer-invalid"
+        | "federation-listing-too-large" => StatusCode::BAD_GATEWAY,
         "federation-payload-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
         "federation-share-unauthorized" => StatusCode::UNAUTHORIZED,
         "federation-invite-consumed" | "federation-invite-expired" => StatusCode::CONFLICT,
@@ -3921,7 +3929,7 @@ fn federation_error(error: anyhow::Error) -> Response {
     }
     // Log the full chain so operators can see why discovery or delivery failed.
     eprintln!("federation refused ({}): {error:#}", status.as_u16());
-    auth::v2_error(code, status)
+    auth::v2_error(head, status)
 }
 async fn federation_peers_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let _admin = match require_admin(&state.config, &headers, false, "/api/v2/admin/federation/peers") {
@@ -4037,6 +4045,52 @@ async fn federation_incoming_post(
         Ok(Err(error)) => federation_error(error),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
     }
+}
+#[derive(Deserialize)]
+struct InsideShare {
+    #[serde(default)]
+    path: String,
+}
+/// What another NAS shared with this person: a folder of it, or the bytes of one file.
+async fn federation_incoming_open(
+    state: AppState,
+    headers: HeaderMap,
+    id: String,
+    path: String,
+    file: bool,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, false, "/api/v2/federation/incoming") {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    let config = Arc::clone(&state.config);
+    let remote = match tokio::task::spawn_blocking(move || federation_open::remote(&config, &user, &id)).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => return federation_error(error),
+        Err(_) => return auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let answer = if file {
+        federation_open::download(&remote, &path, &headers).await
+    } else {
+        federation_open::list(&remote, &path).await.map(auth::v2_ok)
+    };
+    answer.unwrap_or_else(federation_error)
+}
+async fn federation_incoming_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<InsideShare>,
+) -> Response {
+    federation_incoming_open(state, headers, id, query.path, false).await
+}
+async fn federation_incoming_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Query(query): Query<InsideShare>,
+) -> Response {
+    federation_incoming_open(state, headers, id, query.path, true).await
 }
 async fn federation_invites_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let user = match auth::authenticate(&state.config, &headers, false, false, "/api/v2/federation/invites") {
@@ -5153,8 +5207,11 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/federation/shares/{id}", delete(federation_outgoing_delete))
         .route("/api/v2/federation/incoming", get(federation_incoming_get))
         .route("/api/v2/federation/incoming/{id}", post(federation_incoming_post))
+        .route("/api/v2/federation/incoming/{id}/list", get(federation_incoming_list))
+        .route("/api/v2/federation/incoming/{id}/file", get(federation_incoming_file))
         .route("/api/v2/federation/invites", get(federation_invites_get).post(federation_invites_post))
         .route("/ocm/dav/{provider_id}", any(ocm_dav_root))
+        .route("/ocm/dav/{provider_id}/", any(ocm_dav_root))
         .route("/ocm/dav/{provider_id}/{*path}", any(ocm_dav))
         .route("/api/v2/passkeys/register/start", post(passkey_register_start))
         .route("/api/v2/passkeys/register/finish", post(passkey_register_finish))

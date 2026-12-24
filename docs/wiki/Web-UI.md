@@ -241,6 +241,7 @@ node scripts/asset_version_guard.js --base origin/master --bump 20261224-r280-�
 | `scripts/on_demand_pages_browser.py` | 캘린더, 주소록, 저장소 풀 |
 | `scripts/gallery_viewer_browser.py` | 갤러리와 열린 파일 |
 | `scripts/photo_library_browser.py` | 사진 화면 |
+| `scripts/other_nas_browser.py` | 서버 두 대로 공유, 수락, 열기, 끝내기 |
 | `scripts/vault_browser.py` | 보안 폴더. 서버에 남는 것도 검사 |
 | `scripts/recovery_kit_browser.py` | 복구 파일 만들기 |
 
