@@ -600,21 +600,23 @@ pub(crate) fn trusted_proxy(config: &Config, peer: IpAddr) -> bool {
     })
 }
 
+/// The visitor's address. Each proxy adds the one it was called from at the end of X-Forwarded-For, so
+/// only what our own proxies wrote is believed: the last address that is not one of them. What stands
+/// before it, and CF-Connecting-IP beside it, may have been made up by the visitor.
 pub fn remote_ip(peer: SocketAddr, headers: &HeaderMap, config: &Config) -> IpAddr {
-    if trusted_proxy(config, peer.ip()) {
-        if let Some(ip) = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()) {
-            return ip;
-        }
-        if let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-            .and_then(|v| v.trim().parse().ok())
-        {
+    if !trusted_proxy(config, peer.ip()) {
+        return peer.ip();
+    }
+    let mut nearest = peer.ip();
+    let lines = headers.get_all("x-forwarded-for").iter().rev().map(|v| v.to_str().unwrap_or("?"));
+    for entry in lines.flat_map(|line| line.rsplit(',')) {
+        let Ok(ip) = entry.trim().parse() else { return nearest };
+        nearest = ip;
+        if !trusted_proxy(config, ip) {
             return ip;
         }
     }
-    peer.ip()
+    headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(nearest)
 }
 
 /// Durable admission limits shared by local and LDAP password logins.
@@ -1628,8 +1630,30 @@ mod device_identity_tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-forwarded-for", HeaderValue::from_static("203.0.113.7, 172.19.0.1"));
         assert_eq!(remote_ip(peer, &headers, &config), "203.0.113.7".parse::<IpAddr>().unwrap());
-        headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.4"));
-        assert_eq!(remote_ip(peer, &headers, &config), "198.51.100.4".parse::<IpAddr>().unwrap());
+
+        // (X-Forwarded-For lines, CF-Connecting-IP, the visitor)
+        for (forwarded, cloudflare, expected) in [
+            // What a visitor made up stands before what the proxy added, or beside it.
+            (vec!["198.51.100.1, 203.0.113.7"], None, "203.0.113.7"),
+            (vec!["198.51.100.1", "203.0.113.7, 172.19.0.1"], None, "203.0.113.7"),
+            (vec!["203.0.113.7"], Some("198.51.100.4"), "203.0.113.7"),
+            (vec!["198.51.100.1, unknown"], None, "172.19.0.1"),
+            // A Cloudflare Tunnel in front of a proxy that only reports the tunnel.
+            (vec!["127.0.0.1"], Some("198.51.100.4"), "198.51.100.4"),
+            (vec![], Some("198.51.100.4"), "198.51.100.4"),
+            (vec!["2001:db8::7"], None, "2001:db8::7"),
+            (vec![], None, "172.19.0.1"),
+        ] {
+            headers.clear();
+            for line in &forwarded {
+                headers.append("x-forwarded-for", HeaderValue::from_static(line));
+            }
+            if let Some(ip) = cloudflare {
+                headers.insert("cf-connecting-ip", HeaderValue::from_static(ip));
+            }
+            let seen = remote_ip(peer, &headers, &config);
+            assert_eq!(seen, expected.parse::<IpAddr>().unwrap(), "{forwarded:?} {cloudflare:?}");
+        }
 
         // An untrusted peer must never be able to choose its own client address.
         let outside = "203.0.113.9:41000".parse::<std::net::SocketAddr>().unwrap();
