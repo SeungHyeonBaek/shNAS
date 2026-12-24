@@ -1,6 +1,7 @@
 CREATE TABLE nfs_exports(
   namespace TEXT PRIMARY KEY CHECK(namespace='shared' OR namespace GLOB 'team:?*'),
   id TEXT NOT NULL UNIQUE CHECK(length(id)=16),
+  name TEXT NOT NULL UNIQUE,
   clients TEXT NOT NULL CHECK(json_valid(clients)),
   write INTEGER NOT NULL DEFAULT 0 CHECK(write IN (0,1)),
   any_port INTEGER NOT NULL DEFAULT 0 CHECK(any_port IN (0,1)),

@@ -159,10 +159,14 @@ impl Nas {
     }
     /// What the server does once a second when a client asks for a file it does not remember.
     fn search(&self) {
-        for folder in self.server.served().iter() {
-            if folder.tree.should_search() {
-                folder.tree.search();
+        // It rests between two searches, and only the second one gives a file up.
+        for _ in 0..30 {
+            for folder in self.server.served().iter() {
+                if folder.tree.should_search() {
+                    folder.tree.search();
+                }
             }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -343,12 +347,104 @@ fn a_large_folder_is_listed_completely_and_once_even_while_it_changes() {
         );
     }
     // Go on from a place whose entry is gone, as when a folder is deleted page by page.
+    // For all entries: how far one is from the start must not matter.
     let list = nas.server.served()[0].tree.list(nas.server.served()[0].tree.top()).unwrap().1;
     let cookie = list[700].cookie;
     fs::remove_file(nas.root().join(&list[700].name)).unwrap();
     let args = READDIR3args { dir: top, cookie, cookieverf: cookieverf3::default(), count: 65536 };
     let READDIR3res::Ok(rest) = nas.nfs(NFS_PROGRAM::NFSPROC3_READDIR, &args) else { panic!() };
     assert_eq!(rest.reply.entries.0.len() + 701, 1500);
+    let cookies = list.iter().map(|entry| entry.cookie).collect::<std::collections::HashSet<_>>();
+    assert_eq!(cookies.len(), 1500);
+    let (mut cookie, mut left) = (0, 1499);
+    loop {
+        let list = nas.server.served()[0].tree.list(nas.server.served()[0].tree.top()).unwrap().1;
+        let page = list.iter().filter(|entry| entry.cookie > cookie).take(100).collect::<Vec<_>>();
+        let Some(last) = page.last() else { break };
+        cookie = last.cookie;
+        for entry in page {
+            fs::remove_file(nas.root().join(&entry.name)).unwrap();
+            left -= 1;
+        }
+    }
+    assert_eq!(left, 0, "deleting page by page leaves nothing behind");
+}
+
+#[test]
+fn a_file_replaced_on_the_web_page_takes_no_more_writes_into_the_old_one() {
+    let nas = nas(true);
+    let top = nas.top();
+    let file = nas.create(&top, "a", new_file()).unwrap();
+    nas.write(&file, 0, b"one").unwrap();
+    fs::write(nas.root().join("b"), "restored").unwrap();
+    fs::rename(nas.root().join("b"), nas.root().join("a")).unwrap();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = nas.write(&file, 0, b"two");
+    }
+    assert!(nas.write(&file, 0, b"two").is_err(), "kept open by use, but not the file of that name any more");
+    assert_eq!(fs::read_to_string(nas.root().join("a")).unwrap(), "restored");
+}
+
+#[test]
+fn a_very_deep_folder_does_not_hide_other_files_from_a_search() {
+    let mut nas = nas(true);
+    let top = nas.top();
+    let folder = nas.root().join("z");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("file"), "here").unwrap();
+    let inside = nas.lookup(&top, "z").unwrap();
+    let file = nas.lookup(&inside, "file").unwrap();
+    // Folders before and after it, so that one is searched first whatever the order.
+    for name in ["a", "zz"] {
+        fs::create_dir_all(nas.root().join(name).join(["d"; 260].join("/"))).unwrap();
+    }
+    nas.restart();
+    assert_eq!(nas.read(HERE, &file, 0, 9), Err(Status::NFS3ERR_JUKEBOX));
+    nas.search();
+    assert_eq!(nas.read(HERE, &file, 0, 9).unwrap().0, b"here");
+    assert_eq!(nas.lookup(&file, "x"), Err(Status::NFS3ERR_NOTDIR));
+}
+
+#[test]
+fn a_folder_that_is_away_for_a_while_is_waited_for() {
+    let nas = nas(true);
+    let top = nas.top();
+    let (here, away) = (nas.root(), nas.data.join("away"));
+    fs::rename(&here, &away).unwrap();
+    assert!(!nas.server.served()[0].tree.current());
+    nas.share(true);
+    assert!(nas.server.something_absent());
+    assert_eq!(nas.lookup(&top, "a"), Err(Status::NFS3ERR_JUKEBOX));
+    fs::rename(&away, &here).unwrap();
+    nas.share(true);
+    assert!(!nas.server.something_absent());
+    assert_eq!(nas.lookup(&top, "a"), Err(Status::NFS3ERR_NOENT));
+}
+
+#[test]
+fn a_file_with_the_longest_name_can_be_deleted_again_and_again() {
+    let nas = nas(true);
+    let top = nas.top();
+    let name = format!("{}.jpg", "가".repeat(83));
+    for text in ["one", "two", "three"] {
+        fs::write(nas.root().join(&name), text).unwrap();
+        nas.remove(&top, &name).unwrap();
+    }
+    assert_eq!(fs::read_dir(nas.root().join("#recycle")).unwrap().count(), 3);
+}
+
+#[test]
+fn answers_of_one_computer_do_not_push_out_those_of_another() {
+    let mut answered = Answered::default();
+    for number in 0..3000u32 {
+        answered.by.insert((number, [0; 32]), (number != 0).then(Bytes::new));
+        answered.order.push_back(((number, [0; 32]), Instant::now()));
+        answered.tidy();
+    }
+    assert!(answered.order.len() <= ANSWERED && answered.by.len() == answered.order.len());
+    assert!(answered.by.contains_key(&(0, [0; 32])), "still at work");
+    assert!(answered.by.contains_key(&(2999, [0; 32])) && !answered.by.contains_key(&(1, [0; 32])));
 }
 
 #[test]
@@ -466,7 +562,7 @@ async fn a_connection_carries_many_requests_and_an_oversized_one_ends_it() {
     let server = Arc::new(server);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(converse(server.clone(), stream, HERE.parse().unwrap()));
+            tokio::spawn(converse(server.clone(), stream, HERE.parse().unwrap(), Arc::new(Semaphore::new(4))));
         }
     });
     let request = |xid: u32| {

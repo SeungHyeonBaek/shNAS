@@ -8,7 +8,7 @@
 //! rights. Only private addresses are answered at all.
 use crate::{
     nfs::{self, Access},
-    nfs_tree::{Answer, Attr, Change, FileId, Moment, Tree},
+    nfs_tree::{self, Answer, Attr, Change, FileId, Moment, Tree},
 };
 use anyhow::{Context, Result, bail};
 use bytes::{Buf, Bytes};
@@ -24,7 +24,7 @@ use nfs3_types::{
 };
 use serde_json::json;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     ffi::OsStr,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -47,8 +47,15 @@ pub const PORT: u16 = 2049;
 const PIECE: u32 = 1024 * 1024;
 const RECORD: usize = PIECE as usize + 8192;
 const CONNECTIONS: usize = 128;
-/// Requests of one computer at work at the same time.
+/// Linux opens at most this many to one server.
+const CONNECTIONS_EACH: usize = 16;
+/// Requests of one connection, and of one computer, at work or with an answer not taken yet.
 const AT_ONCE: usize = 16;
+const AT_ONCE_EACH: usize = 64;
+/// Answers remembered for one computer.
+const ANSWERED: usize = 1024;
+/// A shared folder that is not there, such as one on a disk that is not mounted, is tried again.
+const AGAIN: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(15 * 60);
 /// How long a request may take to arrive, or an answer to be taken.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -71,19 +78,51 @@ impl Served {
     }
 }
 
-type Told = (IpAddr, u32, [u8; 32]);
+type Told = (u32, [u8; 32]);
 /// Answers to requests that must not be done twice when a client repeats them after a lost connection.
 #[derive(Default)]
 struct Answered {
     by: HashMap<Told, Option<Bytes>>,
     order: VecDeque<(Told, Instant)>,
 }
+impl Answered {
+    fn tidy(&mut self) {
+        let old = |at: &Instant| at.elapsed() > Duration::from_secs(120);
+        while self.order.front().is_some_and(|(_, at)| old(at)) || self.order.len() > ANSWERED {
+            let Some((key, _)) = self.order.pop_front() else { return };
+            if matches!(self.by.get(&key), Some(None)) {
+                self.order.push_back((key, Instant::now())); // still at work
+            } else {
+                self.by.remove(&key);
+            }
+        }
+    }
+}
+
+/// Lines in the log that a computer can cause, at most twenty a minute.
+fn note(text: std::fmt::Arguments<'_>) {
+    static LINES: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+    let mut lines = LINES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (since, count) = lines.get_or_insert((Instant::now(), 0));
+    if since.elapsed() > Duration::from_secs(60) {
+        if *count > 20 {
+            eprintln!("nfs: {} more messages left out", *count - 20);
+        }
+        (*since, *count) = (Instant::now(), 0);
+    }
+    *count += 1;
+    if *count <= 20 {
+        eprintln!("nfs: {text}");
+    }
+}
 
 pub struct Server {
     served: RwLock<Arc<Vec<Arc<Served>>>>,
-    answered: Mutex<Answered>,
-    /// Changes with every start, which tells clients to send again what was not on the disk yet.
-    started: [u8; 8],
+    /// Shared folders that cannot be opened now.
+    absent: RwLock<HashSet<u64>>,
+    answered: Mutex<HashMap<IpAddr, Answered>>,
+    /// Changes with every start.
+    started: u64,
 }
 
 struct Call {
@@ -185,9 +224,17 @@ fn asked<T: Unpack>(mut input: Decoder) -> std::result::Result<T, Refusal> {
 impl Server {
     fn new() -> Self {
         let random = crate::security::random_token(32);
-        let mut started = [0u8; 8];
-        started.copy_from_slice(&crate::security::sha256(random.as_bytes())[..8]);
-        Self { served: RwLock::default(), answered: Mutex::default(), started }
+        let start = crate::security::sha256(random.as_bytes())[..8].try_into().expect("eight bytes");
+        Self {
+            served: RwLock::default(),
+            absent: RwLock::default(),
+            answered: Mutex::default(),
+            started: u64::from_be_bytes(start),
+        }
+    }
+    /// A change of this tells clients to send again what was not on the disk yet.
+    fn verifier(&self) -> writeverf3 {
+        writeverf3(self.started.wrapping_add(nfs_tree::failures()).to_be_bytes())
     }
     fn served(&self) -> Arc<Vec<Arc<Served>>> {
         self.served.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
@@ -197,7 +244,11 @@ impl Server {
         let data: &[u8; 24] = handle.data.as_ref().try_into().map_err(|_| Status::NFS3ERR_BADHANDLE)?;
         let number = |at: usize| u64::from_be_bytes(data[at..at + 8].try_into().expect("eight bytes"));
         let served = self.served();
-        let folder = served.iter().find(|one| one.id == number(0)).ok_or(Status::NFS3ERR_STALE)?;
+        let Some(folder) = served.iter().find(|one| one.id == number(0)) else {
+            let absent = self.absent.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Wait for it instead of giving up what was not written yet.
+            return Err(if absent.contains(&number(0)) { Status::NFS3ERR_JUKEBOX } else { Status::NFS3ERR_STALE });
+        };
         if !folder.open_to(peer) {
             return Err(Status::NFS3ERR_ACCES);
         }
@@ -228,17 +279,12 @@ impl Server {
         };
         // Making, deleting and renaming: done twice, the second answer would be a wrong error.
         let once = (call.program == nfs3::PROGRAM && matches!(call.procedure, 2 | 8 | 9 | 12 | 13 | 14))
-            .then(|| (peer.ip(), xid, crate::security::sha256(&whole)));
+            .then(|| (xid, crate::security::sha256(&whole)));
         drop(whole);
         if let Some(key) = &once {
-            let mut answered = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            while answered.order.front().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(120))
-                || answered.order.len() > 4096
-            {
-                if let Some((old, _)) = answered.order.pop_front() {
-                    answered.by.remove(&old);
-                }
-            }
+            let mut all = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let answered = all.entry(peer.ip()).or_default();
+            answered.tidy();
             if let Some(answer) = answered.by.get(key) {
                 return Ok(answer.clone());
             }
@@ -251,10 +297,15 @@ impl Server {
             Err(Refusal::Denied(why)) => message(xid, reply_body::MSG_DENIED(rejected_reply::auth_error(why)), &Void),
         };
         if let Some(key) = once {
-            let mut answered = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            match &answer {
-                Ok(answer) => drop(answered.by.insert(key, Some(answer.clone()))),
-                Err(_) => drop(answered.by.remove(&key)),
+            let mut all = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(answered) = all.get_mut(&peer.ip()) {
+                match &answer {
+                    Ok(answer) => drop(answered.by.insert(key, Some(answer.clone()))),
+                    Err(_) => {
+                        answered.by.remove(&key);
+                        answered.order.retain(|(told, _)| *told != key);
+                    }
+                }
             }
         }
         answer.map(Some)
@@ -464,12 +515,14 @@ impl Server {
                 stable_how::DATA_SYNC => Some(false),
                 stable_how::FILE_SYNC => Some(true),
             };
+            // Asked before writing: a failure during it must show as a change.
+            let verf = self.verifier();
             let (before, after) = folder.tree.write(id, args.offset, data, now)?;
             Ok(WRITE3resok {
                 file_wcc: around(before, folder.shown(&after)),
                 count: args.count,
                 committed: args.stable,
-                verf: writeverf3(self.started),
+                verf,
             })
         });
         match done {
@@ -481,7 +534,7 @@ impl Server {
         match self.change(peer, &args.file).and_then(|(folder, id)| Ok(folder.some(&folder.tree.commit(id)?))) {
             Ok(after) => COMMIT3res::Ok(COMMIT3resok {
                 file_wcc: wcc_data { before: pre_op_attr::None, after },
-                verf: writeverf3(self.started),
+                verf: self.verifier(),
             }),
             Err(error) => COMMIT3res::Err((error, COMMIT3resfail { file_wcc: wcc_data::default() })),
         }
@@ -722,7 +775,8 @@ impl Server {
     /// Takes over what `nfs.json` says. A folder that stays the same keeps what it remembers.
     fn take(&self, access: &Access, data: &Path) {
         let before = self.served();
-        let mut now = Vec::new();
+        let (mut now, mut absent) = (Vec::new(), HashSet::new());
+        let known_absent = self.absent.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         for shared in access.exports.iter().filter(|_| access.network) {
             let path = data.join(&shared.path);
             let known = before.iter().find(|one| one.id == shared.number() && one.path == path && one.tree.current());
@@ -731,24 +785,39 @@ impl Server {
                 None => match Tree::open(&path) {
                     Ok(tree) => Arc::new(tree),
                     Err(error) => {
-                        eprintln!("nfs: {} cannot be opened: {error}", shared.path);
+                        if !known_absent.contains(&shared.number()) {
+                            eprintln!("nfs: {} cannot be opened: {error}", shared.path);
+                        }
+                        absent.insert(shared.number());
                         continue;
                     }
                 },
             };
+            let write = shared.write && tree.tells_files_apart();
+            if write != shared.write && known.is_none() {
+                eprintln!("nfs: {} can only be read: its file system does not say when a file was made", shared.path);
+            }
             now.push(Arc::new(Served {
                 id: shared.number(),
                 name: shared.name.clone(),
                 path,
                 clients: shared.nets(),
-                write: shared.write,
+                write,
                 any_port: shared.any_port,
                 tree,
             }));
         }
+        *self.absent.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = absent;
         *self.served.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(now);
     }
+    fn something_absent(&self) -> bool {
+        !self.absent.read().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty()
+    }
     fn look_after(&self) {
+        self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|_, answered| {
+            answered.tidy();
+            !answered.order.is_empty()
+        });
         for folder in self.served().iter() {
             folder.tree.close_unused();
             if folder.tree.should_search() {
@@ -757,8 +826,8 @@ impl Server {
             }
         }
     }
-    fn knows(&self, peer: IpAddr) -> bool {
-        self.served().iter().any(|folder| folder.clients.iter().any(|net| net.contains(&peer)))
+    fn knows(&self, peer: SocketAddr) -> bool {
+        self.served().iter().any(|folder| folder.open_to(peer))
     }
 }
 
@@ -789,36 +858,47 @@ async fn read_record(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Option<De
     Ok(Some(record.into_decoder()))
 }
 
-async fn converse(server: Arc<Server>, stream: TcpStream, peer: SocketAddr) -> Result<()> {
+/// What one computer has open.
+struct Guest {
+    connections: usize,
+    at_once: Arc<Semaphore>,
+}
+
+async fn converse(server: Arc<Server>, stream: TcpStream, peer: SocketAddr, of_computer: Arc<Semaphore>) -> Result<()> {
     stream.set_nodelay(true)?;
     let (mut from, mut to) = stream.into_split();
-    let (answers, mut ready) = mpsc::channel::<Bytes>(AT_ONCE);
+    let (answers, mut ready) = mpsc::channel(AT_ONCE);
     let at_once = Arc::new(Semaphore::new(AT_ONCE));
+    let (damaged, mut end) = mpsc::channel::<()>(1);
     let reading = async {
         while let Some(record) = read_record(&mut from).await? {
             // Reading stops while too much is at work, so nobody can pile up requests here.
-            let permit = at_once.clone().acquire_owned().await?;
-            let (server, answers) = (server.clone(), answers.clone());
+            // An answer counts until it is taken: a megabyte each adds up.
+            let permits = (at_once.clone().acquire_owned().await?, of_computer.clone().acquire_owned().await?);
+            let (server, answers, damaged) = (server.clone(), answers.clone(), damaged.clone());
             tokio::spawn(async move {
                 let answer = tokio::task::spawn_blocking(move || server.answer(peer, record)).await;
                 match answer {
-                    Ok(Ok(Some(answer))) => drop(answers.send(answer).await),
+                    Ok(Ok(Some(answer))) => drop(answers.send((answer, permits)).await),
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => eprintln!("nfs: request from {} not understood: {error}", peer.ip()),
-                    Err(error) => eprintln!("nfs: a request failed: {error}"),
+                    Ok(Err(error)) => {
+                        note(format_args!("request from {} not understood: {error}", peer.ip()));
+                        let _ = damaged.try_send(());
+                    }
+                    Err(error) => note(format_args!("a request failed: {error}")),
                 }
-                drop(permit);
             });
         }
         anyhow::Ok(())
     };
     let writing = async {
-        while let Some(answer) = ready.recv().await {
+        while let Some((answer, permits)) = ready.recv().await {
             tokio::time::timeout(PATIENCE, to.write_all(&answer)).await.context("answer-not-taken")??;
+            drop(permits);
         }
         anyhow::Ok(())
     };
-    tokio::select! { ended = reading => ended, ended = writing => ended }
+    tokio::select! { ended = reading => ended, ended = writing => ended, _ = end.recv() => Ok(()) }
 }
 
 /// The private addresses of this machine, without those of containers.
@@ -871,7 +951,8 @@ pub async fn run() -> Result<()> {
     let days = std::env::var("NAS_SMB_RECYCLE_DAYS").ok().and_then(|value| value.parse::<i64>().ok()).unwrap_or(30);
     let control = nfs::directory();
     let server = Arc::new(Server::new());
-    let (mut seen, mut listener, mut connections) = (None, None::<TcpListener>, JoinSet::new());
+    let (mut seen, mut listener, mut connections) = (None, None::<TcpListener>, JoinSet::<IpAddr>::new());
+    let (mut guests, mut tried) = (HashMap::<IpAddr, Guest>::new(), Instant::now());
     let (mut told, mut reported) = (None, Instant::now());
     let mut cleaned = None::<Instant>;
     let cleaning = Arc::new(AtomicBool::new(false));
@@ -886,7 +967,21 @@ pub async fn run() -> Result<()> {
         };
         tokio::select! {
             _ = end.recv() => return Ok(()),
-            Some(_) = connections.join_next(), if !connections.is_empty() => continue,
+            Some(ended) = connections.join_next(), if !connections.is_empty() => {
+                if let Ok(ip) = ended
+                    && let Some(guest) = guests.get_mut(&ip)
+                {
+                    guest.connections -= 1;
+                    if guest.connections == 0 {
+                        guests.remove(&ip);
+                    }
+                }
+                // All of them were ended because nothing is shared any more.
+                if connections.is_empty() {
+                    guests.clear();
+                }
+                continue;
+            }
             arrived = accepted => {
                 let Ok((stream, peer)) = arrived else {
                     // Out of descriptors, for example. Trying again at once would only burn time.
@@ -894,12 +989,20 @@ pub async fn run() -> Result<()> {
                     continue;
                 };
                 let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
-                if connections.len() < CONNECTIONS && nfs::private(peer.ip()) && server.knows(peer.ip()) {
-                    let server = server.clone();
+                if connections.len() >= CONNECTIONS || !nfs::private(peer.ip()) || !server.knows(peer) {
+                    continue;
+                }
+                let guest = guests
+                    .entry(peer.ip())
+                    .or_insert_with(|| Guest { connections: 0, at_once: Arc::new(Semaphore::new(AT_ONCE_EACH)) });
+                if guest.connections < CONNECTIONS_EACH {
+                    guest.connections += 1;
+                    let (server, at_once) = (server.clone(), guest.at_once.clone());
                     connections.spawn(async move {
-                        if let Err(error) = converse(server, stream, peer).await {
-                            eprintln!("nfs: connection of {} ended: {error}", peer.ip());
+                        if let Err(error) = converse(server, stream, peer, at_once).await {
+                            note(format_args!("connection of {} ended: {error}", peer.ip()));
                         }
+                        peer.ip()
                     });
                 }
                 continue;
@@ -910,12 +1013,19 @@ pub async fn run() -> Result<()> {
         let stamp = std::fs::metadata(&file).ok().map(|now| (now.ino(), now.mtime(), now.mtime_nsec(), now.len()));
         // A folder may also come back or move without a change of the file.
         let moved = server.served().iter().any(|folder| !folder.tree.current());
-        if stamp != seen || moved {
-            seen = stamp;
+        let again = server.something_absent() && tried.elapsed() > AGAIN;
+        if stamp != seen || moved || again {
+            (seen, tried) = (stamp, Instant::now());
             // Anything but the exact form shares nothing.
             let access = std::fs::read(&file).ok().and_then(|raw| Access::checked(&raw)).unwrap_or_default();
             let (server, data) = (server.clone(), data.clone());
-            tokio::task::spawn_blocking(move || server.take(&access, &data)).await?;
+            // On a thread of its own: a change of rights does not queue behind the clients' requests.
+            let (done, taken) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                server.take(&access, &data);
+                let _ = done.send(());
+            });
+            taken.await?;
         }
         let mut problem = "";
         if server.served().is_empty() {

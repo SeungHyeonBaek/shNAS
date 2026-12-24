@@ -518,6 +518,12 @@ services:
       web:
         condition: service_healthy
     command: ["shnas", "nfs-server"]
+    # Computers without a password talk to it. Whatever they send, the rest of the NAS goes on.
+    mem_limit: 1g
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     environment:
       NAS_SMB_RECYCLE_DAYS: ${NAS_SMB_RECYCLE_DAYS:-}
     healthcheck:
