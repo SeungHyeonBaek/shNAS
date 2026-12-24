@@ -464,7 +464,8 @@ async function loadFeatures(){
     const proof=next&&button.dataset.feature==='dlna'?{step_up_token:await requestStepUp('dlna-folder','',{closeOnSuccess:true})}:{};
     await post('/api/v2/admin/features',{v:1,name:button.dataset.feature,enabled:next,...proof});
     toast(t(next?'feature.enabled':'feature.disabled',t('feature.name.'+button.dataset.feature)));
-    loadFeatures();boot();
+    // The list is drawn again; the keyboard stays where it was.
+    await loadFeatures();$(`[data-feature="${button.dataset.feature}"]`)?.focus();boot();
    }catch(e){if(e.name!=='AbortError')toast(e.message,true)}
   };
   status.textContent='';
