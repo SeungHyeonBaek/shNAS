@@ -13,6 +13,9 @@ const KEPT: &CStr = c"user.shnas.dav";
 const KEPT_MAX: usize = 3000;
 /// A listing repeats every name for every file in the folder.
 const NAMES_MAX: usize = 100;
+const NAMES_LONGEST: usize = 4096;
+/// More than a folder with 100,000 files needs.
+const ANSWER_MAX: usize = 128 * 1024 * 1024;
 const MICROSOFT: &str = "urn:schemas-microsoft-com:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +91,8 @@ impl Question {
                 Vec::new()
             }
         };
-        if names.len() > NAMES_MAX {
+        let long = names.iter().map(|name| name.space.len() + name.name.len()).sum::<usize>();
+        if names.len() > NAMES_MAX || long > NAMES_LONGEST {
             bail!("too-many-properties")
         }
         for name in names {
@@ -314,6 +318,9 @@ pub(super) fn propfind_document(
             cacheable = false
         }
         question.describe(&mut out, scope, root, &p, &m);
+        if out.len() > ANSWER_MAX {
+            return Err(DavError::Status(StatusCode::INSUFFICIENT_STORAGE));
+        }
         cacheable = cacheable && builder.as_deref_mut().is_some_and(|watch| watch.record_file(p, &m));
     }
     out.push_str("</D:multistatus>");
@@ -386,13 +393,15 @@ pub(super) async fn propfind(
 
 /// What becomes of a file when all edits are made, and how each of them went.
 struct Plan {
+    /// One of them is too long to be kept.
+    too_long: bool,
     kept: Vec<(Name, String)>,
     rewrite: bool,
     modified: Option<SystemTime>,
     outcomes: Vec<(Name, StatusCode)>,
 }
 fn plan(kept: Vec<(Name, String)>, edits: Vec<Edit>) -> Plan {
-    let mut plan = Plan { kept, rewrite: false, modified: None, outcomes: Vec::new() };
+    let mut plan = Plan { too_long: false, kept, rewrite: false, modified: None, outcomes: Vec::new() };
     for edit in edits {
         let name = edit.name().clone();
         let own_date = name.space == "DAV:" && Live::find(&name) == Some(Modified);
@@ -413,8 +422,10 @@ fn plan(kept: Vec<(Name, String)>, edits: Vec<Edit>) -> Plan {
             _ if name.space == MICROSOFT => StatusCode::OK,
             edit => {
                 plan.kept.retain(|(known, _)| *known != name);
-                if let Edit::Set { element, .. } = edit {
-                    plan.kept.push((name.clone(), element))
+                match edit {
+                    Edit::Set { element: Some(element), .. } => plan.kept.push((name.clone(), element)),
+                    Edit::Set { .. } => plan.too_long = true,
+                    Edit::Remove(_) => {}
                 }
                 plan.rewrite = true;
                 StatusCode::OK
@@ -440,10 +451,7 @@ pub(super) async fn proppatch(
     body: Body,
 ) -> std::result::Result<Response, DavError> {
     let payload = to_bytes(body, MAX_XML).await.map_err(|_| DavError::Status(StatusCode::PAYLOAD_TOO_LARGE))?;
-    let edits = webdav_xml::edits(&payload).map_err(|_| DavError::Bad)?;
-    if edits.len() > NAMES_MAX {
-        return Err(DavError::Bad);
-    }
+    let edits = webdav_xml::edits(&payload, NAMES_MAX).map_err(|_| DavError::Bad)?;
     let (root, target, scope) = resource(&state.config, user, uri.path())?;
     mutations::require_scope_write(&state.config, user, &scope).map_err(|_| DavError::Forbidden)?;
     let meta = fs::symlink_metadata(&target).map_err(|_| DavError::NotFound)?;
@@ -458,10 +466,10 @@ pub(super) async fn proppatch(
     let touched = [webdav_locks::Touched { path: &target, tree: false, name: false }];
     webdav_locks::check(state, user, headers, &target, &touched)?;
 
-    let Plan { kept, rewrite, modified, mut outcomes } = plan(kept(&target), edits);
+    let Plan { too_long, kept, rewrite, modified, mut outcomes } = plan(kept(&target), edits);
     let ours = |name: &Name| name.space != "DAV:" && name.space != MICROSOFT;
     let value = webdav_xml::keep(&kept);
-    if rewrite && value.len() > KEPT_MAX {
+    if too_long || rewrite && value.len() > KEPT_MAX {
         fail(&mut outcomes, StatusCode::INSUFFICIENT_STORAGE, ours)
     }
     if outcomes.iter().any(|(_, status)| *status != StatusCode::OK) {
@@ -472,6 +480,10 @@ pub(super) async fn proppatch(
             fail(&mut outcomes, StatusCode::INSUFFICIENT_STORAGE, ours)
         } else if modified.is_some_and(|time| file.set_modified(time).is_err()) {
             fail(&mut outcomes, StatusCode::FORBIDDEN, |name| !ours(name))
+        }
+        // Windows sets the date after every save: it is still the content that this person wrote.
+        if webdav_write::written_by(user, &meta) {
+            webdav_write::note_writer(user, &file.metadata()?)
         }
     }
     let mut out =
@@ -534,7 +546,7 @@ mod tests {
     fn edits_are_made_together_or_not_at_all() {
         let edits = |inside: &str| {
             let head = "<D:propertyupdate xmlns:D=\"DAV:\" xmlns:x=\"urn:x\" xmlns:W=\"urn:schemas-microsoft-com:\">";
-            webdav_xml::edits(format!("{head}{inside}</D:propertyupdate>").as_bytes()).unwrap()
+            webdav_xml::edits(format!("{head}{inside}</D:propertyupdate>").as_bytes(), 100).unwrap()
         };
         let first = plan(Vec::new(), edits("<D:set><D:prop><x:a>1</x:a><x:b>2</x:b></D:prop></D:set>"));
         assert!(first.rewrite && first.kept.len() == 2 && first.modified.is_none());
@@ -557,6 +569,11 @@ mod tests {
     fn too_many_names_are_refused() {
         let names = (0..=NAMES_MAX).map(|n| format!("<a{n}/>")).collect::<String>();
         let body = format!("<propfind xmlns=\"DAV:\"><prop>{names}</prop></propfind>");
+        assert!(Question::new(body.as_bytes()).is_err());
+        let body = format!(
+            "<D:propfind xmlns:D=\"DAV:\" xmlns=\"{}\"><D:prop><a/><b/></D:prop></D:propfind>",
+            "u".repeat(3000)
+        );
         assert!(Question::new(body.as_bytes()).is_err());
     }
 }

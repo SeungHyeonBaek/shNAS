@@ -7,7 +7,9 @@ use super::*;
 
 const TOKEN: &str = "opaquelocktoken:";
 /// Of one person. Every write looks at all locks.
-const LOCKS_MAX: usize = 1000;
+const LOCKS_MAX: usize = 100;
+/// A listing names this many for each file.
+const LOCKS_NAMED: usize = 10;
 
 /// A file that is locked for other programs on the server too, such as Samba.
 struct PosixLock {
@@ -81,7 +83,7 @@ fn lock_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Lock> {
 /// The locks of one file, for a listing. `href` gives the address of a locked file or folder.
 pub(super) fn discovery(out: &mut String, locks: &[Lock], path: &Path, href: impl Fn(&Path) -> String) {
     let path = path.to_string_lossy();
-    for lock in locks.iter().filter(|lock| lock.covers(&path)) {
+    for lock in locks.iter().filter(|lock| lock.covers(&path)).take(LOCKS_NAMED) {
         lock.write(out, &href(Path::new(&lock.path)))
     }
 }

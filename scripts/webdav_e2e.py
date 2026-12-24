@@ -103,6 +103,61 @@ def saving(dav, data, db):
     is_(list((home / '.uploads').iterdir()), [], 'nothing is left over')
 
 
+def others(dav, data, db):
+    """What another program or person wrote is kept even when this person saved a moment ago."""
+    home = data / 'homes' / ONE
+    versions = lambda name: [(home / row[0]).read_bytes() for row in db.execute('SELECT storage FROM versions WHERE path=? ORDER BY rowid', (name,))]
+    is_(dav('PUT', 'home/plan.txt', b'mine 1'), 201)
+    is_(dav('PUT', 'home/plan.txt', b'mine 2'), 204)
+    (home / 'plan.txt').write_bytes(b'from the network drive')
+    is_(dav('PUT', 'home/plan.txt', b'mine 3'), 204)
+    is_(dav('PUT', 'home/plan.txt', b'mine 4'), 204)
+    assert b'from the network drive' in versions('plan.txt') and b'mine 3' not in versions('plan.txt'), versions('plan.txt')
+    # Comments belong to the name, whatever way the file is saved.
+    old = (home / 'plan.txt').stat()
+    db.execute("INSERT INTO file_comments(id,namespace,path,target_device,target_inode,author_id,author_name,body,created,updated) VALUES('c1',?,'plan.txt',?,?,?,'one','good',1,1)", (f'home:{ONE}', old.st_dev, old.st_ino, ONE))
+    about = lambda: db.execute("SELECT target_inode FROM file_comments WHERE id='c1'").fetchone()[0]
+    is_(dav('PUT', 'home/plan.txt', b'saved in place'), 204)
+    is_(about(), (home / 'plan.txt').stat().st_ino)
+    is_(dav('PUT', 'home/plan.tmp', b'saved by moving'), 201)
+    is_(dav.to('home/plan.tmp', 'MOVE', 'home/plan.txt'), 204)
+    is_(about(), (home / 'plan.txt').stat().st_ino)
+    # A name that looks like an address stays the name it is.
+    (home / '100%.txt').write_bytes(b'another file')
+    is_(dav('PUT', 'home/100%2525.txt', b'x'), 201)
+    is_((home / '100%25.txt').read_bytes(), b'x')
+    is_(dav('PUT', 'home/100%2525.txt', b'y'), 204)
+    is_(dav.to('home/100%2525.txt', 'MOVE', 'home/a%252Fb.txt'), 201)
+    is_((home / 'a%2Fb.txt').read_bytes(), b'y')
+    is_(dav('DELETE', 'home/a%252Fb.txt'), 204)
+    is_((home / '100%.txt').read_bytes(), b'another file')
+
+
+def limits(dav, data):
+    """A request that would cost others their listing or the server its memory."""
+    home, set_ = data / 'homes' / ONE, '<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop>{}</D:prop></D:set></D:propertyupdate>'
+    is_(dav('PUT', 'home/limits.txt', b'x'), 201)
+    for prop in ('<x:lang xmlns:x="http://www.w3.org/2000/xmlns/"/>', '<x:\u00aa xmlns:x="urn:x"/>'):
+        is_(dav('PROPPATCH', 'home/limits.txt', set_.format(prop).encode()), 400, prop)
+    is_(dav('PROPPATCH', 'home/limits.txt', set_.format(f'<a xmlns="{"u" * 2000}">{"<b/>" * 5000}</a>').encode()), 207)
+    assert b'507' in dav.body and len(dav.body) < 10_000, dav.body[:500]
+    names = ''.join(f'<x:n{at}/>' for at in range(50))
+    ask = f'<D:propfind xmlns:D="DAV:" xmlns:x="{"u" * 2000}"><D:prop>{names}</D:prop></D:propfind>'
+    is_(dav('PROPFIND', 'home/', ask.encode(), Depth='1'), 400)
+    # Without a length the space of this person still ends where it ends.
+    limit = MOST // 2
+    with sqlite3.connect(data / '.shnas.db', timeout=20) as db:
+        used = sum(path.stat().st_size for path in home.rglob('*') if path.is_file())
+        db.execute('UPDATE users SET quota_bytes=? WHERE id=?', (used + limit, ONE))
+    try:
+        is_(dav('PUT', 'home/too-much', bytes(MOST), chunked=True), 507)
+        assert not (home / 'too-much').exists()
+    finally:
+        with sqlite3.connect(data / '.shnas.db', timeout=20) as db:
+            db.execute('UPDATE users SET quota_bytes=1073741824 WHERE id=?', (ONE,))
+    is_(list((home / '.uploads').iterdir()), [], 'nothing is left over')
+
+
 def finder(dav, web, data):
     """Sends without a length, and may go through the web server when there is no nginx."""
     home, content = data / 'homes' / ONE, os.urandom(400_000)
@@ -245,6 +300,10 @@ def main():
                         time.sleep(.1)
                     saving(one, data, db)
                     print('saving over a file keeps its versions, tags and folders')
+                    others(one, data, db)
+                    print('what others wrote is kept, comments stay, names are taken as they are')
+                    limits(one, data)
+                    print('small requests stay small')
                     finder(one, web, data)
                     print('bodies without a length arrive whole or not at all')
                     windows(one, data)

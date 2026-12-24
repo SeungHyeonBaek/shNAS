@@ -1209,7 +1209,7 @@ async fn file_mutation(
             "mkdir" => {
                 let name = paths::valid_name(field_str(&body, "name", ""))?;
                 let dst = src.join(name);
-                paths::user_path(&root, &files::rel(&dst, &root)?)?;
+                paths::known_path(&root, &files::rel(&dst, &root)?)?;
                 if dst == root {
                     anyhow::bail!("scope-root-mutation-forbidden")
                 }
@@ -1272,7 +1272,7 @@ async fn file_mutation(
                     anyhow::bail!("invalid-destination")
                 }
                 let dst = dst_parent.join(src.file_name().context("invalid-destination")?);
-                paths::user_path(&root, &files::rel(&dst, &root)?)?;
+                paths::known_path(&root, &files::rel(&dst, &root)?)?;
                 let reservation = mutations::check_quota(
                     &state.config,
                     owner.as_deref(),
@@ -1286,7 +1286,7 @@ async fn file_mutation(
                 if scope == "shared" {
                     if let Err(error) = mutations::register_shared_copy_owners(
                         &state.config,
-                        &user.id,
+                        &user,
                         &files::rel(&src, &root)?,
                         &files::rel(&dst, &root)?,
                     ) {

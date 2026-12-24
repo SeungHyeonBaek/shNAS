@@ -10,6 +10,9 @@ use quick_xml::{
 };
 
 const DEEPEST: usize = 32;
+/// Of one kept property or lock owner. Every element repeats its namespace, so a small request could
+/// otherwise become an answer of a thousand times its size.
+const WRITTEN_MAX: usize = 4096;
 const INVALID: &str = "invalid-xml";
 
 /// The name of a property: its namespace and its name in there.
@@ -58,8 +61,15 @@ impl Element {
             })
             .collect()
     }
-    /// The element so that it means the same wherever it is put.
-    fn write(&self, out: &mut String) {
+    /// The element so that it means the same wherever it is put, unless that is too long.
+    fn written(&self) -> Option<String> {
+        let mut out = String::new();
+        self.write(&mut out).then_some(out)
+    }
+    fn write(&self, out: &mut String) -> bool {
+        if out.len() + self.name.space.len() + self.name.name.len() > WRITTEN_MAX {
+            return false;
+        }
         out.push('<');
         out.push_str(&self.name.name);
         out.push_str(" xmlns=\"");
@@ -71,18 +81,26 @@ impl Element {
             out.push('"');
         }
         if self.parts.is_empty() {
-            return out.push_str("/>");
+            out.push_str("/>");
+            return out.len() <= WRITTEN_MAX;
         }
         out.push('>');
         for part in &self.parts {
-            match part {
+            let fits = match part {
                 Part::Element(element) => element.write(out),
-                Part::Text(text) => escape(out, text),
+                Part::Text(text) => {
+                    escape(out, text);
+                    out.len() <= WRITTEN_MAX
+                }
+            };
+            if !fits {
+                return false;
             }
         }
         out.push_str("</");
         out.push_str(&self.name.name);
         out.push('>');
+        out.len() <= WRITTEN_MAX
     }
 }
 
@@ -121,9 +139,14 @@ fn open(reader: &NsReader<&[u8]>, tag: &BytesStart<'_>) -> Result<Element> {
         }
     }
     let name = std::str::from_utf8(tag.local_name().as_ref())?.to_owned();
-    // It is written into answers: only what is a name everywhere.
-    let first = name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_');
-    if !first || !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+    // It is written into answers for everyone, so it must be a name for every reader of XML. The two
+    // namespaces belong to XML itself and cannot be declared.
+    let letter = |c: char| c.is_ascii_alphabetic() || c == '_' || ('가'..='힣').contains(&c);
+    let first = name.chars().next().is_some_and(letter);
+    if !first || !name.chars().all(|c| letter(c) || c.is_ascii_digit() || matches!(c, '-' | '.')) {
+        bail!(INVALID)
+    }
+    if matches!(space.as_str(), "http://www.w3.org/XML/1998/namespace" | "http://www.w3.org/2000/xmlns/") {
         bail!(INVALID)
     }
     Ok(Element { name: Name { space, name }, language, parts: Vec::new() })
@@ -216,11 +239,11 @@ pub fn wanted(body: &[u8]) -> Result<Wanted> {
 
 #[derive(Debug, PartialEq)]
 pub enum Edit {
-    /// The text in it, and the whole element as it is kept.
+    /// The text in it, and the whole element as it is kept if it is not too long for that.
     Set {
         name: Name,
         text: String,
-        element: String,
+        element: Option<String>,
     },
     Remove(Name),
 }
@@ -232,7 +255,7 @@ impl Edit {
     }
 }
 /// In the order in which they were asked for.
-pub fn edits(body: &[u8]) -> Result<Vec<Edit>> {
+pub fn edits(body: &[u8], most: usize) -> Result<Vec<Edit>> {
     let root = parse(body)?;
     if !root.name.is("propertyupdate") {
         bail!(INVALID)
@@ -244,10 +267,11 @@ pub fn edits(body: &[u8]) -> Result<Vec<Edit>> {
             continue;
         }
         for property in part.child("prop").context(INVALID)?.children() {
+            if edits.len() == most {
+                bail!("too-many-properties")
+            }
             edits.push(if set {
-                let mut element = String::new();
-                property.write(&mut element);
-                Edit::Set { name: property.name.clone(), text: property.text(), element }
+                Edit::Set { name: property.name.clone(), text: property.text(), element: property.written() }
             } else {
                 Edit::Remove(property.name.clone())
             });
@@ -265,14 +289,7 @@ pub fn kept(raw: &[u8]) -> Result<Vec<(Name, String)>> {
     if raw.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(parse(raw)?
-        .children()
-        .map(|property| {
-            let mut element = String::new();
-            property.write(&mut element);
-            (property.name.clone(), element)
-        })
-        .collect())
+    Ok(parse(raw)?.children().filter_map(|property| Some((property.name.clone(), property.written()?))).collect())
 }
 
 #[derive(Debug, PartialEq)]
@@ -292,13 +309,9 @@ pub fn lock_wish(body: &[u8]) -> Result<LockWish> {
     if !shared && scope.child("exclusive").is_none() {
         bail!(INVALID)
     }
-    let mut holder = String::new();
-    if let Some(owner) = root.child("owner") {
-        owner.write(&mut holder)
-    }
-    if holder.len() > 2048 {
-        holder.clear()
-    }
+    // Without a name when it is too long: a listing repeats it for every file under the lock.
+    let holder = root.child("owner").and_then(Element::written).filter(|holder| holder.len() <= 1024);
+    let holder = holder.unwrap_or_default();
     Ok(LockWish { shared, holder })
 }
 
@@ -343,18 +356,28 @@ mod tests {
         let body = r#"<D:propertyupdate xmlns:D="DAV:" xmlns:z="urn:&amp;z"><D:set><D:prop>
             <z:color xml:lang="ko">빨강 &lt;1&#33;<z:in x="1"/><n xmlns="">&#x1F600;</n></z:color></D:prop></D:set>
             <D:remove><D:prop><z:old/></D:prop></D:remove></D:propertyupdate>"#;
-        let edits = edits(body.as_bytes()).unwrap();
-        let Edit::Set { name, text, element } = &edits[0] else { panic!() };
+        let edits = edits(body.as_bytes(), 2).unwrap();
+        let Edit::Set { name, text, element: Some(element) } = &edits[0] else { panic!() };
+        assert!(super::edits(body.as_bytes(), 1).is_err());
         assert_eq!((name, text.as_str()), (&Name::new("urn:&z", "color"), "빨강 <1!😀"));
         assert_eq!(edits[1], Edit::Remove(Name::new("urn:&z", "old")));
         let again = parse(element.as_bytes()).unwrap();
         assert_eq!((&again.name, again.language.as_deref()), (name, Some("ko")));
-        let mut twice = String::new();
-        again.write(&mut twice);
-        assert_eq!(&twice, element);
+        assert_eq!(&again.written().unwrap(), element);
         let properties = vec![(name.clone(), element.clone())];
         assert_eq!(kept(keep(&properties).as_bytes()).unwrap(), properties);
         assert!(kept(b"").unwrap().is_empty() && keep(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_small_request_does_not_become_a_large_answer() {
+        let body = format!("<a xmlns=\"{}\">{}</a>", "u".repeat(2000), "<b/>".repeat(10_000));
+        assert!(parse(body.as_bytes()).unwrap().written().is_none());
+        for name in ["ª", "a²", "1a", "-a", "a:b:c"] {
+            assert!(parse(format!("<{name}/>").as_bytes()).is_err(), "{name}");
+        }
+        assert!(parse("<색/>".as_bytes()).is_ok());
+        assert!(parse(b"<lang xmlns=\"http://www.w3.org/2000/xmlns/\"/>").is_err());
     }
 
     #[test]

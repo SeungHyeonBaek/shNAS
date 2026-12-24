@@ -1239,7 +1239,7 @@ pub(crate) fn validate_search_candidate(
     candidate: &SearchCandidate,
     filter: &SearchFilter<'_>,
 ) -> Result<Option<Value>> {
-    let target = match paths::user_path(root, &candidate.path) {
+    let target = match paths::known_path(root, &candidate.path) {
         Ok(value) => value,
         Err(_) => bail!("catalog-search-source-changed"),
     };

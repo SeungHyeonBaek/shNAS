@@ -427,6 +427,30 @@ pub fn mark_read(config: &Config, user: &SessionUser, comment_id: Option<&str>) 
     Ok(json!({"v":1,"read":changed,"at":now}))
 }
 
+/// Files are given by device and inode.
+///
+/// Saving puts a new file under the name of the old one, and the comments are about the name. A file that
+/// is deleted keeps them to itself, so that a new one with its name starts without.
+pub fn replaced(config: &Config, namespace: &str, path: &str, old: (u64, u64), new: (u64, u64)) {
+    let follow = || -> Result<()> {
+        let (device, inode) = (old.0 as i64, old.1 as i64);
+        let about = "namespace=? AND path=? AND target_device=? AND target_inode=?";
+        let any = format!("SELECT EXISTS(SELECT 1 FROM file_comments WHERE {about})");
+        let known = db::open_readonly(&config.db)?
+            .query_row(&any, params![namespace, path, device, inode], |r| r.get::<_, bool>(0))?;
+        if known {
+            db::open(&config.db)?.execute(
+                &format!("UPDATE file_comments SET target_device=?,target_inode=? WHERE {about}"),
+                params![new.0 as i64, new.1 as i64, namespace, path, device, inode],
+            )?;
+        }
+        Ok(())
+    };
+    if let Err(error) = follow() {
+        eprintln!("the comments of a saved file were not kept: {error:#}")
+    }
+}
+
 pub fn rename_tx(conn: &Connection, namespace: &str, old_path: &str, new_path: &str) -> Result<usize> {
     let descendants = conn.execute(
         "UPDATE file_comments SET path=?||substr(path,?) WHERE namespace=? AND instr(path,?)=1",

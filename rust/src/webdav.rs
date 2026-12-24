@@ -51,7 +51,6 @@ const MAX_XML: usize = 65_536;
 static AUTH_CACHE: Lazy<DashMap<[u8; 32], AuthCacheEntry>> = Lazy::new(DashMap::new);
 type PropfindKey = crate::webdav_propfind_cache::Key;
 static PROPFIND_FLIGHTS: Lazy<DashMap<PropfindKey, Arc<tokio::sync::OnceCell<Bytes>>>> = Lazy::new(DashMap::new);
-static LARGE_PUT_SLOT: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(1)));
 
 #[derive(Clone)]
 struct DavState {
@@ -446,7 +445,8 @@ fn resource(
         return Err(DavError::NotFound);
     }
     let root = dav_scope_root(config, user, &scope).map_err(|_| DavError::NotFound)?;
-    let target = paths::user_path(&root, &name).map_err(|_| DavError::NotFound)?;
+    // The address has been decoded: what looks like an escape now is part of the name.
+    let target = paths::known_path(&root, &name).map_err(|_| DavError::NotFound)?;
     Ok((root, target, std::mem::take(&mut scope)))
 }
 fn normalized_authority(raw: &str, scheme: &str) -> Option<(String, u16)> {
@@ -549,6 +549,12 @@ fn push_etag_xml(out: &mut String, m: &fs::Metadata) {
     let ctime = dav_timestamp_ns(m.ctime(), m.ctime_nsec());
     write!(out, "&quot;{:x}-{:x}-{:x}&quot;", mtime, size, ctime).unwrap()
 }
+struct Flight(PropfindKey, Arc<tokio::sync::OnceCell<Bytes>>);
+impl Drop for Flight {
+    fn drop(&mut self) {
+        PROPFIND_FLIGHTS.remove_if(&self.0, |_, cell| Arc::ptr_eq(cell, &self.1));
+    }
+}
 async fn propfind_singleflight<F>(key: PropfindKey, build: F) -> std::result::Result<Bytes, DavError>
 where
     F: FnOnce() -> std::result::Result<Bytes, DavError> + Send,
@@ -562,14 +568,13 @@ where
             (cell, true)
         }
     };
+    // Also when the client is gone in the middle of it: a cell that stays would give everyone after it
+    // the same old answer.
+    let _flight = leader.then(|| Flight(key, cell.clone()));
     if leader {
         tokio::task::yield_now().await
     }
-    let result = cell.get_or_try_init(|| async move { build() }).await.cloned();
-    if leader {
-        PROPFIND_FLIGHTS.remove(&key);
-    }
-    result
+    cell.get_or_try_init(|| async move { build() }).await.cloned()
 }
 fn dav_accel_redirect(r: &mut Response) -> Result<()> {
     let raw = r.headers().get("x-accel-redirect").and_then(|v| v.to_str().ok()).context("missing-x-accel-redirect")?;
@@ -713,6 +718,17 @@ pub async fn run() -> Result<()> {
             .unwrap_or(120)
             .clamp(5, 600),
     };
+    // Connections, watched folders and locked files all need one. The usual limit is 1,024.
+    let mut files = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: both calls only read or fill the structure.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut files) == 0 {
+            files.rlim_cur = files.rlim_max.min(65_536);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &files);
+        }
+    }
+    let data = state.config.root.clone();
+    std::thread::spawn(move || webdav_write::clear_unfinished(&data));
     let host = std::env::var("NAS_DAV_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = std::env::var("NAS_DAV_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(8081);
     let app = Router::new().route("/dav/", any(handler)).route("/dav/{*path}", any(handler)).with_state(state);
@@ -829,6 +845,13 @@ mod tests {
         .unwrap();
         assert_eq!(second, Bytes::from_static(b"fresh"));
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(!PROPFIND_FLIGHTS.contains_key(&key));
+        // The client of the first request hangs up before there is an answer.
+        {
+            let mut gone = Box::pin(propfind_singleflight(key.clone(), || Ok(Bytes::from_static(b"old"))));
+            assert!(futures_util::poll!(gone.as_mut()).is_pending());
+            assert!(PROPFIND_FLIGHTS.contains_key(&key));
+        }
         assert!(!PROPFIND_FLIGHTS.contains_key(&key));
     }
     #[test]

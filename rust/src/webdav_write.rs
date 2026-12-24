@@ -8,18 +8,64 @@ use super::{webdav_locks::Touched, *};
 /// Programs save every few minutes, some every few seconds: one version of a file in this time is enough.
 const VERSION_EVERY: i64 = 600;
 const LARGE: u64 = 1024 * 1024 * 1024;
+/// How much room an upload that does not say its length takes at a time.
+const STEP: std::ops::RangeInclusive<u64> = 1024 * 1024..=64 * 1024 * 1024;
+/// A client that sends nothing for so long is gone.
+const SILENCE: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Who wrote a file over WebDAV, as it was then. What a person wrote moments ago may be replaced by the
+/// same person without an earlier version; what came from anybody or anywhere else may not.
+static WRITERS: Lazy<DashMap<(u64, u64), (String, (u64, u64, u64, i64, i64, u32), i64)>> = Lazy::new(DashMap::new);
+pub(super) fn note_writer(user: &SessionUser, meta: &fs::Metadata) {
+    if WRITERS.len() >= 10_000 {
+        let since = now() - VERSION_EVERY;
+        WRITERS.retain(|_, (_, _, at)| *at > since);
+        if WRITERS.len() >= 10_000 {
+            WRITERS.clear()
+        }
+    }
+    WRITERS.insert((meta.dev(), meta.ino()), (user.id.clone(), stable_identity(meta), now()));
+}
+pub(super) fn written_by(user: &SessionUser, meta: &fs::Metadata) -> bool {
+    WRITERS
+        .get(&(meta.dev(), meta.ino()))
+        .is_some_and(|known| known.0 == user.id && known.1 == stable_identity(meta) && known.2 > now() - VERSION_EVERY)
+}
+
+/// Uploads that were cut off when the server stopped. They have no name yet, and nobody can see them.
+pub(super) fn clear_unfinished(data: &Path) {
+    let folders = ["homes", "teams"].into_iter().filter_map(|kind| fs::read_dir(data.join(kind)).ok()).flatten();
+    let places = folders.flatten().map(|entry| entry.path()).chain([data.join("shared")]);
+    let day_ago = SystemTime::now() - std::time::Duration::from_secs(86_400);
+    for entry in places.filter_map(|place| fs::read_dir(place.join(".uploads")).ok()).flatten().flatten() {
+        let ours = entry.file_name().to_str().and_then(|name| name.strip_prefix("dav-")).is_some_and(|token| {
+            token.len() == 22 && token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        });
+        let old = fs::symlink_metadata(entry.path())
+            .is_ok_and(|meta| meta.is_file() && meta.ctime() < unix_seconds(day_ago) && ours);
+        if old {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+fn unix_seconds(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
 
 struct DavUploadGuard {
     config: Arc<Config>,
     path: PathBuf,
     root: PathBuf,
-    reservation: Option<String>,
+    reservations: Vec<String>,
     committed: i64,
 }
 impl Drop for DavUploadGuard {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
-        mutations::release_quota_committed(&self.config, self.reservation.as_deref(), &self.root, self.committed);
+        let mut reservations = self.reservations.iter();
+        let last = reservations.next().map(String::as_str);
+        reservations.for_each(|reservation| mutations::release_quota(&self.config, Some(reservation)));
+        mutations::release_quota_committed(&self.config, last, &self.root, self.committed);
     }
 }
 
@@ -29,6 +75,23 @@ struct Place<'a> {
     user: &'a SessionUser,
     scope: String,
     root: PathBuf,
+}
+/// The folder or file that made room for another one, in the trash.
+struct Displaced<'a> {
+    place: &'a Place<'a>,
+    trash: Option<String>,
+}
+impl Displaced<'_> {
+    /// Nothing took its place, so it comes back.
+    fn come_back(self) {
+        let (Some(trash), place) = (self.trash, self.place) else { return };
+        let config = &place.state.config;
+        let back = mutations::owned_trash(config, place.user, &place.scope, &trash)
+            .and_then(|row| mutations::restore_from_trash(config, place.user, &place.scope, &place.root, &row));
+        if let Err(error) = back {
+            eprintln!("webdav: what was to be replaced stays in the trash: {error:#}")
+        }
+    }
 }
 /// The file that is about to be replaced, as it was when the request came.
 struct Old {
@@ -72,29 +135,30 @@ impl Place<'_> {
         Ok(Old { file, identity: identity(&meta), stable: stable_identity(&meta), size: meta.len() })
     }
     fn wants_version(&self, target: &Path, old: Option<&Old>) -> std::result::Result<bool, DavError> {
-        if old.is_none_or(|old| old.size == 0) {
-            return Ok(false);
+        let Some(old) = old.filter(|old| old.size > 0) else { return Ok(false) };
+        if !written_by(self.user, &old.file.metadata()?) {
+            return Ok(true);
         }
         let since = now() - VERSION_EVERY;
         mutations::version_since(&self.state.config, self.user, &self.scope, &self.relative(target)?, since)
             .map(|there| !there)
             .map_err(DavError::Internal)
     }
+    fn hold(&self, bytes: u64) -> std::result::Result<Option<String>, DavError> {
+        let owner = mutations::quota_owner_id(self.user, &self.scope);
+        mutations::check_quota_fast(&self.state.config, owner.as_deref(), &self.root, &self.scope, bytes)
+            .map_err(quota_error)
+    }
     /// Room for the new content. With little left, saving matters more than the earlier version.
     fn reserve(&self, new: u64, old: u64, keep: &mut bool) -> std::result::Result<Option<String>, DavError> {
-        let owner = mutations::quota_owner_id(self.user, &self.scope);
-        let check = |bytes| {
-            mutations::check_quota_fast(&self.state.config, owner.as_deref(), &self.root, &self.scope, bytes)
-                .map_err(quota_error)
-        };
         if *keep {
-            match check(new) {
+            match self.hold(new) {
                 Err(DavError::Quota) => *keep = false,
                 answer => return answer,
             }
         }
         let growth = new.saturating_sub(old);
-        if growth == 0 && new < 1024 * 1024 && self.scope == "home" { Ok(None) } else { check(growth) }
+        if growth == 0 && new < 1024 * 1024 && self.scope == "home" { Ok(None) } else { self.hold(growth) }
     }
     /// Puts the file `temp` under the name `target`. Afterwards the old content is at `temp`.
     fn exchange(&self, temp: &Path, target: &Path, old: &Old) -> std::result::Result<(), DavError> {
@@ -103,6 +167,9 @@ impl Place<'_> {
         if identity(&current) != old.identity || identity(&retained) != old.identity {
             return Err(DavError::Precondition);
         }
+        if foreign_write_lock(&old.file) && !webdav_locks::own_posix_lock(&retained) {
+            return Err(DavError::Locked);
+        }
         rename_exchange(temp, target).map_err(DavError::Internal)?;
         let displaced = fs::symlink_metadata(temp).map_err(DavError::from)?;
         if stable_identity(&displaced) != old.stable {
@@ -110,6 +177,11 @@ impl Place<'_> {
             return Err(DavError::Precondition);
         }
         webdav_locks::follow(target);
+        if let (Ok(new), Ok(path)) = (fs::symlink_metadata(target), self.relative(target)) {
+            let namespace = crate::content_identity::namespace(&self.user.id, &self.scope);
+            let (was, is) = ((displaced.dev(), displaced.ino()), (new.dev(), new.ino()));
+            crate::comments::replaced(&self.state.config, &namespace, &path, was, is)
+        }
         Ok(())
     }
     /// The new content is safe by now, so a version that cannot be kept is only written to the log.
@@ -129,16 +201,17 @@ impl Place<'_> {
         mutations::register_shared_owner(&self.state.config, &self.user.id, &self.relative(path)?)
             .map_err(DavError::Internal)
     }
-    fn trash(&self, path: &Path) -> Result<()> {
-        mutations::delete(&self.state.config, self.user, &self.scope, &self.root, path).map(|_| ())
+    fn trash(&self, path: &Path) -> Result<Displaced<'_>> {
+        let gone = mutations::delete(&self.state.config, self.user, &self.scope, &self.root, path)?;
+        Ok(Displaced { place: self, trash: gone["trash_id"].as_str().map(str::to_owned) })
     }
     fn temp(&self) -> std::result::Result<PathBuf, DavError> {
         let staging = mutations::internal_dir(&self.root, ".uploads").map_err(DavError::Internal)?;
         Ok(staging.join(format!("dav-{}", security::random_token(16))))
     }
     fn guard(&self, path: &Path, reservation: Option<String>) -> DavUploadGuard {
-        let root = self.root.clone();
-        DavUploadGuard { config: self.state.config.clone(), path: path.to_owned(), root, reservation, committed: 0 }
+        let (config, path, root) = (self.state.config.clone(), path.to_owned(), self.root.clone());
+        DavUploadGuard { config, path, root, reservations: reservation.into_iter().collect(), committed: 0 }
     }
 }
 
@@ -151,12 +224,6 @@ fn large_put_reserve_bytes() -> u64 {
 fn large_put_admitted(free: u64, length: u64, reserve: u64) -> bool {
     free >= length.saturating_add(reserve)
 }
-fn try_large_put_slot(length: u64) -> std::result::Result<Option<tokio::sync::OwnedSemaphorePermit>, DavError> {
-    if length <= LARGE {
-        return Ok(None);
-    }
-    LARGE_PUT_SLOT.clone().try_acquire_owned().map(Some).map_err(|_| DavError::Status(StatusCode::SERVICE_UNAVAILABLE))
-}
 fn physical_free_bytes(path: &Path) -> Result<u64> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let path = CString::new(path.as_os_str().as_bytes())?;
@@ -168,26 +235,32 @@ fn physical_free_bytes(path: &Path) -> Result<u64> {
     let stat = unsafe { stat.assume_init() };
     Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
-/// One large file at a time, and only with enough room left afterwards.
-fn admit_large(folder: &Path, length: u64) -> std::result::Result<Option<tokio::sync::OwnedSemaphorePermit>, DavError> {
-    let slot = try_large_put_slot(length)?;
-    if slot.is_some() {
+/// What large uploads that are on their way may still need. Each one must leave enough room for all of them.
+static LARGE_PENDING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[derive(Default)]
+struct LargeHold(u64);
+impl LargeHold {
+    fn admit(&mut self, folder: &Path, more: u64, reserve: u64) -> std::result::Result<(), DavError> {
+        let pending = LARGE_PENDING.fetch_add(more, std::sync::atomic::Ordering::SeqCst).saturating_add(more);
+        self.0 += more;
         let free = physical_free_bytes(folder).map_err(DavError::Internal)?;
-        if !large_put_admitted(free, length, large_put_reserve_bytes()) {
-            return Err(DavError::Quota);
-        }
+        if large_put_admitted(free, pending, reserve) { Ok(()) } else { Err(DavError::Quota) }
     }
-    Ok(slot)
+}
+impl Drop for LargeHold {
+    fn drop(&mut self) {
+        LARGE_PENDING.fetch_sub(self.0, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
-/// Writes the body to `path` and returns how long it was. Without a known length, every further GiB has to
-/// be admitted like a large file.
+/// Writes the body to `path` and returns how long it was. `more` makes room for all that has come so far.
 async fn receive(
     body: Body,
     path: &Path,
     length: Option<u64>,
     most: u64,
     modified: Option<SystemTime>,
+    more: &mut (dyn FnMut(u64) -> std::result::Result<(), DavError> + Send),
 ) -> std::result::Result<u64, DavError> {
     let full = |error: io::Error| match error.raw_os_error() {
         Some(libc::ENOSPC | libc::EDQUOT) => DavError::Quota,
@@ -196,9 +269,9 @@ async fn receive(
     let mut stream = body.into_data_stream();
     let mut out = tokio_fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await?;
     let mut written = 0u64;
-    let mut slot = None;
-    let mut next_look = LARGE;
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next = tokio::time::timeout(SILENCE, stream.next()).await;
+        let Some(chunk) = next.map_err(|_| DavError::Status(StatusCode::REQUEST_TIMEOUT))? else { break };
         let chunk = chunk.map_err(|_| DavError::Bad)?;
         written = written.saturating_add(chunk.len() as u64);
         if length.is_some_and(|length| written > length) {
@@ -207,16 +280,7 @@ async fn receive(
         if written > most {
             return Err(DavError::Status(StatusCode::PAYLOAD_TOO_LARGE));
         }
-        if length.is_none() && written > next_look {
-            if slot.is_none() {
-                slot = try_large_put_slot(written)?;
-            }
-            let free = physical_free_bytes(path).map_err(DavError::Internal)?;
-            if !large_put_admitted(free, LARGE, large_put_reserve_bytes()) {
-                return Err(DavError::Quota);
-            }
-            next_look += LARGE;
-        }
+        more(written)?;
         out.write_all(&chunk).await.map_err(full)?
     }
     if length.is_some_and(|length| written != length) {
@@ -292,7 +356,10 @@ pub(super) async fn put_file(
         None => None,
     };
     let old_size = old.as_ref().map_or(0, |old| old.size);
-    let _large = admit_large(parent, length.unwrap_or(0))?;
+    let mut large = LargeHold::default();
+    if let Some(length) = length.filter(|length| *length > LARGE) {
+        large.admit(parent, length, large_put_reserve_bytes())?
+    }
     let mut keep = place.wants_version(&target, old.as_ref())?;
     let mut reservation = None;
     if let Some(length) = length {
@@ -301,15 +368,43 @@ pub(super) async fn put_file(
     let temp = place.temp()?;
     let mut guard = place.guard(&temp, reservation);
     let modified = wanted_date(headers);
-    let written = receive(body, &temp, length, state.max_body, modified).await?;
-    if length.is_none() {
-        guard.reservation = place.reserve(written, old_size, &mut keep)?
-    }
+    let mut room = if keep { 0 } else { old_size };
+    let mut step = *STEP.start();
+    let mut more = |written: u64| {
+        while length.is_none() && written > room {
+            let held = mutations::require_disk_capacity(&place.root, step, 0).map_err(quota_error);
+            match held.and_then(|()| place.hold(step)) {
+                Ok(reservation) => {
+                    guard.reservations.extend(reservation);
+                    room += step;
+                    if room > LARGE {
+                        large.admit(parent, step, large_put_reserve_bytes())?
+                    }
+                    step = (step * 2).min(*STEP.end())
+                }
+                Err(DavError::Quota) if step > *STEP.start() => step = *STEP.start(),
+                Err(DavError::Quota) if keep => {
+                    keep = false;
+                    room += old_size
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    };
+    let written = receive(body, &temp, length, state.max_body, modified, &mut more).await?;
     // Receiving may have taken hours.
     if auth::scope_write_root(&state.config, user, &place.scope).map_err(|_| DavError::Forbidden)? != place.root {
         return Err(DavError::Forbidden);
     }
-    paths::user_path(&place.root, &place.relative(&target)?).map_err(|_| DavError::Forbidden)?;
+    paths::known_path(&place.root, &place.relative(&target)?).map_err(|_| DavError::Forbidden)?;
+    if lifecycle::require_writable(&state.config).is_err() {
+        return Err(DavError::Status(StatusCode::SERVICE_UNAVAILABLE));
+    }
+    webdav_locks::check(state, user, headers, &target, &touched)?;
+    if old.is_some() {
+        place.may_change(&target, false)?
+    }
     let mut kept = false;
     if let Some(old) = &old {
         webdav_props::carry(&target, &temp);
@@ -322,9 +417,13 @@ pub(super) async fn put_file(
     guard.committed = written as i64 - if kept { 0 } else { old_size as i64 };
     mutations::cooperative_permissions(&target).map_err(DavError::Internal)?;
     if old.is_none() {
-        place.own(&target)?
+        place.own(&target).inspect_err(|_| {
+            // Without an owner nobody but an administrator could write it again.
+            let _ = fs::remove_file(&target);
+        })?
     }
     let meta = fs::symlink_metadata(&target).map_err(DavError::from)?;
+    note_writer(user, &meta);
     let mut r = empty(if old.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
     r.headers_mut().insert("etag", HeaderValue::from_str(&etag_meta(&meta)).map_err(|_| DavError::Bad)?);
     if modified.is_some() {
@@ -499,10 +598,11 @@ pub(super) async fn copy_move(
         (true, None) => place.move_to(&source, &dest, there.is_some())?,
         (false, Some(old)) => place.copy_over(&source, &dest, old)?,
         (false, None) if shallow && meta.is_dir() => {
-            if there.is_some() {
-                place.trash(&dest).map_err(DavError::Internal)?
+            let displaced = there.as_ref().map(|_| place.trash(&dest)).transpose().map_err(DavError::Internal)?;
+            if let Err(error) = place.create_folder(&dest) {
+                displaced.into_iter().for_each(Displaced::come_back);
+                return Err(error);
             }
-            place.create_folder(&dest)?;
             webdav_props::carry(&source, &dest)
         }
         (false, None) => place.copy_to(&source, &dest, there.is_some())?,
@@ -530,24 +630,36 @@ impl Place<'_> {
         mutations::moved_over(&self.state.config, self.user, &self.scope, &from, &to).map_err(DavError::Internal)
     }
     fn move_to(&self, source: &Path, dest: &Path, replace: bool) -> std::result::Result<(), DavError> {
-        if replace {
-            self.trash(dest).map_err(DavError::Internal)?
-        }
         let config = &self.state.config;
         let (from, to) = (self.relative(source)?, self.relative(dest)?);
         let journal = mutations::prepare_mutation(config, self.user, &self.scope, "move", &from, &to, &self.root)
             .map_err(DavError::Internal)?;
-        if let Err(error) = mutations::rename_noreplace(source, dest) {
-            mutations::discard_mutation(config, &journal);
-            let exists = mutations::is_exists_error(&error);
-            return Err(if exists { DavError::Precondition } else { DavError::Internal(error) });
-        }
-        mutations::finalize_mutation(config, &journal).map_err(|error| {
-            if mutations::rename_noreplace(dest, source).is_ok() {
+        let mut displaced = None;
+        if replace {
+            displaced = Some(self.trash(dest).map_err(|error| {
                 mutations::discard_mutation(config, &journal);
-            }
-            DavError::Internal(error)
-        })
+                DavError::Internal(error)
+            })?)
+        }
+        let moved = mutations::rename_noreplace(source, dest)
+            .map_err(|error| (mutations::is_exists_error(&error), error))
+            .and_then(|()| {
+                mutations::finalize_mutation(config, &journal).map_err(|error| {
+                    let back = mutations::rename_noreplace(dest, source);
+                    if let Err(error) = &back {
+                        eprintln!("webdav: a move could not be taken back: {error:#}")
+                    }
+                    (false, error)
+                })
+            });
+        let Err((exists, error)) = moved else { return Ok(()) };
+        if fs::symlink_metadata(dest).is_err() {
+            mutations::discard_mutation(config, &journal);
+            displaced.into_iter().for_each(Displaced::come_back)
+        } else if exists {
+            mutations::discard_mutation(config, &journal)
+        }
+        Err(if exists { DavError::Precondition } else { DavError::Internal(error) })
     }
     fn copy_over(&self, source: &Path, dest: &Path, old: &Old) -> std::result::Result<(), DavError> {
         let snapshot = copy_snapshot(source).map_err(copy_error)?;
@@ -558,6 +670,8 @@ impl Place<'_> {
         let mut guard = self.guard(&temp, reservation);
         mutations::copy_noreplace_verified(source, &temp, &mut || verify_copy_snapshot(&snapshot))
             .map_err(copy_error)?;
+        // The old file may be gone in a moment: the new one must be on the disk by then.
+        File::open(&temp)?.sync_all()?;
         webdav_props::carry(source, &temp);
         self.exchange(&temp, dest, old)?;
         let kept = keep && self.keep(&temp, dest)?;
@@ -572,18 +686,26 @@ impl Place<'_> {
         let reservation =
             mutations::check_quota(config, owner.as_deref(), &self.root, &self.scope, size).map_err(quota_error)?;
         // The old one leaves when the copy is complete and only needs its name.
+        let mut displaced = None;
         let result = mutations::copy_noreplace_verified(source, dest, &mut || {
             verify_copy_snapshot(&snapshot)?;
-            if replace { self.trash(dest) } else { Ok(()) }
+            if replace {
+                displaced = Some(self.trash(dest)?)
+            }
+            Ok(())
         });
         let committed = if result.is_ok() { size as i64 } else { 0 };
         mutations::release_quota_committed(config, reservation.as_deref(), &self.root, committed);
-        result.map_err(copy_error)?;
+        if let Err(error) = result {
+            displaced.into_iter().for_each(Displaced::come_back);
+            return Err(copy_error(error));
+        }
         webdav_props::carry_tree(source, dest);
         if self.scope == "shared" {
             let (from, to) = (self.relative(source)?, self.relative(dest)?);
-            if let Err(error) = mutations::register_shared_copy_owners(config, &self.user.id, &from, &to) {
+            if let Err(error) = mutations::register_shared_copy_owners(config, self.user, &from, &to) {
                 let _ = if dest.is_dir() { fs::remove_dir_all(dest) } else { fs::remove_file(dest) };
+                displaced.into_iter().for_each(Displaced::come_back);
                 return Err(DavError::Internal(error));
             }
         }
@@ -608,16 +730,24 @@ mod tests {
         assert!(physical_free_bytes(t.path()).unwrap() > 0);
     }
     #[test]
-    fn large_put_slot_is_nonblocking_and_keeps_one_gib_boundary() {
-        let held = LARGE_PUT_SLOT.clone().try_acquire_owned().expect("test slot must start free");
-        assert!(try_large_put_slot(LARGE).unwrap().is_none(), "exactly 1 GiB must bypass the large PUT slot");
-        assert!(
-            matches!(try_large_put_slot(LARGE + 1), Err(DavError::Status(s)) if s == StatusCode::SERVICE_UNAVAILABLE),
-            "busy >1 GiB PUT must fail fast with 503"
-        );
-        drop(held);
-        let acquired = try_large_put_slot(LARGE + 1).unwrap();
-        assert!(acquired.is_some());
+    fn large_uploads_leave_room_for_each_other() {
+        let t = tempfile::tempdir().unwrap();
+        let free = physical_free_bytes(t.path()).unwrap();
+        let (mut first, mut second) = (LargeHold::default(), LargeHold::default());
+        first.admit(t.path(), free / 3 * 2, 0).unwrap();
+        assert!(matches!(second.admit(t.path(), free / 3 * 2, 0), Err(DavError::Quota)));
+        drop((first, second));
+        assert_eq!(LARGE_PENDING.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+    #[test]
+    fn only_old_unfinished_uploads_are_cleared() {
+        let t = tempfile::tempdir().unwrap();
+        let uploads = t.path().join("homes/one/.uploads");
+        fs::create_dir_all(&uploads).unwrap();
+        fs::write(uploads.join(format!("dav-{}", security::random_token(16))), b"on its way").unwrap();
+        fs::write(uploads.join("dav-notes.txt"), b"not ours").unwrap();
+        clear_unfinished(t.path());
+        assert_eq!(fs::read_dir(&uploads).unwrap().count(), 2);
     }
     #[test]
     fn how_long_a_body_says_it_is() {

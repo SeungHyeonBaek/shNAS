@@ -223,8 +223,8 @@ const XML_PIECES: &[&str] = &[
 fn read_body(body: &[u8]) {
     let _ = webdav_xml::wanted(body);
     let _ = webdav_xml::lock_wish(body);
-    for edit in webdav_xml::edits(body).unwrap_or_default() {
-        if let webdav_xml::Edit::Set { name, element, .. } = edit {
+    for edit in webdav_xml::edits(body, 100).unwrap_or_default() {
+        if let webdav_xml::Edit::Set { name, element: Some(element), .. } = edit {
             let kept = vec![(name, element)];
             assert_eq!(webdav_xml::kept(webdav_xml::keep(&kept).as_bytes()).unwrap(), kept);
         }
