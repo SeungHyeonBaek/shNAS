@@ -105,15 +105,22 @@ def reserved_paths(client: Client, home: Path, checks: Checks) -> None:
     def query(path, **more):
         return '?' + urllib.parse.urlencode({'scope': 'home', 'path': path, **more})
 
-    # A directly named management directory, a second decoding step and an
-    # innocent-looking alias must all reach the same user-path authorizer.
-    prefixes = (*RESERVED_DIRECTORIES, '%2Euploads', 'alias-to-internal')
+    # A directly named management directory and an innocent-looking alias must
+    # both reach the same user-path authorizer.
+    prefixes = (*RESERVED_DIRECTORIES, 'alias-to-internal')
     for prefix in prefixes:
         archive_path = prefix + '/private.zip'
         expect(client.request('GET', '/api/v2/files/download' + query(archive_path)), 404, 'not-found')
         expect(client.request('GET', '/api/v2/files/archive-list' + query(archive_path)), 400, 'reserved-path')
         expect(client.request('GET', '/api/v2/files/archive-member' + query(archive_path, member='private-member.txt')), 400, 'reserved-path')
         expect(client.request('POST', '/api/v2/files/archive', {'v': 1, 'scope': 'home', 'paths': [archive_path]}), 400, 'reserved-path')
+    # An address is decoded once. What still looks encoded is a name, and nothing has that name.
+    path = '%2Euploads/private.zip'
+    for response in (client.request('GET', '/api/v2/files/download' + query(path)),
+                     client.request('GET', '/api/v2/files/archive-list' + query(path)),
+                     client.request('GET', '/api/v2/files/archive-member' + query(path, member='private-member.txt'))):
+        expect(response, 404, 'not-found')
+    expect(client.request('POST', '/api/v2/files/archive', {'v': 1, 'scope': 'home', 'paths': [path]}), 400, 'archive-entry-missing')
     checks.append('reserved-root-paths-encoded-paths-and-aliases-cannot-leak-through-download-or-archives')
 
     for prefix in RESERVED_DIRECTORIES:

@@ -65,11 +65,10 @@ fn valid_prefix(raw: &str) -> Result<String> {
     if raw.len() > 4096 {
         bail!("invalid-sync-path")
     }
-    let decoded = paths::decode_path(raw)?;
-    if decoded.is_empty() {
+    if raw.is_empty() {
         return Ok(String::new());
     }
-    let path = Path::new(&decoded);
+    let path = Path::new(raw);
     if path.is_absolute() || paths::reserved_scope_path(path) {
         bail!("invalid-sync-path")
     }
@@ -247,7 +246,7 @@ pub fn upload_target_spec_in(
 ) -> Result<UploadTargetSpec> {
     let (namespace, root) = require_scope(config, user, scope, true)?;
     let relative = sync_user_path(relative)?;
-    let path = paths::known_path(&root, &relative)?;
+    let path = paths::user_path(&root, &relative)?;
     let conn = open(config)?;
     match expected_file_id {
         Some(id) => {
@@ -306,7 +305,7 @@ pub fn download_spec_in(
     if object.revision != expected_revision {
         bail!("sync-revision-conflict")
     }
-    let path = paths::known_path(&root, &object.path)?;
+    let path = paths::user_path(&root, &object.path)?;
     checked_metadata(&path, &object)?;
     let name = path.file_name().and_then(|v| v.to_str()).context("sync-non-utf8-path")?.to_owned();
     Ok(DownloadSpec {
@@ -339,12 +338,12 @@ pub fn rename_in(
     crate::sync_replace::require_path_ready_in(&conn, &namespace, &object.path)?;
     crate::sync_replace::require_path_ready_in(&conn, &namespace, &new_path)?;
     drop(conn);
-    let source = paths::known_path(&root, &object.path)?;
+    let source = paths::user_path(&root, &object.path)?;
     checked_metadata(&source, &object)?;
     if object.path == new_path {
         return Ok(sync_feed::object_json(&object));
     }
-    let destination = paths::known_path(&root, &new_path)?;
+    let destination = paths::user_path(&root, &new_path)?;
     if fs::symlink_metadata(&destination).is_ok() {
         bail!("invalid-sync-destination")
     }
@@ -352,7 +351,7 @@ pub fn rename_in(
     let parent =
         Path::new(&new_path).parent().context("invalid-sync-destination")?.to_str().context("sync-non-utf8-path")?;
     require_scope(config, user, scope, true)?;
-    for directory in paths::create_user_directories(&root, &paths::literal(parent), 0o770)? {
+    for directory in paths::create_user_directories(&root, &parent, 0o770)? {
         if scope == "shared" {
             mutations::register_shared_owner(config, &user.id, &crate::files::rel(&directory, &root)?)?;
         }
@@ -382,7 +381,7 @@ pub fn delete_in(config: &Config, user: &SessionUser, scope: &str, file_id: &str
     let conn = open(config)?;
     crate::sync_replace::require_path_ready_in(&conn, &namespace, &object.path)?;
     drop(conn);
-    let path = paths::known_path(&root, &object.path)?;
+    let path = paths::user_path(&root, &object.path)?;
     checked_metadata(&path, &object)?;
     mutations::require_shared_owner(config, user, scope, &object.path, false)?;
     let _ = mutations::move_to_trash(config, user, scope, &root, &path)?;

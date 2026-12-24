@@ -54,7 +54,9 @@ fn api_error(error: anyhow::Error) -> Response {
     }
     if let Some(io) = error.downcast_ref::<std::io::Error>() {
         return match io.kind() {
-            std::io::ErrorKind::NotFound => auth::v2_error("not-found", StatusCode::NOT_FOUND),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+                auth::v2_error("not-found", StatusCode::NOT_FOUND)
+            }
             std::io::ErrorKind::AlreadyExists => auth::v2_error("destination-exists", StatusCode::CONFLICT),
             std::io::ErrorKind::PermissionDenied => auth::v2_error("forbidden", StatusCode::FORBIDDEN),
             _ => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
@@ -1209,7 +1211,7 @@ async fn file_mutation(
             "mkdir" => {
                 let name = paths::valid_name(field_str(&body, "name", ""))?;
                 let dst = src.join(name);
-                paths::known_path(&root, &files::rel(&dst, &root)?)?;
+                paths::user_path(&root, &files::rel(&dst, &root)?)?;
                 if dst == root {
                     anyhow::bail!("scope-root-mutation-forbidden")
                 }
@@ -1272,7 +1274,7 @@ async fn file_mutation(
                     anyhow::bail!("invalid-destination")
                 }
                 let dst = dst_parent.join(src.file_name().context("invalid-destination")?);
-                paths::known_path(&root, &files::rel(&dst, &root)?)?;
+                paths::user_path(&root, &files::rel(&dst, &root)?)?;
                 let reservation = mutations::check_quota(
                     &state.config,
                     owner.as_deref(),
@@ -1923,6 +1925,9 @@ async fn managed_private_file(
 fn document_error(error: anyhow::Error) -> Response {
     if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
+    }
+    if error.is::<std::io::Error>() {
+        return api_error(error);
     }
     let code = error.to_string();
     let public = code.split(':').next().unwrap_or(&code);

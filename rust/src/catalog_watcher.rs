@@ -197,7 +197,7 @@ fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .ok()
         .map(|path| {
-            let value = path.to_string_lossy().replace('\\', "/");
+            let value = path.to_string_lossy().into_owned();
             if value.is_empty() { ".".into() } else { value }
         })
         .unwrap_or_else(|| ".".into())

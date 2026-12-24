@@ -261,7 +261,7 @@ pub fn mime_for(name: &str) -> String {
 }
 
 pub fn rel(path: &Path, root: &Path) -> Result<String> {
-    let value = path.strip_prefix(root)?.to_string_lossy().replace(char::from(92), "/");
+    let value = path.strip_prefix(root)?.to_string_lossy().into_owned();
     Ok(if value.is_empty() { ".".into() } else { value })
 }
 

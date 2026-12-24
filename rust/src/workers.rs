@@ -535,7 +535,7 @@ fn sha_path(path: &Path) -> Result<(u64, String)> {
 }
 fn artifact(path: &Path, root: &Path) -> Result<Value> {
     let (bytes, sha) = sha_path(path)?;
-    Ok(json!({"path":path.strip_prefix(root)?.to_string_lossy().replace('\\',"/"),"bytes":bytes,"sha256":sha}))
+    Ok(json!({"path":path.strip_prefix(root)?.to_string_lossy().into_owned(),"bytes":bytes,"sha256":sha}))
 }
 fn archive_create(root: &Path, payload: &Value) -> Result<Value> {
     let source =
@@ -576,7 +576,7 @@ fn archive_create(root: &Path, payload: &Value) -> Result<Value> {
                     let _ = fs::remove_file(&tmp);
                     bail!("unsafe-file")
                 };
-                let rel = e.path().strip_prefix(&source)?.to_string_lossy().replace('\\', "/");
+                let rel = e.path().strip_prefix(&source)?.to_string_lossy().into_owned();
                 if e.file_type().is_dir() {
                     zip.add_directory(format!("{rel}/"), opts)?
                 } else if e.file_type().is_file() {
@@ -773,7 +773,7 @@ fn dedupe_relative(payload: &Value, key: &str) -> Result<(PathBuf, String)> {
     if internal {
         bail!("archive-dedup-internal-path")
     };
-    let display = normalized.to_string_lossy().replace('\\', "/");
+    let display = normalized.to_string_lossy().into_owned();
     Ok((normalized, display))
 }
 fn open_archive_root(root: &Path) -> Result<File> {

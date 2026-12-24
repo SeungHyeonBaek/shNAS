@@ -121,7 +121,7 @@ pub fn preview(config: &Config) -> Result<Value> {
     let found = overdue(&conn, policy_in(config, &conn)?, auth::now())?;
     let root = config.root.join("shared");
     let shared =
-        found.shared.iter().filter(|row| paths::known_path(&root, &row.path).is_ok_and(|path| path.is_file())).count();
+        found.shared.iter().filter(|row| paths::user_path(&root, &row.path).is_ok_and(|path| path.is_file())).count();
     Ok(json!({"trash":found.trash.len(),"versions":found.versions.len(),"shared":shared}))
 }
 
@@ -178,7 +178,7 @@ fn expire(config: &Config, row: &Dated) -> Result<bool> {
     // Someone may have put a newer file there, with another date or with none, since this row was read.
     let still = conn.query_row("SELECT EXISTS(SELECT 1 FROM shared_expiries e JOIN shared_path_owners o ON o.path=e.path AND o.owner_id=e.owner_id AND o.created<=e.created WHERE e.path=? AND e.owner_id=? AND e.expires=? AND e.created=?)", params![row.path, row.owner, row.expires, row.created], |found| found.get::<_, bool>(0))?;
     let root = config.root.join("shared");
-    let source = paths::known_path(&root, &row.path)?;
+    let source = paths::user_path(&root, &row.path)?;
     let moved = still && fs::symlink_metadata(&source).is_ok_and(|meta| meta.is_file());
     if moved {
         let user = control::sessionless_user(config, &row.owner)?;

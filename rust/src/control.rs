@@ -5219,7 +5219,7 @@ pub fn patch_metadata(config: &Config, headers: &HeaderMap, raw_path: &str, body
     let result = (|| -> Result<Response> {
         let scope = body.get("scope").and_then(Value::as_str).unwrap_or("home");
         let root = auth::scope_root(config, &user, scope)?;
-        let path = percent_encoding::percent_decode_str(raw_path).decode_utf8()?.trim_start_matches('/').to_owned();
+        let path = raw_path.trim_start_matches('/').to_owned();
         let target = paths::user_path(&root, &path)?;
         if target.is_symlink() || !target.is_file() {
             bail!("file-not-found")

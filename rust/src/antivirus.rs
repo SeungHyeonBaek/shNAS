@@ -15,7 +15,7 @@
 //! Evicted paths require an on-demand rescan. Quarantine evidence is never
 //! automatically evicted, even after a later scan replaces its current verdict.
 //! Evidence/pinned-FD saturation fails closed; no missing artifact grants access.
-use crate::{apps, auth, catalog, config::Config, db, paths, perf, security};
+use crate::{apps, auth, catalog, config::Config, db, perf, security};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -134,11 +134,10 @@ fn identity_matches(target: &Target, meta: &fs::Metadata) -> bool {
 /// Open every user-controlled component relative to a retained directory FD.
 /// O_NONBLOCK keeps a FIFO from hanging the scanner before the file-type check.
 fn open_source(root: &Path, raw: &str) -> Result<File> {
-    let decoded = paths::decode_path(raw)?;
-    if decoded.contains('\0') {
+    if raw.contains('\0') {
         bail!("invalid-path")
     }
-    open_relative_source(root, Path::new(&decoded))
+    open_relative_source(root, Path::new(raw))
 }
 fn open_relative_source(root: &Path, path: &Path) -> Result<File> {
     let mut parts = Vec::new();
