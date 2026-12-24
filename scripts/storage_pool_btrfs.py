@@ -231,15 +231,13 @@ def add_disk(conn: sqlite3.Connection, pool: sqlite3.Row, disk: str) -> dict[str
     return {"device": disk, "replaces": old["id"]}
 
 
-def replace(old: str, part: str, place: str) -> int:
+def replace(old: str, part: str, place: str) -> None:
     """Runs by itself, as long as it takes."""
     for other in members(place):
         if other["path"] and str(other["id"]) != old:
             must("room", ["btrfs", "filesystem", "resize", f"{other['id']}:max", place])
     # -r: read from the old disk only what no other disk has.
-    code, out = run(["btrfs", "replace", "start", "-B", "-f", "-r", old, part, place], timeout=30 * 24 * 3600)
-    print(out)
-    return code
+    os.execvp("btrfs", ["btrfs", "replace", "start", "-B", "-f", "-r", old, part, place])
 
 
 def grow(pool: sqlite3.Row, disks: list[str]) -> dict[str, Any]:
@@ -338,4 +336,4 @@ def follow(pool: sqlite3.Row) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(replace(*sys.argv[1:]))
+    replace(*sys.argv[1:])
