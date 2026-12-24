@@ -179,6 +179,17 @@ def journal(state, value):
     fresh.replace(path)
 
 
+def identities(tag):
+    """What a tag names now: nothing, one image, or the same one on several lines."""
+    return run('docker', 'image', 'ls', '--quiet', '--no-trunc', tag).split()
+
+
+def drop(outdated, kept):
+    """Remove versions of the images that nothing needs any more. Docker itself keeps those in use."""
+    for identity in set(outdated) - set(kept.values()):
+        subprocess.run(['docker', 'image', 'rm', identity], capture_output=True)
+
+
 def go_back(state, step, wait):
     """Undo an update from its journal. Safe to repeat, also after a power cut halfway through."""
     if step['stopped']:
@@ -189,12 +200,15 @@ def go_back(state, step, wait):
         # current one stays, with everything that was saved in the meantime.
         if step['copy'] and schema(step['copy']) != schema(database):
             restore_database(Path(step['copy']), database)
+    failed = {identity for image in step['images'] for identity in identities(image)}
     for image, identity in step['images'].items():
         run('docker', 'tag', identity, image)
     git('reset', '--quiet', '--keep', step['old'])
     if step['stopped']:
         start(layout(), wait)
     journal(state, None)
+    # What did not work takes up as much space as what does.
+    drop(failed.union(step.get('outdated', [])), step['images'])
 
 
 def recover(state, wait=180):
@@ -234,11 +248,11 @@ def update(state, force=False, wait=180, expected=None, tell=lambda stage: None)
         except Failed:
             pass  # this one was never built here
     saved = {image: image.rsplit(':', 1)[0] + ':before-update' for image in previous}
-    outdated = [run('docker', 'image', 'ls', '--quiet', '--no-trunc', tag) for tag in saved.values()]
+    outdated = [identity for tag in saved.values() for identity in identities(tag)]
     for image, tag in saved.items():
         run('docker', 'tag', previous[image], tag)
 
-    step = {'old': old, 'images': previous, 'stopped': False, 'copy': None}
+    step = {'old': old, 'images': previous, 'outdated': outdated, 'stopped': False, 'copy': None}
     journal(state, step)
     tell('building')
     try:
@@ -277,9 +291,7 @@ def update(state, force=False, wait=180, expected=None, tell=lambda stage: None)
         raise Failed(f'the previous version is running again; your files and settings are as before ({error})', 'rolled-back')
     journal(state, None)
     print(f'Updated to {new[:7]}; shNAS was away for {time.monotonic() - stopped:.0f} seconds.')
-    for identity in outdated:
-        if identity and identity not in previous.values():
-            subprocess.run(['docker', 'image', 'rm', identity], capture_output=True)
+    drop(outdated, previous)
     for folder in sorted(path for path in state.iterdir() if (path / 'shnas.db').exists())[:-KEEP]:
         shutil.rmtree(folder)
     try:
