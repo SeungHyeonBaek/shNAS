@@ -47,7 +47,8 @@ def main():
             db.close()
             (root / '.storage-health').mkdir(exist_ok=True)
             (root / '.storage-health/device-inventory.json').write_text(json.dumps({  # what the pool agent of the host reports
-                'v': 1, 'observed': int(time.time()), 'tools': {'encryption': True, 'healing': True}, 'arrays': {},
+                'v': 1, 'observed': int(time.time()), 'tools': {'encryption': True, 'healing': True}, 'arrays': {'': {'problem': 'replace'}},  # '': the pool ordered below has no device yet
+               
                 'devices': [{'name': f'/dev/sd{x}', 'size_bytes': 4 << 40, 'in_use': False, 'system': False, 'filesystem': 'ext4' if x == 'c' else ''} for x in 'bc']}))
             with f.server(binary, root, web, port):
                 context, errors = browser.new_context(viewport={'width': width, 'height': height}, locale=language, service_workers='block'), []
@@ -136,6 +137,7 @@ def main():
                     check(f'{label}: an encrypted pool is ordered from the page', len(order) == 1 and order[0][0] == 1 and json.loads(order[0][1])['encrypted'] is True and order[0][2:] == ('btrfs', 'raid1', 'btrfs'), order)
                     shown = page.inner_text('#poolList')
                     check(f'{label}: the list says that it is encrypted', ('암호화됨' if language == 'ko-KR' else 'Encrypted') in shown and ('자가 복구' if language == 'ko-KR' else 'Self-healing') in shown, shown)
+                    check(f'{label}: a disk that could not be replaced is reported', 'journalctl -u shnas-pool-replace-tank' in shown and ('바꾸지 못했습니다' if language == 'ko-KR' else 'could not take the place') in shown, shown)
                     check(f'{label}: people come first under their tab', found['people'][:1] == ['admin.users'], found)
                     page.click('#adminPage .ui-section-nav [data-category=people]')
                     users = page.inner_text('#users')

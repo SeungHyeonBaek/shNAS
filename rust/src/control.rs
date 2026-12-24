@@ -1270,6 +1270,7 @@ pub fn storage_pool_snapshot(config: &Config) -> Result<Value> {
                 "needs_operator":storage_pools::needs_operator_now(health,rebuild.as_deref()),
                 "rebuild":rebuild,"rebuild_percent":rebuild_percent,
                 "damage":arrays.get(&device).and_then(|v| v.get("damage")),
+                "problem":arrays.get(&device).and_then(|v| v.get("problem")).and_then(Value::as_str),
                 "attach_path":attach_path,"attach_state":attach_state,
                 "serves_data":storage_pools::Attach::parse(&attach_state).is_some_and(storage_pools::Attach::serves_data),
                 "needs_restart":storage_pools::Attach::parse(&attach_state).is_some_and(storage_pools::Attach::needs_restart),
