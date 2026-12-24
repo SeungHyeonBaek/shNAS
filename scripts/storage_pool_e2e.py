@@ -307,6 +307,7 @@ def heal(encrypted):
     said = agent('--start')
     assert same() and pool()[1] == 'degraded', (pool(), members(), said.stdout, said.stderr)
     gone = next(name for name in members() if name.startswith('missing-'))
+    sudo('sh', '-c', f'rm $(ls {TARGET}/fill* | tail -1)')  # room for a small file
     (TARGET / 'later.txt').write_text('written with a disk missing')
     print('ok   with one disk dead the file is there and the pool says degraded:', members())
     new = plug('k')[0]
