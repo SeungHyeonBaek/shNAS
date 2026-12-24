@@ -324,12 +324,13 @@ legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 .rail nav button.active,.rail nav button[aria-current=page]{background:var(--lime);color:var(--accent-ink)}
 .rail nav button svg{width:19px;height:19px}
 .rail :focus-visible{outline-color:var(--lime)}
-.switch{position:relative;flex:none;width:46px;min-width:46px;height:28px;min-height:28px;padding:0;border:1px solid var(--line-2,var(--line));border-radius:99px;background:var(--sunken);transition:background-color .16s var(--ease),border-color .16s var(--ease)}
-.switch::before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .16s var(--ease),background-color .16s var(--ease)}
+.switch{position:relative;flex:none;width:46px;min-width:46px;height:28px;min-height:28px;padding:0;border:1px solid var(--muted);border-radius:99px;background:var(--sunken);transition:background-color .16s var(--ease),border-color .16s var(--ease)}
+.switch::before{content:"";position:absolute;left:3px;top:50%;margin-top:-10px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .16s var(--ease),background-color .16s var(--ease)}
 .switch::after{content:"";position:absolute;inset:-9px}
-.switch[aria-checked=true]{border-color:transparent;background:var(--lime)}
+.switch[aria-checked=true]{border-color:var(--focus);background:var(--lime)}
 .switch[aria-checked=true]::before{background:var(--accent-ink);transform:translateX(18px)}
 .setting-card>.switch{justify-self:start}
+@media (forced-colors:active){.switch::before{forced-color-adjust:none;background:ButtonText}.switch[aria-checked=true]{forced-color-adjust:none;border-color:Highlight;background:Highlight}.switch[aria-checked=true]::before{background:HighlightText}}
 .rail-storage{display:grid;gap:7px;margin-top:auto;padding:12px;color:var(--frame-muted);font-size:12.5px;font-weight:600}
 .rail-storage[hidden]{display:none}
 .rail-storage .meter{height:5px;background:var(--frame-2)}
@@ -825,7 +826,7 @@ html[data-theme=dark] .ui-section-nav button[aria-pressed=true]::after,html[data
 .nas-crumbs button+button::before{content:"/";margin-right:10px;color:var(--faint)}
 .nas-crumbs button[aria-current]{color:var(--ink);font-weight:650}
 .nas-waiting{margin-left:auto;min-width:20px;padding:0 6px;border-radius:999px;background:var(--lime);color:var(--charcoal);font-size:11.5px;font-weight:700;line-height:20px;text-align:center}
-.lifecycle-row>button{min-height:34px;padding:0 12px;font-size:13px}
+.lifecycle-row>button:not(.switch){min-height:34px;padding:0 12px;font-size:13px}
 #modalBody .lifecycle-row{padding:10px 0}
 .drive-folders{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
 .drive-folders:empty{display:none}

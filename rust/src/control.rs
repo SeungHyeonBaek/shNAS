@@ -3428,8 +3428,8 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                             .replace('_', "\\_")
                     )
                 });
-                let mut s=conn.prepare("SELECT id,actor_id,action,path,detail,created,(SELECT username FROM users WHERE users.id=audit_log.actor_id) FROM audit_log WHERE ?1 IS NULL OR action LIKE ?1 ESCAPE '\\' OR path LIKE ?1 ESCAPE '\\' OR detail LIKE ?1 ESCAPE '\\' OR actor_id IN (SELECT id FROM users WHERE username LIKE ?1 ESCAPE '\\') ORDER BY id DESC LIMIT ?2")?;
-                let rows=s.query_map(params![needle,limit as i64],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"actor_id":r.get::<_,Option<String>>(1)?,"action":r.get::<_,String>(2)?,"path":r.get::<_,String>(3)?,"detail":r.get::<_,String>(4)?,"created":r.get::<_,i64>(5)?,"actor_name":r.get::<_,Option<String>>(6)?})))?.filter_map(Result::ok).collect::<Vec<_>>();
+                let mut s=conn.prepare("SELECT id,actor_id,action,path,detail,created,(SELECT username FROM users WHERE users.id=audit_log.actor_id),actor_id IS NOT NULL OR EXISTS(SELECT 1 FROM audit_chain WHERE audit_id=audit_log.id AND actor_digest<>'') FROM audit_log WHERE ?1 IS NULL OR action LIKE ?1 ESCAPE '\\' OR path LIKE ?1 ESCAPE '\\' OR detail LIKE ?1 ESCAPE '\\' OR actor_id IN (SELECT id FROM users WHERE username LIKE ?1 ESCAPE '\\') ORDER BY id DESC LIMIT ?2")?;
+                let rows=s.query_map(params![needle,limit as i64],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"actor_id":r.get::<_,Option<String>>(1)?,"action":r.get::<_,String>(2)?,"path":r.get::<_,String>(3)?,"detail":r.get::<_,String>(4)?,"created":r.get::<_,i64>(5)?,"actor_name":r.get::<_,Option<String>>(6)?,"by_account":r.get::<_,bool>(7)?})))?.filter_map(Result::ok).collect::<Vec<_>>();
                 if path.ends_with(".csv") { Ok(json_csv(&rows)) } else { Ok(auth::v2_ok(json!({"events":rows}))) }
             }
             _ => Ok(err("not-found", StatusCode::NOT_FOUND)),

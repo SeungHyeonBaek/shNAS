@@ -69,11 +69,27 @@ def main():
                 colours.append(page.evaluate(level))
             check('and changes its colour when little is left', [c.split()[0] for c in colours] == ['ok', 'warn', 'critical'] and len({c.split(' ', 1)[1] for c in colours}) == 3, colours)
 
+            # Also when the page starts in another folder than one's own. The measured size is made up here too.
+            def account(route):
+                answer = route.fetch()
+                told = answer.json()
+                told['user']['usage_bytes'] = 40 * GB
+                route.fulfill(response=answer, json=told)
+            page.route('**/api/v2/me', account)
+            page.goto(f'http://127.0.0.1:{port}/?scope=shared')
+            page.wait_for_function("scope==='shared'")
+            page.wait_for_load_state('networkidle')
+            check('it is there too when the page starts in the shared folder', page.inner_text('#railStorage small') == '40.0 GB of 100.0 GB used', page.evaluate("document.querySelector('#railStorage').outerHTML"))
+            page.unroute('**/api/v2/me')
+            page.goto(f'http://127.0.0.1:{port}/')
+            page.wait_for_selector('.file-row[data-path="letter.pdf"]')
             page.locator('.file-row[data-path="letter.pdf"] .more').click()
             page.wait_for_selector('#rowMenu #pdfDocumentTools')
             shown = page.evaluate("[...document.querySelectorAll('#rowMenu .row-menu-items>*')].map(e=>e.tagName==='HR'?'-':e.id)")
             check('the menu of a file is in groups', ' '.join(shown) == 'download share - rename move copy pdfDocumentTools - metadata tags versions details - delete', shown)
             check('every entry has an icon that exists', page.evaluate("[...document.querySelectorAll('#rowMenu button')].every(b=>{const use=b.querySelector('svg use');return use&&document.querySelector(use.getAttribute('href'))})"))
+            check('every entry is one for a screen reader too', page.evaluate("[...document.querySelectorAll('#rowMenu button')].every(b=>b.getAttribute('role')==='menuitem')"))
+            check('the whole menu is on the screen', page.evaluate("(()=>{const b=document.querySelector('#rowMenu').getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight})()"))
             reached = []
             for _ in range(len(shown) - shown.count('-')):
                 reached.append(page.evaluate('document.activeElement.id'))
@@ -83,6 +99,12 @@ def main():
             page.locator('.file-row[data-path="trip"] .more').click()
             check('a folder has its own', page.evaluate("[...document.querySelectorAll('#rowMenu button')].map(b=>b.id).join(' ')") == 'download request rename move copy details delete')
             page.keyboard.press('Escape')
+
+            page.evaluate("setLocalePreference('ko')")
+            page.wait_for_function("document.querySelector('#railStorage small').textContent.includes('중')")
+            check('the bar speaks the chosen language', True)
+            page.evaluate("setLocalePreference('en')")
+            page.wait_for_function("document.querySelector('#railStorage small').textContent.includes(' of ')")
 
             page.set_viewport_size({'width': 390, 'height': 800})
             meta = page.inner_text('.file-row[data-path="trip"] .file-mobile-meta')
