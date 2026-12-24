@@ -319,6 +319,9 @@ fn unpack(
     let made = only.filter(|only| only.is_dir() && only.file_name().is_some_and(|name| *name == *title));
     let made = made.unwrap_or_else(|| stage.folder.clone());
     mutations::require_scope_write(config, user, scope)?;
+    if progress.cancel.load(Relaxed) {
+        bail!("archive-cancelled") // Writing it all to the disk may have taken a while.
+    }
     let mut destination = base.join(&title);
     for number in 1.. {
         match mutations::rename_noreplace(&made, &destination) {

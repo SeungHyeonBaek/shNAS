@@ -174,13 +174,14 @@ def main():
             is_(unpack('bomb.tar.gz'), 'quota-exceeded')
             clean()
             account(1 << 40)
-            with tarfile.open(home / 'long.tar.xz', 'w:xz', preset=0) as pack:
-                entry = tarfile.TarInfo('zeros')
-                entry.size = 1 << 20
-                for number in range(150_000):
-                    entry.name, entry.size = f'{number}', 1
-                    pack.addfile(entry, io.BytesIO(b'x'))
-            is_(unpack('long.tar.xz', stop=True), 'archive-cancelled')
+            # Long enough that no computer is done before the first answer, after eight seconds.
+            with tarfile.open(home / 'long.tar.gz', 'w:gz', compresslevel=1) as pack:
+                entry, content = tarfile.TarInfo('zeros'), bytes(8192)
+                entry.size = len(content)
+                for number in range(190_000):
+                    entry.name = f'{number}'
+                    pack.addfile(entry, io.BytesIO(content))
+            is_(unpack('long.tar.gz', stop=True), 'archive-cancelled')
             clean()
             print('too much is refused while unpacking, and it can be stopped')
     print('all good')
