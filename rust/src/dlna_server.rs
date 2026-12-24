@@ -40,6 +40,7 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt},
     net::{TcpListener, TcpStream, UdpSocket},
+    sync::{OwnedSemaphorePermit, Semaphore},
     task::{JoinHandle, JoinSet},
     time::{sleep, timeout},
 };
@@ -57,6 +58,12 @@ const CONNECTIONS: [usize; 2] = [256, 32];
 const PATIENCE: Duration = Duration::from_secs(30);
 /// A film that is paused for longer goes on with a new question for the rest of it.
 const PAUSED: Duration = Duration::from_secs(20 * 60);
+/// Any other answer has to be taken by then.
+const TAKEN: Duration = Duration::from_secs(60);
+/// Questions about one shown folder that wait for its disk at the same time, and for how long another one
+/// waits for its turn. A disk that hangs would otherwise take every thread, also from the other folders.
+const AT_WORK: usize = 4;
+const TURN: Duration = Duration::from_secs(5);
 const PIECE: usize = 256 * 1024;
 const QUESTION_MAX: usize = 64 * 1024;
 const MEDIA_SERVER: &str = "urn:schemas-upnp-org:device:MediaServer:1";
@@ -69,12 +76,37 @@ struct Tv {
     access: RwLock<Arc<Access>>,
     library: Library,
     streams: Seats,
+    /// By the key of the folder.
+    at_work: Mutex<HashMap<String, Arc<Semaphore>>>,
     /// What `NAS_DLNA_PAUSED` says in tests.
     paused: Duration,
 }
 impl Tv {
     fn shows(&self, key: &str) -> bool {
         self.access().folders.iter().any(|folder| folder.key == key)
+    }
+    /// Does something that may wait for the disk of the folder an object is in. None when others wait
+    /// there already and nothing moves.
+    async fn work<T: Send + 'static>(
+        self: &Arc<Self>,
+        id: &str,
+        what: impl FnOnce(&Tv) -> T + Send + 'static,
+    ) -> Option<T> {
+        let key = id.split('.').next().unwrap_or("");
+        let mut permit = None::<OwnedSemaphorePermit>;
+        if self.shows(key) {
+            let turns = Arc::clone(
+                self.at_work.lock().unwrap().entry(key.into()).or_insert_with(|| Arc::new(Semaphore::new(AT_WORK))),
+            );
+            permit = Some(timeout(TURN, turns.acquire_owned()).await.ok()?.ok()?)
+        }
+        let tv = Arc::clone(self);
+        let done = tokio::task::spawn_blocking(move || {
+            // Kept until it is done, also when the television has gone away meanwhile.
+            let _permit = permit;
+            what(&tv)
+        });
+        done.await.ok()
     }
     fn access(&self) -> Arc<Access> {
         Arc::clone(&self.access.read().unwrap())
@@ -107,18 +139,25 @@ impl Drop for Seat {
     }
 }
 
-/// A connection, and what is played over it: the folder it is from and when a piece of it left last.
+/// A connection, and what is on its way over it: the folder a file is from, none for other answers, and
+/// when a piece of it left last.
 #[derive(Clone)]
 struct Line {
     peer: IpAddr,
-    playing: Arc<Mutex<Option<(String, Instant)>>>,
+    playing: Arc<Mutex<Option<(Option<String>, Instant)>>>,
 }
 impl Line {
-    /// Whether what is played has to end: its folder is no longer shown, or nobody has watched for long.
-    /// Such a film waits for the television to read on, so it cannot notice this itself.
+    fn note(&self, what: Option<Option<String>>) {
+        *self.playing.lock().unwrap() = what.map(|key| (key, Instant::now()))
+    }
+    /// Whether what is on its way has to end: its folder is no longer shown, or nobody has read on for
+    /// long. It waits for the television to do that, so it cannot notice this itself.
     fn over(&self, tv: &Tv) -> bool {
-        let playing = self.playing.lock().unwrap();
-        playing.as_ref().is_some_and(|(key, moved)| !tv.shows(key) || moved.elapsed() > tv.paused)
+        match &*self.playing.lock().unwrap() {
+            Some((Some(key), moved)) => !tv.shows(key) || moved.elapsed() > tv.paused,
+            Some((None, ready)) => ready.elapsed() > TAKEN.min(tv.paused),
+            None => false,
+        }
     }
 }
 
@@ -143,9 +182,13 @@ async fn door(request: Request, next: Next) -> Response {
     if !address {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if let Some(line) = request.extensions().get::<Line>() {
-        *line.playing.lock().unwrap() = None
-    }
+    let line = request.extensions().get::<Line>().cloned();
+    let note = |what| {
+        if let Some(line) = &line {
+            line.note(what)
+        }
+    };
+    note(None);
     let (parts, body) = request.into_parts();
     let body = match timeout(PATIENCE, to_bytes(body, QUESTION_MAX)).await {
         Ok(Ok(body)) => body,
@@ -153,6 +196,8 @@ async fn door(request: Request, next: Next) -> Response {
         Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
     };
     let mut response = next.run(Request::from_parts(parts, body.into())).await;
+    // A file is noted by itself, with its first piece.
+    note(Some(None));
     response.headers_mut().insert(header::SERVER, HeaderValue::from_static(SERVER));
     response.headers_mut().insert("ext", HeaderValue::from_static(""));
     response.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -258,7 +303,8 @@ async fn content(State(tv): State<Arc<Tv>>, headers: HeaderMap, body: Bytes) -> 
         "Browse" => {
             let here = headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or("");
             let (here, samsung) = (format!("http://{here}"), samsung(&headers));
-            let found = tokio::task::spawn_blocking(move || {
+            let id = arguments.get("ObjectID").map_or("", |id| id.trim()).to_owned();
+            let found = tv.work(&id, move |tv| {
                 let get = |name: &str| arguments.get(name).map_or("", |value| value.trim());
                 let children = match get("BrowseFlag") {
                     "BrowseDirectChildren" => true,
@@ -277,7 +323,7 @@ async fn content(State(tv): State<Arc<Tv>>, headers: HeaderMap, body: Bytes) -> 
                 Some(tv.library.browse(&tv.access(), &tv.data, &asked))
             });
             match found.await {
-                Ok(Some(Ok((result, returned, total)))) => answer(
+                Some(Some(Ok((result, returned, total)))) => answer(
                     CONTENT,
                     &action,
                     &[
@@ -287,8 +333,8 @@ async fn content(State(tv): State<Arc<Tv>>, headers: HeaderMap, body: Bytes) -> 
                         ("UpdateID", &update()),
                     ],
                 ),
-                Ok(Some(Err(Refused::NoSuchObject))) => refuse(701, "No such object"),
-                Ok(None) => refuse(402, "Invalid Args"),
+                Some(Some(Err(Refused::NoSuchObject))) => refuse(701, "No such object"),
+                Some(None) => refuse(402, "Invalid Args"),
                 _ => refuse(720, "Cannot process the request"),
             }
         }
@@ -363,12 +409,12 @@ async fn media(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    let (library, wanted) = (Arc::clone(&tv), address.clone());
-    let found =
-        tokio::task::spawn_blocking(move || library.library.media(&library.access(), &library.data, &wanted)).await;
+    let wanted = address.clone();
+    let found = tv.work(&address, move |tv| tv.library.media(&tv.access(), &tv.data, &wanted)).await;
     let Media { file, size, kind, mime, caption } = match found {
-        Ok(Ok(media)) => media,
-        Ok(Err(Refused::NoSuchObject)) => return StatusCode::NOT_FOUND.into_response(),
+        Some(Ok(media)) => media,
+        Some(Err(Refused::NoSuchObject)) => return StatusCode::NOT_FOUND.into_response(),
+        None => return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")]).into_response(),
         _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let Some((first, length, partial)) = part(headers.get(header::RANGE).and_then(|range| range.to_str().ok()), size)
@@ -415,7 +461,7 @@ async fn media(
                 yield Err(io::Error::other("no longer shown"));
                 return;
             }
-            *line.playing.lock().unwrap() = Some((key.clone(), Instant::now()));
+            line.note(Some(Some(key.clone())));
             let mut piece = bytes::BytesMut::with_capacity(PIECE.min(left as usize));
             match (&mut file).take(left.min(PIECE as u64)).read_buf(&mut piece).await {
                 Ok(0) => {
@@ -507,7 +553,10 @@ impl Beacon {
         ]
     }
     async fn announce(&self, here: bool) {
-        for (ip, _, voice) in &self.voices {
+        self.announce_in(here, |_| true).await
+    }
+    async fn announce_in(&self, here: bool, there: impl Fn(&Ipv4Addr) -> bool) {
+        for (ip, _, voice) in self.voices.iter().filter(|(ip, ..)| there(ip)) {
             for (role, name) in self.roles() {
                 let more = if here {
                     format!(
@@ -613,7 +662,23 @@ struct Running {
     beacon: Arc<Beacon>,
     networks: Vec<(Ipv4Addr, IpNet)>,
     announced: Instant,
-    tasks: [JoinHandle<()>; 2],
+    serving: JoinHandle<()>,
+    listening: JoinHandle<()>,
+}
+fn listen(beacon: Arc<Beacon>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Err(error) = beacon.listen().await {
+            // Televisions still hear the announcements, only later than their own call.
+            if !beacon.deaf.swap(true, Ordering::Relaxed) {
+                eprintln!("dlna: calls are not heard: {error}")
+            }
+            sleep(Duration::from_secs(5)).await
+        }
+    })
+}
+async fn finish(task: &mut JoinHandle<()>) {
+    task.abort();
+    let _ = task.await;
 }
 impl Running {
     async fn start(tv: &Arc<Tv>, port: u16) -> std::result::Result<Self, &'static str> {
@@ -627,30 +692,27 @@ impl Running {
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await.map_err(problem)?;
         let networks = networks();
         let beacon = Arc::new(Beacon::new(port, uuid(&tv.access()), &networks));
-        let ears = Arc::clone(&beacon);
-        let tasks = [
-            tokio::spawn(serve(listener, Arc::clone(tv))),
-            tokio::spawn(async move {
-                while let Err(error) = ears.listen().await {
-                    // Televisions still hear the announcements, only later than their own call.
-                    if !ears.deaf.swap(true, Ordering::Relaxed) {
-                        eprintln!("dlna: calls are not heard: {error}")
-                    }
-                    sleep(Duration::from_secs(5)).await
-                }
-            }),
-        ];
+        let serving = tokio::spawn(serve(listener, Arc::clone(tv)));
+        let listening = listen(Arc::clone(&beacon));
         // Whoever remembers it from before looks again.
         beacon.announce(false).await;
         beacon.announce(true).await;
-        Ok(Self { beacon, networks, announced: Instant::now(), tasks })
+        Ok(Self { beacon, networks, announced: Instant::now(), serving, listening })
     }
-    async fn stop(self) {
+    /// A network came or went, a VPN for example. What is being played goes on.
+    async fn moved(&mut self, networks: Vec<(Ipv4Addr, IpNet)>) {
+        finish(&mut self.listening).await;
+        let next = Arc::new(Beacon::new(self.beacon.port, self.beacon.uuid.clone(), &networks));
+        let has = |all: &[(Ipv4Addr, IpNet)], ip: &Ipv4Addr| all.iter().any(|one| one.0 == *ip);
+        self.beacon.announce_in(false, |ip| !has(&networks, ip)).await;
+        self.listening = listen(Arc::clone(&next));
+        next.announce_in(true, |ip| !has(&self.networks, ip)).await;
+        (self.beacon, self.networks) = (next, networks)
+    }
+    async fn stop(mut self) {
         self.beacon.announce(false).await;
-        for task in self.tasks {
-            task.abort();
-            let _ = task.await;
-        }
+        finish(&mut self.serving).await;
+        finish(&mut self.listening).await
     }
 }
 
@@ -663,6 +725,7 @@ pub async fn run() -> Result<()> {
         access: RwLock::default(),
         library: Library::default(),
         streams: Seats::default(),
+        at_work: Mutex::default(),
         paused: number("NAS_DLNA_PAUSED").map_or(PAUSED, |seconds| Duration::from_secs(seconds.into())),
     });
     let (mut seen, mut running) = (None, None::<Running>);
@@ -691,11 +754,17 @@ pub async fn run() -> Result<()> {
         }
         let access = tv.access();
         let wanted = access.network && !access.folders.is_empty();
-        let other = |now: &Running| now.networks != networks() || now.beacon.uuid != uuid(&access);
-        if running.as_ref().is_some_and(|now| !wanted || other(now))
+        tv.at_work.lock().unwrap().retain(|key, _| tv.shows(key));
+        if running.as_ref().is_some_and(|now| !wanted || now.beacon.uuid != uuid(&access))
             && let Some(running) = running.take()
         {
             running.stop().await
+        }
+        if let Some(now) = running.as_mut() {
+            let networks = networks();
+            if now.networks != networks {
+                now.moved(networks).await
+            }
         }
         let mut problem = "";
         if wanted && running.is_none() {

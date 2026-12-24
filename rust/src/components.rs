@@ -144,6 +144,10 @@ pub fn follow(conn: &mut Connection, names: Option<&BTreeSet<String>>) -> Result
         };
         tx.execute(change, params![auth::now(), app, endpoint, LEFT_OUT])?;
     }
+    if !names.contains("tv") {
+        // Installed again, it would show the same folders to everybody at home without a question.
+        tx.execute("UPDATE feature_flags SET enabled=0 WHERE name=?", params![crate::dlna::FEATURE])?;
+    }
     tx.commit()?;
     Ok(())
 }

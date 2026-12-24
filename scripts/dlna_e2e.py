@@ -12,7 +12,7 @@ parser.add_argument('--binary', type=Path, required=True)
 parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
 options = parser.parse_args()
 OWNER, HOME, AWAY, PORT, CALLS = 1000, '192.168.77.1', '203.0.113.5', 8200, ('239.255.255.250', 1900)
-ID, FILMS, SECRET = '0123456789abcdef' * 2, 'a' * 16, 'b' * 16
+ID, FILMS, SECRET, CROWD = '0123456789abcdef' * 2, 'a' * 16, 'b' * 16, 'c' * 16
 CONTENT, CONNECTION = ('urn:schemas-upnp-org:service:' + name + ':1' for name in ('ContentDirectory', 'ConnectionManager'))
 DIDL = '{urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/}'
 TITLE = '{http://purl.org/dc/elements/1.1/}title'
@@ -93,7 +93,7 @@ def main():
         os.chmod(temp, 0o755)
         data, control, program = Path(temp) / 'data', Path(temp) / 'control', shutil.copy2(options.binary, Path(temp) / 'shnas')
         films = data / 'teams/one'
-        for place in (films / '시즌 1', films / '.hidden', data / 'shared', data / 'homes/someone', control):
+        for place in (films / '시즌 1', films / '.hidden', data / 'teams/crowd', data / 'shared', data / 'homes/someone', control):
             place.mkdir(parents=True)
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=20:size=320x240:rate=15', '-f', 'lavfi', '-i',
                         'sine=duration=20', '-c:v', 'mpeg4', '-c:a', 'aac', films / '여행 & <바다>.mp4'], check=True)
@@ -103,6 +103,8 @@ def main():
             (films / name).write_bytes(b'x' * 1000)
         (films / 'way out.mp4').symlink_to(data / 'homes/someone/private.mp4')
         (data / 'homes/someone/private.mp4').write_bytes(b'private')
+        for number in range(500):
+            (data / f'teams/crowd/{number:03}{"x" * 230}.mp4').write_bytes(b'')
         with open(films / 'large.mp4', 'wb') as large:
             large.truncate(5_000_000_000)
         for place in [control, *control.rglob('*'), data, *data.rglob('*')]:
@@ -258,7 +260,28 @@ def main():
             check('a film nobody watches any more gives its place away', play(HOME)[1] == b'200' and play(others[0])[1] == b'200')
             for line, _ in many + more:
                 line.close()
+            show(one, (CROWD, 'crowd', 'teams/crowd'))
+            check('many files', until(lambda: browse(CROWD) != 701 and browse(CROWD)[1] == 500, 5))
+            deaf = socket.socket()
+            deaf.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+            deaf.connect((HOME, PORT))
+            body = f'<a><b><u:Browse xmlns:u="{CONTENT}"><ObjectID>{CROWD}</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag></u:Browse></b></a>'
+            deaf.sendall(f'POST /control/content HTTP/1.1\r\nHost: {HOME}\r\nContent-Length: {len(body)}\r\n\r\n{body}'.encode() * 20)  # more than the kernel keeps
+            time.sleep(9)
+            got = b''
+            try:
+                while piece := deaf.recv(1 << 16):
+                    got += piece
+            except ConnectionResetError:
+                pass
+            check('nor does a list nobody reads', 0 < got.count(b'</s:Envelope>') < 20, len(got))
             slow = play(HOME)[0]
+            subprocess.run(['ip', 'addr', 'add', '10.9.8.7/24', 'dev', 'tv0'], check=True)
+            heard()
+            check('a new network is told', until(lambda: any('http://10.9.8.7:8200/' in text for text in heard()), 5))
+            subprocess.run(['ip', 'addr', 'del', '10.9.8.7/24', 'dev', 'tv0'], check=True)
+            time.sleep(2)
+            check('without a break in what is played', len(slow.recv(1 << 16)) > 0 and len(call('ssdp:all')) == 5)
 
             heard()
             show(one, (SECRET, 'more', 'shared'))

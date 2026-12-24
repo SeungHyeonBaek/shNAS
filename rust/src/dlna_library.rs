@@ -199,27 +199,18 @@ pub struct Media {
 #[derive(Default)]
 pub struct Library {
     listings: Mutex<VecDeque<Listing>>,
-    /// Held while a folder is read: televisions ask for the same one again when it takes long.
-    reading: Mutex<()>,
 }
 impl Library {
     fn list(&self, object: &Object) -> Answer<Arc<Vec<Entry>>> {
         let folder = open(object, true)?;
         let meta = folder.metadata()?;
         let (path, changed) = (object.root.join(&object.inside), (meta.mtime(), meta.mtime_nsec()));
-        let known = || {
-            let mut listings = self.listings.lock().unwrap();
-            listings.retain(|one| one.since.elapsed() < FRESH);
-            let known = listings.iter().find(|one| one.path == path && one.changed == changed);
-            known.map(|one| Arc::clone(&one.entries))
-        };
-        if let Some(entries) = known() {
-            return Ok(entries);
+        let mut listings = self.listings.lock().unwrap();
+        listings.retain(|one| one.since.elapsed() < FRESH);
+        if let Some(known) = listings.iter().find(|one| one.path == path && one.changed == changed) {
+            return Ok(Arc::clone(&known.entries));
         }
-        let _reading = self.reading.lock().unwrap();
-        if let Some(entries) = known() {
-            return Ok(entries);
-        }
+        drop(listings);
         let (mut entries, mut captions) = (Vec::new(), HashSet::new());
         for entry in std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd()))? {
             let entry = entry?;

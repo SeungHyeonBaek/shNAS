@@ -466,7 +466,7 @@ async function loadFeatures(){
     await post('/api/v2/admin/features',{v:1,name:button.dataset.feature,enabled:next,...proof});
     toast(t(next?'feature.enabled':'feature.disabled',t('feature.name.'+button.dataset.feature)));
     loadFeatures();boot();
-   }catch(e){toast(e.message,true)}
+   }catch(e){if(e.name!=='AbortError')toast(e.message,true)}
   };
   status.textContent='';
  }catch(e){$('#featureList').replaceChildren();status.textContent=e.message}

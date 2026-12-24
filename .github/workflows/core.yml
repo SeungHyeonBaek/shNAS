@@ -148,7 +148,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends mdadm cryptsetup-bin btrfs-progs >/dev/null
           python3 scripts/storage_pool_e2e.py --binary rust/target/debug/shnas --web web
       - name: Ask the server for televisions the way a television asks
-        run: sudo python3 scripts/dlna_e2e.py --binary rust/target/debug/shnas
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg >/dev/null
+          sudo python3 scripts/dlna_e2e.py --binary rust/target/debug/shnas
       - name: Share folders with the NFS client of Linux
         run: |
           sudo apt-get install -y --no-install-recommends nfs-common

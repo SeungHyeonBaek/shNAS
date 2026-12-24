@@ -38,7 +38,7 @@ shNAS는 Rust 서버 하나를 여러 역할로 나누어 실행합니다. 무�
 
 ### 골라서 설치하는 서비스
 
-아래 서비스와 `nfs`는 [앱 센터](App-Center.md#shnas-기능)에서 설치한 것만 있습니다. 없어도 나머지는 그대로 동작합니다.
+아래 서비스와 `nfs`, `dlna`는 [앱 센터](App-Center.md#shnas-기능)에서 설치한 것만 있습니다. 없어도 나머지는 그대로 동작합니다.
 
 | 서비스 | 내용 |
 | --- | --- |
@@ -156,7 +156,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 기본 네트워크 | 대부분의 서비스 | 내부 호출 |
 | `document-engine` | `web`, `pdf-engine` | PDF 엔진을 다른 서비스와 떼어 놓습니다 |
-| 호스트 네트워크 | `samba`, `nfs` | 집 네트워크에서 컴퓨터가 NAS를 찾고, 서버가 컴퓨터의 진짜 주소를 봅니다 |
+| 호스트 네트워크 | `samba`, `nfs`, `dlna` | 집 네트워크에서 컴퓨터와 TV가 NAS를 찾고, 서버가 그 기기의 진짜 주소를 봅니다 |
 | `samba-control` | `worker`, `samba`, `web`(읽기) | 접근 목록과 SMB 상태 |
 | `nfs-control` | `worker`, `nfs`, `web`(읽기) | 접근 목록과 NFS 상태 |
 | `dlna-control` | `worker`, `dlna`, `web`(읽기) | TV에 보이는 폴더와 상태 |
@@ -169,7 +169,7 @@ sequenceDiagram
 
 ### 컨테이너 순서
 
-`web`은 `docrender`, `office`, `pdf-engine`이 건강해진 뒤 시작합니다. `webdav`는 `web`과 `docrender`를 기다립니다. `worker`, `archive-dedup-worker`, `catalog-worker`, `media-worker`, `samba`, `nfs`는 `web`을 기다립니다.
+`web`은 `docrender`, `office`, `pdf-engine`이 건강해진 뒤 시작합니다. `webdav`는 `web`과 `docrender`를 기다립니다. `worker`, `archive-dedup-worker`, `catalog-worker`, `media-worker`, `samba`, `nfs`, `dlna`는 `web`을 기다립니다.
 
 `maintenance-controller`와 `docker-helper`는 아무것도 기다리지 않습니다. 새로 설치할 때 root인 유지보수 서비스가 데이터베이스를 먼저 만들면 소유자가 틀어집니다. 그래서 유지보수 서비스는 데이터베이스 파일이 생길 때까지 500ms마다 확인하며 기다립니다(`rust/src/workers.rs`).
 
@@ -197,6 +197,7 @@ sequenceDiagram
 | `pdf-engine` | `/api/v1/info/status` | 30초, 10초, 5회, 120초 |
 | `clamav` | `clamdscan --version` | 60초, 10초, 3회, 180초 |
 | `nfs` | `shnas nfs-healthcheck`가 상태 파일을 확인 | 30초, 5초, 3회, 10초 |
+| `dlna` | `shnas dlna-healthcheck`가 상태 파일을 확인 | 30초, 5초, 3회, 10초 |
 
 `/api/health`는 읽기 전용 상태에서도 200을 돌려주고 본문의 `status`를 `read_only`로 바꿉니다. 읽기는 여전히 되므로 컨테이너를 다시 시작할 이유가 없습니다.
 
