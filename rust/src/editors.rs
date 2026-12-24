@@ -438,6 +438,10 @@ fn stage_bytes(
         mutations::cooperative_permissions(target)?;
         let relative = files::rel(target, root)?;
         let namespace = crate::content_identity::namespace(&user.id, scope);
+        if let Some(old) = old.as_ref().filter(|_| replace) {
+            let new = fs::symlink_metadata(target)?;
+            crate::comments::replaced(config, &namespace, &relative, (old.dev(), old.ino()), (new.dev(), new.ino()))
+        }
         let _ = antivirus::enqueue(config, &namespace, &relative, "upload");
         let _ = crate::catalog::mark_dirty(config, &namespace, &relative, "file.editor-saved", None);
         Ok(())
@@ -485,6 +489,10 @@ fn stage_file(
         mutations::cooperative_permissions(target)?;
         let relative = files::rel(target, root)?;
         let namespace = crate::content_identity::namespace(&user.id, scope);
+        if let Some(old) = old.as_ref().filter(|_| replace) {
+            let new = fs::symlink_metadata(target)?;
+            crate::comments::replaced(config, &namespace, &relative, (old.dev(), old.ino()), (new.dev(), new.ino()))
+        }
         let _ = antivirus::enqueue(config, &namespace, &relative, "upload");
         let _ = crate::catalog::mark_dirty(config, &namespace, &relative, "file.editor-saved", None);
         Ok(())
@@ -1134,7 +1142,7 @@ fn save_edited(
     drop(conn);
     let target = match &session {
         // A name from the file system, not one from an address.
-        Some(session) => paths::user_path(root, &session.path.replace('%', "%25"))?,
+        Some(session) => paths::known_path(root, &session.path)?,
         None => paths::user_path(root, asked)?,
     };
     let there = fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_file());

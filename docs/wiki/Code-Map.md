@@ -83,7 +83,8 @@
 
 | 모듈 | 내용 |
 | --- | --- |
-| `webdav.rs`, `webdav_propfind_cache.rs` | 파일 WebDAV와 목록 캐시 |
+| `webdav.rs`, `webdav_propfind_cache.rs` | 파일 WebDAV의 로그인과 내려받기, 목록 캐시 |
+| `webdav_props.rs`, `webdav_write.rs`, `webdav_locks.rs`, `webdav_xml.rs` | WebDAV의 목록과 속성, 쓰기, 잠금과 조건, 요청 해석 |
 | `pimdav.rs`, `google_calendar.rs` | 캘린더와 주소록, Google 캘린더 |
 | `smb.rs` | 네트워크 드라이브의 접근 목록 |
 | `nfs.rs`, `nfs_server.rs`, `nfs_tree.rs` | NFS의 접근 목록, 서버, 폴더 안의 파일 작업 |

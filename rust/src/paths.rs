@@ -73,6 +73,17 @@ pub fn user_path(root: &Path, raw: &str) -> Result<PathBuf> {
     Ok(candidate)
 }
 
+/// Like `user_path` for a name that comes from the file system or the database and not from an address.
+/// `100%25.txt` is then the file with exactly that name.
+pub fn known_path(root: &Path, name: &str) -> Result<PathBuf> {
+    user_path(root, &literal(name))
+}
+
+/// The way to write a name for functions that decode what they are given.
+pub fn literal(name: &str) -> String {
+    name.replace('%', "%25")
+}
+
 pub fn decode_path(raw: &str) -> Result<String> {
     Ok(percent_decode_str(raw).decode_utf8().context("invalid-percent-encoding")?.replace('\\', "/"))
 }

@@ -1,0 +1,4 @@
+ALTER TABLE dav_locks ADD COLUMN shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0,1));
+ALTER TABLE dav_locks ADD COLUMN deep INTEGER NOT NULL DEFAULT 1 CHECK(deep IN (0,1));
+ALTER TABLE dav_locks ADD COLUMN holder TEXT NOT NULL DEFAULT '';
+CREATE INDEX dav_locks_path ON dav_locks(path);

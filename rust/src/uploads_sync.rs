@@ -358,6 +358,8 @@ fn complete_with_hook(
             {
                 bail!("sync-revision-conflict")
             }
+            let new = (source.before.dev(), source.before.ino());
+            crate::comments::replaced(config, &namespace, &relative, (spec.device, spec.inode), new);
         } else {
             if auth::scope_write_root(config, user, scope)? != root {
                 bail!("sync-revision-conflict")

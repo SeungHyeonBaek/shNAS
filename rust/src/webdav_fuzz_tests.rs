@@ -208,11 +208,28 @@ const XML_PIECES: &[&str] = &[
     "'",
     "=",
     "a",
+    "<b xmlns=\"urn:b\">",
+    "</b>",
+    "<c x=\"1\"/>",
+    "&lt;",
+    "\u{1}",
     "\u{0}",
     "\u{feff}",
     "<!--",
     "-->",
 ];
+
+/// What is accepted is kept and written into answers, where it must mean the same again.
+fn read_body(body: &[u8]) {
+    let _ = webdav_xml::wanted(body);
+    let _ = webdav_xml::lock_wish(body);
+    for edit in webdav_xml::edits(body, 100).unwrap_or_default() {
+        if let webdav_xml::Edit::Set { name, element: Some(element), .. } = edit {
+            let kept = vec![(name, element)];
+            assert_eq!(webdav_xml::kept(webdav_xml::keep(&kept).as_bytes()).unwrap(), kept);
+        }
+    }
+}
 
 #[test]
 fn webdav_headers_and_bodies_never_panic() {
@@ -222,17 +239,21 @@ fn webdav_headers_and_bodies_never_panic() {
         let _ = normalized_authority(&raw, "https");
         if let Ok(value) = HeaderValue::from_str(&raw) {
             let mut headers = HeaderMap::new();
-            headers.insert("depth", value.clone());
             headers.insert("lock-token", value.clone());
             headers.insert("if", value);
-            if let Ok(d) = depth(&headers) {
-                assert!(d <= 1, "{raw:?}")
-            }
-            assert!(lock_token(&headers).len() <= raw.len());
+            let _ = webdav_locks::conditions(&headers);
+            assert!(webdav_locks::direct_token(&headers).is_none_or(|token| token.len() <= raw.len()));
         }
-        let _ = valid_xml(rng.join(XML_PIECES, 12).as_bytes());
+        read_body(rng.join(XML_PIECES, 12).as_bytes());
+        read_body(
+            format!(
+                "<propertyupdate xmlns=\"DAV:\"><set><prop>{}</prop></set></propertyupdate>",
+                rng.join(XML_PIECES, 6)
+            )
+            .as_bytes(),
+        );
         let bytes: Vec<u8> = (0..rng.below(64)).map(|_| rng.next() as u8).collect();
-        let _ = valid_xml(&bytes);
+        read_body(&bytes);
     }
     // Entities are never expanded, so a nested-entity bomb is checked in linear time.
     let mut bomb = String::from("<?xml version=\"1.0\"?><!DOCTYPE l [<!ENTITY l0 \"lol\">");
@@ -241,6 +262,6 @@ fn webdav_headers_and_bodies_never_panic() {
     }
     bomb.push_str("]><l>&l9;</l>");
     let began = std::time::Instant::now();
-    let _ = valid_xml(bomb.as_bytes());
+    read_body(bomb.as_bytes());
     assert!(began.elapsed() < std::time::Duration::from_secs(1));
 }

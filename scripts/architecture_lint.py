@@ -247,7 +247,9 @@ def main() -> None:
     live_acl = live_acl and "current.context(" in authorized_code and "ifguest!=user.guest" in authorized_code
     live_acl = live_acl and 'if!matches!(access.as_deref(),Some("read"|"write"|"manage"))||(write&&!matches!(access.as_deref(),Some("write"|"manage"))){bail!("forbidden")}' in re.sub(r"\s+", "", authorized_text)
     check("webdav-scope-resolution-avoids-redundant-rw-db", scope_chain and single_readonly and live_acl, {"current_authorizer_chain": scope_chain, "single_readonly_checkout": single_readonly, "current_principal_epoch_and_grants": live_acl})
-    check("webdav-propfind-overlap-singleflight", "PROPFIND_FLIGHTS" in webdav and "OnceCell<Bytes>" in webdav and "propfind_singleflight" in webdav and "PROPFIND_FLIGHTS.remove(&key)" in webdav, {"flight_map": "PROPFIND_FLIGHTS" in webdav, "shared_bytes": "OnceCell<Bytes>" in webdav, "remove_after_flight": "PROPFIND_FLIGHTS.remove(&key)" in webdav})
+    # Also when the client hangs up: a flight that stays would hand out its old answer forever.
+    flight_ends = bool(re.search(r"impl Drop for Flight \{\s*fn drop\(&mut self\) \{\s*PROPFIND_FLIGHTS\.remove_if\(&self\.0,", webdav)) and "leader.then(|| Flight(key" in webdav
+    check("webdav-propfind-overlap-singleflight", "PROPFIND_FLIGHTS" in webdav and "OnceCell<Bytes>" in webdav and "propfind_singleflight" in webdav and flight_ends, {"flight_map": "PROPFIND_FLIGHTS" in webdav, "shared_bytes": "OnceCell<Bytes>" in webdav, "remove_after_flight": flight_ends})
     gateway = read(root / "deploy" / "nginx" / "shnas-gateway.conf")
     dav_location = re.search(r"(?ms)^\s*location \^~ /dav/ \{(.*?)^\s*\}", gateway)
     dav_gateway = dav_location.group(1) if dav_location else ""

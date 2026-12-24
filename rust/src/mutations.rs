@@ -230,12 +230,16 @@ fn check_quota_inner(
     let Some(owner_id) = owner_id else { return Ok(None) };
 
     let mut conn = db::open(&config.db)?;
-    // A reservation only guards bytes that are still in flight. If power is
-    // lost the upload is lost with it and the row would only be stale, so this
-    // commit skips the WAL sync; the next FULL commit (the upload's catalog
-    // record) makes it durable anyway. This saves one fsync per upload.
+    without_waiting(&mut conn, |conn| {
+        reserve_quota_in(config, conn, owner_id, root, scope, increase, team_limit, personal, shared)
+    })
+}
+/// A reservation only guards bytes that are still in flight. If power is lost the upload is lost with it,
+/// and a row that comes back ends by itself. So these commits do not wait for the disk; the next one that
+/// does makes them durable as well. This saves two waits per upload.
+fn without_waiting<T>(conn: &mut Connection, work: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    let result = reserve_quota_in(config, &mut conn, owner_id, root, scope, increase, team_limit, personal, shared);
+    let result = work(conn);
     conn.pragma_update(None, "synchronous", "FULL")?;
     result
 }
@@ -499,8 +503,10 @@ fn group_member_usage(config: &Config, conn: &Connection, group: &str) -> Result
 
 pub fn release_quota(config: &Config, reservation: Option<&str>) {
     if let Some(rid) = reservation {
-        if let Ok(conn) = db::open(&config.db) {
-            let _ = conn.execute("DELETE FROM quota_reservations WHERE id=?", params![rid]);
+        if let Ok(mut conn) = db::open(&config.db) {
+            let _ = without_waiting(&mut conn, |conn| {
+                Ok(conn.execute("DELETE FROM quota_reservations WHERE id=?", params![rid])?)
+            });
         }
     }
 }
@@ -748,10 +754,10 @@ pub fn prepare_mutation(
     root: &Path,
 ) -> Result<String> {
     require_scope_write(config, user, scope)?;
-    paths::user_path(root, new_path)?;
+    paths::known_path(root, new_path)?;
     let ident = security::random_token(24);
     let now = auth::now();
-    let identity = mutation_identity(&paths::user_path(root, old_path)?)?;
+    let identity = mutation_identity(&paths::known_path(root, old_path)?)?;
     let conn = db::open(&config.db)?;
     conn.execute("INSERT INTO mutation_journal(id,actor_id,scope,operation,source_path,target_path,state,created,updated,source_device,source_inode,source_mode,source_ctime_ns,source_size,source_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![ident,user.id,scope,operation,old_path,new_path,"prepared",now,now,identity.0,identity.1,identity.2,identity.3,identity.4,identity.5])?;
     Ok(ident)
@@ -765,7 +771,7 @@ pub fn discard_mutation(config: &Config, ident: &str) {
 
 fn finalize_mutation_tx(config: &Config, conn: &Connection, journal: &MutationJournal) -> Result<()> {
     let root = mutation_root(config, &journal.actor_id, &journal.scope, conn)?;
-    let target = paths::safe_path(&root, &journal.target_path)?;
+    let target = paths::safe_path(&root, &paths::literal(&journal.target_path))?;
     if !journal_identity_matches(journal, &target) {
         bail!("mutation-identity-conflict")
     }
@@ -849,8 +855,8 @@ pub fn finalize_mutation(config: &Config, ident: &str) -> Result<()> {
 
 fn reconcile_mutation(config: &Config, conn: &Connection, journal: &MutationJournal) -> Result<bool> {
     let root = mutation_root(config, &journal.actor_id, &journal.scope, conn)?;
-    let source = paths::safe_path(&root, &journal.source_path)?;
-    let target = paths::safe_path(&root, &journal.target_path)?;
+    let source = paths::safe_path(&root, &paths::literal(&journal.source_path))?;
+    let target = paths::safe_path(&root, &paths::literal(&journal.target_path))?;
     let source_exists = fs::symlink_metadata(&source).is_ok();
     let target_exists = fs::symlink_metadata(&target).is_ok();
     if target_exists && !source_exists && journal_identity_matches(journal, &target) {
@@ -935,23 +941,21 @@ pub fn register_shared_owner(config: &Config, owner: &str, path: &str) -> Result
     Ok(())
 }
 
-pub fn register_shared_copy_owners(config: &Config, owner: &str, source: &str, destination: &str) -> Result<()> {
+/// Whoever makes a copy owns it, with everything in it. An administrator may copy what others own.
+pub fn register_shared_copy_owners(config: &Config, user: &SessionUser, source: &str, destination: &str) -> Result<()> {
+    let owner = user.id.as_str();
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
-    let created = tx
-        .query_row("SELECT created FROM shared_path_owners WHERE path=? AND owner_id=?", params![source, owner], |r| {
-            r.get::<_, i64>(0)
-        })
-        .optional()?
-        .context("shared-owner-required")?;
+    let owned = "SELECT EXISTS(SELECT 1 FROM shared_path_owners WHERE path=? AND owner_id=?)";
+    if user.role != "admin" && !tx.query_row(owned, params![source, owner], |r| r.get::<_, bool>(0))? {
+        bail!("shared-owner-required")
+    }
     tx.execute("INSERT INTO shared_path_owners(path,owner_id,created) VALUES(?,?,?) ON CONFLICT(path) DO UPDATE SET owner_id=excluded.owner_id,created=excluded.created",params![destination,owner,auth::now()])?;
     let descendants = {
-        let mut stmt =
-            tx.prepare("SELECT path,created FROM shared_path_owners WHERE instr(path,?)=1 AND owner_id=?")?;
-        stmt.query_map(params![format!("{source}/"), owner], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        let mut stmt = tx.prepare("SELECT path,created FROM shared_path_owners WHERE instr(path,?)=1")?;
+        stmt.query_map(params![format!("{source}/")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let _ = created;
     for (path, stamp) in descendants {
         let suffix = &path[source.len()..];
         let target = format!("{destination}{suffix}");
@@ -1050,17 +1054,37 @@ pub fn move_to_trash(config: &Config, user: &SessionUser, scope: &str, root: &Pa
         discard_trash_journal(config, &journal);
         return Err(e);
     }
-    let mut conn = db::open(&config.db)?;
-    let tx = conn.transaction()?;
+    let noted = db::open(&config.db).and_then(|mut conn| {
+        let tx = conn.transaction()?;
+        trashed_tx(&tx, &tid, &user.id, scope, &original, &storage_rel, growth_size(&storage))?;
+        commit_trash_journal_tx(&tx, &journal)?;
+        Ok(tx.commit()?)
+    });
+    if let Err(error) = noted {
+        // Nobody could find it in the trash without its row.
+        if rename_noreplace(&storage, source).is_ok() {
+            discard_trash_journal(config, &journal);
+        }
+        return Err(error);
+    }
+    Ok(tid)
+}
+
+fn trashed_tx(
+    tx: &Connection,
+    tid: &str,
+    owner: &str,
+    scope: &str,
+    original: &str,
+    storage: &str,
+    size: u64,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO trash VALUES(?,?,?,?,?,?,?)",
-        params![tid, user.id, scope, original, storage_rel, growth_size(&storage) as i64, auth::now()],
+        params![tid, owner, scope, original, storage, size as i64, auth::now()],
     )?;
-    remember_tx(&tx, &tid, &user.id, scope, &original)?;
-    audit_tx(&tx, &user.id, "trash.move", &original, json!({"trash_id":tid}))?;
-    commit_trash_journal_tx(&tx, &journal)?;
-    tx.commit()?;
-    Ok(tid)
+    remember_tx(tx, tid, owner, scope, original)?;
+    audit_tx(tx, owner, "trash.move", original, json!({"trash_id":tid}))
 }
 
 fn trash_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrashRow> {
@@ -1089,7 +1113,7 @@ pub fn restore_from_trash(config: &Config, user: &SessionUser, scope: &str, root
         bail!("forbidden")
     }
     let storage = paths::safe_path(root, &row.storage)?;
-    let destination = paths::user_path(root, &row.path)?;
+    let destination = paths::known_path(root, &row.path)?;
     if fs::symlink_metadata(&destination).is_ok() {
         bail!("destination-exists")
     }
@@ -1193,7 +1217,7 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
     if root != auth::scope_write_root(config, user, scope)? {
         bail!("forbidden")
     }
-    paths::user_path(root, &files::rel(source, root)?)?;
+    paths::known_path(root, &files::rel(source, root)?)?;
     let meta = fs::symlink_metadata(source)?;
     if !meta.is_file() || meta.file_type().is_symlink() {
         bail!("version-file-required")
@@ -1206,19 +1230,7 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
         let storage = internal_dir(root, ".versions")?.join(&vid);
         copy_noreplace(source, &storage)?;
         let conn = db::open(&config.db)?;
-        conn.execute(
-            "INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",
-            params![
-                vid,
-                files::rel(source, root)?,
-                files::rel(&storage, root)?,
-                meta.len() as i64,
-                auth::now(),
-                user.id,
-                scope,
-                source.file_name().and_then(|v| v.to_str()).unwrap_or("")
-            ],
-        )?;
+        version_tx(&conn, user, scope, &vid, &files::rel(source, root)?, meta.len())?;
         audit_tx(&conn, &user.id, "version.capture", &files::rel(source, root)?, json!({}))?;
         Ok::<_, anyhow::Error>(vid)
     })();
@@ -1226,9 +1238,72 @@ pub fn capture_version(config: &Config, user: &SessionUser, scope: &str, root: &
     result
 }
 
+fn version_tx(conn: &Connection, user: &SessionUser, scope: &str, vid: &str, path: &str, size: u64) -> Result<()> {
+    let name = Path::new(path).file_name().and_then(|v| v.to_str()).unwrap_or("");
+    conn.execute(
+        "INSERT INTO versions(id,path,storage,size,created,owner_id,scope,original_name) VALUES(?,?,?,?,?,?,?,?)",
+        params![vid, path, format!(".versions/{vid}"), size as i64, auth::now(), user.id, scope, name],
+    )?;
+    Ok(())
+}
+
+/// Whether this person already has a version of the file that is not older than `since`.
+pub fn version_since(config: &Config, user: &SessionUser, scope: &str, path: &str, since: i64) -> Result<bool> {
+    let conn = db::open_readonly(&config.db)?;
+    let there = "SELECT EXISTS(SELECT 1 FROM versions WHERE owner_id=? AND scope=? AND path=? AND created>=?)";
+    Ok(conn.query_row(there, params![user.id, scope, path, since], |r| r.get(0))?)
+}
+
+/// Content that was just replaced becomes an earlier version of the file `path`. It is not copied: `displaced`
+/// is where it is now, and it stays there when this fails.
+pub fn keep_replaced(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    root: &Path,
+    path: &str,
+    displaced: &Path,
+) -> Result<()> {
+    let size = fs::symlink_metadata(displaced)?.len();
+    let vid = security::random_token(24);
+    let storage = internal_dir(root, ".versions")?.join(&vid);
+    rename_noreplace(displaced, &storage)?;
+    let noted = db::open(&config.db).and_then(|mut conn| {
+        let tx = conn.transaction()?;
+        version_tx(&tx, user, scope, &vid, path, size)?;
+        audit_tx(&tx, &user.id, "version.capture", path, json!({}))?;
+        Ok(tx.commit()?)
+    });
+    if noted.is_err() {
+        rename_noreplace(&storage, displaced)?;
+    }
+    noted
+}
+
+/// The file `from` was moved over the file `to`, which goes on with everything that was known about it.
+pub fn moved_over(config: &Config, user: &SessionUser, scope: &str, from: &str, to: &str) -> Result<()> {
+    let mut conn = db::open(&config.db)?;
+    let tx = conn.transaction()?;
+    forget_tx(&tx, &user.id, scope, from)?;
+    if scope == "shared" {
+        forget_shared_tx(&tx, from)?;
+    }
+    let namespace = content_identity::namespace(&user.id, scope);
+    let now = auth::now();
+    tx.execute("INSERT INTO catalog_state(namespace,generation,last_scan,dirty,updated) VALUES(?,0,0,1,?) ON CONFLICT(namespace) DO UPDATE SET dirty=1,updated=excluded.updated",params![namespace,now])?;
+    tx.execute(
+        "INSERT INTO core_events(namespace,kind,path,old_path,detail,created) VALUES(?,'file.move',?,?,'{}',?)",
+        params![namespace, to, from, now],
+    )?;
+    audit_tx(&tx, &user.id, "file.move", to, json!({"replaced":true}))?;
+    tx.commit()?;
+    perf::core_event();
+    Ok(())
+}
+
 pub fn list_versions(config: &Config, user: &SessionUser, scope: &str) -> Result<Value> {
     auth::scope_root(config, user, scope)?;
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let rows = {
         let mut stmt=conn.prepare("SELECT id,path,size,created,EXISTS(SELECT 1 FROM sync_replacements replacement WHERE replacement.version_id=versions.id) FROM versions WHERE owner_id=? AND scope=? ORDER BY created DESC,rowid DESC")?;
         stmt.query_map(params![user.id,scope],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"size":r.get::<_,i64>(2)?,"created":r.get::<_,i64>(3)?,"retained_inode":r.get::<_,bool>(4)?,"mutable":r.get::<_,bool>(4)?,"automatic_retention":!r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?
@@ -1238,7 +1313,7 @@ pub fn list_versions(config: &Config, user: &SessionUser, scope: &str) -> Result
 
 pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: &str) -> Result<()> {
     let root = auth::scope_write_root(config, user, scope)?;
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let row = conn
         .query_row(
             "SELECT path,storage FROM versions WHERE id=? AND owner_id=? AND scope=?",
@@ -1248,10 +1323,11 @@ pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: 
         .optional()?
         .context("not-found")?;
     drop(conn);
-    let destination = paths::user_path(&root, &row.0)?;
+    let destination = paths::known_path(&root, &row.0)?;
     let storage = paths::safe_path(&root, &row.1)?;
     let size = fs::symlink_metadata(&storage)?.len();
-    let present = fs::symlink_metadata(&destination).is_ok();
+    let old = fs::symlink_metadata(&destination).ok();
+    let present = old.is_some();
     if present {
         // What is there now becomes a version itself, so this can be taken back.
         capture_version(config, user, scope, &root, &destination)?;
@@ -1272,6 +1348,10 @@ pub fn restore_version(config: &Config, user: &SessionUser, scope: &str, ident: 
         register_shared_owner(config, &user.id, &row.0)?;
     }
     let namespace = content_identity::namespace(&user.id, scope);
+    if let Some(old) = old {
+        let new = fs::symlink_metadata(&destination)?;
+        comments::replaced(config, &namespace, &row.0, (old.dev(), old.ino()), (new.dev(), new.ino()));
+    }
     let _ = crate::antivirus::enqueue(config, &namespace, &row.0, "upload");
     let _ = crate::catalog::mark_dirty(config, &namespace, &row.0, "file.version-restored", None);
     audit_event(config, &user.id, "version.restored", &row.0, json!({}))
@@ -1297,8 +1377,8 @@ pub fn reconcile_trash_journal(config: &Config) -> Result<()> {
     };
     for (id, actor, scope, operation, trash_id, source_path, target_path) in rows {
         let root = mutation_root(config, &actor, &scope, &tx)?;
-        let source = paths::safe_path(&root, &source_path)?;
-        let target = paths::safe_path(&root, &target_path)?;
+        let source = paths::safe_path(&root, &paths::literal(&source_path))?;
+        let target = paths::safe_path(&root, &paths::literal(&target_path))?;
         let source_exists = fs::symlink_metadata(&source).is_ok();
         let target_exists = fs::symlink_metadata(&target).is_ok();
         let tracked: i64 = tx.query_row(
@@ -1332,9 +1412,8 @@ pub fn reconcile_trash_journal(config: &Config) -> Result<()> {
             tx.execute("DELETE FROM trash WHERE id=? AND owner_id=? AND scope=?", params![trash_id, actor, scope])?;
             audit_tx(&tx, &actor, "trash.restore", &target_path, json!({"trash_journal_id":id}))?;
         } else if operation == "move" && tracked == 0 {
-            audit_tx(&tx, &actor, "trash.move.recovery_failed", &source_path, json!({"trash_journal_id":id}))?;
-            tx.execute("UPDATE trash_journal SET state='failed',updated=? WHERE id=?", params![auth::now(), id])?;
-            continue;
+            // The server stopped between moving it and writing it down.
+            trashed_tx(&tx, &trash_id, &actor, &scope, &source_path, &target_path, growth_size(&target))?;
         }
         tx.execute("UPDATE trash_journal SET state='committed',updated=? WHERE id=?", params![auth::now(), id])?;
     }
@@ -1392,6 +1471,24 @@ mod authorization_tests {
             locale: String::new(),
         };
         (temp, config, user, scope, root, row)
+    }
+
+    #[test]
+    fn nothing_is_in_the_trash_without_being_listed_there() {
+        let (_temp, config, user, scope, root, _) = setup();
+        let conn = db::open(&config.db).unwrap();
+        conn.execute_batch("CREATE TRIGGER full BEFORE INSERT ON trash BEGIN SELECT RAISE(ABORT,'full'); END").unwrap();
+        assert!(move_to_trash(&config, &user, &scope, &root, &root.join("present.txt")).is_err());
+        assert_eq!(fs::read(root.join("present.txt")).unwrap(), b"current bytes");
+        conn.execute_batch("DROP TRIGGER full").unwrap();
+        // The server stops right after the file was moved, and the name has a % in it.
+        fs::rename(root.join("present.txt"), root.join("100%25.txt")).unwrap();
+        prepare_trash_journal(&config, &user, &scope, "move", "stopped", "100%25.txt", ".trash/stopped").unwrap();
+        fs::rename(root.join("100%25.txt"), root.join(".trash/stopped")).unwrap();
+        reconcile_trash_journal(&config).unwrap();
+        let row = owned_trash(&config, &user, &scope, "stopped").unwrap();
+        restore_from_trash(&config, &user, &scope, &root, &row).unwrap();
+        assert_eq!(fs::read(root.join("100%25.txt")).unwrap(), b"current bytes");
     }
 
     #[test]
