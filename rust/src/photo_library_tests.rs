@@ -29,10 +29,34 @@ pub(crate) fn photo(taken: &str, zone: Option<&str>) -> Vec<u8> {
     jpeg.extend(b"\xff\xd9");
     jpeg
 }
+/// The same with nothing but the position: degrees, minutes and seconds, as phones write it.
+fn photo_at(latitude: f64, longitude: f64) -> Vec<u8> {
+    let mut tiff = b"II*\0\x08\0\0\0\x01\0\x25\x88\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0\x04\0".to_vec();
+    let mut numbers: Vec<u8> = Vec::new();
+    for (tag, degrees, letters) in [(1u16, latitude, b"NS"), (3, longitude, b"EW")] {
+        let letter = letters[usize::from(degrees < 0.0)];
+        tiff.extend([tag.to_le_bytes(), 2u16.to_le_bytes()].concat());
+        tiff.extend([&2u32.to_le_bytes()[..], &[letter, 0, 0, 0]].concat());
+        tiff.extend([(tag + 1).to_le_bytes(), 5u16.to_le_bytes()].concat());
+        tiff.extend([3u32.to_le_bytes(), (26 + 2 + 4 * 12 + 4 + numbers.len() as u32).to_le_bytes()].concat());
+        let (whole, rest) = (degrees.abs().trunc(), degrees.abs().fract() * 60.0);
+        for (over, under) in [(whole, 1u32), (rest.trunc(), 1), (rest.fract() * 60.0 * 1000.0, 1000)] {
+            numbers.extend([(over as u32).to_le_bytes(), under.to_le_bytes()].concat());
+        }
+    }
+    tiff.extend([0; 4]);
+    tiff.extend(numbers);
+    let head = [&b"\xff\xd8\xff\xe1"[..], &(tiff.len() as u16 + 8).to_be_bytes(), b"Exif\0\0"].concat();
+    [head, tiff, b"\xff\xd9".to_vec()].concat()
+}
 fn video(seconds: u32) -> Vec<u8> {
+    video_with(seconds, b"")
+}
+fn video_with(seconds: u32, more: &[u8]) -> Vec<u8> {
     let part = |name: &[u8], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], name, body].concat();
     let head = [&[0u8; 4][..], &seconds.to_be_bytes(), &[0; 92]].concat();
-    [part(b"ftyp", b"isom\0\0\0\0"), part(b"mdat", &[7; 300]), part(b"moov", &part(b"mvhd", &head))].concat()
+    [part(b"ftyp", b"isom\0\0\0\0"), part(b"mdat", &[7; 300]), part(b"moov", &[&part(b"mvhd", &head), more].concat())]
+        .concat()
 }
 fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> i64 {
     timestamp(NaiveDate::from_ymd_opt(year, month, day).unwrap().and_hms_opt(hour, minute, second).unwrap(), None)
@@ -48,16 +72,16 @@ fn the_file_says_when_it_was_taken() {
         path
     };
     let seoul = write("a.jpg", &photo("2020:05:17 08:30:00", Some("+09:00")));
-    assert_eq!(taken_at(&seoul, "photo"), Some(1_589_671_800));
+    assert_eq!(read(&seoul, "photo").taken, Some(1_589_671_800));
     let unknown_zone = write("b.jpg", &photo("2020:05:17 08:30:00", None));
-    assert_eq!(taken_at(&unknown_zone, "photo"), Some(local(2020, 5, 17, 8, 30, 0)));
-    assert_eq!(taken_at(&write("c.mp4", &video(3_800_000_000)), "video"), Some(3_800_000_000 - MP4_EPOCH));
+    assert_eq!(read(&unknown_zone, "photo").taken, Some(local(2020, 5, 17, 8, 30, 0)));
+    assert_eq!(read(&write("c.mp4", &video(3_800_000_000)), "video").taken, Some(3_800_000_000 - MP4_EPOCH));
     // Cameras without a set clock write zeros; a name may still help.
     let unset = write("IMG_20190102_030405.jpg", &photo("0000:00:00 00:00:00", None));
-    assert_eq!(taken_at(&unset, "photo"), Some(local(2019, 1, 2, 3, 4, 5)));
-    assert_eq!(taken_at(&write("d.mp4", &video(0)), "video"), None);
+    assert_eq!(read(&unset, "photo").taken, Some(local(2019, 1, 2, 3, 4, 5)));
+    assert_eq!(read(&write("d.mp4", &video(0)), "video").taken, None);
     // The future is a mistake.
-    assert_eq!(taken_at(&write("e.jpg", &photo("2099:01:01 00:00:00", None)), "photo"), None);
+    assert_eq!(read(&write("e.jpg", &photo("2099:01:01 00:00:00", None)), "photo").taken, None);
 }
 
 #[test]
@@ -95,14 +119,14 @@ fn a_hostile_file_costs_little_and_breaks_nothing() {
         }
         bytes.truncate(bytes.len() - random() % 40);
         fs::write(&path, bytes).unwrap();
-        taken_at(&path, if round % 2 == 0 { "photo" } else { "video" });
+        read(&path, if round % 2 == 0 { "photo" } else { "video" });
     }
     // A PNG that claims gigabytes about itself.
     let file = File::create(&path).unwrap();
     file.set_len(3 * 1024 * 1024 * 1024).unwrap();
     std::os::unix::fs::FileExt::write_all_at(&file, b"\x89PNG\r\n\x1a\n\x7f\xff\xff\xffeXIf", 0).unwrap();
     let started = std::time::Instant::now();
-    assert_eq!(from_photo(&path), None);
+    assert!(from_photo(&path).is_none());
     assert!(started.elapsed().as_secs() < 5);
 }
 
@@ -224,12 +248,13 @@ fn months_count_what_the_caller_may_see() {
     nas.settle();
     let user = |id: &str| media::load_user(&nas.config, id).unwrap();
     // Half past eight in Seoul on the first of June is still May in UTC.
-    let seoul = months(&nas.config, &user(ANN), "home", 540, "").unwrap();
+    let seoul = months(&nas.config, &user(ANN), "home", 540, Only::default()).unwrap();
     assert_eq!(json!(seoul), json!([{"month":"2020-07","count":1},{"month":"2020-06","count":1}]));
-    let utc = months(&nas.config, &user(ANN), "home", 0, "").unwrap();
+    let utc = months(&nas.config, &user(ANN), "home", 0, Only::default()).unwrap();
     assert_eq!(json!(utc), json!([{"month":"2020-07","count":1},{"month":"2020-05","count":1}]));
-    assert!(months(&nas.config, &user(ANN), "team:unknown", 0, "").is_err());
-    let before_june = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000), "").unwrap().0;
+    assert!(months(&nas.config, &user(ANN), "team:unknown", 0, Only::default()).is_err());
+    let before_june =
+        media::gallery(&nas.config, &user(ANN), "home", "", 50, "", Some(1_591_000_000), Default::default()).unwrap().0;
     assert_eq!(before_june.iter().map(|row| row["path"].as_str().unwrap()).collect::<Vec<_>>(), ["a.jpg"]);
 }
 
@@ -284,4 +309,55 @@ fn a_photo_comes_back_from_the_trash_though_its_id_is_in_use() {
     let mut names = nas.rows().into_keys().collect::<Vec<_>>();
     names.sort();
     assert_eq!(names, ["home/a.jpg", "home/b.jpg"]);
+}
+
+#[test]
+fn photos_are_found_by_the_city_they_were_taken_in() {
+    let mut nas = Nas::new();
+    nas.file(&format!("homes/{ANN}/tower.jpg"), &photo_at(37.5512, 126.9882));
+    nas.file(&format!("homes/{ANN}/square.jpg"), &photo_at(37.5759, 126.9768));
+    nas.file(&format!("homes/{ANN}/bridge.jpg"), &photo_at(37.8199, -122.4783));
+    nas.file(&format!("homes/{ANN}/no-signal.jpg"), &photo_at(0.0, 0.0));
+    nas.file(&format!("homes/{ANN}/plain.jpg"), &photo("2020:05:17 08:30:00", None));
+    nas.file(&format!("homes/{BOB}/secret.jpg"), &photo_at(35.1587, 129.1604));
+    let notes = |name: &[u8], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], name, body].concat();
+    let sea = notes(b"udta", &notes(b"\xa9xyz", b"\0\x15\x15\xc7+35.1587+129.1604/"));
+    nas.file("shared/sea.mp4", &video_with(3_800_000_000, &sea));
+    let newer = notes(b"meta", b"keys ... com.apple.quicktime.location.ISO6709 ilst +35.6586+139.7454+012.3/");
+    nas.file("shared/tokyo.mov", &video_with(3_800_000_000, &newer));
+    nas.settle();
+    let user = |id: &str| media::load_user(&nas.config, id).unwrap();
+    let shown = |id: &str, scope: &str| {
+        let list = places::list(&nas.config, &user(id), scope).unwrap();
+        let mut found: Vec<_> = list
+            .iter()
+            .map(|x| (x["name_ko"].as_str().unwrap().to_owned(), x["country"].clone(), x["count"].as_i64().unwrap()))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    };
+    assert_eq!(shown(ANN, "home"), [("샌프란시스코".into(), json!("US"), 1), ("서울".into(), json!("KR"), 2)]);
+    assert_eq!(shown(BOB, "home"), [("부산".into(), json!("KR"), 1)], "only their own");
+    assert_eq!(shown(ANN, "shared"), [("도쿄".into(), json!("JP"), 1), ("부산".into(), json!("KR"), 1)]);
+    assert!(places::list(&nas.config, &user(ANN), "team:unknown").is_err());
+
+    let place = places::list(&nas.config, &user(ANN), "home").unwrap()[0]["id"].as_i64().unwrap();
+    let only = Only { album: "", place };
+    let pictures = || {
+        let rows = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", None, only).unwrap().0;
+        let mut names: Vec<_> = rows.iter().map(|row| row["path"].as_str().unwrap().to_owned()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(pictures(), ["square.jpg", "tower.jpg"]);
+    assert_eq!(months(&nas.config, &user(ANN), "home", 0, only).unwrap()[0]["count"], 2);
+
+    // The trash and back.
+    let (ann, root) = (user(ANN), nas.config.root.join("homes").join(ANN));
+    let root = root.canonicalize().unwrap();
+    let trashed = mutations::move_to_trash(&nas.config, &ann, "home", &root, &root.join("tower.jpg")).unwrap();
+    assert_eq!(pictures(), ["square.jpg"]);
+    let row = mutations::owned_trash(&nas.config, &ann, "home", &trashed).unwrap();
+    mutations::restore_from_trash(&nas.config, &ann, "home", &root, &row).unwrap();
+    assert_eq!(pictures(), ["square.jpg", "tower.jpg"]);
 }

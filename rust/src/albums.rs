@@ -156,7 +156,18 @@ mod tests {
             change(config, user, Change::Edit { id, name, add: add.to_vec(), remove: remove.to_vec() })
         };
         let shown = |id: &str| {
-            let rows = media::gallery(config, &ann, "home", "", 50, "", None, id).unwrap().0;
+            let rows = media::gallery(
+                config,
+                &ann,
+                "home",
+                "",
+                50,
+                "",
+                None,
+                crate::photo_library::Only { album: id, place: 0 },
+            )
+            .unwrap()
+            .0;
             let mut paths = rows.iter().map(|row| row["path"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
             paths.sort();
             paths
@@ -179,7 +190,8 @@ mod tests {
         for refused in [
             edit(&bob, &id, Some("x"), &[], &[]).map(|_| ()),
             change(config, &bob, Change::Delete { id: &id }).map(|_| ()),
-            media::gallery(config, &bob, "home", "", 50, "", None, &id).map(|_| ()),
+            media::gallery(config, &bob, "home", "", 50, "", None, crate::photo_library::Only { album: &id, place: 0 })
+                .map(|_| ()),
         ] {
             assert_eq!(refused.unwrap_err().to_string(), "not-found");
         }
@@ -214,7 +226,19 @@ mod tests {
             id
         });
         let count = |nas: &Nas, scope: &str, id: &str| {
-            media::gallery(&nas.config, &ann, scope, "", 50, "", None, id).unwrap().0.len()
+            media::gallery(
+                &nas.config,
+                &ann,
+                scope,
+                "",
+                50,
+                "",
+                None,
+                crate::photo_library::Only { album: id, place: 0 },
+            )
+            .unwrap()
+            .0
+            .len()
         };
         assert_eq!((count(&nas, "home", &albums[0]), count(&nas, "shared", &albums[1])), (1, 1));
         let home = auth::scope_root(&nas.config, &ann, "home").unwrap();
@@ -260,7 +284,10 @@ mod tests {
             assert_eq!(refused.unwrap_err().to_string(), "forbidden");
         }
         // The album is asked for in another space than its own.
-        assert!(media::gallery(config, &ann, "home", "", 50, "", None, &id).is_err());
+        assert!(
+            media::gallery(config, &ann, "home", "", 50, "", None, crate::photo_library::Only { album: &id, place: 0 })
+                .is_err()
+        );
         let guest = SessionUser { guest: true, ..ann };
         assert!(list(config, &guest, "shared").is_err());
         assert!(change(config, &guest, Change::Create { scope: "shared", name: "x" }).is_err());

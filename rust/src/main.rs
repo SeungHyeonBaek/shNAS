@@ -51,6 +51,7 @@ mod pdf_tools;
 mod perf;
 mod photo_library;
 mod pimdav;
+mod places;
 #[cfg(test)]
 mod public_contract_tests;
 mod public_files;
