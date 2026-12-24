@@ -967,9 +967,6 @@ mod archive_dedup_security_tests {
 pub async fn run_notification() -> Result<()> {
     let config = Config::load()?;
     while lifecycle::is_read_only(&config) {
-        if lifecycle::needs_external_quiesce(&config) {
-            let _ = maintenance::set_ungated_read_only(true);
-        }
         sleep(Duration::from_secs(1)).await
     }
     db::ensure_current_schema(&config)?;
@@ -986,14 +983,18 @@ pub async fn run_notification() -> Result<()> {
     loop {
         crate::operations::progress("notification-worker")?;
         if lifecycle::is_read_only(&config) {
-            if lifecycle::needs_external_quiesce(&config) {
-                let _ = maintenance::set_ungated_read_only(true);
-            }
             sleep(Duration::from_secs(1)).await;
             continue;
         }
-        let result = notification_once(&config, &owner).await?;
-        if result.is_none() {
+        // One that cannot be sent, or a busy database, must not stop the others.
+        let worked = match notification_once(&config, &owner).await {
+            Ok(result) => result.is_some(),
+            Err(error) => {
+                eprintln!("notification-error: {error:#}");
+                false
+            }
+        };
+        if !worked {
             sleep(Duration::from_secs(poll())).await
         }
     }
@@ -1002,9 +1003,6 @@ pub async fn run_notification() -> Result<()> {
 pub async fn run_media() -> Result<()> {
     let config = Config::load()?;
     while lifecycle::is_read_only(&config) {
-        if lifecycle::needs_external_quiesce(&config) {
-            let _ = maintenance::set_ungated_read_only(true);
-        }
         sleep(Duration::from_secs(1)).await;
     }
     db::ensure_current_schema(&config)?;
@@ -1018,9 +1016,6 @@ pub async fn run_media() -> Result<()> {
     loop {
         crate::operations::progress("media-worker")?;
         if lifecycle::is_read_only(&config) {
-            if lifecycle::needs_external_quiesce(&config) {
-                let _ = maintenance::set_ungated_read_only(true);
-            }
             wake.wait(Duration::from_secs(1)).await;
             continue;
         }
@@ -1091,9 +1086,6 @@ pub async fn run_media() -> Result<()> {
 pub async fn run_archive_dedup() -> Result<()> {
     let config = Config::load()?;
     while lifecycle::is_read_only(&config) {
-        if lifecycle::needs_external_quiesce(&config) {
-            let _ = maintenance::set_ungated_read_only(true);
-        }
         sleep(Duration::from_secs(1)).await
     }
     db::ensure_current_schema(&config)?;
@@ -1102,9 +1094,6 @@ pub async fn run_archive_dedup() -> Result<()> {
     loop {
         crate::operations::progress("archive-dedup-worker")?;
         if lifecycle::is_read_only(&config) {
-            if lifecycle::needs_external_quiesce(&config) {
-                let _ = maintenance::set_ungated_read_only(true);
-            }
             wake.wait(Duration::from_secs(1)).await;
             continue;
         }
@@ -1114,12 +1103,23 @@ pub async fn run_archive_dedup() -> Result<()> {
         };
         let cfg = config.clone();
         let owner = owner.clone();
-        let state = tokio::task::spawn_blocking(move || {
+        let worked = match tokio::task::spawn_blocking(move || {
             let _permit = permit;
             archive_once(&cfg, &owner)
         })
-        .await??;
-        if state.is_none() {
+        .await
+        {
+            Ok(Ok(state)) => state.is_some(),
+            Ok(Err(error)) => {
+                eprintln!("archive-job-error: {error:#}");
+                false
+            }
+            Err(error) => {
+                eprintln!("archive-job-join-error: {error}");
+                false
+            }
+        };
+        if !worked {
             wake.wait(Duration::from_secs(poll())).await
         }
     }
