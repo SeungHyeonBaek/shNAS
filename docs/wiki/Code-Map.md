@@ -77,7 +77,7 @@
 | `docrender.rs` | 문서 변환기 서비스 |
 | `render_process.rs`, `renderer_sandbox.rs` | 변환 프로세스의 한도와 격리 |
 | `document_extract.rs` | 격리된 자식 프로세스의 글자 추출 |
-| `editors.rs`, `pdf_tools.rs` | Office, 한글, 글 편집기 연결과 PDF 도구 |
+| `editors.rs`, `office_sessions.rs`, `pdf_tools.rs` | Office, 한글, 글 편집기 연결, 열린 Office 문서와 저장할 파일, PDF 도구 |
 
 ### 프로토콜과 알림
 

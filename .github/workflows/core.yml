@@ -163,6 +163,7 @@ jobs:
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 nfs_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 office_conflict_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           echo "$(hostname -I | cut -d' ' -f1) nas.test" | sudo tee -a /etc/hosts >/dev/null
           python3 other_nas_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: Install for one address and reach it through the real HTTPS front end

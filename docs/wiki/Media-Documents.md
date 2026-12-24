@@ -15,6 +15,7 @@
 | `rust/src/renderer_sandbox.rs` | 변환기가 볼 수 있는 파일과 쓸 수 있는 기능 막기 |
 | `rust/src/derivative_cache.rs` | 게스트와 공유 링크용 미리보기 캐시 |
 | `rust/src/editors.rs` | Office, 한글, 텍스트 편집 |
+| `rust/src/office_sessions.rs` | 열려 있는 Office 문서와 저장할 파일 |
 | `rust/src/pdf_tools.rs` | PDF 도구 |
 
 ## 어디에서 만드나
