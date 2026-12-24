@@ -287,7 +287,7 @@ pub fn apply_common_headers(headers: &mut HeaderMap) {
 pub fn embedded_viewer_headers(headers: &mut HeaderMap, inline_style: bool) {
     headers.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
     headers.insert("content-security-policy",HeaderValue::from_static(if inline_style{
-        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
     }else{
         "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
     }));
