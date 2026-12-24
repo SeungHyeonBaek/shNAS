@@ -216,6 +216,7 @@ def main():
                     shot('delete')
                     page.locator('dialog[open] button.danger, dialog[open] button.lime').last.click()
                     shown(5)
+                    page.wait_for_function("![...document.querySelectorAll('.album-chip')].some(x=>x.textContent.startsWith('제주'))")
                     check(f'{label}: deleting an album keeps the photos', chips() == ['전체', '장소', '+ 새 앨범'], chips())
                     check(f'{label}: no script error', not errors, errors)
                     context.close()

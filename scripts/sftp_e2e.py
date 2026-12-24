@@ -154,7 +154,8 @@ def main():
         # Files and nothing else.
         for what in ('id', '', '/bin/sh', 'sftp-worker', 'scp -t /home', 'rsync --server . /home', 'shnas-sftp; id'):
             code, seen = ssh(what)
-            check(f'no command: {what or "a shell"}', code == 1 and ('two colons' if what.startswith('rsync') else 'SFTP and rsync only') in seen and 'uid=' not in seen, (code, seen))
+            answer = {'rsync': 'two colons', 'scp': 'Use a newer scp'}.get(what.split(' ')[0], 'SFTP and rsync only')
+            check(f'no command: {what or "a shell"}', code == 1 and answer in seen and 'uid=' not in seen, (code, seen))
         code, seen = ssh('-tt', '')
         check('and no terminal', code != 0 and 'PTY allocation request failed' in seen, (code, seen))
         for how in (('-L', f'{freeport()}:127.0.0.1:{port}'), ('-D', str(freeport()))):
@@ -377,7 +378,7 @@ def main():
         os.mkfifo(tree / 'pipe')
         code, seen = rsync('-a', f'{tree}/', f'{anna}home/new/')
         check('at the top of a folder nothing new is made', code != 0 and not (home / 'new').exists(), seen)
-        for folder_there in (home / 'r', data / 'homes/id-kim/backup'):
+        for folder_there in (home / 'r', data / 'homes/id-kim/mirror'):
             folder_there.mkdir()
             os.chown(folder_there, 1000, 1000)
         code, seen = rsync('-aH', f'{tree}/', f'{anna}home/r/one/')
@@ -421,10 +422,10 @@ def main():
         check('nothing is deleted for good where deleted files are kept', code != 0 and 'refuse' in seen, seen)
         (data / 'homes/id-kim/.versions').mkdir()
         (data / 'homes/id-kim/.versions/keep').write_text('kept')
-        (data / 'homes/id-kim/backup/old').write_text('old')
+        (data / 'homes/id-kim/mirror/old').write_text('old')
         run('chown', '-R', '1000:1000', str(data / 'homes/id-kim'))
-        code, seen = rsync('-a', '--delete', f'{tree}/', f'{kim}home/backup/')
-        check('a login for backups may delete', code == 0 and not (data / 'homes/id-kim/backup/old').exists() and (data / 'homes/id-kim/backup/run').exists(), seen)
+        code, seen = rsync('-a', '--delete', f'{tree}/', f'{kim}home/mirror/')
+        check('a login for backups may delete', code == 0 and not (data / 'homes/id-kim/mirror/old').exists() and (data / 'homes/id-kim/mirror/run').exists(), seen)
         rsync('-a', '--delete', '--delete-excluded', '--force', f'{tree}/', f'{kim}home/')
         check('but not what is hidden', (data / 'homes/id-kim/.versions/keep').read_text() == 'kept')
 
