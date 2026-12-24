@@ -217,7 +217,14 @@ impl SyncProfile {
             args.extend(["--remote-path".into(), self.remote_path.clone()]);
         }
         if self.delete {
-            args.push(if any_deletion { "--allow-mass-delete" } else { "--delete" }.into());
+            args.push(
+                if any_deletion {
+                    "--allow-mass-delete"
+                } else {
+                    "--delete"
+                }
+                .into(),
+            );
         }
         if self.bandwidth_kbps > 0 {
             args.extend(["--bandwidth-kbps".into(), self.bandwidth_kbps.to_string()]);
@@ -592,10 +599,21 @@ mod tests {
         assert!(!encoded.contains("token"));
         assert!(!encoded.contains("password"));
         assert!(profile.sync_args(false).contains(&"--once".to_owned()));
-        let once = SyncProfile { delete: true, ..profile.clone() };
+        let once = SyncProfile {
+            delete: true,
+            ..profile.clone()
+        };
         assert!(once.sync_args(false).contains(&"--delete".to_owned()));
-        assert!(once.sync_args(true).contains(&"--allow-mass-delete".to_owned()));
-        assert!(!profile.sync_args(true).iter().any(|arg| arg.contains("delete")));
+        assert!(
+            once.sync_args(true)
+                .contains(&"--allow-mass-delete".to_owned())
+        );
+        assert!(
+            !profile
+                .sync_args(true)
+                .iter()
+                .any(|arg| arg.contains("delete"))
+        );
         assert!(profile.pair_args().contains(&"pair".to_owned()));
     }
 

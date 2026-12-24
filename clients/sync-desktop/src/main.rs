@@ -847,7 +847,10 @@ impl DesktopApp {
                         if let Some(error) = &status.last_error {
                             ui.colored_label(egui::Color32::from_rgb(225, 90, 90), error);
                         }
-                        if status.held && ui.button("정말 지운 것이 맞음: 반대편에서도 삭제").clicked()
+                        if status.held
+                            && ui
+                                .button("정말 지운 것이 맞음: 반대편에서도 삭제")
+                                .clicked()
                         {
                             self.worker.sync_deleting(profile.id);
                         }
@@ -1057,6 +1060,7 @@ mod tests {
                 &log,
                 &shutdown_task,
                 &cancelled_task,
+                false,
             )
         });
         thread::sleep(Duration::from_millis(250));
@@ -1064,5 +1068,44 @@ mod tests {
         let result = handle.join().unwrap();
         assert!(result.is_err());
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_run_that_would_empty_the_folder_is_held_until_it_is_allowed() {
+        let temp = tempfile::tempdir().unwrap();
+        let script = temp.path().join("fake-sync");
+        std::fs::write(
+            &script,
+            b"#!/bin/sh\ncase \" $* \" in *' --allow-mass-delete '*) exit 0;; *' --delete '*) exit 3;; esac\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let profile = |delete| {
+            SyncProfile::new(
+                "held",
+                "https://nas.example",
+                temp.path(),
+                "",
+                "two-way",
+                delete,
+                60,
+                0,
+            )
+            .unwrap()
+        };
+        let log = temp.path().join("sync.log");
+        let run = |delete, any| {
+            run_sync_process(
+                &script,
+                &profile(delete),
+                &log,
+                &AtomicBool::new(false),
+                &Mutex::new(HashSet::new()),
+                any,
+            )
+        };
+        assert!(run(true, false).unwrap());
+        assert!(!run(true, true).unwrap());
+        assert!(run(false, true).is_err());
     }
 }
