@@ -2562,6 +2562,20 @@ async fn office_callback(
         Err(e) => editor_error(e),
     }
 }
+async fn office_place(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/files/office-place") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match editors::office_place(&state.config, &user, &q) {
+        Ok(v) => auth::v2_ok(v),
+        Err(e) => editor_error(e),
+    }
+}
 async fn office_save_as(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5276,6 +5290,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/office-content", get(office_content))
         .route("/api/v2/files/office-source", get(office_source))
         .route("/api/v2/files/office-callback", post(office_callback))
+        .route("/api/v2/files/office-place", get(office_place))
         .route("/api/v2/files/office-save-as", post(office_save_as))
         .route("/api/v2/files/office-convert-save", post(office_convert_save))
         .route("/api/v2/files/hwp-session", post(hwp_session))

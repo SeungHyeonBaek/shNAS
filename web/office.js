@@ -13,6 +13,7 @@ const STRINGS={
      'office.saved':'저장했습니다.','office.saving':'저장 중입니다.',
      'office.saveAsPrompt':'다른 이름으로 저장','office.saveAsSaving':'복사본을 저장하는 중입니다.',
      'office.saveAsDone':name=>`복사본을 저장했습니다: ${name}`,
+     'office.copied':name=>`이 파일이 다른 곳에서 바뀌어, 편집한 내용은 "${name}"에 저장합니다.`,
      'office.badScript':'편집기 스크립트를 불러오지 못했습니다.'},
  en:{'office.loading':'Preparing the editor.','office.back':'Back to files',
      'office.edit':'Editing','office.view':'Read only',
@@ -24,6 +25,7 @@ const STRINGS={
      'office.saved':'Saved.','office.saving':'Saving.',
      'office.saveAsPrompt':'Save a copy as','office.saveAsSaving':'Saving a copy.',
      'office.saveAsDone':name=>`Saved a copy: ${name}`,
+     'office.copied':name=>`This file was changed elsewhere, so your edits are saved to "${name}".`,
      'office.badScript':'The editor script could not be loaded.'}};
 const LOCALES=['ko','en'];
 function systemLocale(){
@@ -143,12 +145,22 @@ async function start(){
   width:'100%',height:'100%',
   events:{
    onDocumentStateChange:event=>{
-    $('#officeStatus').textContent=event?.data?t('office.saving'):t('office.saved');
+    $('#officeStatus').textContent=place!==opened?t('office.copied',place.split('/').pop()):event?.data?t('office.saving'):t('office.saved');
    },
    onRequestSaveAs:exportEvent,
    onDownloadAs:exportEvent,
    onError:()=>fail(t('office.failed'))}};
  docEditor=new DocsAPI.DocEditor('officeHost',config);
+ // The server never overwrites what somebody saved meanwhile; it tells here where the edits go.
+ let opened,place;
+ const look=async()=>{
+  const response=await fetch('/api/v2/files/office-place?'+new URLSearchParams({scope,key:session.key}),{credentials:'include'}).catch(()=>null);
+  const now=response?.ok?(await response.json()).path:null;
+  if(!now||now===place)return;
+  opened??=now;place=now;
+  if(place!==opened)$('#officeStatus').textContent=t('office.copied',place.split('/').pop());
+ };
+ if(session.mode==='edit'){void look();setInterval(()=>{if(!document.hidden)void look();},15000);}
 }
 function readCsrf(){
  const match=document.cookie.match(/(?:^|;\s*)nas_csrf=([^;]+)/);

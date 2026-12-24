@@ -280,7 +280,7 @@ WebDAV는 `webdav` 컨테이너가 읽습니다.
 | `NAS_OFFICE_MAX_BYTES` | 1GiB | `.env` | 편집기로 열 파일의 최대 크기 |
 | `NAS_OFFICE_MAX_UNCOMPRESSED`, `NAS_OFFICE_MAX_CHANGES`, `NAS_OFFICE_NGINX_MAX_SIZE` | 2GB, 1GB, 1g | `.env` | 편집기 안의 한도 |
 | `NAS_OFFICE_SAVE_MAX`, `NAS_HWP_SAVE_MAX`, `NAS_TEXT_EDIT_MAX` | 512MiB, 512MiB, 4MiB | 재정의 | 저장할 문서의 최대 크기 |
-| `NAS_OFFICE_GRANT_TTL`, `NAS_EDITOR_GRANT_TTL`, `NAS_GUEST_EDIT_GRANT_TTL` | 3600, 3600, 300초 | 재정의 | 편집 허가의 유효 시간 |
+| `NAS_OFFICE_GRANT_TTL`, `NAS_EDITOR_GRANT_TTL`, `NAS_GUEST_EDIT_GRANT_TTL` | 3600초, 7일, 300초 | 재정의 | 문서를 읽는 허가, 한글·텍스트 편집기의 저장 허가, 게스트 편집 허가의 유효 시간. Office의 저장 허가는 적어도 7일 |
 | `NAS_OFFICE_CONVERSION_TIMEOUT` | 300초 | 재정의 | 형식 변환의 제한 시간 |
 | `NAS_DOCRENDER_TIMEOUT` | 120초 | `.env` | 문서 미리보기의 제한 시간 |
 | `NAS_DOCRENDER_MAX_BODY`, `NAS_DOCRENDER_PREVIEW_EDGE` | 256MiB, 1600 | `.env` | 미리보기 입력 크기와 그림의 긴 변 |

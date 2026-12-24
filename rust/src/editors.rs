@@ -2,7 +2,7 @@ use crate::{
     antivirus::{self, CleanArtifact},
     auth::{self, SessionUser},
     config::Config,
-    db, files, http_clients, mutations, paths, resource_limits, security,
+    db, files, http_clients, mutations, office_sessions, paths, resource_limits, security,
 };
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -100,8 +100,14 @@ fn office_image_types() -> HashSet<&'static str> {
 fn suffix(path: &Path) -> String {
     path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase()
 }
+/// How long a document may stay open and still be saved. What was typed is lost when this ends, so
+/// it is long: saving also needs the account, its rights and, in the browser, a session of now.
+const EDITING: i64 = 7 * 86400;
 fn editor_ttl() -> i64 {
-    std::env::var("NAS_EDITOR_GRANT_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(3600).max(60)
+    std::env::var("NAS_EDITOR_GRANT_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(EDITING).max(60)
+}
+fn office_editing() -> i64 {
+    office_ttl().max(EDITING)
 }
 fn guest_ttl() -> i64 {
     std::env::var("NAS_GUEST_EDIT_GRANT_TTL").ok().and_then(|v| v.parse().ok()).unwrap_or(300).max(60)
@@ -874,7 +880,7 @@ fn office_grant_valid(config: &Config, owner: &str, scope: &str, path: &str, tok
     let expires = p[0].parse::<i64>().ok()?;
     let epoch = p[2].parse::<i64>().ok()?;
     let now = auth::now();
-    if expires <= now || expires > now + office_ttl() * 2 {
+    if expires <= now || expires > now + office_editing() * 2 {
         return None;
     }
     let expected = office_grant(config, owner, scope, path, expires, p[1], epoch);
@@ -924,9 +930,6 @@ fn parse_office_read_grant(
         return None;
     }
     Some((epoch, digest.to_owned()))
-}
-fn office_key(scope: &str, path: &str, digest: &str) -> String {
-    hex::encode(security::sha256(format!("shnas/office-key/v3\0{scope}\0{path}\0{digest}").as_bytes()))[..32].to_owned()
 }
 
 fn jwt(payload: &Value) -> Result<String> {
@@ -1002,7 +1005,8 @@ pub fn office_session(config: &Config, user: &SessionUser, body: &Value) -> Resu
         }
     }
     let relative = files::rel(&source, &root)?;
-    let artifact = crate::public_files::open(config, &crate::content_identity::namespace(&user.id, scope), &relative)?;
+    let namespace = crate::content_identity::namespace(&user.id, scope);
+    let artifact = crate::public_files::open(config, &namespace, &relative)?;
     let expires = auth::now() + office_ttl();
     let resource_key = format!("{}\0{}\0{}", user.id, scope, path);
     let _ = resource_limits::hold(
@@ -1012,8 +1016,9 @@ pub fn office_session(config: &Config, user: &SessionUser, body: &Value) -> Resu
         resource_limits::office_request_bytes(m.len(), false),
         office_ttl() + 300,
     );
-    let grant = office_grant(config, &user.id, scope, path, expires, mode, user.session_epoch);
-    let key = office_key(scope, path, &artifact.digest);
+    let grant = office_grant(config, &user.id, scope, path, auth::now() + office_editing(), mode, user.session_epoch);
+    let key =
+        office_sessions::open(&config.db, &namespace, &relative, &artifact.digest, mode == "edit", office_editing())?;
     let read_grant = office_read_grant(config, &user.id, scope, path, expires, user.session_epoch, &artifact.digest);
     let base = if callback_base().is_empty() { office_public() } else { callback_base() };
     let query = quoted(&[("owner", &user.id), ("scope", scope), ("path", path), ("grant", &grant)]);
@@ -1101,6 +1106,113 @@ async fn fetch_result(url: &str) -> Result<Vec<u8>> {
     };
     Ok(bytes)
 }
+fn end_session(config: &Config, owner: &str, scope: &str, key: &str) {
+    let namespace = crate::content_identity::namespace(owner, scope);
+    if let Err(error) = db::open(&config.db).and_then(|conn| office_sessions::close(&conn, key, &namespace)) {
+        eprintln!("office session: {error:#}"); // it goes away by itself later
+    }
+}
+
+/// Writes what the document server saved. A file that somebody changed, moved or deleted since is
+/// left alone and the document becomes a file of its own next to it, for this and every later save.
+/// Returns where it is now and whether that is such a copy, made just now.
+fn save_edited(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    root: &Path,
+    asked: &str,
+    key: &str,
+    bytes: &[u8],
+) -> Result<(String, bool)> {
+    // One after the other: whether the file is still ours is asked and answered in here.
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _turn = SAVING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let namespace = crate::content_identity::namespace(&user.id, scope);
+    let conn = db::open_readonly(&config.db)?;
+    let session = office_sessions::find(&conn, key, &namespace)?;
+    drop(conn);
+    let target = match &session {
+        // A name from the file system, not one from an address.
+        Some(session) => paths::user_path(root, &session.path.replace('%', "%25"))?,
+        None => paths::user_path(root, asked)?,
+    };
+    let there = fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_file());
+    let now = if there { Some(mutations::sha256_file(&target)?) } else { None };
+    let edited = hex::encode(security::sha256(bytes));
+    let ours = session.as_ref().is_none_or(|session| now.as_ref() == Some(&session.digest));
+    let mut copied = false;
+    let written = if now.as_ref() == Some(&edited) {
+        files::rel(&target, root)?
+    } else if there && ours {
+        let relative = files::rel(&target, root)?;
+        mutations::require_shared_owner(config, user, scope, &relative, false)?;
+        stage_bytes(config, user, scope, root, &target, bytes, true, "office")?;
+        relative
+    } else {
+        copied = true;
+        save_beside(config, user, scope, root, asked, &target, bytes)?
+    };
+    let conn = db::open(&config.db)?;
+    office_sessions::saved(&conn, key, &namespace, &written, &edited)?;
+    Ok((written, copied))
+}
+
+/// Puts the document next to `target` under a free name, or under its own if nothing is there.
+fn save_beside(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    root: &Path,
+    asked: &str,
+    target: &Path,
+    bytes: &[u8],
+) -> Result<String> {
+    let folder = target.parent().filter(|folder| folder.is_dir()).unwrap_or(root);
+    let stem = target.file_stem().and_then(|name| name.to_str()).unwrap_or("document");
+    let mut end = stem.len().min(200); // room for the addition in a name of at most 255 bytes
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    let (stem, suffix) = (&stem[..end], suffix(target));
+    let word = if user.locale.starts_with("en") { "edited copy" } else { "편집본" };
+    for number in 0..100 {
+        let name = match number {
+            0 => format!("{stem}.{suffix}"),
+            1 => format!("{stem} ({word}).{suffix}"),
+            number => format!("{stem} ({word} {number}).{suffix}"),
+        };
+        let place = folder.join(name);
+        if fs::symlink_metadata(&place).is_ok() {
+            continue;
+        }
+        match stage_bytes(config, user, scope, root, &place, bytes, false, "office-copy") {
+            Err(error) if mutations::is_exists_error(&error) => continue,
+            result => result?,
+        }
+        let relative = files::rel(&place, root)?;
+        if scope == "shared" {
+            if user.guest {
+                inherit_guest(config, user, scope, asked, &relative)?
+            } else {
+                mutations::register_shared_owner(config, &user.id, &relative)?
+            }
+        }
+        return Ok(relative);
+    }
+    bail!("editor-conflict")
+}
+
+/// Tells an open editor that its document is saved to another file than the one it opened.
+pub fn office_place(config: &Config, user: &SessionUser, q: &HashMap<String, String>) -> Result<Value> {
+    let get = |name: &str| q.get(name).map(String::as_str).unwrap_or("");
+    auth::scope_root(config, user, get("scope"))?;
+    let namespace = crate::content_identity::namespace(&user.id, get("scope"));
+    let conn = db::open_readonly(&config.db)?;
+    let session = office_sessions::find(&conn, get("key"), &namespace)?;
+    Ok(json!({"v":1,"path":session.map(|session| session.path)}))
+}
+
 pub async fn office_callback(
     config: &Config,
     q: &HashMap<String, String>,
@@ -1127,7 +1239,9 @@ pub async fn office_callback(
     let data = claims.get("payload").filter(|v| v.is_object()).unwrap_or(&claims);
     let status = data.get("status").and_then(Value::as_i64).unwrap_or(0);
     let resource_key = format!("{}\0{}\0{}", owner, scope, path);
+    let key = data.get("key").and_then(Value::as_str).unwrap_or("").to_owned();
     if status == 4 {
+        end_session(config, owner, scope, &key);
         resource_limits::release_hold(config, resource_limits::OFFICE, &resource_key);
         return Ok(json!({"error":0}));
     }
@@ -1142,15 +1256,16 @@ pub async fn office_callback(
     let user = load_user(config, owner)?;
     let root = auth::scope_root(config, &user, scope)?;
     mutations::require_scope_write(config, &user, scope)?;
-    mutations::require_shared_owner(config, &user, scope, path, false)?;
-    let target = paths::user_path(&root, path)?;
-    if !target.is_file() || target.symlink_metadata()?.file_type().is_symlink() {
-        bail!("not-found")
-    };
     let edited = fetch_result(url).await?;
-    let _saved_size = stage_bytes_async(config, &user, scope, &root, &target, edited, true, "office").await?;
-    mutations::audit_event(config, &user.id, "office.save", path, json!(status))?;
+    let (owned, person, place, asked, session) =
+        (config.clone(), user.clone(), scope.to_owned(), path.to_owned(), key.clone());
+    let (written, copied) =
+        tokio::task::spawn_blocking(move || save_edited(&owned, &person, &place, &root, &asked, &session, &edited))
+            .await??;
+    let action = if copied { "office.copy" } else { "office.save" };
+    mutations::audit_event(config, &user.id, action, &written, json!(status))?;
     if status == 2 {
+        end_session(config, owner, scope, &key);
         resource_limits::release_hold(config, resource_limits::OFFICE, &resource_key)
     } else {
         let _ = resource_limits::renew_hold(config, resource_limits::OFFICE, &resource_key, office_ttl() + 300);
@@ -1794,6 +1909,64 @@ mod tests {
         db::open(&config.db).unwrap().execute("UPDATE users SET session_epoch=1 WHERE id=?", params![user.id]).unwrap();
         assert_eq!(office_content_inner(&config, &next).unwrap_err().to_string(), "forbidden");
         assert!(office_grant_valid(&config, &user.id, "shared", "file.docx", &write_grant).is_none());
+    }
+    #[test]
+    fn a_document_never_replaces_what_somebody_else_saved_meanwhile() {
+        let (_temporary, config, _, _) = setup();
+        db::open(&config.db)
+            .unwrap()
+            .execute("UPDATE users SET guest=0,quota_bytes=1000000 WHERE id='guest-1'", [])
+            .unwrap();
+        let user = crate::public_files::principal(&config, "guest-1", Some(0)).unwrap();
+        let home = auth::scope_root(&config, &user, "home").unwrap();
+        fs::create_dir_all(home.join("일")).unwrap();
+        let file = home.join("일/100%.docx");
+        let read = |name: &str| fs::read_to_string(home.join(name)).unwrap();
+        let open = |name: &str| {
+            let digest = mutations::sha256_file(&home.join(name)).unwrap();
+            office_sessions::open(&config.db, "home:guest-1", name, &digest, true, 3600).unwrap()
+        };
+        let save = |key: &str, text: &str| {
+            save_edited(&config, &user, "home", &home, "일/100%25.docx", key, text.as_bytes()).unwrap()
+        };
+        let versions = || -> i64 {
+            let conn = db::open_readonly(&config.db).unwrap();
+            conn.query_row("SELECT count(*) FROM versions", [], |r| r.get(0)).unwrap()
+        };
+        fs::write(&file, "one").unwrap();
+        let key = open("일/100%.docx");
+        assert_eq!(save(&key, "two"), ("일/100%.docx".into(), false));
+        assert_eq!((read("일/100%.docx"), versions()), ("two".into(), 1));
+        assert_eq!(open("일/100%.docx"), key, "the next person edits together with this one");
+        assert_eq!(save(&key, "two"), ("일/100%.docx".into(), false));
+        assert_eq!(versions(), 1, "nothing new, no new version");
+
+        fs::write(&file, "from the computer").unwrap();
+        let copy = "일/100% (편집본).docx";
+        assert_eq!(save(&key, "three"), (copy.into(), true));
+        assert_eq!((read("일/100%.docx"), read(copy)), ("from the computer".into(), "three".into()));
+        assert_eq!(save(&key, "four"), (copy.into(), false), "one copy, however often it is saved");
+        assert_eq!((read("일/100%.docx"), read(copy)), ("from the computer".into(), "four".into()));
+        assert_ne!(open("일/100%.docx"), key);
+
+        let key = open("일/100%.docx");
+        fs::rename(&file, home.join("moved.docx")).unwrap();
+        assert_eq!(save(&key, "five"), ("일/100%.docx".into(), true), "the name is free again");
+        assert_eq!((read("moved.docx"), read("일/100%.docx")), ("from the computer".into(), "five".into()));
+        fs::remove_dir_all(home.join("일")).unwrap();
+        assert_eq!(save(&key, "six"), ("100%.docx".into(), true), "its folder is gone");
+        // A session of the version before this one.
+        assert_eq!(
+            save_edited(&config, &user, "home", &home, "moved.docx", "unknown", b"seven").unwrap(),
+            ("moved.docx".into(), false)
+        );
+    }
+    #[test]
+    fn a_document_can_be_saved_after_a_day_of_editing() {
+        let (_temporary, config, user, _other) = setup();
+        let opened = auth::now() - 86400;
+        let grant = office_grant(&config, &user.id, "shared", "a.docx", opened + office_editing(), "edit", 0);
+        assert!(office_grant_valid(&config, &user.id, "shared", "a.docx", &grant).is_some());
     }
     #[test]
     fn office_read_capability_cannot_be_reused_as_a_write_or_for_another_path() {

@@ -257,6 +257,7 @@ Object.assign(STRINGS.en,{
  'audit.notifications.push.subscribed':'Push notifications turned on',
  'audit.notifications.push.unsubscribed':'Push notifications turned off',
  'audit.notifications.test.queued':'Test notification sent',
+ 'audit.office.copy':'Edits saved to a copy, the document was changed elsewhere',
  'audit.office.save':'Document saved',
  'audit.office.session':'Document opened',
  'audit.pim.collection.created':'Calendar or address book created',
