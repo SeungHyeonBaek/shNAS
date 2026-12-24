@@ -61,7 +61,16 @@ class UpdateTests(unittest.TestCase):
         self.compose('down', '-v', '--timeout', '1', check=False)
         for image in ('app', 'renderer', 'engine'):
             subprocess.run(['docker', 'image', 'rm', f'{NAME}-{image}:{"latest" if image == "engine" else "local"}', f'{NAME}-{image}:before-update'], capture_output=True)
+        for image in self.unnamed():
+            subprocess.run(['docker', 'image', 'rm', image], capture_output=True)
         shutil.rmtree(self.tmp)
+
+    def unnamed(self):
+        """Images of this project that no tag names: nobody would ever remove them."""
+        every = subprocess.run(['docker', 'image', 'ls', '--quiet', '--no-trunc', '--filter', 'dangling=true'], check=True, capture_output=True, text=True).stdout.split()
+        label = '{{.Id}} {{range $name, $value := .Config.Labels}}{{if eq $name "com.docker.compose.project"}}{{$value}}{{end}}{{end}}'
+        lines = [subprocess.run(['docker', 'image', 'inspect', '--format', label, image], capture_output=True, text=True).stdout for image in set(every)]
+        return {line.split()[0] for line in lines if line.split()[1:] == [NAME]}
 
     def git(self, where, *args):
         return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], cwd=where, check=True, capture_output=True, text=True).stdout.strip()
@@ -164,6 +173,9 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual((code, 'worker is' in shown), (1, True), shown)
             self.assertEqual(self.now(), ('two', 2, 'version two'))
             self.assertEqual(self.note(), 'saved meanwhile')
+
+        with self.subTest('no version that failed or was replaced takes up space'):
+            self.assertEqual(self.unnamed(), set())
 
         with self.subTest('own changes and own commits are never overwritten'):
             (self.repo / 'worker.sh').write_text('mine\n')
