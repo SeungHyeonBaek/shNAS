@@ -278,6 +278,7 @@ node scripts/asset_version_guard.js --base origin/master --bump 20261224-r280-�
 | `scripts/upload_resume_browser.py` | 끊긴 연결, 만료된 세션, 닫힌 페이지 뒤에 이어지는 업로드와 화면 유지 |
 | `scripts/batch_actions_browser.py` | 많은 파일을 옮기고 복사하고 지울 때의 진행, 멈추기, 실행 취소 |
 | `scripts/video_reasons_browser.py` | 재생되지 않는 동영상의 이유, 다시 시도, 소리 없는 영상 |
+| `scripts/calendar_apps_browser.py` | 캘린더를 휴대폰에 연결하는 안내, 휴대폰 앱이 보내는 요청 |
 | `scripts/thumbnails_browser.py` | 미리보기 그림. 한 번에 부르는 수, 바쁜 서버, 다시 볼 때 |
 | `scripts/gallery_viewer_browser.py` | 갤러리와 열린 파일 |
 | `scripts/photo_library_browser.py` | 사진 화면 |

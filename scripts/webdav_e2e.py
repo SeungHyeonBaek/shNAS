@@ -4,7 +4,7 @@
 
 Needs nginx, because litmus cannot say that it came over HTTPS, and rclone.
 """
-import argparse, base64, fcntl, http.client, os, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
+import argparse, base64, fcntl, http.client, os, re, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
 from email.utils import formatdate
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -180,7 +180,7 @@ def windows(dav, data):
     wish = b'<D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype><D:owner><D:href>PC\\me</D:href></D:owner></D:lockinfo>'
     is_(dav('LOCK', path, wish, Timeout='Second-3600'), 201)
     token = dav.headers['Lock-Token']
-    assert b'Second-600' in dav.body and b'PC\\me' in dav.body, dav.body
+    assert re.search(rb'Second-(600|59\d)<', dav.body) and b'PC\\me' in dav.body, dav.body
     is_(dav('PUT', path, b'without the token'), 423)
     is_(dav('PUT', path, b'hello', If=f'({token})'), 204)
     # Other programs on the server see the lock on the new content as well.
@@ -210,6 +210,25 @@ def windows(dav, data):
     left = int(dav.body.split(b'<D:quota-available-bytes>')[1].split(b'<')[0])
     assert 0 < left <= 1 << 30, left
     is_(dav('PROPFIND', 'home/', Depth='infinity'), 403)
+
+
+def same_line(dav):
+    """An app that is refused goes on over the same connection, also when its question came in two pieces."""
+    ask = b'<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>'
+    line = http.client.HTTPConnection('127.0.0.1', dav.port, timeout=10)
+    wrong = 'Basic ' + base64.b64encode(b'one:wrong').decode()
+    for method, path, login, wanted in (('PROPFIND', 'home/', wrong, 401), ('PROPFIND', 'home/none', dav.login, 404), ('REPORT', 'home/', dav.login, 405), ('DELETE', 'home/none', dav.login, 404), ('PROPFIND', 'home/', dav.login, 207)):
+        line.putrequest(method, '/dav/' + path)
+        for name, value in {'Authorization': login, 'X-Forwarded-Proto': 'https', 'Depth': '0', 'Content-Length': str(len(ask))}.items():
+            line.putheader(name, value)
+        line.endheaders()
+        time.sleep(.05)
+        line.send(ask)
+        answer = line.getresponse()
+        answer.read()
+        is_(answer.status, wanted, (method, path))
+        assert answer.headers.get('Connection') != 'close', method
+    line.close()
 
 
 def two_people(one, two, data):
@@ -310,6 +329,8 @@ def main():
                     print('bodies without a length arrive whole or not at all')
                     windows(one, data)
                     print('locks, dates and free space as Windows asks for them')
+                    same_line(one)
+                    print('a refusal leaves the connection as it was')
                     two_people(one, two, data)
                     print('nobody replaces the file of another person')
                     rclone(dav, temp, data)

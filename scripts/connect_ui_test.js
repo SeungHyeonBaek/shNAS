@@ -30,6 +30,12 @@ assert.deepEqual(dav.view(web,false,true),{text:'either',actions:['how','issue']
 assert.deepEqual(dav.view({...web,account_password:false},false,true),{text:'needed',actions:['issue']});
 assert.deepEqual(dav.view({...web,issued:true},false,true).actions,['how','issue','revoke']);
 assert.deepEqual(dav.view({...web,issued:true},false,false),{text:'plain',actions:['revoke']});
+// Calendars alone need a password too, and what was made can go when all is off.
+const alone={...web,enabled:false,pim:true};
+assert.deepEqual(dav.view(alone,false,true),{text:'either',actions:['calendars','issue']});
+assert.deepEqual(dav.view({...alone,issued:true},true,true),{text:'issued',actions:['calendars','issue','enable','revoke']});
+assert.deepEqual(dav.view({...web,pim:true},false,true).actions,['how','calendars','issue']);
+assert.deepEqual(dav.view({...web,enabled:false,issued:true},false,true),{text:'off',actions:['revoke']});
 
 const sftp=require('../web/sftp-r297.js'),ssh={installed:true,enabled:true,usable:true,running:true,listening:true,problem:'',issued:true,addresses:['192.168.0.5'],port:2222};
 assert.deepEqual(sftp.view(ssh,false),{text:'issued',actions:['how','issue','keys','revoke']});

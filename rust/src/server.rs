@@ -3928,7 +3928,7 @@ async fn mentions_read(State(state): State<AppState>, headers: HeaderMap, Json(b
     }
 }
 
-async fn pim_well_known_caldav() -> Response {
+async fn pim_well_known_caldav(_question: Bytes) -> Response {
     pimdav::well_known("caldav")
 }
 // ---- OCM federation -------------------------------------------------------
@@ -4313,7 +4313,7 @@ async fn ocm_dav_inner(
         Err(response) => response,
     }
 }
-async fn pim_well_known_carddav() -> Response {
+async fn pim_well_known_carddav(_question: Bytes) -> Response {
     pimdav::well_known("carddav")
 }
 async fn pim_dav(

@@ -245,8 +245,18 @@ def main() -> None:
             expect(admin.request('POST', '/api/v2/admin/users/proof-target/totp/reset', {}), 403, 'step-up-required')
             checks.append('recent-successful-login-does-not-authorize-sensitive-changes')
 
+            def switches(webdav, pim):
+                with sqlite3.connect(root / '.shnas.db') as conn:
+                    conn.execute("UPDATE feature_flags SET enabled=CASE name WHEN 'webdav' THEN ? ELSE ? END WHERE name IN ('webdav','pim')", (webdav, pim))
+            switches(0, 1)
             token = proof(first, 'dav-password')
             expect(first.request('POST', '/api/v2/me/dav-password', {'step_up_token': token}), 200)
+            switches(0, 0)
+            expect(first.request('POST', '/api/v2/me/dav-password', {}), 403, 'feature-disabled')
+            expect(first.request('POST', '/api/v2/me/dav-password', {'revoke': True}), 200)
+            assert not expect(first.request('GET', '/api/v2/me/dav-password'), 200)['issued'], 'revoked while off'
+            switches(1, 1)
+            checks.append('calendar-password-needs-no-webdav-and-can-always-be-removed')
             drive = '/api/v2/me/network-drive'
             token = proof(first, 'network-drive-password')
             expect(first.request('POST', drive, {'step_up_token': token}), 403, 'feature-disabled')
