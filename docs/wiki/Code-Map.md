@@ -169,7 +169,7 @@
 | 모양과 움직임 | `behavior-r205.js`, `ui-design-r220.js`, `ui-details-r215.js`, `ui-overlays-r221.js`, `shnas-polish-r194.js`, `shnas-mobile-r195.js` |
 | 파일 | `file-list-r302.js`, `thumbnails-r303.js`, `passkeys-r304.js`(로그인), `item-menu-r265.js`, `file-actions-r215.js`, `browse-position-r215.js`, `interaction-back-r215.js`, `save-file-r272.js` |
 | 전송 | `transfer-upload-r216.js`, `upload-resume-r306.js`, `transfer-download-r216.js` |
-| 사진과 재생 | `gallery-r215.js`, `photo-library-r273.js`, `photo-albums-r274.js`, `shnas-image-viewer-r213.js`, `shnas-player-r215.js`, `media-experience-r215.js`, `media-focus-r213.js`, `media-navigation-r215.js` |
+| 사진과 재생 | `gallery-r215.js`, `photo-library-r273.js`, `photo-albums-r274.js`, `shnas-image-viewer-r213.js`, `shnas-player-r215.js`, `media-experience-r215.js`, `video-reasons-r307.js`, `media-focus-r213.js`, `media-navigation-r215.js` |
 | 보안 폴더 | `vault-r276.js` |
 | 캘린더와 연락처 | `pim-r266.js` |
 | 연결 | `network-drive-r263.js`, `internet-drive-r264.js`, `connect-kit-r264.js` |

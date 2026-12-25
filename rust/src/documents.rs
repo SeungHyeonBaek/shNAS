@@ -705,6 +705,25 @@ pub async fn thumbnail(
     Ok(place.answer(cached))
 }
 
+/// The kinds of picture and sound in a film; `media::video_info` says what for.
+pub async fn video_info(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<serde_json::Value> {
+    let (source, file) = if user.guest {
+        let (source, artifact) = public_source(config, user, scope, raw).await?;
+        (source, artifact.file)
+    } else {
+        let source = paths::user_path(&crate::auth::scope_root(config, user, scope)?, raw)?;
+        if !fs::symlink_metadata(&source)?.is_file() {
+            bail!("not-found")
+        }
+        let file = media::open_media_input(&source)?;
+        if !file.metadata()?.is_file() {
+            bail!("not-found")
+        }
+        (source, file)
+    };
+    tokio::task::spawn_blocking(move || media::video_info(file, &suffix(&source))).await?
+}
+
 pub async fn document(
     config: &Config,
     user: &SessionUser,

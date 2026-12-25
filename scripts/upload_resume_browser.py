@@ -10,7 +10,11 @@ from r205_recovery_http import freeport
 ANN = 'a1b2c3d4-0000-4000-8000-000000000021'
 # Waiting between attempts takes seconds; the test does not have to. A stand-in for the screen lock counts.
 QUICK = """(()=>{const wait=window.setTimeout;window.setTimeout=(fn,ms,...rest)=>wait(fn,ms>=400&&ms<=15000?ms/40:ms,...rest);
-window.lit=[];Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async()=>{lit.push('on');const lock=new EventTarget();lock.release=async()=>{lit.push('off')};return lock}}})})()"""
+window.lit=[];Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async()=>{lit.push('on');const lock=new EventTarget();lock.release=async()=>{lit.push('off')};return lock}}});
+// The second part finds no server. Cut here and without its 8 MB: a watched browser takes seconds to copy them each time.
+const {open,send}=XMLHttpRequest.prototype;
+XMLHttpRequest.prototype.open=function(method,url,...rest){this.cut=window.cut&&String(url).endsWith('part=1');return open.call(this,method,this.cut?'http://127.0.0.1:9/':url,...rest)};
+XMLHttpRequest.prototype.send=function(body){return send.call(this,this.cut?null:body)}})()"""
 SECOND = '**/api/v2/uploads/resumable/*?part=1'
 STATES = "uploads.map(u=>u.status).join()"
 KEPT = "stored=>offlineDb().then(db=>new Promise(done=>{const ask=db.transaction('uploads').objectStore('uploads').getAllKeys();ask.onsuccess=()=>done(ask.result.length)}))"
@@ -63,7 +67,7 @@ def main():
 
             def opened(sign_in=False):
                 page = context.new_page()
-                page.set_default_timeout(20000)
+                page.set_default_timeout(60000)
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.sent = []
                 page.on('request', lambda r: page.sent.append(r.url.split('/')[-1]) if r.method in ('PUT', 'POST') and '/uploads/resumable' in r.url else None)
@@ -90,28 +94,28 @@ def main():
             shot = lambda page, name: a.shots and (page.wait_for_timeout(300), page.screenshot(path=str(a.shots / f'resume-{name}.png')))
 
             page = opened(sign_in=True)
-            page.route(SECOND, lambda route: route.abort())
+            page.evaluate('window.cut=true')
             pick(page, 'lost')
             page.wait_for_function("lit.join()==='on'")
             check('the screen stays on while a file is sent, and the page says why', page.is_visible('#uploadPanelHint'))
             state(page, 'failed')
             page.wait_for_function("lit.join()==='on,off'")
             check('and may go dark afterwards', not page.is_visible('#uploadPanelHint'))
-            page.unroute(SECOND)
+            page.evaluate('window.cut=false')
             page.evaluate(WAKE)
             state(page, 'done')
             check('after a lost connection the upload goes on by itself', same('lost'))
             check('without sending what had arrived', parts(page, 0) == 1, page.sent)
             clear(page)
 
-            page.route(SECOND, lambda route: route.abort())
+            page.evaluate('window.cut=true')
             pick(page, 'dropped')
             state(page, 'failed')
             page.route('**/api/v2/uploads/resumable/*', lambda route: route.abort())
             page.click('#uploadQueue [data-cancel]')
             page.wait_for_function("uploads[0].status==='failed'&&!uploads[0].canceling")
             page.unroute('**/api/v2/uploads/resumable/*')
-            page.unroute(SECOND)
+            page.evaluate('window.cut=false')
             page.evaluate(WAKE)
             page.wait_for_timeout(400)
             check('what was cancelled without a connection is not sent later', page.evaluate(STATES) == 'failed' and not same('dropped'), page.evaluate(STATES))

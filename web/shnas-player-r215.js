@@ -98,7 +98,8 @@ function create(host,options={}){
  const statusText=document.createElement('strong');
  const statusBar=document.createElement('progress');statusBar.max=1;statusBar.removeAttribute('value');
  const statusNote=document.createElement('small');
- status.append(statusText,statusBar,statusNote);
+ const statusActions=document.createElement('div');statusActions.className='sp-status-actions';
+ status.append(statusText,statusBar,statusNote,statusActions);
  stage.append(media,spinner,hintBack,hintForward,status);
  if(kind==='video')stage.append(bigPlay);
  const chrome=document.createElement('div');chrome.className='sp-chrome';
@@ -551,7 +552,14 @@ function create(host,options={}){
  });
 
  const onWaiting=()=>{root.classList.add('sp-loading')};
- const onReady=()=>{if(media.readyState>=2)root.classList.remove('sp-loading','sp-failed');syncProgress()};
+ // What was said about a failure goes when the film runs again, whoever started it.
+ const onReady=()=>{
+  if(media.readyState>=2){
+   root.classList.remove('sp-loading');
+   if(root.classList.contains('sp-failed')&&!media.error){root.classList.remove('sp-failed');status.classList.add('hidden')}
+  }
+  syncProgress();
+ };
  media.addEventListener('loadstart',onWaiting);
  media.addEventListener('waiting',onWaiting);
  media.addEventListener('stalled',onWaiting);
@@ -593,7 +601,7 @@ function create(host,options={}){
   toggle,nudge,cycleRate,toggleFullscreen,setControlsLocked,toggleOrientation,
   setSource(src){if(src){releasePreview();media.src=src}},
   status(headline,note,done,total){
-   status.classList.remove('hidden');
+   status.classList.remove('hidden');statusActions.replaceChildren();
    statusText.textContent=headline||'';
    statusNote.textContent=note||'';
    statusNote.classList.toggle('hidden',!note);
@@ -601,7 +609,11 @@ function create(host,options={}){
    else{statusBar.removeAttribute('value');statusBar.classList.toggle('hidden',!headline)}
   },
   clearStatus(){status.classList.add('hidden')},
-  fail(message){root.classList.remove('sp-loading');root.classList.add('sp-failed');this.status(message,'',0,0);statusBar.classList.add('hidden')},
+  fail(message,note='',actions=[]){
+   root.classList.remove('sp-loading');root.classList.add('sp-failed');this.status(message,note,0,0);statusBar.classList.add('hidden');
+   for(const [label,run] of actions){const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=event=>{event.stopPropagation();run()};statusActions.append(button)}
+  },
+  recover(){root.classList.remove('sp-failed');this.clearStatus()},
   destroy(){
    if(destroyed)return;for(const cleanup of cleanups.splice(0)){try{cleanup();}catch{}}destroyed=true;sizeObserver?.disconnect();settings.hidden=true;
    if(stageClickTimer)clearTimeout(stageClickTimer);

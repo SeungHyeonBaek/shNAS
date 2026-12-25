@@ -723,6 +723,9 @@ dialog[open]::backdrop{opacity:1;transition-duration:var(--t-enter)}
 .ui-action-result{max-height:40dvh;overflow:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 10px 10px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shadow-lg);font-size:13.5px;animation:shnas-rise .18s var(--ease)}
 .ui-action-result>span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
 .ui-action-result>button{min-height:34px;padding:0 12px;font-size:13px}
+.ui-action-progress :is(small,progress){flex:0 0 100%;min-width:0}
+.ui-action-progress small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12.5px}
+.ui-action-progress progress{height:4px;accent-color:var(--focus)}
 .ui-action-result :is(details,p){flex-basis:100%;margin:0;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
 .ui-confirm-dialog[open]{display:grid}
 .ui-confirm-dialog{gap:16px;width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--panel);box-shadow:var(--shadow-lg)}
@@ -1670,7 +1673,15 @@ html[data-theme=dark] #appcenterPage .ac-tab[aria-pressed=true]::after{backgroun
 .sp-status small{font-size:11px;color:#c9c9b8;font-variant-numeric:tabular-nums}
 .sp-status small.hidden,.sp-status progress.hidden{display:none}
 .sp-status progress{width:min(62vw,250px);height:4px;accent-color:var(--sp-accent)}
-.sp-player.sp-failed .sp-status{border-color:#e2725b}
+.sp-status-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.sp-status-actions:empty{display:none}
+.sp-status-actions button{min-height:38px;padding:0 14px;border:1px solid #ffffff3d;background:#ffffff14;color:#f4f4ec;font-size:13px}
+.sp-status-actions button:first-child{border-color:var(--sp-accent);background:var(--sp-accent);color:#0b0c09}
+.sp-player.sp-failed .sp-status{top:50%;bottom:auto;width:max-content;transform:translate(-50%,-50%);padding:20px 22px;gap:10px;border-color:#ffffff2e;border-radius:var(--r-lg)}
+.sp-player[data-kind="audio"].sp-failed .sp-status{position:static;transform:none;margin:12px auto}
+.sp-player.sp-failed .sp-status strong{font-size:15px;line-height:1.45;word-break:keep-all}
+.sp-player.sp-failed .sp-status small{font-size:12.5px;line-height:1.5;word-break:keep-all}
+.sp-player.sp-failed .sp-bigplay{display:none}
 
 /* Touch: no hover, so the bar is roomier and the volume slider is dropped in
    favour of the button, which is the only thing a thumb can hit reliably. */

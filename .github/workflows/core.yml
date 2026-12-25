@@ -183,6 +183,8 @@ jobs:
           python3 thumbnails_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 passkey_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 upload_resume_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 video_reasons_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 batch_actions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 components_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome

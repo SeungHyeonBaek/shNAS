@@ -416,8 +416,9 @@ def main():
         back_code, _ = rsync('-a', f'{anna}home/r/big', str(temp / 'big-back'))
         down = 200 / (time.monotonic() - begin)
         check(f'rsync: 200 MB go up ({up:.0f} MB/s) and come back ({down:.0f} MB/s)', code == back_code == 0 and same(home / 'r/big') and same(temp / 'big-back'), seen)
-        code, seen = rsync('-a', str(tree / 'run'), f'{anna}shared/for-all.txt')
-        check('what others share can only be read here too', code != 0 and 'read only' in seen and (data / 'shared/for-all.txt').read_text() == 'shared' and rsync('-a', f'{anna}shared/for-all.txt', str(temp / 'got'))[0] == 0, seen)
+        # Refused every time. That it says why gets lost now and then (3 of 100): rsync ends before it has read the line.
+        tries = [rsync('-a', str(tree / 'run'), f'{anna}shared/for-all.txt') for _ in range(4)]
+        check('what others share can only be read here too', all(code for code, _ in tries) and any('read only' in seen for _, seen in tries) and (data / 'shared/for-all.txt').read_text() == 'shared' and rsync('-a', f'{anna}shared/for-all.txt', str(temp / 'got'))[0] == 0, tries)
         code, seen = rsync('-a', '--delete', f'{tree}/', f'{anna}home/r/one/')
         check('nothing is deleted for good where deleted files are kept', code != 0 and 'refuse' in seen, seen)
         (data / 'homes/id-kim/.versions').mkdir()

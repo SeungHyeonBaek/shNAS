@@ -16,6 +16,8 @@ HERE = Path(__file__).resolve().parent
 ENGINES = ('webkit', 'firefox')
 # These need an installed editor or a second machine, and have little of their own on the screen.
 LEFT_OUT = {'passkey_browser.py', 'office_conflict_browser.py', 'other_nas_browser.py'}
+# WebKit on Linux plays films with other parts than Safari, and ends where they are not installed.
+NOT_IN = {('webkit', 'video_reasons_browser.py')}
 
 
 def inside(engine, script, arguments):
@@ -91,7 +93,7 @@ def main():
             failed.append(f'{engine} {test}')
             print('\n'.join('     ' + line[:400] for line in output.splitlines() if not line.startswith('ok'))[-6000:], flush=True)
     with ThreadPoolExecutor(a.together) as pool:
-        list(pool.map(one, [(engine, test) for test in tests for engine in a.engine or ENGINES]))
+        list(pool.map(one, [(engine, test) for test in tests for engine in a.engine or ENGINES if (engine, test) not in NOT_IN]))
     print('failed: ' + ', '.join(failed) if failed else 'all passed')
     return 1 if failed else 0
 

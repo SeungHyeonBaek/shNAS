@@ -607,7 +607,7 @@ impl MediaInput {
     }
 }
 
-fn open_media_input(source: &Path) -> Result<File> {
+pub(crate) fn open_media_input(source: &Path) -> Result<File> {
     Ok(fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
@@ -740,6 +740,70 @@ fn build_thumbnail_with_options(source: &Path, target: &Path, edge: u32, options
     let file = open_media_input(source)?;
     let input = media_input(file, &ext, Some(source), &workspace_path, options.input_max, deadline)?;
     render_staged_thumbnail(input, &ext, &workspace_path, target, edge, options, deadline)
+}
+
+/// What a film is made of, so that the page can say why a browser does not play it.
+pub fn video_info(file: File, ext: &str) -> Result<Value> {
+    if !is_video(ext) {
+        bail!("unsupported-media");
+    }
+    let mut command = Command::new("ffprobe");
+    command.args(["-hide_banner", "-v", "error", "-max_alloc", "268435456", "-protocol_whitelist", "fd"]);
+    let demuxer = demuxer(ext).context("unsupported-media")?;
+    command.args(["-f", demuxer]);
+    if demuxer == "mov" {
+        command.args(["-enable_drefs", "0", "-use_absolute_path", "0"]);
+    }
+    command.args([
+        "-show_entries",
+        "stream=codec_type,codec_name,profile,width,height:stream_disposition=attached_pic:format=duration",
+        "-of",
+        "json",
+        "-i",
+        "fd:",
+    ]);
+    // Nothing is written there; the sandbox asks for a place of its own.
+    let workspace = crate::renderer_sandbox::private_workspace()?;
+    let workspace_path = fs::canonicalize(workspace.path())?;
+    let work = workspace_path.join("work");
+    fs::create_dir(&work)?;
+    command.current_dir(&work);
+    #[cfg(not(test))]
+    {
+        crate::renderer_sandbox::require()?;
+        render_process::isolate_blocking_command(&mut command, &workspace_path);
+    }
+    let output = render_process::run_blocking_from(command, Some(file), Duration::from_secs(10), 256 * 1024)?;
+    if !output.status.success() {
+        bail!(if output.status.code().is_none() { "render-timeout" } else { "media-unreadable" });
+    }
+    let found: Value = serde_json::from_slice(&output.stdout).context("media-unreadable")?;
+    Ok(streams(&found))
+}
+
+/// Of the answer of ffprobe only what the page needs, in short and plain values.
+fn streams(found: &Value) -> Value {
+    let word = |stream: &Value, name: &str| {
+        let text = stream[name].as_str().unwrap_or_default();
+        text.chars().filter(|c| c.is_ascii_alphanumeric() || " _.:-".contains(*c)).take(40).collect::<String>()
+    };
+    let all = found["streams"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let of = |kind: &'static str| {
+        all.iter()
+            .filter(move |stream| stream["codec_type"] == kind && stream["disposition"]["attached_pic"] != 1)
+            .take(32)
+    };
+    json!({
+        "v": 1,
+        "seconds": found["format"]["duration"].as_str().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()),
+        "video": of("video").next().map(|stream| json!({
+            "codec": word(stream, "codec_name"),
+            "profile": word(stream, "profile"),
+            "width": stream["width"].as_u64(),
+            "height": stream["height"].as_u64(),
+        })),
+        "audio": of("audio").map(|stream| word(stream, "codec_name")).collect::<Vec<_>>(),
+    })
 }
 
 /// Why a converter made nothing. One that was ended from outside, by the kernel for want of memory or
@@ -1213,6 +1277,21 @@ mod converter_tests {
                 .to_string_lossy()
                 .starts_with(".shnas-media-"))
         );
+    }
+
+    #[test]
+    fn what_ffprobe_says_is_passed_on_in_plain_words() {
+        let found = json!({"streams": [
+            {"codec_type": "video", "codec_name": "mjpeg", "width": 9, "height": 9, "disposition": {"attached_pic": 1}},
+            {"codec_type": "video", "codec_name": "hevc", "profile": "Main 10", "width": 3840, "height": 2160},
+            {"codec_type": "audio", "codec_name": "dts<b>"},
+            {"codec_type": "audio", "codec_name": "aac"},
+            {"codec_type": "subtitle", "codec_name": "subrip"}], "format": {"duration": "12.5"}});
+        assert_eq!(
+            streams(&found),
+            json!({"v": 1, "seconds": 12.5, "video": {"codec": "hevc", "profile": "Main 10", "width": 3840, "height": 2160}, "audio": ["dtsb", "aac"]})
+        );
+        assert_eq!(streams(&json!({})), json!({"v": 1, "seconds": null, "video": null, "audio": []}));
     }
 
     #[test]
