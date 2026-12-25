@@ -2,7 +2,7 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['security-r296.js?v=20261225-r304-passkeys3','settings-r296.js?v=20261225-r296-split','admin-forms-r296.js?v=20261225-r304-passkeys3','connect-kit-r264.js?v=20261225-r308-calendar','network-drive-r263.js?v=20261225-r297-sftp','internet-drive-r264.js?v=20261225-r308-calendar','sftp-r297.js?v=20261225-r299-rsync','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r297-sftp'];
+const TOOL_FILES=['security-r296.js?v=20261225-r304-passkeys3','settings-r296.js?v=20261225-r309-push3','admin-forms-r296.js?v=20261225-r304-passkeys3','connect-kit-r264.js?v=20261225-r309-push3','network-drive-r263.js?v=20261225-r297-sftp','internet-drive-r264.js?v=20261225-r309-push3','sftp-r297.js?v=20261225-r299-rsync','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r297-sftp'];
 // The code of the settings and administration pages. They wait for this and for no other tool.
 const PAGE_FILES=TOOL_FILES.slice(0,3);
 const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','sftp-r297.js','components-r293.js']};
@@ -26,7 +26,7 @@ function withTools(page,show,files=TOOL_FILES){const generation=sessionGeneratio
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',reasons:'video-reasons-r307.js?v=20261225-r307-reasons',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r307-reasons3',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r308-calendar',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r306-uploads',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
+ const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',reasons:'video-reasons-r307.js?v=20261225-r307-reasons',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r309-push3',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r309-push3',pools:'storage-pools-r266.js?v=20261225-r309-push3',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r306-uploads',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,reasons:!!window.ShNASVideoReasons,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
@@ -606,6 +606,13 @@ function restoreRoute(){
  loadFiles();loadQuota();
 }
 window.addEventListener('popstate',()=>{if(me&&!$('#app').classList.contains('hidden'))restoreRoute()});
+// A notification was pressed. Before a sign-in the address waits, as any other.
+navigator.serviceWorker?.addEventListener('message',event=>{
+ const url=event.data?.type==='open-place'?event.data.url:'';if(!/^\/(\?|$)/.test(url))return;
+ const signedIn=me&&!$('#app').classList.contains('hidden');history[signedIn?'pushState':'replaceState']({},'',url);
+ // An archive member closes into its archive first.
+ if(signedIn){for(let i=0;i<2&&viewerOpen();i++)closeViewer();restoreRoute()}
+});
 function showLogin(message='',keepUploads=false){
  anonymousSharedOpening=false;
  if(transitioning)return;transitioning=true;window.shnasStart?.forget();resetSession('login',keepUploads);transitioning=false;$('#loginForm').classList.remove('hidden');$('#signupForm').classList.add('hidden');$('#signupError').textContent='';if(message)$('#loginError').textContent=message;revealShell();refreshGuestOffer();void initOidcLogin();void initLdapLogin();void ShNASPasskeys.offer()

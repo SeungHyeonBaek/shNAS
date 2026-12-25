@@ -52,8 +52,7 @@ services:
       NAS_PASSKEY_RP_ID: ${NAS_PASSKEY_RP_ID:-}
       NAS_PASSKEY_ORIGIN: ${NAS_PASSKEY_ORIGIN:-}
       NAS_PASSKEY_ANDROID_ORIGINS: ${NAS_PASSKEY_ANDROID_ORIGINS:-android:apk-key-hash:1aAqOsNfMSbzbpxIDEdD6K91_TFPm_uCdDV-d3N7Jg4}
-      # Web Push is opt-in. The private VAPID key is read only from the
-      # process environment and is never persisted in SQLite.
+      # The key for notifications follows from NAS_SECRET. These are only for one of your own.
       NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}
       NAS_VAPID_SUBJECT: ${NAS_VAPID_SUBJECT:-}
       NAS_PUSH_CA_FILE: ${NAS_PUSH_CA_FILE:-}
@@ -279,8 +278,9 @@ services:
       NAS_NOTIFICATION_WEBHOOK_URL: ${NAS_NOTIFICATION_WEBHOOK_URL:-}
       NAS_SMTP_USERNAME: ${NAS_SMTP_USERNAME:-}
       NAS_SMTP_PASSWORD: ${NAS_SMTP_PASSWORD:-}
-      # These values are optional; without a VAPID key the Web Push channel
-      # reports an explicit unconfigured state instead of silently failing.
+      # Push services are told this address as the sender's contact. The key follows from
+      # NAS_SECRET unless one is set here.
+      NAS_PUBLIC_ORIGIN: ${NAS_PUBLIC_ORIGIN:-}
       NAS_VAPID_PRIVATE_KEY: ${NAS_VAPID_PRIVATE_KEY:-}
       NAS_VAPID_SUBJECT: ${NAS_VAPID_SUBJECT:-}
       NAS_PUSH_CA_FILE: ${NAS_PUSH_CA_FILE:-}

@@ -173,9 +173,7 @@ async fn run() -> Result<()> {
             operations::start_dav_pulse();
             webdav::run().await
         }
-        // Generate a VAPID key pair for web push. Without this an operator has
-        // no way to produce NAS_VAPID_PRIVATE_KEY, and the private half must never
-        // leave the machine, so it is printed here rather than fetched.
+        // For an owner who wants a key of their own. Without one it follows from the server's secret.
         "push-keygen" => webpush::keygen(),
         "notification-worker" => workers::run_notification().await,
         "notification-worker-once" => workers::run_notification_once().await,

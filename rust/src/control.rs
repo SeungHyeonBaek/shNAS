@@ -3050,9 +3050,7 @@ pub fn get(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<Str
                 }))
             }
             "/api/v2/notifications/push/key" => {
-                let Some(vapid) = crate::webpush::from_environment()? else {
-                    return Ok(auth::v2_ok(json!({"v":1,"configured":false,"public_key":""})));
-                };
+                let vapid = crate::webpush::identity(&config.secret)?;
                 Ok(auth::v2_ok(json!({"v":1,"configured":true,"public_key":crate::webpush::b64(&vapid.public_key())})))
             }
             "/api/v2/notifications/push/subscriptions" => {
@@ -4167,9 +4165,6 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 if body.get("v").and_then(Value::as_i64) != Some(1) {
                     bail!("invalid-push-subscription-dto")
                 };
-                if crate::webpush::from_environment()?.is_none() {
-                    return Ok(err("push-not-configured", StatusCode::CONFLICT));
-                };
                 let endpoint = body.get("endpoint").and_then(Value::as_str).unwrap_or("").trim();
                 let keys = body.get("keys").and_then(Value::as_object).context("invalid-push-subscription-dto")?;
                 let p256dh = keys.get("p256dh").and_then(Value::as_str).unwrap_or("").trim();
@@ -4200,7 +4195,18 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 if count >= 20 {
                     return Ok(err("push-subscription-limit", StatusCode::CONFLICT));
                 };
+                // A browser that someone else used now tells this person only.
+                let before: Option<String> = conn
+                    .query_row(
+                        "SELECT user_id FROM push_subscriptions WHERE endpoint=? AND user_id<>?",
+                        params![subscription.endpoint, user.id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
                 conn.execute("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,user_agent,created,last_used,failures) VALUES(?,?,?,?,?,?,?,0,0) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,created=excluded.created,failures=0",params![id,user.id,subscription.endpoint,crate::webpush::b64(&subscription.p256dh),crate::webpush::b64(&subscription.auth),label,now])?;
+                if let Some(before) = before {
+                    crate::webpush::off_without_devices(&conn, &before)?;
+                }
                 audit_tx(&conn, Some(&user.id), "notifications.push.subscribed", "", json!({"label":label}))?;
                 Ok(auth::v2_ok(json!({"v":1,"subscribed":true})))
             }
@@ -4223,6 +4229,7 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     )?
                 };
                 if removed > 0 {
+                    crate::webpush::off_without_devices(&conn, &user.id)?;
                     audit_tx(&conn, Some(&user.id), "notifications.push.unsubscribed", "", json!({}))?
                 };
                 Ok(auth::v2_ok(json!({"v":1,"removed":removed>0})))
@@ -4230,9 +4237,6 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
             "/api/v2/notifications/push/test" => {
                 if body.get("v").and_then(Value::as_i64) != Some(1) {
                     bail!("invalid-push-subscription-dto")
-                };
-                if crate::webpush::from_environment()?.is_none() {
-                    return Ok(err("push-not-configured", StatusCode::CONFLICT));
                 };
                 let conn = db::open(&config.db)?;
                 let subscriptions: i64 =
@@ -4253,7 +4257,7 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 };
                 let now = auth::now();
                 let payload = json!({"version":1,"payload":{"text":"shNAS test notification"}});
-                conn.execute("INSERT INTO notification_events(id,owner_id,kind,payload,delivery_key,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",params![security::random_token(18),user.id,"notification.test",serde_json::to_string(&payload)?,format!("test:{}:{}",user.id,now),now,now])?;
+                conn.execute("INSERT INTO notification_events(id,owner_id,kind,payload,delivery_key,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",params![security::random_token(18),user.id,"notification.test",serde_json::to_string(&payload)?,format!("test:{}:{}",user.id,security::random_token(9)),now,now])?;
                 audit_tx(
                     &conn,
                     Some(&user.id),

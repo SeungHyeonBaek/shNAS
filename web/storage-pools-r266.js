@@ -177,7 +177,7 @@ async function refreshPoolAlertConfig(){
   if(capabilities.notifications===false){poolAlertsConfigured=false;return}
   try{
     const config=await json('/api/v2/notifications/config');
-    poolAlertsConfigured=config&&config.enabled===true&&!!config.provider&&!!config.provider.destination_env;
+    poolAlertsConfigured=config?.enabled===true;
   }catch{
     poolAlertsConfigured=null;
   }
@@ -186,7 +186,7 @@ async function loadPools(){
  const status=$('#poolStatus');
  if(!status)return;
  status.textContent=t('pool.loading');
- if(poolAlertsConfigured===null)await refreshPoolAlertConfig();
+ await refreshPoolAlertConfig();
  try{
   const d=await json('/api/v2/admin/storage/pools');
   poolSnapshot=d;

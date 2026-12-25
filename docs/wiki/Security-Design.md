@@ -63,13 +63,13 @@ flowchart LR
 
 | 값 | 보호하는 것 | 잃으면 |
 | --- | --- | --- |
-| `NAS_SECRET` | 토큰 검증값, 서명된 짧은 주소, 감사 기록 봉인, 네트워크 드라이브 비밀번호, Google 캘린더 토큰 | 이 값으로 만든 토큰과 암호문을 더 쓸 수 없음. 앱을 다시 연결하고 비밀번호를 다시 만들어야 함 |
+| `NAS_SECRET` | 토큰 검증값, 서명된 짧은 주소, 감사 기록 봉인, 네트워크 드라이브 비밀번호, Google 캘린더 토큰, 브라우저 알림의 키 | 이 값으로 만든 토큰과 암호문을 더 쓸 수 없음. 앱을 다시 연결하고 비밀번호를 다시 만들어야 함 |
 | `NAS_TOTP_KEYRING` | 사용자의 2단계 인증 비밀 | `two-factor-unavailable`. 관리자가 2단계 인증을 초기화해야 함 |
 | `NAS_BACKUP_KEK`, `NAS_BACKUP_KEYRING` | [백업](Backup.md) 데이터 | 백업을 읽을 수 없음 |
 | `NAS_BOOTSTRAP_TOKEN` | 이름이 `admin`인 첫 관리자의 로그인 | `.env`에서 다시 정하면 됨 |
 | `NAS_DOCRENDER_SECRET` | web과 docrender 사이의 요청 | 양쪽을 새 값으로 맞추면 됨 |
 | `NAS_OFFICE_JWT_SECRET` | web과 문서 편집기 사이의 요청 | 양쪽을 새 값으로 맞추면 됨 |
-| `NAS_VAPID_PRIVATE_KEY` | 브라우저 알림을 보내는 서버의 신원 | 브라우저마다 알림을 다시 켜야 함 |
+| `NAS_VAPID_PRIVATE_KEY` | 직접 넣었을 때만 있음. 브라우저 알림을 보내는 서버의 신원 | 브라우저마다 알림을 다시 켜야 함 |
 | OIDC, LDAP, 메일, Google 캘린더 비밀 | 외부 서비스 연결 | 그 서비스에서 다시 발급 |
 | RAID 풀 키 파일 | 암호화한 [저장소](Storage.md) | 디스크를 열 수 없음 |
 | 보안 폴더 암호 | 보안 폴더 내용. **서버에 없음** | 되살릴 방법이 없음 |
