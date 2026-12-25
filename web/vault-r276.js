@@ -741,7 +741,7 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
    try{created=await vaultUploadStatus(job.itemId,signal)}
    catch(error){
     if(error?.code==='vault-item-expired')try{await request(`/api/v2/vault/items/${encodeURIComponent(job.itemId)}`,{method:'DELETE',signal})}catch{}
-    if(['vault-item-not-found','vault-item-expired'].includes(error?.code)){job.itemId='';created=null;saveQueue()}
+    if(['vault-item-not-found','vault-item-expired'].includes(error?.code)){forgetUpload(job);job.itemId='';created=null;saveQueue()}
     else throw error
    }
   }
@@ -811,7 +811,7 @@ async function uploadVaultFile(file,targetFolder=vaultMeta,targetKey=vaultKey,{r
   if(job){job.offset=job.size;job.percent=100;job.speedBps=0;job.speedUpdatedAt=0;job.status='done';job.error='';job.file=null;forgetUpload(job);renderUploads()}
   if(announce)toast(t('vault.uploaded'));if(refresh)scheduleVaultBatchRefresh(targetFolder.id,true);return created;
  }catch(error){
-  if(job){job.speedBps=0;job.speedUpdatedAt=0;job.status=error?.name==='AbortError'?(job.canceling?'cleanup':job.terminal?'revoked':'paused'):(!navigator.onLine?'offline':'failed');job.error=job.canceling?'':error?.name==='AbortError'?'':error.message;persistUpload(job);saveQueue();renderUploads()}
+  if(job){job.speedBps=0;job.speedUpdatedAt=0;job.status=error?.name==='AbortError'?(job.canceling?'cleanup':job.terminal?'revoked':'paused'):(!navigator.onLine?'offline':'failed');job.lostConnection=job.status==='failed'&&!!vaultUploadRetryable(error);job.error=job.canceling?'':error?.name==='AbortError'?'':error.message;persistUpload(job);saveQueue();renderUploads()}
   setVaultStatus(`${t('vault.fileFailed',idHint)} ${error.message||''}`,true);if(throwOnError)throw error;return null;
  }
 }

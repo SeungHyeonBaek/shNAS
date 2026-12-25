@@ -1718,6 +1718,8 @@ Object.assign(STRINGS.ko,{
  'upload.action.pause':'일시정지',
  'upload.action.check':'상태 확인',
  'upload.action.resume':'재개',
+ 'upload.keepOpen':'휴대폰에서는 끝날 때까지 shNAS를 열어 두세요.',
+ 'upload.err.closed':'화면이 닫혀서 끝나지 않았습니다. 재개를 누르면 이어서 올립니다.',
  'upload.err.offline':'네트워크 연결 후 재개하세요.',
  'upload.err.network':'네트워크 오류입니다. 연결 후 재개하세요.',
  'upload.err.expired':'업로드 세션이 만료되었습니다. 새 파일로 다시 업로드하세요.',

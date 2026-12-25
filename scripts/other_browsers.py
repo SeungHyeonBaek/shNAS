@@ -21,7 +21,7 @@ LEFT_OUT = {'passkey_browser.py', 'office_conflict_browser.py', 'other_nas_brows
 def inside(engine, script, arguments):
     """One test in this process, with another browser where it asks for Chromium."""
     from playwright.sync_api import Browser, BrowserType, Page, Playwright, TimeoutError as Late
-    launch, new_context, listen = BrowserType.launch, Browser.new_context, Page.on
+    launch, lasting, new_context, listen = BrowserType.launch, BrowserType.launch_persistent_context, Browser.new_context, Page.on
 
     def wait_for_function(self, expression, *, arg=None, timeout=15000, polling=None):
         # Playwright waits with eval() in the page, and WebKit refuses that because of the page's own rules.
@@ -38,14 +38,14 @@ def inside(engine, script, arguments):
                 raise Late(f'waited in vain for {expression[:300]}')
             self.wait_for_timeout(40)
 
-    def context(self, **options):
+    def fitting(options):
         options.pop('permissions', None)
         if engine == 'firefox':
             options.pop('is_mobile', None)
         else:
             # What a service worker asks for cannot be answered by a test here.
             options.setdefault('service_workers', 'block')
-        return new_context(self, **options)
+        return options
 
     def on(self, event, handler):
         # WebKit calls a request that ended because the page was left an error of the page.
@@ -55,7 +55,8 @@ def inside(engine, script, arguments):
 
     Playwright.chromium = property(lambda self: getattr(self, engine))
     BrowserType.launch = lambda self, **options: launch(self, headless=options.get('headless', True))
-    Browser.new_context = context
+    BrowserType.launch_persistent_context = lambda self, folder, channel=None, **options: lasting(self, folder, **fitting(options))
+    Browser.new_context = lambda self, **options: new_context(self, **fitting(options))
     if engine == 'webkit':
         Page.wait_for_function = wait_for_function
         Page.on = on

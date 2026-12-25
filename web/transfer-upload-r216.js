@@ -62,6 +62,15 @@ function xhrPart(run,url,buffer,index,start,end){
   run.controller.signal.addEventListener('abort',abort,{once:true});touch();try{check(run);xhr.send(buffer);}catch(e){finish(e);}
  });
 }
+// The server gave the half-sent parts up, but the page still has the file: it starts again under a new key.
+function startAgain(u){
+ if(!u.file||(u.restarts||0)>=2)return false;
+ forgetUpload(u);
+ Object.assign(u,{restarts:(u.restarts||0)+1,key:crypto.randomUUID(),id:'',url:'',expires:0,partSize:0,receivedParts:[],offset:0,percent:0,completionPending:false,status:'queued',error:''});
+ persistUpload(u);saveQueue();return true;
+}
+function ended(u,state){if(state!=='expired'||!startAgain(u))terminalUpload(u,state);}
+function notEnded(d){if(['expired','revoked'].includes(d.state))throw Object.assign(Error('upload-ended'),{ended:d.state});return d;}
 async function pieces(run,d){
  const u=run.u,part=d.part_size||CHUNK_BYTES;const received=new Set(d.received_parts||[]);u.offset=d.received_bytes;let next=0,failed=null;
  const total=Math.ceil(u.size/part),parallel=d.part_size?Math.min(3,u.partParallel||2):1;
@@ -72,7 +81,7 @@ async function pieces(run,d){
    await retry(run,async()=>{
     try{await xhrPart(run,u.url+(d.part_size?'?part='+index:''),buffer,tag,start,end);}
     catch(e){check(run);if(!transient(e)&&!['content-range-conflict','upload-offset-conflict'].includes(e.code))throw e;
-     const saved=await status(run);check(run);const durable=d.part_size?saved.received_parts.includes(index):saved.received_bytes>=end;if(durable)return;throw e;
+     const saved=notEnded(await status(run));check(run);const durable=d.part_size?saved.received_parts.includes(index):saved.received_bytes>=end;if(durable)return;throw e;
     }
    });check(run);received.add(index);u.offset+=end-start;u.status='uploading';u.error='';run.partSpeeds.delete(tag);update(run);saveQueue();
   }catch(e){if(!failed){failed=e;run.controller.abort();}throw e;}finally{run.partSpeeds.delete(tag);release();}
@@ -105,14 +114,14 @@ function start(u){
     u.id=d.id;u.url=d.upload_url;u.expires=d.expires;saveQueue();
    }
    let d=await retry(run,()=>status(run));check(run);u.offset=d.received_bytes;
-   if(['expired','revoked'].includes(d.state)){terminalUpload(u,d.state);return;}if(d.state==='complete'){completeUpload(u);return;}
-   if(u.offset<u.size){if(!u.file){u.status='needsFile';u.needsFile=true;u.error=t('upload.err.noHandle');return;}if(u.file.size!==u.size)throw Error(t('upload.err.unreadable'));await pieces(run,d);d=await retry(run,()=>status(run));u.offset=d.received_bytes;}
+   notEnded(d);if(d.state==='complete'){completeUpload(u);return;}
+   if(u.offset<u.size){if(!u.file){u.status='needsFile';u.needsFile=true;u.error=t('upload.err.noHandle');return;}if(u.file.size!==u.size)throw Error(t('upload.err.unreadable'));await pieces(run,d);d=notEnded(await retry(run,()=>status(run)));u.offset=d.received_bytes;}
    check(run);if(u.offset!==u.size)throw Error(t('upload.err.notComplete'));u.status='verifying';u.percent=99;u.inFlightBytes=0;u.speedBps=0;renderUploads();
    try{const done=await retry(run,()=>control(run,'/api/v2/uploads/resumable/complete',{v:1,id:u.id}),3);if(!exactDto(done,['id','state','path'])||done.id!==u.id||done.state!=='complete'||typeof done.path!=='string')throw Error(t('upload.err.badComplete'));u.completedPath=done.path;}
    catch(e){check(run);const latest=await status(run).catch(()=>null);check(run);if(latest?.state!=='complete'){pendingCompletion(u,t('upload.err.checkResult'));return;}}
    check(run);completeUpload(u);
-  }catch(e){if(!ownerCurrent(run))return;if(u.status==='queued')return;
-   if(u.canceling){u.status='cleanup';u.error='';}else if(u.paused){u.status='paused';u.error='';}else if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');}else{u.status='failed';u.error=e.message+(e.requestId?` (${e.requestId})`:'');}
+  }catch(e){if(!ownerCurrent(run))return;if(u.status==='queued')return;if(e.ended&&!u.canceling){ended(u,e.ended);return;}
+   if(u.canceling){u.status='cleanup';u.error='';}else if(u.paused){u.status='paused';u.error='';}else if(!navigator.onLine){u.status='offline';u.error=t('upload.err.offline');}else{u.status='failed';u.lostConnection=transient(e);u.error=e.message+(e.requestId?` (${e.requestId})`:'');}
   }finally{runs.delete(run);if(u._transferRun===run){u._transferRun=null;if(u.controller===run.controller)u.controller=null;u.inFlightBytes=0;u.speedBps=0;if(run.generation===sessionGeneration&&run.owner===me?.id){renderUploads();pumpUploads();}}}
  })();return run.promise;
 }

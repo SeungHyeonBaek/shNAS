@@ -1718,6 +1718,8 @@ Object.assign(STRINGS.en,{
  'upload.action.pause':'Pause',
  'upload.action.check':'Check status',
  'upload.action.resume':'Resume',
+ 'upload.keepOpen':'On a phone, keep shNAS open until this is done.',
+ 'upload.err.closed':'The page was closed before this was finished. Press Resume to go on.',
  'upload.err.offline':'Reconnect, then resume.',
  'upload.err.network':'Network error. Reconnect, then resume.',
  'upload.err.expired':'The upload session expired. Start a new upload.',

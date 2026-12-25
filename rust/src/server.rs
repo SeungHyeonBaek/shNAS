@@ -1126,7 +1126,7 @@ async fn info(
         Err(response) => return response,
     };
     auth::v2_ok(
-        json!({"version":env!("CARGO_PKG_VERSION"),"release":env!("CARGO_PKG_VERSION"),"scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":86400},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}),
+        json!({"version":env!("CARGO_PKG_VERSION"),"release":env!("CARGO_PKG_VERSION"),"scope":query.get("scope").map(String::as_str).unwrap_or("home"),"upload_transport":{"protocol":1,"resumable":{"part_min":4*1024*1024u64,"part_max":32*1024*1024u64},"vault":{"protocol":vault::VAULT_UPLOAD_PROTOCOL,"chunk_min":vault::VAULT_CHUNK_MIN,"chunk_max":vault::VAULT_CHUNK_MAX,"part_overhead":vault::VAULT_PART_OVERHEAD,"part_hash":"sha256","cipher":"AES-256-GCM","session_ttl":vault::UPLOAD_TTL_SECONDS},"direct":{"enabled":!state.config.upload_public_base.is_empty(),"base":state.config.upload_public_base.as_str()}}}),
     )
 }
 

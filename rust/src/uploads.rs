@@ -30,7 +30,6 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 const UPLOAD_PART_MIN: u64 = 4 * 1024 * 1024;
 const UPLOAD_PART_MAX: u64 = 32 * 1024 * 1024;
-const UPLOAD_IDLE_SECONDS: i64 = 30 * 60;
 /// Bytes coalesced in memory before one `write` syscall reaches the payload file.
 ///
 /// Axum hands the request body to us in whatever frames the peer and hyper
@@ -1550,7 +1549,7 @@ pub async fn put_chunk(
     };
     let result=async{
         let root=auth::scope_write_root(config,user,&row.scope)?;let part=uploads_root(&root)?.join(format!("{id}.part"));let std_file=open_nofollow(&part,true,true,true,false,0o660)?;flock(&std_file,libc::LOCK_EX|libc::LOCK_NB).map_err(|_|anyhow::anyhow!("upload-lease-conflict"))?;{let conn=db::open_readonly(&config.db)?;let fresh=query_session(config,&conn,user,id)?.context("upload-session-not-found")?;if fresh.finalizing||fresh.lease_token.as_deref()!=Some(lease.as_str())||fresh.lease_fence!=fence||crate::sync_replace::pending_in(&conn,id)?{bail!("upload-lease-conflict")};if auth::scope_root_checked(&conn,config,user,&row.scope,true)?!=root{bail!("namespace-location-identity-changed")}}let current=std_file.metadata()?.len();if current<start{bail!("upload-offset-conflict")};if current>start{std_file.set_len(start)?};let mut file=tokio::fs::File::from_std(std_file);file.seek(std::io::SeekFrom::Start(start)).await?;let mut writer=tokio::io::BufWriter::with_capacity(UPLOAD_WRITE_BUFFER_BYTES,file);let mut stream=body.into_data_stream();let mut written=0u64;let mut last_heartbeat=Instant::now();while let Some(chunk)=stream.next().await{let chunk=chunk?;written+=chunk.len() as u64;if written>length{bail!("upload-body-too-large")};writer.write_all(&chunk).await?;if last_heartbeat.elapsed()>=Duration::from_secs(20){if !heartbeat(config,id,&lease,fence)?{bail!("upload-lease-conflict")};last_heartbeat=Instant::now();}}if written!=length{bail!("upload-disconnected")};writer.flush().await?;let file=writer.into_inner();file.sync_data().await?;perf::upload_data_sync();
-        let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let changed=tx.execute("UPDATE upload_sessions SET received_bytes=?,state='uploading',updated=?,lease_token=NULL,lease_expires=0 WHERE id=? AND received_bytes=? AND lease_token=? AND lease_fence=? AND lease_expires>?",params![(end+1) as i64,auth::now(),id,start as i64,lease,fence,auth::now()])?;if changed==0{bail!("upload-offset-conflict")};tx.commit()?;Ok::<_,anyhow::Error>(json!({"v":1,"id":id,"received_bytes":end+1,"total_bytes":total,"state":"uploading","expires":row.expires}))
+        let renewed=row.expires.max(auth::now()+config.session_ttl.min(86_400));let mut conn=db::open(&config.db)?;let tx=conn.transaction()?;let changed=tx.execute("UPDATE upload_sessions SET received_bytes=?,state='uploading',updated=?,expires=?,lease_token=NULL,lease_expires=0 WHERE id=? AND received_bytes=? AND lease_token=? AND lease_fence=? AND lease_expires>?",params![(end+1) as i64,auth::now(),renewed,id,start as i64,lease,fence,auth::now()])?;if changed==0{bail!("upload-offset-conflict")};if let Some(rid)=row.reservation_id.as_deref(){tx.execute("UPDATE quota_reservations SET expires=? WHERE id=?",params![renewed,rid])?;}tx.commit()?;Ok::<_,anyhow::Error>(json!({"v":1,"id":id,"received_bytes":end+1,"total_bytes":total,"state":"uploading","expires":renewed}))
     }.await;
     if result.is_err() {
         let _ = release_chunk_lease(config, id, &lease, fence);
@@ -1994,16 +1993,24 @@ pub fn cancel(config: &Config, user: &SessionUser, id: &str) -> Result<Value> {
 fn reconcile_scope_root(config: &Config, conn: &Connection, scope: &str, owner: &str) -> Result<PathBuf> {
     crate::namespace_move::namespace_root_in(conn, config, &content_identity::namespace(owner, scope), true)
 }
+/// Where the uploads of a folder lie. A folder that is being moved, was deleted or whose disk is missing is left
+/// for later: one folder must not stop the cleaning of all others, nor the start of the server.
 fn recovery_scope_root(config: &Config, conn: &Connection, scope: &str, owner: &str) -> Result<Option<PathBuf>> {
     match reconcile_scope_root(config, conn, scope, owner) {
         Ok(root) => Ok(Some(root)),
-        Err(error)
-            if matches!(error.to_string().as_str(), "namespace-move-write-barrier" | "namespace-move-activating") =>
-        {
-            Ok(None)
-        }
-        Err(error) => Err(error),
+        Err(error) if error.downcast_ref::<rusqlite::Error>().is_some() => Err(error),
+        Err(_) => Ok(None),
     }
+}
+
+/// The records of all uploads to a team folder that is deleted; its files go with the folder.
+pub fn forget_folder(conn: &Connection, scope: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM quota_reservations WHERE id IN (SELECT reservation_id FROM upload_sessions WHERE scope=?)",
+        params![scope],
+    )?;
+    conn.execute("DELETE FROM upload_sessions WHERE scope=?", params![scope])?;
+    Ok(())
 }
 
 fn import_legacy_parallel_markers(config: &Config) -> Result<usize> {
@@ -2058,15 +2065,28 @@ pub fn reconcile_upload_sessions_on_startup(config: &Config) -> Result<()> {
     crate::sync_replace::reconcile(config)?;
     import_legacy_parallel_markers(config)?;
     let conn = db::open(&config.db)?;
+    // Before r306 deleting a team folder left them behind.
+    let lost = conn
+        .prepare("SELECT DISTINCT scope FROM upload_sessions WHERE scope LIKE 'team:%' AND substr(scope,6) NOT IN (SELECT id FROM team_folders)")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for scope in lost {
+        forget_folder(&conn, &scope)?;
+    }
     conn.execute("UPDATE upload_sessions SET lease_expires=0 WHERE state IN ('created','uploading') AND lease_token IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=upload_sessions.id AND r.state IN ('prepared','exchanged','preserved','blocked')) AND NOT EXISTS(SELECT 1 FROM namespace_write_barriers b WHERE b.namespace=CASE WHEN scope='home' THEN 'home:'||owner_id ELSE scope END)",[])?;
     drop(conn);
-    reconcile_upload_sessions(config)
+    reconcile(config, 0)
 }
 
+/// Runs every minute. What is left of finished uploads is looked for among the recent ones only:
+/// older ones were cleaned up long ago, and there may be hundreds of thousands of them.
 pub fn reconcile_upload_sessions(config: &Config) -> Result<()> {
+    reconcile(config, auth::now().saturating_sub(24 * 60 * 60))
+}
+
+fn reconcile(config: &Config, finished_since: i64) -> Result<()> {
     crate::sync_replace::reconcile(config)?;
     let now = auth::now();
-    let idle_before = now.saturating_sub(UPLOAD_IDLE_SECONDS);
     let terminal_before = now.saturating_sub(TERMINAL_UPLOAD_RETENTION_SECONDS);
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -2172,11 +2192,11 @@ pub fn reconcile_upload_sessions(config: &Config) -> Result<()> {
             )?;
         }
     }
-    tx.execute("UPDATE upload_sessions SET state='expired',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE state IN ('created','uploading') AND finalizing=0 AND (expires<=? OR updated<=?) AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=upload_sessions.id AND r.state IN ('prepared','exchanged','preserved','blocked')) AND NOT EXISTS(SELECT 1 FROM namespace_write_barriers b WHERE b.namespace=CASE WHEN scope='home' THEN 'home:'||owner_id ELSE scope END)",params![now,now,idle_before])?;
+    tx.execute("UPDATE upload_sessions SET state='expired',lease_token=NULL,lease_expires=0,lease_fence=lease_fence+1,generation=generation+1,updated=? WHERE state IN ('created','uploading') AND finalizing=0 AND expires<=? AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=upload_sessions.id AND r.state IN ('prepared','exchanged','preserved','blocked')) AND NOT EXISTS(SELECT 1 FROM namespace_write_barriers b WHERE b.namespace=CASE WHEN scope='home' THEN 'home:'||owner_id ELSE scope END)",params![now,now])?;
     tx.execute("DELETE FROM quota_reservations WHERE expires>0 AND expires<=? AND NOT EXISTS(SELECT 1 FROM upload_sessions u JOIN sync_replacements r ON r.upload_id=u.id WHERE u.reservation_id=quota_reservations.id AND r.state IN ('prepared','exchanged','preserved','blocked'))",params![now])?;
     let live = {
-        let mut statement=tx.prepare("SELECT * FROM upload_sessions WHERE state IN ('created','uploading') AND finalizing=0 AND expires>? AND updated>? AND (lease_token IS NULL OR lease_expires<=?) AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=upload_sessions.id AND r.state IN ('prepared','exchanged','preserved','blocked'))")?;
-        statement.query_map(params![now, idle_before, now], session_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?
+        let mut statement=tx.prepare("SELECT * FROM upload_sessions WHERE state IN ('created','uploading') AND finalizing=0 AND expires>? AND (lease_token IS NULL OR lease_expires<=?) AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=upload_sessions.id AND r.state IN ('prepared','exchanged','preserved','blocked'))")?;
+        statement.query_map(params![now, now], session_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?
     };
     for row in live {
         let Some(root) = recovery_scope_root(config, &tx, &row.scope, &row.owner_id)? else { continue };
@@ -2286,7 +2306,7 @@ pub fn reconcile_upload_sessions(config: &Config) -> Result<()> {
         )?;
     }
     tx.execute("DELETE FROM quota_reservations WHERE id IN (SELECT reservation_id FROM upload_sessions u WHERE u.state IN ('expired','revoked') AND u.reservation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked')))",[])?;
-    tx.execute("DELETE FROM quota_reservations WHERE id NOT IN (SELECT reservation_id FROM upload_sessions u WHERE ((u.state IN ('created','uploading') AND u.expires>? AND u.updated>?) OR EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked'))) AND u.reservation_id IS NOT NULL UNION SELECT reservation_id FROM encrypted_vault_items WHERE state='uploading' AND expires>? AND updated>? AND reservation_id IS NOT NULL)",params![now,idle_before,now,idle_before])?;
+    tx.execute("DELETE FROM quota_reservations WHERE id NOT IN (SELECT reservation_id FROM upload_sessions u WHERE ((u.state IN ('created','uploading') AND u.expires>?) OR EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked'))) AND u.reservation_id IS NOT NULL UNION SELECT reservation_id FROM encrypted_vault_items WHERE state='uploading' AND expires>? AND reservation_id IS NOT NULL)",params![now,now])?;
     let terminal_candidates = {
         let mut statement=tx.prepare("SELECT u.id,u.owner_id,u.scope FROM upload_sessions u WHERE u.state IN ('expired','revoked') AND u.updated<=? AND u.finalizing=0 AND NOT EXISTS(SELECT 1 FROM upload_publications p WHERE p.upload_id=u.id AND p.state='prepared') AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked'))")?;
         statement
@@ -2295,33 +2315,45 @@ pub fn reconcile_upload_sessions(config: &Config) -> Result<()> {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let complete_candidates = {
-        let mut statement=tx.prepare("SELECT u.id,u.owner_id,u.scope FROM upload_sessions u WHERE u.state='complete' AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked'))")?;
+    let finished_candidates = {
+        let mut statement=tx.prepare("SELECT u.id,u.owner_id,u.scope FROM upload_sessions u WHERE u.state IN ('complete','expired','revoked') AND u.updated>=? AND u.finalizing=0 AND NOT EXISTS(SELECT 1 FROM sync_replacements r WHERE r.upload_id=u.id AND r.state IN ('prepared','exchanged','preserved','blocked'))")?;
         statement
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .query_map(params![finished_since], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut terminal_cleanup = Vec::new();
-    let mut complete_cleanup = Vec::new();
+    let mut finished_cleanup = Vec::new();
     for (id, owner, scope) in terminal_candidates {
         if let Some(root) = recovery_scope_root(config, &tx, &scope, &owner)? {
             terminal_cleanup.push((id, owner, scope, root));
         }
     }
-    for (id, owner, scope) in complete_candidates {
+    for (id, owner, scope) in finished_candidates {
         if let Some(root) = recovery_scope_root(config, &tx, &scope, &owner)? {
-            complete_cleanup.push((id, owner, scope, root));
+            if has_leftovers(&root, &id) {
+                finished_cleanup.push((id, owner, scope, root));
+            }
         }
     }
     tx.commit()?;
     drop(conn);
-    for (id, owner, scope, root) in &complete_cleanup {
+    for (id, owner, scope, root) in &finished_cleanup {
         cleanup_terminal_upload(config, id, owner, scope, root, false, terminal_before)?;
     }
     for (id, owner, scope, root) in &terminal_cleanup {
         cleanup_terminal_upload(config, id, owner, scope, root, true, terminal_before)?;
     }
     Ok(())
+}
+
+/// Whether temporary files of an upload are still there. Any doubt counts as yes.
+fn has_leftovers(root: &Path, id: &str) -> bool {
+    let Ok(uploads) = uploads_root(root) else { return true };
+    [format!("{id}.part"), format!("{id}.parts"), format!(".{id}.parts"), format!("{id}.alloc.lock")]
+        .iter()
+        .any(|name| !matches!(fs::symlink_metadata(uploads.join(name)), Err(error) if error.kind() == io::ErrorKind::NotFound))
 }
 
 fn cleanup_terminal_upload(
@@ -2341,7 +2373,7 @@ fn cleanup_terminal_upload(
     if root != expected_root || crate::sync_replace::pending_in(&tx, id)? {
         return Ok(());
     }
-    let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM upload_sessions u WHERE id=? AND owner_id=? AND scope=? AND finalizing=0 AND ((?=0 AND state='complete') OR (?=1 AND state IN ('expired','revoked') AND updated<=?)) AND NOT EXISTS(SELECT 1 FROM upload_publications p WHERE p.upload_id=u.id AND p.state='prepared'))",params![id,owner,scope,remove_session,remove_session,terminal_before],|r|r.get(0))?;
+    let eligible:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM upload_sessions u WHERE id=? AND owner_id=? AND scope=? AND finalizing=0 AND ((?=0 AND state IN ('complete','expired','revoked')) OR (?=1 AND state IN ('expired','revoked') AND updated<=?)) AND NOT EXISTS(SELECT 1 FROM upload_publications p WHERE p.upload_id=u.id AND p.state='prepared'))",params![id,owner,scope,remove_session,remove_session,terminal_before],|r|r.get(0))?;
     if !eligible {
         return Ok(());
     }
@@ -2880,6 +2912,28 @@ mod crash_recovery_tests {
         assert_eq!(row.received_bytes, part_size);
         assert_eq!(parallel_received(&config, &row, &home).unwrap(), vec![0]);
         assert_eq!(conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+        // A server that was off for hours keeps what had arrived; only the deadline ends it.
+        conn.execute("UPDATE upload_sessions SET updated=?", params![now - 3 * 3600]).unwrap();
+        reconcile_upload_sessions_on_startup(&config).unwrap();
+        let state = || -> (String, i64) {
+            conn.query_row("SELECT state,received_bytes FROM upload_sessions WHERE id=?", params![id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap()
+        };
+        assert_eq!(state(), ("uploading".into(), part_size as i64));
+        assert_eq!(parallel_received(&config, &row, &home).unwrap(), vec![0]);
+        conn.execute("UPDATE upload_sessions SET expires=?", params![now - 1]).unwrap();
+        reconcile_upload_sessions(&config).unwrap();
+        assert_eq!(state().0, "expired");
+        assert!(!part.exists() && !has_leftovers(&home, id), "its space is free at once");
+        // An old finished upload is looked at again only when the server starts.
+        fs::write(&part, b"left over").unwrap();
+        conn.execute("UPDATE upload_sessions SET state='complete',updated=?", params![now - 3 * 86_400]).unwrap();
+        reconcile_upload_sessions(&config).unwrap();
+        assert!(part.exists());
+        reconcile_upload_sessions_on_startup(&config).unwrap();
+        assert!(!part.exists());
     }
 
     #[test]
