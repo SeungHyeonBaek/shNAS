@@ -579,11 +579,6 @@ fn notification_dto(
 ) -> Value {
     json!({"v":1,"enabled":enabled,"provider":match channel{"email"=>json!({"kind":"email","email_to":email_to,"smtp_host":smtp_host,"smtp_port":smtp_port,"smtp_security":smtp_security,"smtp_from":smtp_from,"smtp_username_env":smtp_username_env,"smtp_password_env":smtp_password_env}),"web_push"=>json!({"kind":"web_push"}),_=>json!({"kind":"webhook","destination_env":destination})}})
 }
-fn clear_totp(conn: &Connection, user_id: &str) -> Result<()> {
-    conn.execute("UPDATE security_credentials SET totp_secret=NULL,totp_key_version=NULL,pending_totp_secret=NULL,pending_totp_key_version=NULL,totp_last_counter=-1,pending_created=0 WHERE user_id=?",params![user_id])?;
-    conn.execute("DELETE FROM recovery_codes WHERE user_id=?", params![user_id])?;
-    Ok(())
-}
 fn versioned(mut value: Value) -> Value {
     if let Some(map) = value.as_object_mut() {
         map.insert("v".into(), json!(1));
@@ -3704,7 +3699,7 @@ fn reset_request_limited(remote: IpAddr, consume: bool) -> bool {
     false
 }
 
-fn request_password_reset(config: &Config, username: &str, reason: &str, remote: IpAddr) -> Result<()> {
+pub(crate) fn request_password_reset(config: &Config, username: &str, reason: &str, remote: IpAddr) -> Result<()> {
     let mut conn = db::open(&config.db)?;
     let tx = conn.transaction()?;
     // An unknown username is not an error the caller gets to see: reporting it would
@@ -3728,6 +3723,11 @@ fn request_password_reset(config: &Config, username: &str, reason: &str, remote:
     {
         bail!("too-many-pending-resets")
     }
+    // A code nobody entered in time must not stand in the way of a new request.
+    tx.execute(
+        "UPDATE password_reset_requests SET state='expired',token_verifier='' WHERE user_id=? AND state='approved' AND token_expires<=?",
+        params![user_id, auth::now()],
+    )?;
     // Re-requesting while one is already live is a no-op rather than a failure: the
     // user cannot tell the difference anyway, and failing would leak state.
     let live: i64 = tx.query_row(
@@ -3793,13 +3793,15 @@ fn decide_password_reset(config: &Config, admin: &auth::SessionUser, id: &str, a
     Ok(json!({"v":1,"id":id,"state":"approved","username":row.1,"token":token,"expires":expires}))
 }
 
-fn redeem_password_reset(
+pub(crate) fn redeem_password_reset(
     config: &Config,
     username: &str,
     token: &str,
     new_password: &str,
     remote: IpAddr,
 ) -> Result<Value> {
+    // First, so that a password that is too weak uses up neither an attempt nor any work.
+    check_password(config, new_password, username)?;
     if reset_request_limited(remote, true) {
         bail!("too-many-requests")
     }
@@ -3823,10 +3825,12 @@ fn redeem_password_reset(
         tx.commit()?;
         bail!("invalid-reset-token")
     }
-    if !security::verify_password(token, &verifier) {
+    let as_printed = || crate::account_reset::as_printed(token).filter(|code| code != token);
+    if !security::verify_password(token, &verifier)
+        && !as_printed().is_some_and(|code| security::verify_password(&code, &verifier))
+    {
         bail!("invalid-reset-token")
     }
-    check_password(config, new_password, username)?;
     tx.execute(
         "UPDATE users SET password_verifier=?,state='active',must_change_password=0,password_changed=? WHERE id=?",
         params![security::password_hash(new_password), now, user_id],
@@ -4043,10 +4047,7 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                 let username: Option<String> =
                     tx.query_row("SELECT username FROM users WHERE id=?", params![uid], |r| r.get(0)).optional()?;
                 let Some(username) = username else { return Ok(err("user-not-found", StatusCode::NOT_FOUND)) };
-                clear_totp(&tx, uid)?;
-                // A lost passkey asks for itself at every change, so only this lets its owner in again.
-                let passkeys =
-                    tx.execute("UPDATE passkeys SET revoked=1 WHERE user_id=? AND revoked=0", params![uid])?;
+                let passkeys = crate::security_stepup::forget_factors(&tx, uid)?;
                 crate::security_stepup::changed_factor(
                     &tx,
                     uid,

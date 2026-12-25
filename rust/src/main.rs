@@ -1,3 +1,4 @@
+mod account_reset;
 mod albums;
 mod antivirus;
 mod app_center_proxy;
@@ -207,6 +208,11 @@ async fn run() -> Result<()> {
             Ok(())
         }
         "recover" => recover::run_cli(args.collect()).await,
+        "account-reset" => {
+            let config = config::Config::load()?;
+            db::ensure_current_schema(&config)?;
+            account_reset::run_cli(&config, args.next())
+        }
         "recovery-check" => {
             let config = config::Config::load()?;
             println!("{}", serde_json::to_string_pretty(&lifecycle::status(&config))?);

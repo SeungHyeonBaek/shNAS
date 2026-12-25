@@ -69,12 +69,19 @@ def main():
 
     started = time.monotonic()
     # Not printed through run(): it shows the first password.
-    done = subprocess.run(['./install.sh', '--yes'], cwd=nas, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # Some runners come with a program of GitHub on port 443. The installer rightly refuses the home network
+    # there, so everything else is checked with an install for this computer; most runners do not have it.
+    taken = [line for line in run('sudo', 'ss', '-Hltnp').splitlines() if re.search(r':443\s.*"outbound-proxy"', line)]
+    if taken:
+        refused = subprocess.run(['./install.sh', '--yes'], cwd=nas, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check('a port in use is named before anything is installed', refused.returncode and 'uses port 443' in refused.stdout and not (nas / '.env').exists(), refused.stdout[-2000:])
+        print('NOTE port 443 belongs to the runner: the address for the home network is not checked in this run', flush=True)
+    done = subprocess.run(['./install.sh', '--yes', *['--local'] * bool(taken)], cwd=nas, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     shown = done.stdout
     if done.returncode:
         print('listening:', run('sudo', 'ss', '-Hltnp'), sep='\n')
     assert done.returncode == 0, re.sub(r'(password +)\S+', r'\1***', shown)[-4000:]
-    home = re.search(r'^  (https://[\d.]+)$', shown, re.M)[1]
+    home = URL if taken else re.search(r'^  (https://[\d.]+)$', shown, re.M)[1]
     print(f'     installed in {time.monotonic() - started:.0f} s', flush=True)
 
     boss = Client(URL)

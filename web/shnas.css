@@ -304,6 +304,7 @@ legend{padding:0 6px;font-size:12px;font-weight:650;color:var(--muted)}
 .remember-copy{display:grid;gap:2px}
 .remember-copy strong{font-weight:600;color:var(--ink)}
 .remember-copy small{color:var(--muted);font-weight:450}
+.reset-owner{margin-top:14px;font-size:13px}.reset-owner summary{cursor:pointer;color:var(--muted)}.reset-owner p{margin:8px 0}.reset-owner code{display:block;padding:10px 12px;border-radius:8px;background:var(--panel-2);overflow-wrap:anywhere;user-select:all}
 .gate-alt{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding-top:14px;border-top:1px solid var(--line)}
 #bootstrapWrap small{font-weight:450;color:var(--muted)}
 .oidc-login-choice{display:grid;gap:12px}

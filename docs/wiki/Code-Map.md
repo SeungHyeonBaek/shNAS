@@ -35,6 +35,7 @@
 | `http_file.rs` | 범위 요청과 조건부 요청 |
 | `http_clients.rs` | 내부와 외부 호출용 클라이언트 묶음 |
 | `public_origin.rs` | NAS의 공개 주소 하나 |
+| `account_reset.rs` | 서버 터미널에서 계정 초기화 |
 | `operations.rs` | 버전, 진행 시각, 준비 상태 |
 | `lifecycle.rs` | 데이터베이스 검사, 비상 읽기 전용, 안전한 종료 |
 | `perf.rs`, `buffer_pool.rs` | 성능 숫자, 버퍼 재사용 |

@@ -56,6 +56,7 @@ docker compose logs --since 1h web                # 최근 한 시간의 기록
 docker compose exec web shnas readiness           # 경고를 JSON으로
 docker compose exec web shnas integrity check     # 데이터베이스의 연결이 끊긴 기록 찾기
 docker compose exec web shnas emergency-readonly status
+docker compose exec web shnas account-reset 이름    # 잃어버린 비밀번호와 인증 수단 초기화
 ```
 
 | 주소 | 내용 | 로그인 |
