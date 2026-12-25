@@ -3,7 +3,7 @@
 (function(root){
 'use strict';
 const SYSTEMS=['windows','mac','linux','mobile'];
-function guess(agent){return /android|iphone|ipad/i.test(agent)?'mobile':/windows/i.test(agent)?'windows':/mac os/i.test(agent)?'mac':/linux|cros/i.test(agent)?'linux':'windows'}
+function guess(agent){return /android|iphone|ipad/i.test(agent)||/macintosh/i.test(agent)&&root.navigator?.maxTouchPoints>1?'mobile':/windows/i.test(agent)?'windows':/mac os/i.test(agent)?'mac':/linux|cros/i.test(agent)?'linux':'windows'}
 if(typeof module==='object'&&module.exports){module.exports={guess,SYSTEMS};return}
 
 const page=root.document,$=selector=>page.querySelector(selector);

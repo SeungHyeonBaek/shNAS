@@ -86,7 +86,7 @@ function calendars(d,password){
  kit.guide({
   title:L('캘린더와 연락처를 다른 기기에 연결','Calendars and contacts on another device'),note:NOTE[said](),
   reach:L('인증서가 올바른 HTTPS 주소에서만 연결됩니다.','It connects only at an HTTPS address with a valid certificate.'),
-  tabs:[['iphone','iPhone, iPad'],['android','Android'],['mac','Mac'],['thunderbird','Thunderbird']],own:/android/i.test(agent)?'android':/mac os x/i.test(agent)&&!/iphone|ipad/i.test(agent)?'mac':/windows|linux/i.test(agent)?'android':'iphone',
+  tabs:[['iphone','iPhone, iPad'],['android','Android'],['mac','Mac'],['thunderbird','Thunderbird']],own:/android/i.test(agent)?'android':/mac os x/i.test(agent)&&!/iphone|ipad/i.test(agent)&&!(root.navigator.maxTouchPoints>1)?'mac':/windows|linux/i.test(agent)?'android':'iphone',
   steps:system=>CALENDAR_STEPS[system](),
   rows:system=>[...(password?[row(L('비밀번호','Password'),password,true)]:[]),row(L('사용자 이름','User name'),d.username),
    ...(system==='android'?[row(L('주소','Address'),origin+'/')]:system==='thunderbird'?[row(L('캘린더 주소','Calendar address'),origin+'/caldav/'),row(L('연락처 주소','Contacts address'),origin+'/carddav/')]:[row(L('서버','Server'),root.location.host)])],

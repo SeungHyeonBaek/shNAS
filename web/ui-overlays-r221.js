@@ -62,7 +62,7 @@
   }
   // Hide the top layer before returning focus; deferred toggle events otherwise
   // restore the browser's old focus after the menu action has already finished.
-  menu.addEventListener('click',event=>{if(event.target.closest('[data-density]'))closeDensity();});
+  menu.addEventListener('click',event=>{if(event.detail&&event.target.closest('[data-density]'))closeDensity();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&density.open){event.preventDefault();closeDensity();}},true);
   density.addEventListener('toggle',()=>{
    if(density.open){hide();menu.showPopover();place(menu,summary,true);}

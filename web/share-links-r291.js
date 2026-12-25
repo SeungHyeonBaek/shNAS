@@ -40,7 +40,7 @@ function form(entry,uploadOnly=false){
   try{await navigator.clipboard.writeText(address);status.textContent=t('share.copied');}catch{status.textContent=t('share.linkIs',address);}
  };
  const draw=links=>host.replaceChildren(...links.filter(link=>!!link.upload_only===uploadOnly).map(link=>{
-  const actions=link.revoked?[]:[button(t('share.copy'),()=>copy(link)),button(t('security.revokeAction'),async()=>{await request('/api/v2/shares/'+encodeURIComponent(link.id),{method:'DELETE'});toast(t('share.revoked'));await load();})];
+  const actions=link.revoked?[]:[...(navigator.share&&!window.ShNASAndroid&&addressOf(link)?[button(text('보내기','Send'),()=>loadUIFeature('send').then(()=>window.ShNASSend.link(addressOf(link),entry.name)))]:[]),button(t('share.copy'),()=>copy(link)),button(t('security.revokeAction'),async()=>{await request('/api/v2/shares/'+encodeURIComponent(link.id),{method:'DELETE'});toast(t('share.revoked'));await load();})];
   return element('article',{className:'lifecycle-row'},element('div',{},element('b',{textContent:t(link.revoked?'share.stateRevoked':link.upload_only?'share.stateUpload':'share.stateActive')}),element('small',{textContent:facts(link)})),...actions);
  }));
  const rules=policy=>{

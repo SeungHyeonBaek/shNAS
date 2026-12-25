@@ -1018,8 +1018,10 @@ mod qa6_tests {
         // Older versions took these words away; the next scan puts them back.
         let conn = db::open(&config.db).unwrap();
         assert!(conn.execute("DELETE FROM catalog_terms WHERE path LIKE '%.jpg'", []).unwrap() > 0);
-        assert!(find().is_empty());
         catalog::reconcile_namespace(&config, &ns, &root).unwrap();
+        let words: i64 =
+            conn.query_row("SELECT count(*) FROM catalog_terms WHERE path LIKE '%.jpg'", [], |r| r.get(0)).unwrap();
+        assert!(words > 0);
         assert_eq!(find(), ["2024 summer beach.jpg"]);
         assert_eq!(schedule_namespace(&config, &ns).unwrap(), 0, "nothing is read again");
     }

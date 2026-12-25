@@ -221,6 +221,18 @@ def main():
             page.reload()
             kept(page, 1)
             check('space held by a half-sent secret is given back, finished ones are not touched', asked == ['half'], asked)
+            page.evaluate("""()=>{pumpUploads=()=>{};saveQueue=()=>{};uploads=Array.from({length:300},(_,i)=>({kind:'file',name:`p${i}`,size:9,scope:'home',path:'',key:'k'+i,percent:0,offset:0,status:'queued',file:null,speedBps:0,speedUpdatedAt:0,error:''}));setUploadPanelDismissed(false);setUploadPanelExpanded(true);renderUploads()}""")
+            page.wait_for_function("document.querySelectorAll('.upload-row').length===300")
+            drawn = page.evaluate("""async()=>{const rows=[...document.querySelectorAll('.upload-row')];let draws=0;let moves=0;new MutationObserver(all=>{draws++;moves+=all.reduce((n,x)=>n+x.addedNodes.length,0)}).observe(document.querySelector('#uploadQueue'),{childList:true});
+             for(let i=0;i<40;i++){uploads[i].status='done';uploads[i].percent=100;renderUploads();await null}
+             for(let i=0;i<3;i++)await new Promise(r=>setTimeout(r,300));const now=[...document.querySelectorAll('.upload-row')];
+             const told={draws,moves,changed:rows.filter((row,i)=>row!==now[i]).length,done:document.querySelectorAll('.upload-row[data-state=done]').length};uploads=[];renderUploads();return {...told,left:document.querySelectorAll('.upload-row').length}}""")
+            check('of a long list only what changed is drawn, and not for every file', drawn['changed'] == 40 and drawn['done'] == 40 and drawn['draws'] <= 3 and drawn['moves'] == 40 and drawn['left'] == 0, drawn)
+            pressed = page.evaluate("""async()=>{uploads=Array.from({length:100},(_,i)=>({kind:'file',name:`p${i}`,size:9,scope:'home',path:'',key:'k'+i,percent:0,offset:0,status:'queued',file:null,speedBps:0,speedUpdatedAt:0,error:''}));drawUploads();
+             const real=cancelUpload,asked=[];cancelUpload=index=>asked.push(uploads[index]?.name);
+             const button=document.querySelectorAll('.upload-row [data-cancel]')[10],gone=document.querySelectorAll('.upload-row [data-cancel]')[3];
+             uploads.splice(3,1);renderUploads();button.click();gone.click();cancelUpload=real;uploads=[];drawUploads();return asked}""")
+            check('a button is for its own file, also just after another one left the list', pressed == ['p10'], pressed)
             check('no script error', not errors, errors)
 
             plain = browser.new_context(service_workers='block', bypass_csp=True)
