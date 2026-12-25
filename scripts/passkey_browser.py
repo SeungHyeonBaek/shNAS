@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A passkey is made on the security page, signs in without a password and is removed again. In a real browser with a
 virtual authenticator against a real server behind TLS, because browsers have passkeys only there."""
-import argparse, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
+import argparse, itertools, shutil, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import r203_http_regression as f
@@ -261,11 +261,13 @@ def main():
             away.context.close()
 
             # Sign out and in again without the password.
+            # The server refuses a passkey whose count of uses did not grow: it may be a copy.
+            uses = itertools.count(int(time.time()), 100)
             key = page.keys.send('WebAuthn.getCredentials', {'authenticatorId': page.finger})['credentials'][0]
 
             def in_again(remember, phone=False):
                 fresh = opened(origin + '/', phone)
-                fresh.keys.send('WebAuthn.addCredential', {'authenticatorId': fresh.finger, 'credential': {**key, 'signCount': int(time.time())}})
+                fresh.keys.send('WebAuthn.addCredential', {'authenticatorId': fresh.finger, 'credential': {**key, 'signCount': next(uses)}})
                 fresh.wait_for_selector('#passkeyLogin')
                 fresh.fill('#username', 'ann')
                 if remember:
@@ -290,7 +292,7 @@ def main():
 
             # Somebody else holds the device but cannot unlock it.
             locked = opened(origin + '/')
-            locked.keys.send('WebAuthn.addCredential', {'authenticatorId': locked.finger, 'credential': {**key, 'signCount': int(time.time())}})
+            locked.keys.send('WebAuthn.addCredential', {'authenticatorId': locked.finger, 'credential': {**key, 'signCount': next(uses)}})
             locked.keys.send('WebAuthn.setUserVerified', {'authenticatorId': locked.finger, 'isUserVerified': False})
             locked.wait_for_selector('#passkeyLogin')
             locked.fill('#username', 'ann')
@@ -307,7 +309,7 @@ def main():
             fresh.wait_for_function("!document.querySelector('[data-passkey]')&&document.querySelector('#passkeyState').textContent==='아직 등록한 패스키가 없습니다.'")
             check('removed', fresh.evaluate("json('/api/v2/passkeys').then(x=>x.passkeys.length)") == 0)
             gone = opened(origin + '/')
-            gone.keys.send('WebAuthn.addCredential', {'authenticatorId': gone.finger, 'credential': {**key, 'signCount': int(time.time()) + 5}})
+            gone.keys.send('WebAuthn.addCredential', {'authenticatorId': gone.finger, 'credential': {**key, 'signCount': next(uses)}})
             gone.wait_for_selector('#passkeyLogin')
             gone.fill('#username', 'ann')
             gone.click('#passkeyLogin')

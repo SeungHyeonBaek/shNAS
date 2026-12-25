@@ -46,11 +46,15 @@ class Client:
         assert status==200,(status,body)
         self.csrf=body['csrf']
 
-@contextlib.contextmanager
-def server(binary,root,web,port,extra=None):
+def environment(root,web,port,extra=None):
     env={k:v for k,v in os.environ.items() if not k.startswith(('NAS_','COMPOSE_'))}
     env.update(NAS_ROOT=str(root),NAS_DB=str(root/'.shnas.db'),NAS_STATIC=str(web),NAS_HOST='127.0.0.1',NAS_PORT=str(port),NAS_SECRET=SECRET,NAS_BOOTSTRAP_TOKEN='r203-fixture-bootstrap-only',NAS_TOTAL_QUOTA_BYTES='0')
     env.update(extra or {})
+    return env
+
+@contextlib.contextmanager
+def server(binary,root,web,port,extra=None):
+    env=environment(root,web,port,extra)
     with tempfile.TemporaryFile() as log:
         process=subprocess.Popen([str(binary),'server'],env=env,stdout=log,stderr=log,start_new_session=True)
         try:

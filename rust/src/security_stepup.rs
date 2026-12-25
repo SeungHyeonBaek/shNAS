@@ -437,6 +437,19 @@ fn clear_pending(conn: &Connection, user_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Takes the authenticator app, its recovery codes and all passkeys away and says how many passkeys there were.
+/// A lost one asks for itself at every change, so only this lets its owner in again.
+/// Connections stay open: call `changed_factor` with it.
+pub fn forget_factors(conn: &Connection, user_id: &str) -> Result<usize> {
+    conn.execute(
+        "UPDATE security_credentials SET totp_secret=NULL,totp_key_version=NULL,pending_totp_secret=NULL,
+         pending_totp_key_version=NULL,totp_last_counter=-1,pending_created=0 WHERE user_id=?",
+        params![user_id],
+    )?;
+    conn.execute("DELETE FROM recovery_codes WHERE user_id=?", params![user_id])?;
+    Ok(conn.execute("UPDATE passkeys SET revoked=1 WHERE user_id=? AND revoked=0", params![user_id])?)
+}
+
 /// Preserve the current authenticated connection to display recovery codes,
 /// while invalidating other sessions, trusted devices and independent app keys.
 pub fn changed_factor(conn: &Connection, user_id: &str, keep_session: Option<&str>) -> Result<()> {

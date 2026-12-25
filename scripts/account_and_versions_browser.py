@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A text is saved twice and an earlier version comes back, notifications offer what the account may use,
-and a new password ends everything that was connected. In a real browser against a real server."""
-import argparse, shutil, sqlite3, sys, tempfile, time
+a new password ends everything that was connected, and an administrator who lost it gets in again from the server. In a real browser against a real server."""
+import argparse, re, shutil, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import r203_http_regression as f
@@ -114,6 +114,36 @@ def main():
             check('and disconnects the drives', left == 0, left)
             again = signed_in('ann', NEW_PASSWORD)
             check('the new password signs in', again.evaluate("me.username") == 'ann')
+
+            # The only administrator has lost everything: a command on the server gives a code for the sign-in page.
+            def on_the_server(*words):
+                return subprocess.run([a.binary.resolve(), 'account-reset', *words], env=f.environment(root, web, port), capture_output=True, text=True, timeout=60)
+            boss = signed_in('root1')
+            check('the command without a name lists the administrators', 'root1' in on_the_server().stdout.split() and 'ann' not in on_the_server().stdout.split())
+            check('a name nobody has is refused', on_the_server('nobody').returncode != 0)
+            answer = on_the_server('root1')
+            code = re.search(r'^  ((?:[A-Z2-7]{4}-){5}[A-Z2-7]{4})$', answer.stdout, re.M)
+            check('it prints a code', bool(code), answer.stdout + answer.stderr)
+            check('who was signed in is signed out', boss.evaluate("fetch('/api/v2/files?scope=home').then(r=>r.status)") == 401)
+            boss.goto(f'http://127.0.0.1:{port}/')
+            boss.wait_for_selector('#login:not(.hidden) #username')
+            boss.fill('#username', 'root1')
+            boss.fill('#password', f.PASSWORD)
+            boss.press('#password', 'Enter')
+            boss.wait_for_function("document.querySelector('#loginError').textContent!==''")
+            check('the old password is gone', not boss.is_visible('#app'))
+            boss.click('#showReset')
+            boss.click('.reset-owner summary')
+            shot(boss, 'reset')
+            check('the page names the command', 'account-reset' in boss.inner_text('.reset-owner code') and boss.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            boss.click('#showRedeemFromRequest')
+            boss.fill('#redeemUsername', 'root1')
+            boss.fill('#redeemToken', code[1].lower().replace('-', ''))
+            boss.fill('#redeemPassword', NEW_PASSWORD)
+            boss.fill('#redeemConfirm', NEW_PASSWORD)
+            boss.click('#resetRedeemForm button[type=submit]')
+            boss.wait_for_selector('#loginForm:not(.hidden)')
+            check('and the code makes a new one', signed_in('root1', NEW_PASSWORD).evaluate("me.role") == 'admin')
             check('no script error', not errors, errors)
         browser.close()
     print('FAILED: ' + ', '.join(failed) if failed else 'all passed')
