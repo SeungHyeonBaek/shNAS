@@ -97,7 +97,7 @@ async function loadMore(){
  const task=(async()=>{
   try{
    if(!s.deep)return await loadListing(s,cursor);
-   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100',...(s.album?{album:s.album}:s.place?{place:String(s.place.id)}:{})});if(cursor)params.set('cursor',cursor);else if(s.month)params.set('before',String(library.endOf(s.month)));
+   const params=new URLSearchParams({scope:s.scope,path:s.path,limit:'100',...library.only(s.album,s.place)});if(cursor)params.set('cursor',cursor);else if(s.month)params.set('before',String(library.endOf(s.month)));
    const d=await json('/api/v2/media/gallery?'+params,{signal:s.abort.signal,sessionGeneration:s.generation});if(!live(s))return false;
    if(!exactDto(d,['items','next_cursor'])||!Array.isArray(d.items)||d.items.length>100||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor.length<=8192))throw Error('invalid-gallery-page');
    if(!d.items.every(x=>x&&['id','path','kind','size','modified','created','url'].every(k=>Object.hasOwn(x,k))&&typeof x.id==='string'&&typeof x.path==='string'&&typeof x.kind==='string'&&routeUrl(x.url,/^\/api\/v2\/media\/assets\/[a-f0-9]{64}$/)))throw Error('invalid-gallery-entry');

@@ -8,12 +8,14 @@
 | --- | --- |
 | `rust/src/photo_library.rs` | 새 사진 찾기, 찍은 날짜 읽기, 목록과 월별 개수 |
 | `rust/src/places.rs`, `rust/src/places.tsv.gz` | 좌표에서 도시 찾기, 장소 목록 |
+| `rust/src/photo_map.rs` | 지도에서 가까운 사진 묶기 |
 | `rust/src/albums.rs` | 앨범 만들기, 넣기, 빼기, 권한 |
 | `rust/src/media.rs` | 파일 형식 확인, 썸네일, 같은 사진 찾기 |
 | `rust/src/mutations.rs` | 이름 변경, 휴지통, 복원 때 사진 기록 옮기기 |
 | `web/photo-library-r273.js` | "사진" 화면 |
 | `web/photo-albums-r274.js` | 앨범 단추, 여러 장 고르기 |
 | `web/photo-places-r291.js` | 장소 고르기 |
+| `web/photo-map-r300.js`, `web/world-map-r300.json` | 지도 그리기, 해안선과 국경 |
 | `web/gallery-r215.js` | 폴더의 갤러리 보기, 썸네일 불러오기 |
 | `android/app/src/main/java/cloud/shnas/android/MediaBackupScanner.java` | 휴대폰에서 백업할 사진 찾기 |
 
@@ -88,6 +90,7 @@ flowchart TD
 | `GET /api/v2/media/gallery` | 사진 목록. `scope`, `path`, `limit`, `cursor`, `before`, `album`, `place` |
 | `GET /api/v2/media/months` | 달마다 사진이 몇 장인지. `scope`, `offset`, `album`, `place` |
 | `GET /api/v2/media/places` | 사진을 찍은 도시와 장수, 대표 사진. `scope` |
+| `GET /api/v2/media/map` | 지도의 한 부분에 있는 사진을 묶은 것과 큰 도시. `scope`, `area=서,남,동,북`, `zoom` |
 
 - 한 번에 1~200개를 주고 기본은 100개입니다. 화면도 100개씩 받습니다.
 - 다음 쪽은 마지막 항목의 id를 `cursor`로 보내서 받습니다.
@@ -108,6 +111,19 @@ flowchart TD
 - 공유와 팀 폴더에서는 그 폴더를 여는 사람이 장소도 봅니다. 위치는 원본 파일에도 들어 있습니다.
 
 목록에는 인구 15,000명이 넘는 도시 약 31,800곳이 있습니다. [GeoNames](https://www.geonames.org)의 자료이고 CC BY 4.0으로 쓸 수 있습니다. 새로 만들 때는 `scripts/build_places.py`를 실행합니다. 데이터베이스에는 좌표와 GeoNames의 도시 번호를 남기고, 이름은 보여 줄 때 목록에서 찾습니다.
+
+### 지도
+
+**장소** 창에서 **지도**를 누르면 사진이 찍은 곳에 보입니다. 가까이 있는 사진은 한 장으로 묶고 장수를 적습니다. 묶음을 누르면 가까이 가고, 더 나눌 것이 없으면 그 사진들을 엽니다. 아래 단추는 지금 화면에 있는 사진을 모두 엽니다. 끌기, 두 손가락, 마우스 휠, 화살표와 `+` `-`로 움직입니다.
+
+- **외부 지도 서비스를 쓰지 않습니다.** 해안선, 큰 호수, 국경은 `web/world-map-r300.json`에 들어 있습니다. 지도를 처음 열 때 약 470KB를 이 NAS에서 받고, 그 뒤로는 브라우저가 저장해 둔 것을 씁니다.
+- **거리와 건물은 없습니다.** 도시 안의 어느 골목인지는 알 수 없습니다. 해안선은 1:1000만 축척이라 가까이 가면 거칠어서, 도시 하나가 보이는 크기까지만 확대합니다.
+- 묶는 일은 서버가 합니다. 화면에 있는 부분만 묻고, 가까운 사진을 64픽셀 안팎으로 묶습니다. 묶음의 범위는 서로 겹치지 않아서, 열면 적힌 장수만큼 나옵니다. 사진 10만 장에서 0.1~0.3초에 답했습니다(2026년 12월, arm64 4코어).
+- 볼 수 있는 사진은 사진 목록과 같습니다. 내 파일의 사진은 주인만, 공유와 팀 폴더의 사진은 그 폴더를 여는 사람이 봅니다.
+
+`area`는 날짜변경선을 넘을 수 있습니다. 그때는 서쪽 값이 동쪽 값보다 큽니다. 사진 목록(`media/gallery`)과 달마다의 수(`media/months`)도 같은 `area`를 받습니다.
+
+지도 자료는 퍼블릭 도메인인 [Natural Earth](https://www.naturalearthdata.com)입니다. 새로 만들 때는 `scripts/build_world_map.py`를 실행합니다. 국경은 그 자료가 정한 것이고 shNAS의 주장이 아닙니다.
 
 ## 앨범
 
@@ -197,7 +213,7 @@ sequenceDiagram
 
 ## 알려진 한계
 
-- 얼굴이나 사물로 찾는 기능과 지도 화면은 없습니다.
+- 얼굴이나 사물로 찾는 기능은 없습니다.
 - 앨범에는 한 공간의 사진만 넣을 수 있습니다.
 - 앱 밖에서 옮긴 사진은 같은 사진인지 알아보지 않습니다. 앨범에 다시 넣어야 합니다.
 - 자동 백업은 Android 앱에만 있습니다.

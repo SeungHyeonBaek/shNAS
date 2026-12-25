@@ -36,6 +36,8 @@ function dayTitle(seconds){
  const at=new Date(seconds*1000),year=at.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'};
  return new Intl.DateTimeFormat(document.documentElement.lang,{...year,month:'long',day:'numeric',weekday:'short'}).format(at);
 }
+/** What the server is asked for: the photos of an album, of a city or of a part of the map, or all. */
+const only=(album,place)=>album?{album}:place?.area?{area:place.area}:place?{place:String(place.id)}:{};
 /** The bar above the photos: how many there are, and a month to jump to. */
 function bar(month,jump){
  const node=document.createElement('div'),count=document.createElement('strong'),select=document.createElement('select');
@@ -43,7 +45,7 @@ function bar(month,jump){
  count.textContent=text('모든 폴더의 사진','Photos from all folders');
  select.addEventListener('change',()=>jump(select.value));node.append(count);node.append(select);
  async function fill(options,{album='',place=null}={}){
-  const query=new URLSearchParams({scope,...(album?{album}:place?{place:String(place.id)}:{}),offset:String(-new Date().getTimezoneOffset())}),data=await json('/api/v2/media/months?'+query,options);
+  const query=new URLSearchParams({scope,...only(album,place),offset:String(-new Date().getTimezoneOffset())}),data=await json('/api/v2/media/months?'+query,options);
   const months=(Array.isArray(data?.months)?data.months:[]).filter(x=>/^\d{4}-\d{2}$/.test(x?.month)&&Number.isSafeInteger(x.count));
   if(!months.length)return;
   const total=months.reduce((sum,x)=>sum+x.count,0).toLocaleString(),format=new Intl.DateTimeFormat(document.documentElement.lang,{year:'numeric',month:'long'});
@@ -57,5 +59,5 @@ function bar(month,jump){
 /** The first second after a month. */
 function endOf(month){const [year,at]=month.split('-').map(Number);return Math.floor(new Date(year,at,1).getTime()/1000);}
 for(const button of document.querySelectorAll('[data-photos]'))button.addEventListener('click',()=>{open();setDrawer(false);});
-window.ShNASPhotoLibrary=Object.freeze({open,leave,folderOf,follow,active,sync,bar,endOf,day,dayTitle});
+window.ShNASPhotoLibrary=Object.freeze({open,leave,folderOf,follow,active,sync,bar,only,endOf,day,dayTitle});
 })();

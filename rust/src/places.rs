@@ -50,6 +50,19 @@ static LIST: Lazy<(String, Vec<City>)> = Lazy::new(|| {
 
 pub type Position = (f64, f64);
 
+/// A part of the map: west, south, east, north. One that crosses the date line has its west in the east.
+pub type Area = [f64; 4];
+pub fn area(text: &str) -> Option<Area> {
+    let sides = text.split(',').map(|side| side.parse::<f64>().ok()).collect::<Option<Vec<_>>>()?;
+    let area @ [west, south, east, north] = <Area>::try_from(sides).ok()?;
+    let fine = [west, east].iter().all(|side| side.abs() <= 180.0) && -90.0 <= south && south <= north && north <= 90.0;
+    fine.then_some(area)
+}
+/// The sides as parameters of a query, or nothing.
+pub fn sides(area: Option<Area>) -> [Option<f64>; 4] {
+    area.map_or([None; 4], |area| area.map(Some))
+}
+
 /// Zero and zero is what a camera without a signal writes; it lies in the sea off Africa.
 pub fn valid((latitude, longitude): Position) -> bool {
     latitude.abs() <= 90.0 && longitude.abs() <= 180.0 && (latitude.abs() > 0.001 || longitude.abs() > 0.001)
@@ -73,8 +86,19 @@ pub fn city_at((latitude, longitude): Position) -> Option<u32> {
     near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|found| found.1)
 }
 
+/// The cities in a part of the map: latitude, longitude, people, and the number for `names`.
+pub fn cities_in([west, south, east, north]: Area) -> impl Iterator<Item = (f64, f64, f32, u32)> {
+    let within = move |longitude: f64| {
+        if west <= east { (west..=east).contains(&longitude) } else { longitude >= west || longitude <= east }
+    };
+    let all = LIST.1.iter().map(|city| {
+        (city.latitude.into(), city.longitude.into(), city.reach * PEOPLE_PER_KM2 * std::f32::consts::PI, city.number)
+    });
+    all.filter(move |city: &(f64, f64, f32, u32)| (south..=north).contains(&city.0) && within(city.1))
+}
+
 /// Country (two letters), English name, Korean name or nothing.
-fn names(number: u32) -> Option<(&'static str, &'static str, &'static str)> {
+pub fn names(number: u32) -> Option<(&'static str, &'static str, &'static str)> {
     let (text, cities) = &*LIST;
     let at = cities.binary_search_by_key(&number, |city| city.number).ok()?;
     let mut parts = text[cities[at].line as usize..].lines().next()?.split('\t').skip(4);

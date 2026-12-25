@@ -56,6 +56,7 @@ mod paths;
 mod pdf_tools;
 mod perf;
 mod photo_library;
+mod photo_map;
 mod pimdav;
 mod places;
 #[cfg(test)]

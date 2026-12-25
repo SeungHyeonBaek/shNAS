@@ -321,12 +321,16 @@ pub fn follow(config: &Config, state: &mut Follow, limit: usize) -> Result<usize
     Ok(rows.len().max(1))
 }
 
-/// Which photos of a space: those of an album, those of a city, or with the default all of them.
+/// Which photos of a space: those of an album, of a city, of a part of the map, or with the default all.
 #[derive(Clone, Copy, Default)]
 pub struct Only<'a> {
     pub album: &'a str,
     pub place: i64,
+    pub area: Option<places::Area>,
 }
+/// The condition for `Only` and for who asks: user, space, whether everyone's files are shown, album, place
+/// and the four sides of the area. A query with it has its own parameters from the tenth on.
+pub const CHOSEN: &str = "scope=?2 AND (owner_id=?1 OR ?3) AND (?4='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?4)) AND (?5=0 OR place=?5) AND (?6 IS NULL OR latitude BETWEEN ?7 AND ?9 AND CASE WHEN ?6<=?8 THEN longitude BETWEEN ?6 AND ?8 ELSE longitude>=?6 OR longitude<=?8 END)";
 
 /// How many photos and videos each month has, newest first. `offset` is the caller's zone in minutes.
 pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64, only: Only) -> Result<Vec<Value>> {
@@ -337,9 +341,10 @@ pub fn months(config: &Config, user: &SessionUser, scope: &str, offset: i64, onl
     if !only.album.is_empty() {
         albums::require_in(&conn, user, scope, only.album)?;
     }
+    let [west, south, east, north] = places::sides(only.area);
     Ok(conn
-        .prepare("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?4*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE scope=?2 AND (owner_id=?1 OR ?3) AND (?5='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?5)) AND (?6=0 OR place=?6) GROUP BY month ORDER BY month DESC")?
-        .query_map(params![user.id, scope, everyone, offset.clamp(-1080, 1080), only.album, only.place], |r| {
+        .prepare(&format!("SELECT strftime('%Y-%m',COALESCE(captured_at,created)+?10*60,'unixepoch') month,count(DISTINCT path) FROM media_assets WHERE {CHOSEN} GROUP BY month ORDER BY month DESC"))?
+        .query_map(params![user.id, scope, everyone, only.album, only.place, west, south, east, north, offset.clamp(-1080, 1080)], |r| {
             Ok(json!({"month":r.get::<_,String>(0)?,"count":r.get::<_,i64>(1)?}))
         })?
         .collect::<rusqlite::Result<_>>()?)
