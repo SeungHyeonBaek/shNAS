@@ -184,6 +184,8 @@ def main():
             hasty.press('#stepUpForm [name=current_password]', 'Enter')
             late = waiting()
             hasty.click('#stepUpCancel')
+            # The window that is just closing still has its form.
+            hasty.evaluate("document.querySelector('#stepUpForm').id='closing'")
             hasty.evaluate("void requestStepUp('dav-password').catch(()=>{})")
             hasty.fill('#stepUpForm [name=current_password]', 'half ty')
             late.abort()
