@@ -1956,6 +1956,7 @@ select.sp-rate option{color:#f4f4ec;background:#151710}
 .sp-settings .sp-repeat-group{display:flex;flex-wrap:wrap;gap:8px}
 .sp-settings .sp-repeat-group button{flex:1 1 120px;width:auto}
 .sp-settings .sp-extras{display:grid;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff30}
+#viewer video::cue{font-size:calc(20px * var(--subtitle-size,1));background:#000b;color:#fff}
 .sp-settings .sp-extras input[type=checkbox]{width:22px;height:22px;min-height:22px;padding:0;justify-self:end}
 .sp-settings :is(.sp-extra-hint,.sp-extra-status){margin:0;font-size:12px;line-height:1.5;color:#d4dce5;overflow-wrap:anywhere}
 .sp-settings .sp-extra-status:empty{display:none}

@@ -24,7 +24,7 @@ const ICONS={
 const RATES=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
 
 const PREF_KEY='shnas-player-preferences-v1';
-function decodePrefs(raw){let x;try{x=typeof raw==='string'?JSON.parse(raw):raw;}catch{}x=x&&x.v===1?x:{};return {v:1,fit:x.fit==='cover'?'cover':'contain',repeat:['item','list'].includes(x.repeat)?x.repeat:'off',rate:RATES.includes(x.rate)?x.rate:1,resume:x.resume===true};}
+function decodePrefs(raw){let x;try{x=typeof raw==='string'?JSON.parse(raw):raw;}catch{}x=x&&x.v===1?x:{};return {v:1,fit:x.fit==='cover'?'cover':'contain',repeat:['item','list'].includes(x.repeat)?x.repeat:'off',rate:RATES.includes(x.rate)?x.rate:1,resume:x.resume===true,captions:x.captions!==false};}
 let preferences=decodePrefs(null);try{preferences=decodePrefs(localStorage.getItem(PREF_KEY));}catch{}
 const preferenceApi={read:()=>({...preferences}),save(patch){preferences=decodePrefs({...preferences,...patch,v:1});let saved=true;try{localStorage.setItem(PREF_KEY,JSON.stringify(preferences));}catch{saved=false;}document.dispatchEvent(new CustomEvent('shnas-playback-preference',{detail:{...preferences}}));return saved;}};
 window.ShNASPlaybackPreferences=preferenceApi;

@@ -2139,6 +2139,23 @@ async fn file_video_info(
         Err(e) => document_error(e),
     }
 }
+async fn file_subtitles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/files/subtitles") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let asked = |name: &str| q.get(name).map(String::as_str);
+    match documents::subtitles(&state.config, &user, asked("scope").unwrap_or("home"), asked("path").unwrap_or(""))
+        .await
+    {
+        Ok(found) => auth::v2_ok(found),
+        Err(e) => document_error(e),
+    }
+}
 async fn file_document(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -5388,6 +5405,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/text-save-as", post(text_save_as))
         .route("/api/v2/files/thumbnail", get(file_thumbnail))
         .route("/api/v2/files/video-info", get(file_video_info))
+        .route("/api/v2/files/subtitles", get(file_subtitles))
         .route("/api/v2/files/document", get(file_document))
         .route("/api/v2/files/archive-list", get(file_archive_list))
         .route("/api/v2/files/archive-member", get(file_archive_member))

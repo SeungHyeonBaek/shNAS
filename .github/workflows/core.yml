@@ -184,6 +184,7 @@ jobs:
           python3 passkey_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 upload_resume_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 video_reasons_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 subtitles_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 batch_actions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 push_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 calendar_apps_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
