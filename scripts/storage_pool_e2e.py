@@ -191,7 +191,11 @@ def grow():
     print('ok   the files have more room:', before, 'MB, then', size(), 'MB')
     ask('detach', attach_path=f'teams/{POOL}')
     ask('delete', array=pool()[0], mount_point=f'/srv/shnas-pools/{POOL}', wipe=True)
-    assert not arrays() and not sudo('ls', KEYS, SHARED).stdout.count('.key'), 'the key is gone'
+    for _ in range(20):  # Linux takes the name of a stopped array away a moment later.
+        if arrays():
+            time.sleep(0.25)
+    left = arrays(), sudo('ls', KEYS, SHARED).stdout, [disk for disk in disks if sudo('blkid', '-p', disk, ok=False).stdout]
+    assert not left[0] and '.key' not in left[1] and not left[2], ('the array, the key and the marks on the disks are gone', left, Path('/proc/mdstat').read_text())
     db("DELETE FROM storage_pools")
     shut_down()
     print('ok   deleting it with its disks takes the key away')
