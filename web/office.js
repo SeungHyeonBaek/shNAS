@@ -1,4 +1,5 @@
-import { chooseSaveTarget } from '/assets/editor-picker.js';
+import { chooseSaveTarget } from '/assets/editor-picker.js?v=20261226-r312-editors';
+import { folderUrl } from '/assets/editor-page.js?v=20261226-r312-editors';
 
 // The editor page. It is deliberately separate from app.js: this page is the only
 // one allowed to load the document server's script, so it carries nothing else.
@@ -54,7 +55,10 @@ if(location.hash)history.replaceState(null,'',location.pathname+location.search)
 $('#officeBack').textContent=t('office.back');
 $('#officeTitle').textContent=path.split('/').pop()||'';
 $('#officeStatus').textContent=t('office.loading');
-$('#officeBack').onclick=()=>{location.href='/'};
+$('#officeBack').onclick=()=>{location.href=folderUrl(scope,path)};
+// The last words are still on their way to the document server.
+let sending=false;
+window.addEventListener('beforeunload',event=>{if(sending)event.preventDefault()});
 function fail(message){
  $('#officeStatus').textContent=message;
  $('#officeStatus').classList.add('error');
@@ -145,6 +149,7 @@ async function start(){
   width:'100%',height:'100%',
   events:{
    onDocumentStateChange:event=>{
+    sending=!!event?.data;
     $('#officeStatus').textContent=place!==opened?t('office.copied',place.split('/').pop()):event?.data?t('office.saving'):t('office.saved');
    },
    onRequestSaveAs:exportEvent,

@@ -783,7 +783,7 @@ function applyPrivacyShell(){
  if(currentPage==='files'&&items.length)renderFiles();
 }
 async function closeAnonymousSharedSession(token=csrf){
- anonymousSharedOpening=false;
+ anonymousSharedOpening=false;forgetDrafts();
  try{await fetch('/api/v2/logout',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':token||''},body:'{}'})}catch{}
  showLogin();
 }
@@ -1733,7 +1733,7 @@ async function loadTextPreview(x,host){
  }
  try{
   const response=await request(previewUrl(x),{method:'GET'});
-  const body=await response.text();
+  const body=(await import('/assets/text-code.js?v=20261226-r312-editors')).readText(await response.arrayBuffer()).text;
   if(token!==textPreviewToken||generation!==sessionGeneration)return;
   host.innerHTML=`<pre class="viewer-text" tabindex="0">${esc(body)}</pre>`;
  }catch(error){
@@ -3925,7 +3925,9 @@ window.addEventListener('pageshow',event=>{if(event.persisted&&me?.guest)void cl
 const shnasSelectScope=selectScope;
 selectScope=function(next,focus=false){if(vaultBrowsePath())lockVault(false);return shnasSelectScope(next,focus)};
 const shnasSignOut=signOut;
-signOut=function(){anonymousSharedOpening=false;return shnasSignOut()};
+/** Texts that were never saved stay when a session runs out, for the same person only. */
+function forgetDrafts(){for(const key of Object.keys(sessionStorage))if(key.startsWith('shnas-draft:'))sessionStorage.removeItem(key)}
+signOut=function(){anonymousSharedOpening=false;forgetDrafts();return shnasSignOut()};
 const shnasSetPage=setPage;
 setPage=function(page){if(me?.guest&&page!=='files')page='files';shnasSetPage(page)};
 document.addEventListener('shnas:locale',()=>{syncSort();railStorage();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))void withTools('settings',()=>loadSettings(),PAGE_FILES);});applyLocale();syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeLostUploads()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();

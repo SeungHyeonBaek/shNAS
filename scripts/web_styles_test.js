@@ -9,7 +9,7 @@ const PLAIN=new Set(`android-main-scroll-root backup-alert-later backup-bundle-p
 calendar-integration-card calendar-mobile-more calendar-nav-arrow calendar-readonly calendar-selected-weekday calendar-shell calendar-source-kind calendar-source-picker
 design-command-action file-list-virtual guest-session hwp-editor-body icon-code icon-detail icon-dot icon-fold icon-folder-back icon-image-land icon-note icon-play icon-zip
 mf-more pdf-canvas pim-empty pim-page-head polish-files-active polish-inspector-open polish-keyboard-open polish-row-in pool-attach
-scope-upload-hidden search-icon security-section-status setup-open text-editor-body sp-audio-track sp-caption-encoding sp-caption-offset sp-caption-position sp-caption-size sp-caption-track
+scope-upload-hidden search-icon security-section-status setup-open sp-audio-track sp-caption-encoding sp-caption-offset sp-caption-position sp-caption-size sp-caption-track
 sp-fit sp-fullscreen sp-pip-on sp-repeat-list sp-subtitle-file ui-action-label viewer-comments-stage viewer-fullscreen-active`.split(/\s+/));
 const css=fs.readFileSync(path.join(web,'shnas.css'),'utf8').replace(/\/\*[\s\S]*?\*\//g,'');
 const styled=new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(m=>m[1]));

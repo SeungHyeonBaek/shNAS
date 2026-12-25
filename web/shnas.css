@@ -1188,6 +1188,16 @@ body:is(.viewer-open,.drawer-open){overflow:hidden}
 .text-editor-host{display:flex;padding:16px;background:var(--paper)}
 .text-editor{width:100%;height:100%;resize:none;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);font:14px/1.65 var(--mono);tab-size:4;outline:none}
 .text-editor:focus{border-color:var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 18%,transparent)}
+.text-print{display:none}
+@media print{
+  .text-editor-body{display:block;height:auto;overflow:visible}
+  .text-editor-body>*{display:none}
+  .text-editor-body>.text-print{display:block;margin:0;color:#111;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+}
+.editor-ask{width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow-lg)}
+.editor-ask h2{font-size:19px;font-weight:700}
+.editor-ask p{margin:10px 0 18px;color:var(--muted);overflow-wrap:anywhere}
+.editor-ask>div{display:grid;gap:8px}
 .hwp-preview-page{margin:0;height:100dvh;overflow:hidden}
 .hwp-preview{display:flex;flex-direction:column;gap:8px;width:100%;height:100%;min-height:0;padding:12px}
 .hwp-pages{flex:1;min-height:0;display:grid;justify-items:center;align-content:start;gap:18px;padding:18px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--sunken)}
@@ -1217,6 +1227,12 @@ body:is(.viewer-open,.drawer-open){overflow:hidden}
 @media (max-width:600px){
   .office-head,.special-editor-head{gap:6px;padding:6px 8px}
   .office-status{max-width:28vw}
+  .text-editor-body .special-editor-head{flex-wrap:wrap}
+  .text-editor-body .office-title{order:1;flex:1 1 90px}
+  .text-editor-body #editorSave{order:2}
+  .text-editor-body .special-editor-head>:is(#editorPrint,#editorSaveAs){order:3;flex:1 1 40%}
+  .text-editor-body #editorRevert{order:4;flex:1 1 100%}
+  .text-editor-body .office-status{order:5;flex:1 1 100%;max-width:none;white-space:normal}
   .text-editor-host{padding:8px}
   .text-editor{padding:14px;font-size:13px}
   .editor-save-picker-card{padding:16px;gap:10px}

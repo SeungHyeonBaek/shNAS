@@ -1,5 +1,6 @@
 import { createEditor } from '/assets/vendor/rhwp-sdk/index.js';
-import { chooseSaveTarget } from '/assets/editor-picker.js';
+import { chooseSaveTarget } from '/assets/editor-picker.js?v=20261226-r312-editors';
+import { L, csrf, folderUrl } from '/assets/editor-page.js?v=20261226-r312-editors';
 
 const params = new URLSearchParams(location.search);
 const scope = params.get('scope') || 'home';
@@ -8,9 +9,10 @@ const fragment = new URLSearchParams(location.hash.slice(1));
 const guestEditGrant = fragment.get('guest-edit') || '';
 if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 const $ = (selector) => document.querySelector(selector);
-const csrf = () => document.cookie.match(/(?:^|;\s*)nas_csrf=([^;]+)/)?.[1] || '';
 $('#editorTitle').textContent = path.split('/').pop() || 'HWP';
-$('#editorBack').onclick = () => { location.href = '/'; };
+$('#editorBack').textContent = L('보관함으로', 'Back to files');
+$('#editorStatus').textContent = L('편집기를 준비하는 중입니다.', 'Preparing the editor.');
+$('#editorBack').onclick = () => { location.href = folderUrl(scope, path); };
 
 function status(message, error = false) {
   $('#editorStatus').textContent = message;
@@ -79,7 +81,7 @@ function applyRhwpTheme(frameWindow, mode) {
 
 function installThemeBridge(editor) {
   const frameWindow = editor._iframe?.contentWindow;
-  if (!frameWindow) throw new Error('rhwp 테마 환경을 초기화하지 못했습니다.');
+  if (!frameWindow) throw new Error(L('rhwp 테마 환경을 초기화하지 못했습니다.', 'The editor could not be started.'));
   let lastMode = applyShellTheme(shellTheme());
 
   const syncTo = (mode) => {
@@ -137,7 +139,7 @@ function saveAsUrl(session, name, directory, format) {
 
 function nativeFormat(name) {
   const format = String(name || '').match(/\.([^.]+)$/)?.[1]?.toLowerCase();
-  if (!['hwp', 'hwpx', 'hml'].includes(format)) throw new Error('rhwp 저장 형식을 확인할 수 없습니다.');
+  if (!['hwp', 'hwpx', 'hml'].includes(format)) throw new Error(L('rhwp 저장 형식을 확인할 수 없습니다.', 'It cannot be saved in this format.'));
   return format;
 }
 
@@ -145,30 +147,30 @@ async function writeBytes(value) {
   if (value && typeof value.arrayBuffer === 'function') return new Uint8Array(await value.arrayBuffer());
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
-  throw new TypeError('지원하지 않는 저장 데이터입니다.');
+  throw new TypeError(L('지원하지 않는 저장 데이터입니다.', 'It cannot be saved in this format.'));
 }
 
 function installNativeStorageBridge(editor, session) {
   const frameWindow = editor._iframe?.contentWindow;
-  if (!frameWindow) throw new Error('rhwp 저장 환경을 초기화하지 못했습니다.');
+  if (!frameWindow) throw new Error(L('rhwp 저장 환경을 초기화하지 못했습니다.', 'The editor could not be started.'));
   const abortError = () => {
     const ErrorType = frameWindow.DOMException || DOMException;
-    return new ErrorType('저장이 취소되었습니다.', 'AbortError');
+    return new ErrorType(L('저장이 취소되었습니다.', 'Saving was cancelled.'), 'AbortError');
   };
   let saveSequence = 0;
   const saveToNas = async (target, format, payload) => {
     const sequence = ++saveSequence;
-    status('저장 중입니다.');
+    status(L('저장 중입니다.', 'Saving.'));
     try {
       const saved = await jsonResponse(await fetch(saveAsUrl(session, target.name, target.directory, format), {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf() },
         body: payload,
       }));
-      if (sequence === saveSequence) status(`저장했습니다: ${saved.path}`);
+      if (sequence === saveSequence) status(L(`저장했습니다: ${saved.path}`, `Saved: ${saved.path}`));
       return saved;
     } catch (error) {
-      if (sequence === saveSequence) status(error.message || '저장하지 못했습니다.', true);
+      if (sequence === saveSequence) status(error.message || L('저장하지 못했습니다.', 'It could not be saved.'), true);
       throw error;
     }
   };
@@ -209,7 +211,7 @@ function installNativeStorageBridge(editor, session) {
       suffix: `.${format}`,
       copyInitialName: false,
       replaceExtension: true,
-      title: '저장 위치 선택',
+      title: L('저장 위치 선택', 'Choose where to save'),
     });
     if (!target) throw abortError();
     return makeHandle(target, format);
@@ -218,7 +220,7 @@ function installNativeStorageBridge(editor, session) {
 
 async function jsonResponse(response) {
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body?.error?.message || body?.error?.code || '요청에 실패했습니다.');
+  if (!response.ok) throw new Error(body?.error?.message || body?.error?.code || L('요청에 실패했습니다.', 'The request failed.'));
   return body;
 }
 
@@ -245,7 +247,7 @@ async function clearLegacyRhwpRuntime() {
 }
 
 async function start() {
-  if (!path) return status('열 파일을 찾을 수 없습니다.', true);
+  if (!path) return status(L('열 파일을 찾을 수 없습니다.', 'There is no file to open.'), true);
   const initialTheme = applyShellTheme(shellTheme());
   writeRhwpTheme(window, initialTheme);
   let session;
@@ -256,9 +258,9 @@ async function start() {
       body: JSON.stringify({ v: 1, scope, path, guest_edit_grant: guestEditGrant }),
     }));
     const response = await fetch(session.content_url, { credentials: 'same-origin' });
-    if (!response.ok) throw new Error('한글 파일을 불러오지 못했습니다.');
+    if (!response.ok) throw new Error(L('한글 파일을 불러오지 못했습니다.', 'The document could not be loaded.'));
     const bytes = new Uint8Array(await response.arrayBuffer());
-    status('편집기를 시작하는 중입니다.');
+    status(L('편집기를 시작하는 중입니다.', 'Starting the editor.'));
     await clearLegacyRhwpRuntime();
     const editor = await createEditor('#editorHost', {
       studioUrl: new URL(RHWP_STUDIO_URL, location.href).href,
@@ -271,7 +273,7 @@ async function start() {
     installNativeStorageBridge(editor, session);
     status('');
   } catch (error) {
-    status(error.message || 'HWP 편집기를 불러오지 못했습니다.', true);
+    status(error.message || L('HWP 편집기를 불러오지 못했습니다.', 'The editor could not be loaded.'), true);
   }
 }
 

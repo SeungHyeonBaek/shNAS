@@ -179,7 +179,7 @@
 | 백업과 저장소 | `backup-locations-r239.js`, `recovery-r205.js`, `recovery-kit-r268.js`, `storage-pools-r266.js`, `storage-native.js`, `storage-moves.js` |
 | 앱 센터 | `app-center-r217.js`, `components-r293.js` |
 | PDF 도구 | `pdf-tools-r296.js` |
-| 편집기 | `office.html`, `office.js`, `text.html`, `text.js`, `hwp.html`, `hwp.js`, `hwp-preview.html`, `hwp-preview.js`, `rhwp-studio-r186.html`, `editor-picker.js` |
+| 편집기 | `office.html`, `office.js`, `text.html`, `text.js`, `hwp.html`, `hwp.js`, `hwp-preview.html`, `hwp-preview.js`, `rhwp-studio-r186.html`, `editor-picker.js`, `editor-page.js`, `text-code.js` |
 | 파일 요청 페이지 | `request.js` |
 | 외부 코드 | `vendor/`(pdf.js, pptx-preview, rhwp) |
 
