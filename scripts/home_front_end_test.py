@@ -9,6 +9,8 @@ document is typed into in a browser and saved (needs Playwright, 4 GB of memory 
 import argparse, io, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
+from https_front_end_test import free_ports
+
 REPO = Path(__file__).resolve().parents[1]
 PROJECT, USER = 'shnas-home-test', 'owner'
 HOME, INTERNET = '192.168.213', '203.0.113'
@@ -82,10 +84,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--binary', type=Path, required=True)
     p.add_argument('--image', default='ubuntu:24.04', help='glibc image able to run --binary')
-    p.add_argument('--port-base', type=int, default=58450)
     p.add_argument('--office', action='store_true', help='also edit a document with the real editor')
     a = p.parse_args()
-    http, https, web, dav, office = range(a.port_base, a.port_base + 5)
+    http, https, web, dav, office = free_ports(5)
     temp = Path(tempfile.mkdtemp(prefix='shnas-home-'))
     repo, data, site = temp / 'repo', temp / 'data', f'{HOME}.2'
     (repo / 'scripts').mkdir(parents=True)

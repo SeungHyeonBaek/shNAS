@@ -1684,7 +1684,7 @@ function renderVaultGalleryWindow(state,force=false){
 async function loadVaultGallery(){
  // The same folders and order as the list, like the gallery of ordinary folders.
  const generation=sessionGeneration,activeKey=vaultKey,rows=sortedItems().filter(entry=>entry.encrypted_vault_folder||entry.encrypted_vault_item&&['image','video'].includes(mediaKind(entry)));
- clearFileRenderObserver();clearFileVirtualizer();fileThumbnailObserver?.disconnect();fileThumbnailObserver=null;mediaGalleryObserver?.disconnect();mediaGalleryObserver=null;
+ clearFileRenderObserver();clearFileVirtualizer();mediaGalleryObserver?.disconnect();mediaGalleryObserver=null;
  clearVaultGalleryUrls();$('#count').textContent=t('gallery.count',rows.filter(entry=>!entry.encrypted_vault_folder).length);$('#empty').classList.toggle('hidden',!!items.length||secureBrowseScanPending());$('#fileList').className='file-list media-gallery';
  const state={generation,activeKey,activeVaultId:vaultMeta?.id||'',rows,itemMap:new Map((vaultMeta?.items||[]).map(item=>[item.id,item])),range:null,scrollHandler:null,visibilityHandler:null,frame:0};vaultGalleryVirtualState=state;renderVaultGalleryWindow(state,true);
 }

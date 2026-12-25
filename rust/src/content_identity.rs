@@ -174,6 +174,11 @@ pub fn namespace(owner_id: &str, scope: &str) -> String {
     }
 }
 
+/// The digest of a file whose contents were read before and did not change since; it never reads them.
+pub fn known(config: &Config, namespace: &str, path_key: &str, path: &Path) -> Result<Option<String>> {
+    read_cached(config, namespace, path_key, file_identity(&open_nofollow(path)?)?)
+}
+
 pub fn get_or_hash(config: &Config, namespace: &str, path_key: &str, path: &Path) -> Result<ContentIdentity> {
     let mut file = open_nofollow(path)?;
     let before = file_identity(&file)?;

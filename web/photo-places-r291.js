@@ -20,12 +20,9 @@ function choose(places,current,show){
  search.placeholder=text('도시나 나라','City or country');search.setAttribute('aria-label',search.placeholder);search.hidden=places.length<9;
  for(const place of places){
   let country=place.country;try{country=named?.of(place.country)||country;}catch{/* a code the browser does not know */}
-  const card=el('button','place-card'),picture=el('span','place-picture'),image=new Image(),about=el('span','place-about');
-  image.alt='';image.loading='lazy';image.decoding='async';
-  // A busy server makes the picture a moment later.
-  let tries=0;image.addEventListener('error',()=>{if(++tries>3||!image.isConnected){image.remove();return;}setTimeout(()=>{image.src=source+'&try='+tries;},tries*1500);});
-  const source='/api/v2/files/thumbnail?'+new URLSearchParams({scope,path:place.cover,v:String(place.newest)});image.src=source;
-  picture.append(image);about.append(el('strong','',ShNASPhotoAlbums.placeName(place)),el('span','',`${country} · ${text(place.count.toLocaleString()+'개',place.count.toLocaleString())}`));
+  const card=el('button','place-card'),picture=el('span','place-picture'),about=el('span','place-about');
+  ShNASThumbnails.watch(picture,{url:ShNASThumbnails.address(scope,place.cover,place.newest),show:image=>picture.append(image)});
+  about.append(el('strong','',ShNASPhotoAlbums.placeName(place)),el('span','',`${country} · ${text(place.count.toLocaleString()+'개',place.count.toLocaleString())}`));
   card.append(picture,about);card.setAttribute('aria-pressed',String(place.id===current?.id));
   card.addEventListener('click',()=>done(place));
   cards.push([card,`${place.name} ${place.name_ko} ${country}`.toLowerCase()]);host.append(card);

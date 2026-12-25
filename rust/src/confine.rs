@@ -143,6 +143,9 @@ const NEVER: &[i64] = &[
     libc::SYS_removexattr,
     libc::SYS_lremovexattr,
     libc::SYS_fremovexattr,
+    463, // setxattrat, the same number everywhere
+    466, // removexattrat
+    469, // file_setattr
     #[cfg(target_arch = "x86_64")]
     libc::SYS_chown,
     #[cfg(target_arch = "x86_64")]
@@ -196,6 +199,28 @@ impl Filter {
             filter.push(instruction(RET, ALLOW));
             Ok(Self(filter))
         }
+    }
+    /// For a program that is handed a file of a user. Many requests of `ioctl` change a file that was
+    /// opened only for reading: its flags, its extents, or fs-verity, which locks it for good. Only
+    /// what the usual libraries ask of terminals and pipes is left, the rest is "not a terminal".
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    pub fn few_ioctls(mut self) -> Self {
+        const LD: u16 = 0x20;
+        const RET: u16 = 0x06;
+        const ALLOW: u32 = 0x7fff0000;
+        const REFUSE: u32 = 0x00050000 | libc::ENOTTY as u32;
+        // TCGETS, TCGETS2, TIOCGWINSZ, FIONREAD, FIONBIO, FIOCLEX and FIONCLEX
+        const HARMLESS: [u32; 7] = [0x5401, 0x802c542a, 0x5413, 0x541b, 0x5421, 0x5451, 0x5450];
+        let count = HARMLESS.len() as u8;
+        self.0.pop(); // "everything else is allowed" comes last again
+        self.0.push(jump(libc::SYS_ioctl as u32, 0, count + 3));
+        // The kernel reads the request as 32 bits, so its upper half means nothing.
+        self.0.push(instruction(LD, 24));
+        self.0.extend(HARMLESS.iter().enumerate().map(|(at, request)| jump(*request, count - at as u8, 0)));
+        self.0.push(instruction(RET, REFUSE));
+        self.0.push(instruction(RET, ALLOW));
+        self.0.push(instruction(RET, ALLOW));
+        self
     }
     /// For a program that needs threads but no other process, and changes times only of files it opened:
     /// Landlock does not look at times, so a path would reach files outside the folders.

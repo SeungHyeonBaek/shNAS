@@ -57,7 +57,7 @@ shNAS의 상태는 데이터 폴더 하나와 그 안의 SQLite 데이터베이�
 | --- | --- | --- |
 | `.vaults/` | `web` | 보안 폴더의 암호문. [보안 폴더](Vault.md) |
 | `.snapshots/` | `web`, 유지보수 | 스냅샷과 복원 일지. [스냅샷](Snapshots.md) |
-| `.media-artifacts/` | `media-worker` | 재생용 동영상. [미리보기와 문서](Media-Documents.md) |
+| `.media-artifacts/` | `media-worker` | 작업으로 만든 썸네일. [미리보기와 문서](Media-Documents.md) |
 | `.public-derivatives/` | `web` | 공유 링크와 게스트용 미리보기 |
 | `.public-ingress/` | `web` | 게스트가 올린 파일의 검사 전 대기 |
 | `.office-ingress/` | `web` | 편집기가 돌려준 문서의 대기 |

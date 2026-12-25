@@ -26,7 +26,7 @@ function withTools(page,show,files=TOOL_FILES){const generation=sessionGeneratio
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261225-r300-map',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r302-lists4',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r300-map',map:'photo-map-r300.js?v=20261225-r300-map',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
+ const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r303-thumbnails',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
@@ -532,7 +532,7 @@ function clearPrincipalState(clearCsrf=true){
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  try{window.__shnasClearNativeUploadDismissals?.()}catch{}
  setUploadPanelDismissed(false);
- sessionGeneration++;endFolderList();quotaAbort?.abort();quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
+ sessionGeneration++;ShNASThumbnails.reset();endFolderList();quotaAbort?.abort();quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
 }
 function resetCredentials(){
  $('#loginForm').reset();$('#passwordForm').reset();$('#loginError').textContent='';$('#passwordError').textContent='';$('#bootstrapWrap').classList.add('hidden');$('#challengeWrap').classList.add('hidden');
@@ -834,8 +834,8 @@ function type(x){
  return ['file',fileIconSvg('file')];
 }
 // Formats the server can downscale, or lift a frame from, into a cached JPEG.
-const THUMB_IMAGE_SUFFIXES=['.jpg','.jpeg','.png','.webp','.gif','.avif','.bmp','.svg','.ico','.heic','.heif','.tif','.tiff'];
-const THUMB_VIDEO_SUFFIXES=['.mp4','.mov','.webm','.mkv','.m4v','.avi'];
+const THUMB_IMAGE_SUFFIXES=['.jpg','.jpeg','.png','.webp','.gif','.avif','.bmp','.svg','.ico','.heic','.heif','.tif','.tiff','.dng'];
+const THUMB_VIDEO_SUFFIXES=['.mp4','.mov','.webm','.mkv','.m4v','.avi','.3gp','.3gpp'];
 const THUMB_SUFFIXES=[...THUMB_IMAGE_SUFFIXES,...THUMB_VIDEO_SUFFIXES];
 function isVideoName(name){
  const lower=(name||'').toLowerCase();
@@ -916,7 +916,7 @@ function fileRenderBatchSize(){
 }
 let lastPicked='',fileRenderRows=[],fileRenderIndex=new Map(),fileRenderCount=0,fileRenderObserver=null,fileRenderScrollHandler=null,fileRenderScrollRoot=null,fileRenderToken=0;
 let fileVirtualScrollHandler=null,fileVirtualVisibilityHandler=null,fileVirtualScrollFrame=0,fileVirtualRange={start:-1,end:-1,total:-1},fileVirtualToken=0;
-let fileThumbnailObserver=null,mediaGalleryObserver=null;
+let mediaGalleryObserver=null;
 let fileListCursor='',fileListTotal=0,fileListFolders=0,fileListPaged=false,fileListPageLoading=false,fileListContext=null,fileListSyntheticCount=0;
 function syncSelectionUi(){
  const total=fileListPaged?fileListTotal:fileRenderRows.length,chosen=[...selected].reduce((count,path)=>count+(fileRenderIndex.has(path)?1:0),0);
@@ -936,11 +936,11 @@ function fileMeta(x){
 }
 function fileRowHtml(x){
  const [c,i]=type(x),secureItem=!!x.encrypted_vault_item,secureFolder=!!x.encrypted_vault_folder,secureEntry=!!(x.encrypted_vault||secureItem||secureFolder);
- const label=x.name,fallback=directImageViewable(x)?` data-thumb-preview="${esc(previewUrl(x))}"`:'';
+ const label=x.name;
  const thumb=x.encrypted_vault?`<span class="type folder vault-lock" aria-label="${esc(t('vault.locked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
   :secureItem?`<span class="type vault-lock" data-vault-list-thumb="${esc(x.vault_item_id)}" aria-label="${esc(t('vault.unlocked'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lock"></use></svg></span>`
   :secureFolder?`<span class="type folder vault-lock" aria-label="${esc(t('vault.folder'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
-  :!privacyMode&&previewable(x)?`<span class="type ${c} thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
+  :!privacyMode&&previewable(x)?`<span class="type ${c} thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" aria-hidden="true">${i}</span>`
   :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
  const select=`<label class="file-select"><input type="checkbox" aria-label="${esc(t('item.select',label))}"></label>`,more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg></button>`;
  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" data-encrypted-vault-folder="${secureFolder?'1':'0'}" draggable="true">`
@@ -1050,7 +1050,6 @@ function renderFiles(back=null,known=false){
  else if(again){clearFileRenderObserver();fileRenderToken++}
  else{
   clearFileRenderObserver();clearFileVirtualizer();fileRenderToken++;
-  fileThumbnailObserver?.disconnect();fileThumbnailObserver=null;
   mediaGalleryObserver?.disconnect();mediaGalleryObserver=null;
   vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;
  }
@@ -1103,24 +1102,12 @@ function dateShort(seconds){
 // Thumbnails come straight from the file itself. The browser scales it, so a
 // photo shows up as soon as the row renders, with no worker in the loop.
 function loadThumbnails(){
- const cells=$$('[data-thumb]');
- if(!cells.length)return;
- const generation=sessionGeneration;
- const loadCell=cell=>{
-  if(!cell||cell.dataset.thumbLoaded)return;
-  fileThumbnailObserver?.unobserve(cell);cell.dataset.thumbLoaded='1';
-  const image=new Image();image.alt='';image.decoding='async';
-  image.onload=()=>{if(generation!==sessionGeneration||!cell.isConnected)return;cell.classList.add('has-thumb');cell.replaceChildren(image)};
-  let fallbackTried=false;image.onerror=()=>{const fallback=cell.dataset.thumbPreview;if(fallback&&!fallbackTried){fallbackTried=true;image.src=fallback;return}delete cell.dataset.thumbLoaded;const tries=Number(cell.dataset.thumbTries||0)+1;cell.dataset.thumbTries=String(tries);if(tries<6)delete cell.dataset.thumbObserved};
-  image.src=`/api/v2/files/thumbnail?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cell.dataset.thumb)}&v=${encodeURIComponent(cell.dataset.thumbRevision||0)}`;
- };
- if(typeof IntersectionObserver==='function'){
-  if(!fileThumbnailObserver)fileThumbnailObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)loadCell(entry.target)},{rootMargin:'600px 0px'});
-  for(const cell of cells){if(cell.dataset.thumbObserved)continue;cell.dataset.thumbObserved='1';fileThumbnailObserver.observe(cell)}
- }else{
-  // Keep the fallback bounded; loading a small first batch is preferable to
-  // freezing an old WebView while it creates every thumbnail at once.
-  cells.slice(0,24).forEach(loadCell);
+ for(const cell of $$('[data-thumb]:not([data-thumb-observed])')){
+  const entry=fileRenderIndex.get(cell.dataset.thumb);if(!entry)continue;
+  cell.dataset.thumbObserved='1';
+  ShNASThumbnails.watch(cell,{...ShNASThumbnails.sources(entry),show:image=>{cell.classList.add('has-thumb');cell.replaceChildren(image)},
+   // Asked for again when the list is loaded the next time.
+   fail:busy=>{if(busy)delete cell.dataset.thumbObserved}});
  }
 }
 function exactDto(data,fields){const keys=['request_id','v',...fields];return !!data&&data.v===1&&typeof data.request_id==='string'&&data.request_id.length>0&&Object.keys(data).length===keys.length&&keys.every(key=>Object.hasOwn(data,key))}
@@ -1128,8 +1115,6 @@ function exactEnvelope(data,fields){const keys=['request_id',...fields];return !
 function routeUrl(value,pattern){try{const url=new URL(value,location.origin);return url.origin===location.origin&&pattern.test(url.pathname)&&!url.search&&!url.hash?url.pathname:''}catch{return ''}}
 async function fileDownloadUrl(fileScope,filePath){if(me&&!me.guest)return `/api/v2/files/download?${new URLSearchParams({scope:fileScope,path:filePath})}`;const d=await post('/api/v2/files/download-ticket',{v:1,scope:fileScope,path:filePath});if(!exactDto(d,['url','expires'])||!Number.isSafeInteger(d.expires)||d.expires<=Math.floor(Date.now()/1000))throw Error(t('error.badResponse',t('menu.download')));const url=routeUrl(d.url,/^\/d\/d2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);if(!url)throw Error(t('error.badResponse',t('menu.download')));return url}
 async function startFileDownload(fileScope,filePath,fileName=''){return ShNASTransferDownload.file(fileScope,filePath,fileName);}
-function mediaResult(data,id=''){const state=data?.state;if(state==='failed'){if(!exactDto(data,['state','error'])||typeof data.error!=='string'||!data.error)throw Error(t('preview.badFailure'));return data}const fields=state==='succeeded'?['state','derivative_id','artifact_url']:['state','derivative_id'];if(!['queued','running','cancelled','succeeded'].includes(state)||!exactDto(data,fields)||typeof data.derivative_id!=='string'||!data.derivative_id||(id&&data.derivative_id!==id))throw Error(t('preview.badResponse'));if(state==='succeeded'&&!routeUrl(data.artifact_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}\/artifact$/))throw Error(t('preview.badUrl'));return data}
-async function derivativeUrl(mediaPath,preset){const created=await post('/api/v2/media/derivatives',{v:1,scope,path:mediaPath,preset});if(!exactDto(created,['state','derivative_id','poll_url'])||created.state!=='queued'||typeof created.derivative_id!=='string'||!created.derivative_id)throw Error(t('preview.badCreate'));const poll=routeUrl(created.poll_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}$/);if(!poll||!poll.endsWith(`/${created.derivative_id}`))throw Error(t('preview.badPoll'));for(let attempt=0;attempt<30;attempt++){const status=await json(poll);if(status?.state==='succeeded')return mediaResult(status,created.derivative_id).artifact_url;if(status?.state==='failed')throw Error(mediaResult(status).error);const result=mediaResult(status,created.derivative_id);if(result.state==='cancelled')throw Error(t('preview.cancelled'));await new Promise(resolve=>setTimeout(resolve,1000))}throw Error(t('preview.timeout'));}
 async function loadGallery(){
  listGeneration++;listAbort?.abort();clearFileRenderObserver();if(!vaultBrowsePath()){selected.clear();syncSelectionUi()}
  invalidateSearch();clearSearchSurface();

@@ -25,6 +25,25 @@ use std::{
 
 const MEDIA_SUFFIXES: [&str; 14] =
     ["jpg", "jpeg", "png", "webp", "heic", "heif", "dng", "mp4", "mov", "m4v", "3gp", "3gpp", "webm", "mkv"];
+/// How ffmpeg has to read a file of this kind; nothing for kinds it is not asked about. A file is
+/// never read as anything else than what its name says.
+fn demuxer(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "mp4" | "mov" | "m4v" | "3gp" | "3gpp" | "avif" => "mov",
+        "webm" | "mkv" => "matroska",
+        "avi" => "avi",
+        "gif" => "gif",
+        "jpg" | "jpeg" | "png" | "webp" | "heic" | "heif" | "dng" | "bmp" | "tif" | "tiff" => "image2",
+        _ => return None,
+    })
+}
+/// Whether this server makes a small picture of such a file by itself, without the document service.
+pub fn makes_thumbnail(ext: &str) -> bool {
+    demuxer(ext).is_some()
+}
+pub fn is_video(ext: &str) -> bool {
+    matches!(ext, "mp4" | "mov" | "m4v" | "3gp" | "3gpp" | "webm" | "mkv" | "avi")
+}
 fn enabled(config: &Config) -> Result<bool> {
     let conn = db::open_readonly(&config.db)?;
     Ok(conn
@@ -78,7 +97,7 @@ pub fn kind(path: &Path) -> Result<&'static str> {
     {
         bail!("polyglot-media")
     }
-    Ok(if matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "3gp" | "3gpp" | "webm" | "mkv") { "video" } else { "photo" })
+    Ok(if is_video(&ext) { "video" } else { "photo" })
 }
 fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
@@ -566,13 +585,51 @@ fn same_source(left: &fs::Metadata, right: &fs::Metadata) -> bool {
         && left.ctime_nsec() == right.ctime_nsec()
 }
 
-fn stage_media_input(source: &Path, workspace: &Path, max: u64, deadline: Instant) -> Result<PathBuf> {
-    let ext = suffix(source);
-    let input = fs::OpenOptions::new()
+/// What the converter reads. A picture is copied first. Of a video, which can have many gigabytes, it
+/// gets the file itself, opened for reading only: it reads the few parts it needs, and its sandbox
+/// lets it neither open the file again nor change its mode, times or attributes.
+enum MediaInput {
+    Copy(PathBuf),
+    Video { file: File, before: fs::Metadata, live: Option<PathBuf> },
+}
+impl MediaInput {
+    fn unchanged(&self) -> Result<()> {
+        if let Self::Video { file, before, live } = self {
+            if !same_source(before, &file.metadata()?)
+                || live
+                    .as_ref()
+                    .is_some_and(|path| fs::symlink_metadata(path).map_or(true, |meta| !same_source(before, &meta)))
+            {
+                bail!("media-source-changed");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn open_media_input(source: &Path) -> Result<File> {
+    Ok(fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(source)?;
-    stage_open_media_input(input, &ext, Some(source), workspace, max, deadline)
+        .open(source)?)
+}
+
+fn media_input(
+    file: File,
+    ext: &str,
+    live: Option<&Path>,
+    workspace: &Path,
+    max: u64,
+    deadline: Instant,
+) -> Result<MediaInput> {
+    if !is_video(ext) {
+        return Ok(MediaInput::Copy(stage_open_media_input(file, ext, live, workspace, max, deadline)?));
+    }
+    let before = file.metadata()?;
+    if !before.is_file() || before.len() == 0 || before.len() > max {
+        bail!("invalid-media");
+    }
+    Ok(MediaInput::Video { file, before, live: live.map(Path::to_path_buf) })
 }
 
 fn stage_open_media_input(
@@ -583,7 +640,7 @@ fn stage_open_media_input(
     max: u64,
     deadline: Instant,
 ) -> Result<PathBuf> {
-    if !MEDIA_SUFFIXES.contains(&ext) {
+    if !makes_thumbnail(ext) {
         bail!("unsupported-media");
     }
     let before = input.metadata()?;
@@ -650,12 +707,16 @@ fn checked_jpeg(path: &Path, max: u64) -> Result<()> {
 }
 
 pub fn build_thumbnail(source: &Path, target: &Path, edge: u32) -> Result<()> {
+    #[cfg(not(test))]
+    crate::renderer_sandbox::require()?;
     build_thumbnail_with_options(source, target, edge, &ThumbnailOptions::from_environment())
 }
 
 /// Public derivatives receive the already scanned private inode. The renderer
 /// creates its private working input from this FD, without reopening a live name.
 pub fn build_thumbnail_from_open_file(source: File, file_suffix: &str, target: &Path, edge: u32) -> Result<()> {
+    #[cfg(not(test))]
+    crate::renderer_sandbox::require()?;
     let options = ThumbnailOptions::from_environment();
     let deadline = Instant::now().checked_add(options.timeout).context("render-timeout")?;
     let workspace = tempfile::Builder::new()
@@ -663,7 +724,7 @@ pub fn build_thumbnail_from_open_file(source: File, file_suffix: &str, target: &
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(target.parent().context("thumbnail-failed")?)?;
     let workspace_path = fs::canonicalize(workspace.path())?;
-    let input = stage_open_media_input(source, file_suffix, None, &workspace_path, options.input_max, deadline)?;
+    let input = media_input(source, file_suffix, None, &workspace_path, options.input_max, deadline)?;
     render_staged_thumbnail(input, file_suffix, &workspace_path, target, edge, &options, deadline)
 }
 
@@ -675,13 +736,26 @@ fn build_thumbnail_with_options(source: &Path, target: &Path, edge: u32, options
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     let workspace_path = fs::canonicalize(workspace.path())?;
-    let input = stage_media_input(source, &workspace_path, options.input_max, deadline)?;
     let ext = suffix(source);
+    let file = open_media_input(source)?;
+    let input = media_input(file, &ext, Some(source), &workspace_path, options.input_max, deadline)?;
     render_staged_thumbnail(input, &ext, &workspace_path, target, edge, options, deadline)
 }
 
+/// Why a converter made nothing. One that was ended from outside, by the kernel for want of memory or
+/// by its time limit, says little about the file.
+fn converter_failure(output: &std::process::Output) -> anyhow::Error {
+    if String::from_utf8_lossy(&output.stderr).contains("No space left on device") {
+        anyhow::anyhow!("preview-cache-full")
+    } else if !output.status.success() && output.status.code().is_none() {
+        anyhow::anyhow!("render-timeout")
+    } else {
+        anyhow::anyhow!("thumbnail-failed")
+    }
+}
+
 fn render_staged_thumbnail(
-    input: PathBuf,
+    mut input: MediaInput,
     ext: &str,
     workspace_path: &Path,
     target: &Path,
@@ -698,36 +772,29 @@ fn render_staged_thumbnail(
     #[cfg(test)]
     let isolate = options.sandbox;
     let staged = workspace_path.join("thumbnail.jpg");
-    let input = if matches!(ext, "heic" | "heif") {
+    if let MediaInput::Copy(source) = &input
+        && matches!(ext, "heic" | "heif")
+    {
         let decoded = workspace_path.join("decoded.jpg");
         let mut cmd = Command::new(&options.heif);
-        cmd.current_dir(&workspace_path).args(["--quiet", "-q", "90"]).arg(&input).arg(&decoded);
+        cmd.current_dir(&workspace_path).args(["--quiet", "-q", "90"]).arg(source).arg(&decoded);
         if isolate {
             render_process::isolate_blocking_command(&mut cmd, input_tree);
         }
         let output = render_process::run_blocking(cmd, remaining(deadline)?, render_process::DIAGNOSTIC_STDOUT)?;
         if !output.status.success() {
-            bail!("thumbnail-failed");
+            return Err(converter_failure(&output));
         }
         checked_jpeg(&decoded, 256 * 1024 * 1024)?;
         fs::set_permissions(&decoded, fs::Permissions::from_mode(0o400))?;
-        decoded
-    } else {
-        input
-    };
-    let video = matches!(ext, "mp4" | "mov" | "m4v" | "3gp" | "3gpp" | "webm" | "mkv");
-    let demuxer = if matches!(ext, "mp4" | "mov" | "m4v" | "3gp" | "3gpp") {
-        "mov"
-    } else if matches!(ext, "webm" | "mkv") {
-        "matroska"
-    } else {
-        "image2"
-    };
+        input = MediaInput::Copy(decoded);
+    }
+    let demuxer = demuxer(ext).context("unsupported-media")?;
     let edge = edge.clamp(64, 2048);
     let scale = format!("scale='min({edge},iw)':-2:flags=bilinear");
     let threads = render_process::threads().to_string();
-    let mut success = false;
-    for seek in if video { &[true, false][..] } else { &[false][..] } {
+    let mut failure = None;
+    for seek in if is_video(ext) { &[true, false][..] } else { &[false][..] } {
         let _ = fs::remove_file(&staged);
         let mut cmd = Command::new(&options.ffmpeg);
         if isolate {
@@ -748,7 +815,7 @@ fn render_staged_thumbnail(
             "-filter_complex_threads",
             &threads,
             "-protocol_whitelist",
-            "file,pipe",
+            if is_video(ext) { "fd" } else { "file,pipe" },
             "-f",
             demuxer,
         ]);
@@ -761,19 +828,32 @@ fn render_staged_thumbnail(
         if *seek {
             cmd.args(["-ss", "1"]);
         }
-        cmd.arg("-i")
-            .arg(&input)
-            .args(["-threads", &threads, "-vf", &scale, "-frames:v", "1", "-q:v", "5", "-an"])
-            .arg(&staged);
-        let output = render_process::run_blocking(cmd, remaining(deadline)?, render_process::DIAGNOSTIC_STDOUT)?;
+        let stdin = match &input {
+            MediaInput::Copy(path) => {
+                cmd.arg("-i").arg(path);
+                None
+            }
+            MediaInput::Video { file, .. } => {
+                cmd.args(["-i", "fd:"]);
+                // Both share one position, which the attempt before this one has moved.
+                let mut again = file.try_clone()?;
+                again.seek(SeekFrom::Start(0))?;
+                Some(again)
+            }
+        };
+        cmd.args(["-threads", &threads, "-vf", &scale, "-frames:v", "1", "-q:v", "5", "-an"]).arg(&staged);
+        let output =
+            render_process::run_blocking_from(cmd, stdin, remaining(deadline)?, render_process::DIAGNOSTIC_STDOUT)?;
         if output.status.success() && checked_jpeg(&staged, 32 * 1024 * 1024).is_ok() {
-            success = true;
+            failure = None;
             break;
         }
+        failure = Some(converter_failure(&output));
     }
-    if !success {
-        bail!("thumbnail-failed");
+    if let Some(failure) = failure {
+        return Err(failure);
     }
+    input.unchanged()?;
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o640))?;
     fs::rename(&staged, target)?;
     Ok(())
@@ -987,13 +1067,56 @@ mod converter_tests {
     }
 
     #[test]
+    fn a_converter_ended_from_outside_says_nothing_about_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let (source, target) = (directory.path().join("film.mkv"), directory.path().join("target.jpg"));
+        fs::write(&source, b"a film").unwrap();
+        for (script, expected) in [
+            ("exit 1", "thumbnail-failed"),
+            ("kill -9 $$", "render-timeout"),
+            ("echo 'thumbnail.jpg: No space left on device' >&2; exit 1", "preview-cache-full"),
+        ] {
+            let tool = fixture_tool(directory.path(), script);
+            let error = build_thumbnail_with_options(&source, &target, 320, &options(&tool, Duration::from_secs(5)));
+            assert_eq!(error.unwrap_err().to_string(), expected, "{script}");
+        }
+    }
+
+    fn staged(source: &Path, workspace: &Path) -> Result<PathBuf> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        stage_open_media_input(open_media_input(source)?, &suffix(source), Some(source), workspace, 1024, deadline)
+    }
+
+    #[test]
+    fn a_video_is_read_where_it_is_and_must_stay_the_same() {
+        let directory = tempfile::tempdir().unwrap();
+        let (source, target) = (directory.path().join("film.mkv"), directory.path().join("target.jpg"));
+        fs::write(&source, b"many gigabytes").unwrap();
+        // The first attempt reads everything and fails, the second begins at the start again.
+        let tool = fixture_tool(
+            directory.path(),
+            "for output do :; done; case \"$*\" in *'-ss 1'*) cat >/dev/null; exit 1;; esac\n[ \"$(cat)\" = 'many gigabytes' ] && [ \"$(ls ..)\" = work ] && printf '\\377\\330\\377\\331' >\"$output\"",
+        );
+        build_thumbnail_with_options(&source, &target, 320, &options(&tool, Duration::from_secs(5))).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), [0xff, 0xd8, 0xff, 0xd9]);
+        fs::remove_file(&target).unwrap();
+        let film = source.to_str().unwrap();
+        let tool = fixture_tool(
+            directory.path(),
+            &format!("for output do :; done; echo more >>'{film}'; printf '\\377\\330\\377\\331' >\"$output\""),
+        );
+        let error = build_thumbnail_with_options(&source, &target, 320, &options(&tool, Duration::from_secs(5)));
+        assert_eq!(error.unwrap_err().to_string(), "media-source-changed");
+        assert!(!target.exists());
+    }
+
+    #[test]
     fn staged_input_is_independent_and_read_only() {
         let directory = tempfile::tempdir().unwrap();
         let workspace = tempfile::tempdir_in(directory.path()).unwrap();
         let source = directory.path().join("source.jpg");
         fs::write(&source, b"original bytes").unwrap();
-        let staged =
-            stage_media_input(&source, workspace.path(), 1024, Instant::now() + Duration::from_secs(2)).unwrap();
+        let staged = staged(&source, workspace.path()).unwrap();
         fs::write(&source, b"changed bytes!").unwrap();
         assert_eq!(fs::read(&staged).unwrap(), b"original bytes");
         assert_eq!(staged.metadata().unwrap().permissions().mode() & 0o777, 0o400);
@@ -1029,11 +1152,11 @@ mod converter_tests {
         let link = directory.path().join("link.jpg");
         std::os::unix::fs::symlink(&source, &link).unwrap();
         let workspace = tempfile::tempdir_in(directory.path()).unwrap();
-        assert!(stage_media_input(&link, workspace.path(), 1024, Instant::now() + Duration::from_secs(2)).is_err());
+        assert!(staged(&link, workspace.path()).is_err());
         let fifo = directory.path().join("pipe.jpg");
         let path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-        assert!(stage_media_input(&fifo, workspace.path(), 1024, Instant::now() + Duration::from_secs(2)).is_err());
+        assert!(staged(&fifo, workspace.path()).is_err());
     }
 
     #[test]
@@ -1103,7 +1226,7 @@ mod converter_tests {
             input_max: 4 * 1024 * 1024,
             sandbox: true,
         };
-        for extension in ["png", "mp4", "mkv"] {
+        for extension in ["png", "mp4", "mkv", "avi"] {
             let source = directory.path().join(format!("source.{extension}"));
             let target = directory.path().join(format!("thumbnail-{extension}.jpg"));
             let mut fixture = Command::new("ffmpeg");
