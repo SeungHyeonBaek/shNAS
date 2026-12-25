@@ -159,6 +159,8 @@ flowchart TD
 | `/api/v2/files/download`, `preview` | GET | 내용 |
 | `/api/v2/files/download-ticket` | POST | 잠깐 쓰는 내려받기 주소 `/d/{token}` 만들기 |
 | `/api/v2/files/thumbnail`, `document` | GET | 썸네일, 문서 미리보기 |
+| `/api/v2/files/video-info` | GET | 동영상의 길이, 화면과 소리의 코덱 |
+| `/api/v2/files/subtitles` | GET | 동영상과 이름이 같은 자막 파일의 이름 |
 | `/api/v2/files/archive` | POST | 압축 |
 | `/api/v2/files/extract[/{id}]` | POST, GET, DELETE | 압축 풀기, 진행 상태, 취소 |
 | `/api/v2/files/archive-list`, `archive-member` | GET | 압축 파일 안 보기 |

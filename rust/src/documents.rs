@@ -22,6 +22,8 @@ const THUMB_EDGE: u32 = 320;
 /// How large a finished picture may be.
 const THUMB_MAX_IMAGE: u64 = 64 * 1024 * 1024;
 const THUMB_MAX_VIDEO: u64 = 8 * 1024 * 1024 * 1024;
+/// What the player reads at most.
+const SUBTITLE_MAX: u64 = 4 * 1024 * 1024;
 const DOC_MAX: u64 = 256 * 1024 * 1024;
 const ARCHIVE_MAX_ENTRIES: usize = 20_000;
 const ARCHIVE_MAX_BYTES: u64 = 20 * 1024 * 1024 * 1024;
@@ -703,6 +705,64 @@ pub async fn thumbnail(
         }
     }
     Ok(place.answer(cached))
+}
+
+/// The kinds of picture and sound in a film; `media::video_info` says what for.
+pub async fn video_info(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<serde_json::Value> {
+    let (source, file) = if user.guest {
+        let (source, artifact) = public_source(config, user, scope, raw).await?;
+        (source, artifact.file)
+    } else {
+        let source = paths::user_path(&crate::auth::scope_root(config, user, scope)?, raw)?;
+        if !fs::symlink_metadata(&source)?.is_file() {
+            bail!("not-found")
+        }
+        let file = media::open_media_input(&source)?;
+        if !file.metadata()?.is_file() {
+            bail!("not-found")
+        }
+        (source, file)
+    };
+    tokio::task::spawn_blocking(move || media::video_info(file, &suffix(&source))).await?
+}
+
+/// The subtitle files beside a film: those named like it, such as `film.srt` or `film.ko.forced.smi`, with the words between.
+pub async fn subtitles(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<serde_json::Value> {
+    if user.guest {
+        bail!("not-found")
+    }
+    let source = paths::user_path(&crate::auth::scope_root(config, user, scope)?, raw)?;
+    let names = tokio::task::spawn_blocking(move || subtitles_beside(&source)).await??;
+    Ok(serde_json::json!({"v":1,"subtitles":names}))
+}
+
+fn subtitles_beside(film: &Path) -> Result<Vec<serde_json::Value>> {
+    if !fs::symlink_metadata(film)?.is_file() {
+        bail!("not-found")
+    }
+    let (Some(folder), Some(stem)) = (film.parent(), film.file_stem().and_then(|v| v.to_str())) else {
+        bail!("not-found")
+    };
+    let stem = crate::names::composed(stem);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // A Mac writes 한 as three characters.
+        let usual = crate::names::composed(&name);
+        let Some(rest) = usual.strip_prefix(&*stem).and_then(|rest| rest.strip_prefix('.')) else { continue };
+        let (middle, end) = rest.rsplit_once('.').unwrap_or(("", rest));
+        // Two words at most between the two: `film.part 2.srt` belongs to another film.
+        let named = middle.split('.').count() <= 2
+            && !middle.contains(' ')
+            && ["srt", "smi", "vtt"].contains(&end.to_ascii_lowercase().as_str());
+        // A link is not followed, as everywhere.
+        if named && entry.metadata().is_ok_and(|meta| meta.is_file() && (1..=SUBTITLE_MAX).contains(&meta.len())) {
+            found.push((name.len(), name.clone(), middle.to_owned()));
+        }
+    }
+    found.sort();
+    found.truncate(60);
+    Ok(found.into_iter().map(|(_, name, words)| serde_json::json!({"name":name,"words":words})).collect())
 }
 
 pub async fn document(
@@ -1391,6 +1451,42 @@ mod public_tests {
         archive.by_name("two.txt").unwrap().read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"second clean");
     }
+    #[test]
+    fn subtitles_of_a_film_are_those_with_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| fs::write(folder.path().join(name), text).unwrap();
+        for name in [
+            "영화.mkv",
+            "영화.srt",
+            "영화.en.sdh.srt",
+            "영화.ko.SMI",
+            "영화.en.vtt",
+            "영화 2.srt",
+            "영화.2 부.srt",
+            "영화.txt",
+            "다른.srt",
+        ] {
+            write(name, "x");
+        }
+        write("영화.empty.srt", "");
+        fs::create_dir(folder.path().join("영화.dir.srt")).unwrap();
+        std::os::unix::fs::symlink("다른.srt", folder.path().join("영화.link.srt")).unwrap();
+        let named = |film: &str| {
+            let found = subtitles_beside(&folder.path().join(film)).unwrap();
+            found
+                .iter()
+                .map(|x| format!("{}|{}", x["name"].as_str().unwrap(), x["words"].as_str().unwrap()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(named("영화.mkv"), ["영화.srt|", "영화.en.vtt|en", "영화.ko.SMI|ko", "영화.en.sdh.srt|en.sdh"]);
+        // The same name as a Mac writes it.
+        write("\u{1112}\u{1161}\u{11ab}.ko.srt", "x");
+        write("한.mkv", "x");
+        assert_eq!(named("한.mkv"), ["\u{1112}\u{1161}\u{11ab}.ko.srt|ko"]);
+        assert!(subtitles_beside(&folder.path().join("none.mkv")).is_err());
+        assert!(subtitles_beside(folder.path()).is_err());
+    }
+
     #[test]
     fn public_cache_rejects_a_link_into_a_user_writable_namespace() {
         let (_temporary, config, _user) = fixture();

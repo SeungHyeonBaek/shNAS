@@ -156,14 +156,23 @@ fn resolve_mentions(conn: &Connection, namespace: &str, author_id: &str, body: &
     Ok(out)
 }
 
-fn notify_mention(tx: &Transaction<'_>, comment_id: &str, user_id: &str, author: &str, path: &str) -> Result<()> {
+fn notify_mention(
+    tx: &Transaction<'_>,
+    comment_id: &str,
+    user_id: &str,
+    author: &str,
+    namespace: &str,
+    path: &str,
+) -> Result<()> {
     let enabled = tx
         .query_row("SELECT enabled FROM notification_config WHERE user_id=?", params![user_id], |r| r.get::<_, bool>(0))
         .optional()?
         .unwrap_or(false);
     if enabled {
         let now = auth::now();
-        let payload = json!({"version":1,"payload":{"text":format!("{author} mentioned you on {path}"),"comment_id":comment_id,"path":path}});
+        // Their own folder has another name for themselves.
+        let namespace = if namespace == format!("home:{user_id}") { "home" } else { namespace };
+        let payload = json!({"version":1,"payload":{"text":format!("{author} mentioned you on {path}"),"comment_id":comment_id,"author":author,"scope":namespace,"path":path}});
         tx.execute("INSERT OR IGNORE INTO notification_events(id,owner_id,kind,payload,delivery_key,state,created,updated) VALUES(?,?,?,?,?,'queued',?,?)",params![security::random_token(18),user_id,"comment.mention",payload.to_string(),format!("comment:{comment_id}:mention:{user_id}"),now,now])?;
     }
     Ok(())
@@ -195,7 +204,7 @@ fn sync_mentions(
             params![comment_id, id, auth::now()],
         )?;
         if inserted == 1 {
-            notify_mention(tx, comment_id, id, author_name, path)?;
+            notify_mention(tx, comment_id, id, author_name, namespace, path)?;
         }
     }
     Ok(resolved.into_iter().map(|(_, username)| username).collect())

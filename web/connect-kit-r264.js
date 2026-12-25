@@ -43,9 +43,9 @@ function section(id,{api,title,lead,view,text,actions,folderName=folder=>folder.
  return kit;
 }
 /** The steps for each system, or for each of other `tabs`: pairs of an id and a name. `steps(system)` are
-    sentences, `rows(system)` the values for them. */
-function guide({title,note,reach,steps,rows,tabs=SYSTEMS.map(name=>[name,NAMES[name]()])}){
- const own=guess(root.navigator.userAgent);let system=(tabs.find(([id])=>id===own)||tabs[0])[0];
+    sentences, `rows(system)` the values for them, `action` a button below. */
+function guide({title,note,reach,steps,rows,action=null,tabs=SYSTEMS.map(name=>[name,NAMES[name]()]),own=guess(root.navigator.userAgent)}){
+ let system=(tabs.find(([id])=>id===own)||tabs[0])[0];
  modal('<h2 id="modalTitle"></h2><p class="muted" id="driveNote"></p><div class="choice drive-systems" role="group"></div><ol class="drive-steps"></ol><div class="drive-values"></div><p class="muted" id="driveReach"></p>');
  const body=$('#modalBody');
  $('#modalTitle').textContent=title;$('#driveNote').textContent=note;$('#driveReach').textContent=reach;
@@ -55,6 +55,11 @@ function guide({title,note,reach,steps,rows,tabs=SYSTEMS.map(name=>[name,NAMES[n
   body.querySelector('.drive-values').replaceChildren(...rows(system));
  };
  show();
+ if(action){
+  const button=element('button',{type:'button',textContent:action.label});
+  button.addEventListener('click',async()=>{button.disabled=true;try{await action.run()}catch(error){if(error.name!=='AbortError')toast(error.message,true)}finally{button.disabled=false}});
+  body.querySelector('.drive-values').after(element('div',{className:'card-actions'},button));
+ }
 }
 root.shnasConnectKit={L,element,row,section,guide};
 })(typeof window==='object'?window:globalThis);

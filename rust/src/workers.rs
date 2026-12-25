@@ -256,6 +256,32 @@ pub fn push_row_action(outcome: Option<crate::webpush::Outcome>) -> PushRowActio
     }
 }
 
+// What a device is told. It says it in its own words and language (`web/sw.js`), so it gets the kind and the facts;
+// `body` is for one that does not know the kind. A push holds 4 KB, so long names are cut.
+fn push_message(kind: &str, event: &serde_json::Map<String, Value>, lang: &str) -> Value {
+    let short = |text: &str| text.chars().take(120).collect::<String>();
+    let fact = |name: &str| event.get(name).and_then(Value::as_str).unwrap_or_default();
+    let (folder, name) = fact("path").rsplit_once('/').unwrap_or(("", fact("path")));
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    match kind {
+        "comment.mention" => {
+            query.append_pair("page", "files").append_pair("scope", fact("scope"));
+            query.append_pair("path", if folder.len() <= 400 { folder } else { "" });
+        }
+        "storage-pool.health" | "backup.failed" | "security.ransomware" => {
+            query.append_pair("page", "admin");
+        }
+        _ => {}
+    }
+    let query = query.finish();
+    // One notice per thing: news about a pool takes the place of the older news about it, never of another pool's.
+    let about = ["comment_id", "pool_id", "schedule_id", "incident", "share_id"].map(fact).concat();
+    let body = event.get("text").and_then(Value::as_str).and_then(|text| text.lines().next()).unwrap_or(kind);
+    json!({"title":"shNAS","body":short(body),"kind":kind,"lang":lang,"tag":short(&format!("{kind}:{about}")),
+        "url":if query.is_empty() { "/".into() } else { format!("/?{query}") },
+        "facts":{"name":short(name),"author":short(fact("author")),"pool":short(fact("pool")),"health":short(fact("health"))}})
+}
+
 // Send one alert to every browser this user has subscribed.
 //
 // Counts as delivered when at least one browser accepted it. A person with a
@@ -265,11 +291,15 @@ pub fn push_row_action(outcome: Option<crate::webpush::Outcome>) -> PushRowActio
 // A 404 or 410 means the subscription is gone for good, so the row is deleted
 // rather than retried: otherwise a closed browser profile would keep every
 // alert queued until it exhausted its attempts.
-async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> bool {
-    let Ok(Some(vapid)) = crate::webpush::from_environment() else {
-        return false;
+async fn deliver_web_push(config: &Config, owner: &str, kind: &str, event: &serde_json::Map<String, Value>) -> bool {
+    let vapid = match crate::webpush::identity(&config.secret) {
+        Ok(vapid) => vapid,
+        Err(error) => {
+            eprintln!("push identity unusable: {error}");
+            return false;
+        }
     };
-    let Ok(conn) = db::open(db) else { return false };
+    let Ok(conn) = db::open(&config.db) else { return false };
     let rows = {
         let Ok(mut stmt) =
             conn.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=? ORDER BY created")
@@ -287,9 +317,10 @@ async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> boo
         return false;
     }
 
-    let (subject, _) = subject_and_body(kind, text);
-    let title = subject.strip_prefix("shNAS: ").unwrap_or(&subject).to_string();
-    let Ok(payload) = serde_json::to_vec(&json!({"title":"shNAS","body":title,"kind":kind})) else {
+    let lang = conn
+        .query_row("SELECT locale FROM users WHERE id=?", params![owner], |r| r.get::<_, String>(0))
+        .unwrap_or_default();
+    let Ok(payload) = serde_json::to_vec(&push_message(kind, event, &lang)) else {
         return false;
     };
 
@@ -299,6 +330,7 @@ async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> boo
         let Ok(subscription) = crate::webpush::Subscription::parse(&endpoint, &p256dh, &auth_secret) else {
             // Stored value can no longer be parsed, so it can never be used.
             let _ = conn.execute("DELETE FROM push_subscriptions WHERE id=?", params![id]);
+            let _ = crate::webpush::off_without_devices(&conn, owner);
             continue;
         };
         let outcome = crate::webpush::send(http_clients::push(), &vapid, &subscription, &payload, now).await.ok();
@@ -310,6 +342,7 @@ async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> boo
             }
             PushRowAction::Retire => {
                 let _ = conn.execute("DELETE FROM push_subscriptions WHERE id=?", params![id]);
+                let _ = crate::webpush::off_without_devices(&conn, owner);
             }
             PushRowAction::CountFailure => {
                 let _ = conn.execute("UPDATE push_subscriptions SET failures=failures+1 WHERE id=?", params![id]);
@@ -319,8 +352,15 @@ async fn deliver_web_push(db: &Path, owner: &str, kind: &str, text: &str) -> boo
     delivered
 }
 
-async fn deliver(db: &Path, owner: &str, config: &DeliveryConfig, kind: &str, text: &str) -> bool {
-    match route_for(config) {
+async fn deliver(
+    config: &Config,
+    owner: &str,
+    delivery: &DeliveryConfig,
+    kind: &str,
+    text: &str,
+    event: &serde_json::Map<String, Value>,
+) -> bool {
+    match route_for(delivery) {
         Route::Webhook { destination_env } => {
             let Some(url) = std::env::var(&destination_env).ok().filter(|v| v.starts_with("https://")) else {
                 return false;
@@ -355,7 +395,7 @@ async fn deliver(db: &Path, owner: &str, config: &DeliveryConfig, kind: &str, te
             let message_id = format!("{}.{}@shnas", auth::now(), uuid::Uuid::new_v4());
             crate::smtp::send(&endpoint, &message, &date, &message_id).await.is_ok()
         }
-        Route::WebPush => deliver_web_push(db, owner, kind, text).await,
+        Route::WebPush => deliver_web_push(config, owner, kind, event).await,
         Route::Unconfigured(_) => false,
     }
 }
@@ -381,7 +421,7 @@ async fn notification_once(config: &Config, owner: &str) -> Result<Option<String
         .and_then(Value::as_str)
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| format!("{}: {}", row.1, serde_json::to_string(body).unwrap_or_default()));
-    let delivered = deliver(&config.db, &row.6, &row.7, &row.1, &text).await;
+    let delivered = deliver(config, &row.6, &row.7, &row.1, &text, body).await;
     let conn = db::open(&config.db)?;
     let current = auth::now();
     if delivered {
@@ -2770,6 +2810,28 @@ mod notification_route_tests {
                 status
             );
         }
+    }
+
+    #[test]
+    fn a_device_gets_the_facts_a_place_to_open_and_one_notice_per_thing() {
+        let told = |kind: &str, event: Value| super::push_message(kind, event.as_object().unwrap(), "ko");
+        let mention = json!({"text":"ann mentioned you on a b/c&d/plan.txt","comment_id":"c1","author":"ann","scope":"team:t1","path":"a b/c&d/plan.txt"});
+        let message = told("comment.mention", mention);
+        assert_eq!(message["url"], "/?page=files&scope=team%3At1&path=a+b%2Fc%26d");
+        assert_eq!(message["facts"]["name"], "plan.txt");
+        assert_eq!(message["lang"], "ko");
+        let pool =
+            |id: &str| told("storage-pool.health", json!({"text":"x","pool_id":id,"pool":"main","health":"degraded"}));
+        assert_eq!(pool("p1")["tag"], pool("p1")["tag"]);
+        assert_ne!(pool("p1")["tag"], pool("p2")["tag"]);
+        assert_eq!(pool("p1")["url"], "/?page=admin");
+        let long = "한".repeat(4000);
+        let message = told(
+            "comment.mention",
+            json!({"text":long,"author":long,"scope":"shared","path":format!("{long}/{long}")}),
+        );
+        assert!(message.to_string().len() < 3900, "{}", message.to_string().len());
+        assert_eq!(told("share.created", json!({"share_id":"s"}))["body"], "share.created");
     }
 
     #[test]

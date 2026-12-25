@@ -1,7 +1,7 @@
-const VERSION='shnas-shell-v306-uploads-20261225';const APP_VERSION='20261225-r306-uploads';
+const VERSION='shnas-shell-v310-vault2-20261226';const APP_VERSION='20261226-r310-vault2';
 // Everything index.html loads, plus the standalone editor pages. Keep in step with index.html.
-const SHELL=['/','/office','/text','/hwp','/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/manifest.json?v=20261223-r265-item-menu','/assets/shnas.css?v=20261225-r306-uploads','/assets/operations-r203.js?v=20261223-r269-lost-styles','/assets/shnas-image-viewer-r213.js?v=20261223-r266-split','/assets/shnas-player-r215.js?v=20261019-r215-continuity','/assets/recovery-r205.js?v=20261002-r206-security','/assets/behavior-r205.js?v=20261224-r292-motion6','/assets/browse-position-r215.js?v=20261224-r276-split','/assets/transfer-download-r216.js?v=20261223-r269-lost-styles','/assets/transfer-upload-r216.js?v=20261225-r306-uploads','/assets/file-list-r302.js?v=20261225-r302-lists','/assets/passkeys-r304.js?v=20261225-r304-passkeys','/assets/thumbnails-r303.js?v=20261225-r303-thumbnails','/assets/app-ui-r217.js?v='+APP_VERSION,'/assets/locale-r276.js?v=20261225-r306-uploads','/assets/strings-ko-r276.js?v=20261225-r306-uploads','/assets/strings-en-r276.js?v=20261225-r306-uploads','/assets/photo-library-r273.js?v=20261225-r300-map','/assets/photo-albums-r274.js?v=20261225-r300-map','/assets/shnas-polish-r194.js?v=20261210-r236-clean','/assets/shnas-mobile-r195.js?v=20261210-r236-clean','/assets/media-focus-r213.js?v=20261223-r256-gallery-viewer','/assets/media-navigation-r215.js?v=20261030-r231-vault-media','/assets/ui-details-r215.js?v=20261225-r301-engines','/assets/interaction-back-r215.js?v=20261019-r215-back-1','/assets/ui-design-r220.js?v=20261224-r292-motion6','/assets/start-guard-r272.js?v=20261224-r292-motion6','/assets/save-file-r272.js?v=20261224-r272-save-files','/assets/upload-resume-r306.js?v=20261225-r306-uploads','/assets/item-menu-r265.js?v=20261223-r265-item-menu','/assets/ui-overlays-r221.js?v=20261025-r222-shnas','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
-const OPTIONAL_UI=['/assets/media-experience-r215.js?v=20261019-r215-continuity','/assets/file-actions-r215.js?v=20261225-r302-lists4'];OPTIONAL_UI.push('/assets/security-r296.js?v=20261225-r304-passkeys3','/assets/settings-r296.js?v=20261225-r296-split','/assets/admin-forms-r296.js?v=20261225-r304-passkeys3','/assets/pdf-tools-r296.js?v=20261225-r296-split');OPTIONAL_UI.push('/assets/connect-kit-r264.js?v=20261225-r297-sftp');OPTIONAL_UI.push('/assets/network-drive-r263.js?v=20261225-r297-sftp');OPTIONAL_UI.push('/assets/internet-drive-r264.js?v=20261223-r263-network-drive','/assets/sftp-r297.js?v=20261225-r299-rsync');OPTIONAL_UI.push('/assets/storage-native.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/storage-moves.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/backup-locations-r239.js?v=20261224-r292-motion6');OPTIONAL_UI.push('/assets/system-update-r249.js?v=20261223-r258-version');OPTIONAL_UI.push('/assets/setup-checklist-r232.js?v=20261223-r268-recovery-kit');OPTIONAL_UI.push('/assets/app-center-r217.js?v=20261225-r295-look9','/assets/components-r293.js?v=20261225-r297-sftp');OPTIONAL_UI.push('/assets/gallery-r215.js?v=20261225-r303-thumbnails');OPTIONAL_UI.push('/assets/admin-panels-r215.js?v=20261225-r296-split3');OPTIONAL_UI.push('/assets/vault-r276.js?v=20261225-r306-uploads');OPTIONAL_UI.push('/assets/pim-r266.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/storage-pools-r266.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/recovery-kit-r268.js?v=20261224-r279-security');OPTIONAL_UI.push('/assets/nas-sharing-r286.js?v=20261224-r286-nas');OPTIONAL_UI.push('/assets/nfs-r288.js?v=20261224-r293-parts7');OPTIONAL_UI.push('/assets/unpack-r291.js?v=20261224-r292-motion5');
+const SHELL=['/','/office','/text','/hwp','/assets/icon-32.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-192.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/icon-180.png?v=20260905-r201-vault-gallery-shared-1-appicon','/assets/manifest.json?v=20261223-r265-item-menu','/assets/shnas.css?v=20261226-r310-vault2','/assets/operations-r203.js?v=20261223-r269-lost-styles','/assets/shnas-image-viewer-r213.js?v=20261223-r266-split','/assets/shnas-player-r215.js?v=20261226-r310-vault2','/assets/recovery-r205.js?v=20261002-r206-security','/assets/behavior-r205.js?v=20261224-r292-motion6','/assets/browse-position-r215.js?v=20261224-r276-split','/assets/transfer-download-r216.js?v=20261223-r269-lost-styles','/assets/transfer-upload-r216.js?v=20261225-r306-uploads','/assets/file-list-r302.js?v=20261225-r302-lists','/assets/passkeys-r304.js?v=20261225-r304-passkeys','/assets/thumbnails-r303.js?v=20261225-r303-thumbnails','/assets/app-ui-r217.js?v='+APP_VERSION,'/assets/locale-r276.js?v=20261226-r310-vault2','/assets/strings-ko-r276.js?v=20261226-r310-vault2','/assets/strings-en-r276.js?v=20261226-r310-vault2','/assets/photo-library-r273.js?v=20261225-r300-map','/assets/photo-albums-r274.js?v=20261226-r310-vault2','/assets/shnas-polish-r194.js?v=20261210-r236-clean','/assets/shnas-mobile-r195.js?v=20261210-r236-clean','/assets/media-focus-r213.js?v=20261223-r256-gallery-viewer','/assets/media-navigation-r215.js?v=20261030-r231-vault-media','/assets/ui-details-r215.js?v=20261225-r301-engines','/assets/interaction-back-r215.js?v=20261019-r215-back-1','/assets/ui-design-r220.js?v=20261224-r292-motion6','/assets/start-guard-r272.js?v=20261224-r292-motion6','/assets/save-file-r272.js?v=20261224-r272-save-files','/assets/upload-resume-r306.js?v=20261225-r306-uploads','/assets/item-menu-r265.js?v=20261223-r265-item-menu','/assets/ui-overlays-r221.js?v=20261025-r222-shnas','/assets/icon-512.png?v=20260905-r201-vault-gallery-shared-1-appicon'];
+const OPTIONAL_UI=['/assets/media-experience-r215.js?v=20261226-r310-vault2','/assets/video-reasons-r307.js?v=20261225-r307-reasons','/assets/file-actions-r215.js?v=20261226-r310-vault2'];OPTIONAL_UI.push('/assets/security-r296.js?v=20261225-r304-passkeys3','/assets/settings-r296.js?v=20261226-r310-vault2','/assets/admin-forms-r296.js?v=20261225-r304-passkeys3','/assets/pdf-tools-r296.js?v=20261225-r296-split');OPTIONAL_UI.push('/assets/connect-kit-r264.js?v=20261226-r310-vault2');OPTIONAL_UI.push('/assets/network-drive-r263.js?v=20261225-r297-sftp');OPTIONAL_UI.push('/assets/internet-drive-r264.js?v=20261226-r310-vault2','/assets/sftp-r297.js?v=20261225-r299-rsync');OPTIONAL_UI.push('/assets/storage-native.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/storage-moves.js?v=20261225-r295-look9');OPTIONAL_UI.push('/assets/backup-locations-r239.js?v=20261224-r292-motion6');OPTIONAL_UI.push('/assets/system-update-r249.js?v=20261223-r258-version');OPTIONAL_UI.push('/assets/setup-checklist-r232.js?v=20261223-r268-recovery-kit');OPTIONAL_UI.push('/assets/app-center-r217.js?v=20261225-r295-look9','/assets/components-r293.js?v=20261225-r297-sftp');OPTIONAL_UI.push('/assets/gallery-r215.js?v=20261225-r303-thumbnails');OPTIONAL_UI.push('/assets/admin-panels-r215.js?v=20261225-r296-split3');OPTIONAL_UI.push('/assets/vault-r276.js?v=20261226-r310-vault2');OPTIONAL_UI.push('/assets/pim-r266.js?v=20261226-r310-vault2');OPTIONAL_UI.push('/assets/storage-pools-r266.js?v=20261226-r310-vault2');OPTIONAL_UI.push('/assets/recovery-kit-r268.js?v=20261224-r279-security');OPTIONAL_UI.push('/assets/nas-sharing-r286.js?v=20261224-r286-nas');OPTIONAL_UI.push('/assets/nfs-r288.js?v=20261224-r293-parts7');OPTIONAL_UI.push('/assets/unpack-r291.js?v=20261224-r292-motion5');
 OPTIONAL_UI.push('/assets/tv-r292.js?v=20261224-r292-tv');OPTIONAL_UI.push('/assets/photo-places-r291.js?v=20261225-r303-thumbnails');OPTIONAL_UI.push('/assets/photo-map-r300.js?v=20261225-r303-thumbnails','/assets/world-map-r300.json?v=20261225-r300-map');OPTIONAL_UI.push('/assets/share-links-r291.js?v=20261224-r293-parts7');
 const shellKey=url=>url.pathname+url.search;
 self.addEventListener('install',event=>event.waitUntil(caches.open(VERSION).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
@@ -217,6 +217,30 @@ self.addEventListener('message',event=>{
 });
 // Web Push. A NAS has to be able to say a disk failed while no tab is open,
 // which is the whole reason this handler exists rather than an in-page toast.
+// What happened, in the language of the account or else of this device. A kind that is not here is told in the server's words.
+const PUSH_TEXT={
+ ko:{
+  'comment.mention':f=>[`${f.author||'누군가'}님이 나를 불렀습니다`,f.name],
+  'backup.failed':()=>['백업하지 못했습니다','백업 저장소와 연결을 확인하세요.'],
+  'security.ransomware':()=>['파일이 한꺼번에 바뀌었습니다','랜섬웨어일 수 있습니다. 지금 확인하세요.'],
+  'storage-pool.health':f=>f.health==='lost'?[`${f.pool}: 저장소가 응답하지 않습니다`,'백업에서 되돌려야 할 수 있습니다.']:[`${f.pool}: 디스크를 확인하세요`,'저장소에 문제가 있습니다.'],
+  'share.created':f=>['공유 링크를 만들었습니다',f.name],
+  'notification.test':()=>['알림이 켜졌습니다','중요한 일이 생기면 이렇게 알려 드립니다.'],
+ },
+ en:{
+  'comment.mention':f=>[`${f.author||'Someone'} mentioned you`,f.name],
+  'backup.failed':()=>['A backup failed','Check where it is kept and the connection.'],
+  'security.ransomware':()=>['Many files changed at once','This may be ransomware. Check it now.'],
+  'storage-pool.health':f=>f.health==='lost'?[`${f.pool}: storage is not responding`,'You may have to restore from a backup.']:[`${f.pool}: check the disks`,'There is a problem with the storage.'],
+  'share.created':f=>['Share link created',f.name],
+  'notification.test':()=>['Notifications are on','Important news will arrive like this.'],
+ },
+};
+function pushText(data){
+ const lang=data.lang||(self.navigator?.language||'').slice(0,2),facts=data.facts&&typeof data.facts==='object'?data.facts:{};
+ const text=PUSH_TEXT[lang==='ko'?'ko':'en'][data.kind];
+ return text?text(facts):null;
+}
 self.addEventListener('push',event=>{
  // A push with no readable body still deserves to reach the operator: the
  // alternative is silence, and the point of the alert is that something is
@@ -228,7 +252,8 @@ self.addEventListener('push',event=>{
    if(typeof data.title==='string'&&data.title)title=data.title;
    if(typeof data.body==='string')body=data.body;
    if(typeof data.tag==='string'&&data.tag)tag=data.tag;
-   if(typeof data.url==='string'&&data.url.startsWith('/'))url=data.url;
+   if(typeof data.url==='string'&&/^\/(?![\/\\])/.test(data.url))url=data.url;
+   [title,body]=pushText(data)||[title,body];
   }
  }catch(_){
   body='';
@@ -236,9 +261,8 @@ self.addEventListener('push',event=>{
  event.waitUntil(self.registration.showNotification(title,{
   body,
   tag,
-  // Replace rather than stack: a pool that keeps reporting the same state
-  // should not bury everything else under duplicates.
-  renotify:false,
+  // One notice per thing, and news about it is heard: the server tells a state once, not again and again.
+  renotify:true,
   icon:'/assets/icon-192.png',
   badge:'/assets/icon-192.png',
   data:{url},
@@ -249,15 +273,12 @@ self.addEventListener('notificationclick',event=>{
  const target=event.notification.data&&typeof event.notification.data.url==='string'?event.notification.data.url:'/';
  event.waitUntil((async()=>{
   const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-  // Reuse an open tab so clicking an alert does not pile up windows.
-  for(const client of clients){
-   if(new URL(client.url).origin===location.origin){
-    await client.focus();
-    if('navigate'in client)await client.navigate(target).catch(()=>{});
-    return;
-   }
-  }
-  await self.clients.openWindow(target);
+  // An open shNAS goes there itself, so that uploads go on. An editor or a shared page is left as it is:
+  // what is written there would be lost.
+  const open=clients.find(client=>client.frameType!=='nested'&&new URL(client.url).pathname==='/');
+  if(!open)return self.clients.openWindow(target);
+  open.postMessage({type:'open-place',url:target});
+  await open.focus();
  })());
 });
 self.addEventListener('fetch',event=>{

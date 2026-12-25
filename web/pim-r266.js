@@ -262,6 +262,7 @@ $('#calendarCollection')?.addEventListener('change',event=>{calendarCollectionId
 $('#calendarPrev')?.addEventListener('click',()=>{calendarAnchor=addMonths(calendarAnchor,-1);calendarSelectedDateKey=localDateKey(calendarAnchor);loadCalendar()});
 $('#calendarNext')?.addEventListener('click',()=>{calendarAnchor=addMonths(calendarAnchor,1);calendarSelectedDateKey=localDateKey(calendarAnchor);loadCalendar()});
 $('#calendarToday')?.addEventListener('click',()=>{const today=new Date();calendarAnchor=startOfMonth(today);calendarSelectedDateKey=localDateKey(today);loadCalendar()});
+for(const id of ['connectCalendar','connectContacts'])document.getElementById(id).addEventListener('click',()=>loadTools().then(()=>window.shnasInternetDrive.connectCalendars()).catch(error=>toast(error.message,true)));
 $('#refreshCalendar')?.addEventListener('click',()=>loadCalendar());
 $('#newEvent')?.addEventListener('click',()=>eventDialog(null,calendarSelectedDateKey));
 $('#calendarDayAdd')?.addEventListener('click',()=>eventDialog(null,calendarSelectedDateKey));

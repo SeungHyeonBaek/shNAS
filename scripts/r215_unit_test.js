@@ -1,11 +1,23 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const web=path.join(__dirname,'../web');const {parseSubtitles,cleanHistory}=require(path.join(web,'media-experience-r215.js'));let count=0;
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const web=path.join(__dirname,'../web');const {parseSubtitles,parseSmi,decodeSubtitles,cleanHistory}=require(path.join(web,'media-experience-r215.js'));let count=0;
 function test(name,fn){fn();count++;console.log('PASS '+name);}
 test('SRT milliseconds and multiple cues',()=>{const c=parseSubtitles('1\n00:01:01,250 --> 00:01:05,000\n안녕\n\n2\n00:02:00,000 --> 00:02:01,000\nworld');assert.equal(c.length,2);assert.equal(c[0].start,61.25);});
 test('WebVTT BOM, CRLF, optional hours',()=>{const c=parseSubtitles('\uFEFFWEBVTT\r\n\r\n01:02.005 --> 01:04.400\r\nTest');assert.equal(c[0].start,62.005);});
 test('Subtitle markup never becomes executable HTML',()=>{assert.equal(parseSubtitles('1\n00:00:01,000 --> 00:00:02,000\n<img src=x onerror=alert(1)>hello')[0].text,'hello');});
 test('Backward cue rejected',()=>assert.throws(()=>parseSubtitles('00:00:05.000 --> 00:00:04.000\nx')));
 test('No cues rejected',()=>assert.throws(()=>parseSubtitles('plain text')));
+const SMI=`<SAMI><HEAD><STYLE><!-- .KRCC {Name:Korean; lang:ko-KR;} --></STYLE></HEAD><BODY>
+<SYNC Start=1000><P Class=KRCC>첫 줄<br>둘째 &amp; <i>줄</i>
+<SYNC Start=1000><P Class=ENCC>first
+<SYNC Start=3500><P Class=KRCC>&nbsp;
+<sync start="4000"><p class="KRCC">마지막</BODY></SAMI>`;
+test('SAMI: a line lasts until the next of its language',()=>assert.deepEqual(parseSmi(SMI),[{language:'KRCC',cues:[{start:1,text:'첫 줄\n둘째 & 줄',end:3.5},{start:4,text:'마지막',end:9}]},{language:'ENCC',cues:[{start:1,text:'first',end:6}]}]));
+test('SAMI without a line rejected',()=>assert.throws(()=>parseSmi('<SAMI><BODY><SYNC Start=1><P>&nbsp;')));
+test('SAMI markup never becomes HTML',()=>assert.equal(parseSmi('<sync start=1><p>&lt;b&gt;<img src=x onerror=alert(1)>x')[0].cues[0].text,'<b>x'));
+test('SAMI made to be slow is not',()=>{const began=Date.now();for(const bad of ['<sync ','<sync start=1 ','<!--','<sync start=1><p ','<sync start=1>'+'<'.repeat(60000)])try{parseSmi(bad.repeat(bad.length>100?60:Math.floor(4e6/bad.length)))}catch{}assert.ok(Date.now()-began<4000,String(Date.now()-began))});
+test('SRT made to be slow is not',()=>{const began=Date.now(),cue='00:00:01.000 --> 00:00:02.000';for(const bad of [cue+' '.repeat(4e6)+'\u2028x\u2028x',(cue+'\n'+'<'.repeat(8190)+'\n\n').repeat(480),(cue+'\n'+'x\n'.repeat(4000)+'\n').repeat(480)])parseSubtitles(bad.slice(0,4*1024*1024));assert.ok(Date.now()-began<4000,String(Date.now()-began))});
+test('SAMI with more languages than there are rejected',()=>assert.throws(()=>parseSmi(Array.from({length:20},(_,i)=>`<sync start=${i}><p class=X${i}>x`).join('')),/languages/));
+test('Encoding is found without being asked',()=>{const buffer=(...bytes)=>new Uint8Array(bytes).buffer;assert.equal(decodeSubtitles(new TextEncoder().encode('안녕').buffer),'안녕');assert.equal(decodeSubtitles(buffer(0xbe,0xc8,0xb3,0xe7)),'안녕');assert.equal(decodeSubtitles(buffer(0xff,0xfe,0x48,0xc5)),'안');assert.throws(()=>decodeSubtitles(buffer(0xff,0xff,0xff)))});
 test('Files above bound rejected',()=>assert.throws(()=>parseSubtitles('x'.repeat(4*1024*1024+1))));
 test('Oversized cue rejected',()=>assert.throws(()=>parseSubtitles('00:00:01.000 --> 00:00:02.000\n'+'x'.repeat(8193))));
 const now=Date.now(),good={id:'a'.repeat(64),t:12,d:40,saved:now};

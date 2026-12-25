@@ -122,10 +122,7 @@ impl Vapid {
         let secret = SecretKey::from_slice(&raw).context("invalid-vapid-key")?;
         // The subject tells the push service who to contact about abuse. A
         // malformed one gets the whole application blocked, so check it here.
-        if !(subject.starts_with("mailto:") || subject.starts_with("https://")) {
-            bail!("invalid-vapid-subject");
-        }
-        if subject.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        if !usable_contact(subject) {
             bail!("invalid-vapid-subject");
         }
         Ok(Self { secret, subject: subject.to_string() })
@@ -161,29 +158,51 @@ impl Vapid {
     }
 }
 
-// Load the server identity from the environment.
+// Whom a push service may write to about this server when nobody said it: the project, which is a real page.
+const PROJECT: &str = "https://github.com/SeungHyeonBaek/shNAS";
+
+// Who this server is to the push services.
 //
-// Unlike the SMTP settings, this is not a per-user value and there is nothing
-// for a user to choose, so the key is read directly from the process
-// environment and never stored in the database. A database copy therefore
-// cannot be used to send push messages as this server.
-//
-// Returns Ok(None) when unset, so an operator who has not configured push gets
-// a clear 'not configured' answer instead of a startup failure.
-pub fn from_environment() -> Result<Option<Vapid>> {
-    let Ok(secret) = std::env::var("NAS_VAPID_PRIVATE_KEY") else {
-        return Ok(None);
-    };
-    if secret.trim().is_empty() {
-        return Ok(None);
+// Nobody has to make a key: it follows from the server's own secret, so it stays the same over updates and a
+// recovery, and a copy of the database alone cannot send in this server's name. A key an owner set goes first.
+pub fn identity(server_secret: &[u8]) -> Result<Vapid> {
+    let set = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let subject = contact(set("NAS_VAPID_SUBJECT"), crate::public_origin::configured());
+    match set("NAS_VAPID_PRIVATE_KEY") {
+        Some(key) => Vapid::from_base64(&key, &subject),
+        None => Ok(Vapid { secret: derived(server_secret)?, subject }),
     }
-    let subject = std::env::var("NAS_VAPID_SUBJECT").unwrap_or_default();
-    if subject.trim().is_empty() {
-        // A key without a contact subject gets the whole application blocked by
-        // some push services, so refuse loudly rather than send anyway.
-        bail!("push-vapid-subject-unset");
+}
+
+// Some push services refuse a sender whose contact is not a real one, so the example of earlier versions is passed over.
+fn contact(set: Option<String>, origin: Option<String>) -> String {
+    set.filter(|subject| usable_contact(subject) && !subject.ends_with("@example.com"))
+        .or(origin.filter(|origin| crate::public_origin::parse(origin).is_ok()))
+        .unwrap_or_else(|| PROJECT.into())
+}
+
+fn usable_contact(subject: &str) -> bool {
+    (subject.starts_with("mailto:") || subject.starts_with("https://"))
+        && !subject.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// Once the last device is gone nobody would hear anything, and what is told once would be lost: the setting says so.
+pub fn off_without_devices(conn: &rusqlite::Connection, user: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE notification_config SET enabled=0 WHERE user_id=?1 AND channel='web_push' AND NOT EXISTS(SELECT 1 FROM push_subscriptions WHERE user_id=?1)",
+        [user],
+    )
+}
+
+fn derived(server_secret: &[u8]) -> Result<SecretKey> {
+    // As in `random_secret`: the first turn is a valid key in all but a few of 2^32 cases.
+    for turn in 0..=u8::MAX {
+        let raw = crate::security::hmac_sha256(server_secret, &[b"shnas/web-push/v1\0".as_slice(), &[turn]].concat());
+        if let Ok(secret) = SecretKey::from_slice(&raw) {
+            return Ok(secret);
+        }
     }
-    Ok(Some(Vapid::from_base64(secret.trim(), subject.trim())?))
+    bail!("push-key-generation-failed")
 }
 
 // Print a fresh VAPID key pair.
@@ -195,7 +214,7 @@ pub fn keygen() -> Result<()> {
     let secret = random_secret()?;
     let public = secret.public_key().to_sec1_point(false).as_bytes().to_vec();
     println!("NAS_VAPID_PRIVATE_KEY={}", b64(&secret.to_bytes()));
-    println!("NAS_VAPID_SUBJECT=mailto:you@example.com");
+    println!("NAS_VAPID_SUBJECT=");
     println!();
     println!("# public key (the browser receives this, no need to copy it by hand):");
     println!("# {}", b64(&public));
@@ -420,6 +439,18 @@ mod tests {
 
         let body = encrypt_with(&subscription, &plaintext, &salt, &secret).expect("encryption must succeed");
         assert_eq!(b64(&body), RFC_EXPECTED, "the encrypted body must match the published vector");
+    }
+
+    #[test]
+    fn the_key_follows_the_server_secret_and_the_contact_is_a_real_one() {
+        let of = |secret: &[u8]| Vapid { secret: derived(secret).unwrap(), subject: contact(None, None) }.public_key();
+        assert_eq!(of(b"one server"), of(b"one server"));
+        assert_ne!(of(b"one server"), of(b"another server"));
+        let s = |v: &str| Some(v.to_owned());
+        assert_eq!(contact(s("mailto:me@nas.test"), s("https://nas.test")), "mailto:me@nas.test");
+        assert_eq!(contact(s("mailto:operator@example.com"), s("https://nas.test")), "https://nas.test");
+        assert_eq!(contact(None, s("http://192.168.0.7")), PROJECT);
+        assert_eq!(contact(s("me@nas.test"), None), PROJECT, "one that push services refuse is not used");
     }
 
     #[test]

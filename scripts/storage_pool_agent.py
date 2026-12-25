@@ -235,7 +235,7 @@ def op_create(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
         # Leave the disks free, so that it can be tried again.
         close_volume(name)
         if run(["mdadm", "--stop", md], timeout=300)[0] == 0:
-            run(["mdadm", "--zero-superblock", *devices], timeout=300)
+            wipe_members(list(devices))
         raise
     return {"device": md, "mount_point": mount_point, "filesystem": filesystem, "steps": steps}
 
@@ -333,6 +333,24 @@ def op_scrub(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, A
     return {"array": array, "action": "check"}
 
 
+def wipe_members(members: list[str]) -> list[str]:
+    """Take the marks of an array off its disks; returns those that are still held.
+
+    Linux puts an array together again as soon as it sees the disks of a stopped one, and a disk in an
+    array cannot be wiped. So what came back is stopped again, until every disk is clean."""
+    left = list(members)
+    for attempt in range(10):
+        run(["udevadm", "settle", "--timeout=10"], timeout=30)
+        for array in sorted({array for member, array in md_members().items() if member in left}):
+            run(["mdadm", "--stop", array], timeout=300)
+        left = [member for member in left if run(["wipefs", "-a", member], timeout=300)[0] != 0]
+        if not left:
+            break
+        time.sleep(0.5)
+    run(["udevadm", "settle", "--timeout=10"], timeout=30)
+    return left
+
+
 def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, Any], dry_run: bool) -> dict[str, Any]:
     """Tear down an array. Destructive, so the API requires name confirmation
     before recording this intent and we re-check that the array is not the root."""
@@ -371,11 +389,8 @@ def op_delete(conn: sqlite3.Connection, intent: sqlite3.Row, payload: dict[str, 
     if code != 0:
         raise Refused("mdadm-stop-failed:" + out[-500:])
     if wipe:
-        for member in members:
-            if member in protected:
-                continue
-            code, out = run(["wipefs", "-a", member], timeout=300)
-            steps.append({"step": "wipefs", "device": member, "code": code, "output": out[-500:]})
+        held = wipe_members([member for member in members if member not in protected])
+        steps.append({"step": "wipefs", "code": 1 if held else 0, "output": "still in use: " + " ".join(held) if held else ""})
         if encrypted:
             for folder in (POOL_KEYS, SHARED_KEYS):
                 (folder / f"{pool['id']}.key").unlink(missing_ok=True)

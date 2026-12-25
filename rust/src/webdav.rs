@@ -651,6 +651,16 @@ async fn handler(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    // Read before anything is answered, also when the answer is no. A connection with half a request left on it
+    // is closed, and the app that sends its next request there loses it. A file is not worth reading for that.
+    let body = if method == Method::PUT {
+        body
+    } else {
+        match to_bytes(body, MAX_XML).await {
+            Ok(question) => Body::from(question),
+            Err(_) => return empty(StatusCode::PAYLOAD_TOO_LARGE),
+        }
+    };
     let writing = matches!(method, Method::PUT | Method::DELETE)
         || matches!(method.as_str(), "PROPPATCH" | "MKCOL" | "MOVE" | "COPY" | "LOCK" | "UNLOCK");
     if writing && lifecycle::require_writable(&state.config).is_err() {

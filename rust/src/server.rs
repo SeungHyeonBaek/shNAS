@@ -1952,9 +1952,11 @@ pub(crate) fn document_error(error: anyhow::Error) -> Response {
     let public = code.split(':').next().unwrap_or(&code);
     let status = match public {
         "not-found" | "archive-member-missing" => StatusCode::NOT_FOUND,
-        "unsupported-media" | "invalid-archive" | "archive-member-is-directory" | "archive-encrypted" => {
-            StatusCode::UNSUPPORTED_MEDIA_TYPE
-        }
+        "unsupported-media"
+        | "media-unreadable"
+        | "invalid-archive"
+        | "archive-member-is-directory"
+        | "archive-encrypted" => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         "media-too-large" | "archive-member-too-large" | "archive-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
         "preview-timeout" => StatusCode::GATEWAY_TIMEOUT,
         "preview-disabled"
@@ -2109,6 +2111,48 @@ async fn file_thumbnail(
         Ok((path, label, etag)) => {
             cached_private_file(&state.config, &path, &label, &etag, "image/jpeg", &headers, &method).await
         }
+        Err(e) => document_error(e),
+    }
+}
+async fn file_video_info(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/files/video-info") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let config = Arc::clone(&state.config);
+    let result = preview_task(&state.config, Duration::from_secs(5), async move {
+        documents::video_info(
+            &config,
+            &user,
+            q.get("scope").map(String::as_str).unwrap_or("home"),
+            q.get("path").map(String::as_str).unwrap_or(""),
+        )
+        .await
+    })
+    .await;
+    match result {
+        Ok(info) => auth::v2_ok(info),
+        Err(e) => document_error(e),
+    }
+}
+async fn file_subtitles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/files/subtitles") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let asked = |name: &str| q.get(name).map(String::as_str);
+    match documents::subtitles(&state.config, &user, asked("scope").unwrap_or("home"), asked("path").unwrap_or(""))
+        .await
+    {
+        Ok(found) => auth::v2_ok(found),
         Err(e) => document_error(e),
     }
 }
@@ -3901,7 +3945,7 @@ async fn mentions_read(State(state): State<AppState>, headers: HeaderMap, Json(b
     }
 }
 
-async fn pim_well_known_caldav() -> Response {
+async fn pim_well_known_caldav(_question: Bytes) -> Response {
     pimdav::well_known("caldav")
 }
 // ---- OCM federation -------------------------------------------------------
@@ -4286,7 +4330,7 @@ async fn ocm_dav_inner(
         Err(response) => response,
     }
 }
-async fn pim_well_known_carddav() -> Response {
+async fn pim_well_known_carddav(_question: Bytes) -> Response {
     pimdav::well_known("carddav")
 }
 async fn pim_dav(
@@ -5360,6 +5404,8 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/files/text-save", post(text_save))
         .route("/api/v2/files/text-save-as", post(text_save_as))
         .route("/api/v2/files/thumbnail", get(file_thumbnail))
+        .route("/api/v2/files/video-info", get(file_video_info))
+        .route("/api/v2/files/subtitles", get(file_subtitles))
         .route("/api/v2/files/document", get(file_document))
         .route("/api/v2/files/archive-list", get(file_archive_list))
         .route("/api/v2/files/archive-member", get(file_archive_member))

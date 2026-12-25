@@ -202,6 +202,42 @@ def main():
                 listed(*everything)
                 check(f'{label}: and the passphrase brings everything back', True)
 
+                # The dialog is open when the address of the locked folder is restored, as at a slow start.
+                page.evaluate("lockVault(false);path='';syncRoute();void loadFiles()")
+                listed('plain.txt', '금고')
+                held = []
+                page.route('**/api/v2/vault?**', lambda route: held.append(route))
+                page.evaluate("openItem(items.find(x=>x.encrypted_vault))")
+                page.wait_for_selector('#vaultUnlockForm')
+                page.evaluate("()=>{path=vaultFolderPath(vaultSessionId);void loadFiles()}")
+                while not held:
+                    page.wait_for_timeout(50)
+                for route in list(held):
+                    route.continue_()
+                page.unroute('**/api/v2/vault?**')
+                page.wait_for_function("path===''")
+                unlock(PASSPHRASE)
+                listed(*everything)
+                check(f'{label}: a late answer does not lead out of the folder', page.evaluate('!!vaultBrowsePath()'))
+
+                page.evaluate("lockVault(false);path='';syncRoute();void loadFiles()")
+                listed('plain.txt', '금고')
+                page.evaluate("openItem(items.find(x=>x.encrypted_vault))")
+                page.fill('#vaultUnlockForm [name=passphrase]', PASSPHRASE)
+                during = '''async(what)=>{const real=SubtleCrypto.prototype.decrypt;let done=0;
+                    SubtleCrypto.prototype.decrypt=function(...given){if(!done++)(what==='close'?()=>document.querySelector('#modal').close():()=>lockVault(false))();return real.apply(this,given)};
+                    document.querySelector('#vaultUnlockForm button[type=submit]').click();
+                    while(!done)await new Promise(r=>setTimeout(r,20));
+                    await new Promise(r=>setTimeout(r,400));SubtleCrypto.prototype.decrypt=real}'''
+                page.evaluate(during, 'lock')
+                check(f'{label}: nor does it open when everything is locked meanwhile, and one can try again', page.evaluate("path===''&&!vaultKey&&!document.querySelector('#vaultUnlockForm button').disabled"))
+                page.fill('#vaultUnlockForm [name=passphrase]', PASSPHRASE)
+                page.evaluate(during, 'close')
+                check(f'{label}: a dialog closed while the key is made opens nothing', page.evaluate("path===''&&!vaultKey"))
+                page.evaluate("openItem(items.find(x=>x.encrypted_vault))")
+                unlock(PASSPHRASE)
+                listed(*everything)
+
                 menu('hidden-picture.png')
                 page.click('.row-menu-items #delete')
                 accept()

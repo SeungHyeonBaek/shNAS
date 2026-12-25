@@ -83,7 +83,7 @@ function picker({bar,entries,album,refresh}){
   if(album)tools.append(tool(text('앨범에서 빼기','Take out of album'),async()=>{await call(one(album),'PATCH',{remove:paths()});set(false);refresh();}));
  }
  tools.append(tool(text('다운로드','Download'),()=>ShNASTransferDownload.archive(paths(),text('사진','photos'))));
- if(mayWrite())tools.append(tool(text('삭제','Delete'),async()=>{const chosen=[...picked];await loadUIFeature('actions');if(await window.ShNASFileActions.deleteFiles(chosen))set(false);},'danger'));
+ if(mayWrite())tools.append(tool(text('삭제','Delete'),async()=>{const chosen=[...picked];await loadUIFeature('actions');if(await window.ShNASFileActions.deleteFiles(chosen)&&!picked.size)set(false);},'danger'));
  tools.append(button(text('취소','Cancel'),()=>set(false)));
  const start=button(text('선택','Select'),()=>set(true));start.id='pickPhotos';bar.append(start,tools);
  return {get on(){return on;},toggle(entry){picked.has(entry)?picked.delete(entry):picked.add(entry);draw();},

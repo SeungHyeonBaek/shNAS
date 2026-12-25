@@ -2,7 +2,7 @@ async function dispatchUI(feature,module,name,args){const generation=sessionGene
 const dispatchAdminUI=(name,args)=>dispatchUI('admin','ShNASAdminPanels',name,args),dispatchPimUI=(name,args)=>dispatchUI('pim','ShNASPim',name,args);
 /* Settings, administration and the App Center: what nobody needs to see their files. In this order,
    since the drives build on the kit. Fetched when the first page is up, or when one of them is opened. */
-const TOOL_FILES=['security-r296.js?v=20261225-r304-passkeys3','settings-r296.js?v=20261225-r296-split','admin-forms-r296.js?v=20261225-r304-passkeys3','connect-kit-r264.js?v=20261225-r297-sftp','network-drive-r263.js?v=20261225-r297-sftp','internet-drive-r264.js?v=20261223-r263-network-drive','sftp-r297.js?v=20261225-r299-rsync','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r297-sftp'];
+const TOOL_FILES=['security-r296.js?v=20261225-r304-passkeys3','settings-r296.js?v=20261226-r310-vault2','admin-forms-r296.js?v=20261225-r304-passkeys3','connect-kit-r264.js?v=20261226-r310-vault2','network-drive-r263.js?v=20261225-r297-sftp','internet-drive-r264.js?v=20261226-r310-vault2','sftp-r297.js?v=20261225-r299-rsync','storage-native.js?v=20261225-r295-look9','storage-moves.js?v=20261225-r295-look9','backup-locations-r239.js?v=20261224-r292-motion6','system-update-r249.js?v=20261223-r258-version','setup-checklist-r232.js?v=20261223-r268-recovery-kit','app-center-r217.js?v=20261225-r295-look9','components-r293.js?v=20261225-r297-sftp'];
 // The code of the settings and administration pages. They wait for this and for no other tool.
 const PAGE_FILES=TOOL_FILES.slice(0,3);
 const toolFiles=new Map(),BUILT_ON={'connect-kit-r264.js':['network-drive-r263.js','internet-drive-r264.js','sftp-r297.js','components-r293.js']};
@@ -26,10 +26,10 @@ function withTools(page,show,files=TOOL_FILES){const generation=sessionGeneratio
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r306-uploads',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
+ const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',reasons:'video-reasons-r307.js?v=20261225-r307-reasons',media:'media-experience-r215.js?v=20261226-r310-vault2',actions:'file-actions-r215.js?v=20261226-r310-vault2',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261226-r310-vault2',pools:'storage-pools-r266.js?v=20261226-r310-vault2',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261226-r310-vault2',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
- const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
+ const ready=()=>({gallery:!!window.ShNASGallery?.open,reasons:!!window.ShNASVideoReasons,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
  if(ready())return Promise.resolve();
  const task=(NEEDS_TOOLS.has(name)?loadTools():Promise.resolve()).then(()=>new Promise((resolve,reject)=>{const script=document.createElement('script');let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve();};const timer=setTimeout(()=>finish(Error('ui-feature-load-timeout')),20000);script.src='/assets/'+files[name];script.async=true;script.onload=()=>finish(ready()?null:Error('ui-feature-invalid-module'));script.onerror=()=>finish(Error('ui-feature-load-failed'));document.head.append(script);})).catch(error=>{uiFeaturePromises.delete(name);throw error;});
  uiFeaturePromises.set(name,task);return task;
@@ -251,7 +251,8 @@ function renderVaultDecrypting(x,host){
 let vaultSwStreamToken=0;
 async function requestVaultKey(...args){return dispatchUI('vault','ShNASVault','requestVaultKey',args);}
 async function downloadVaultFolder(...args){return dispatchUI('vault','ShNASVault','downloadVaultFolder',args);}
-function lockVault(showToast=false,{preserveUploads=false}={}){draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)window.ShNASVault?.cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
+let vaultLocks=0;
+function lockVault(showToast=false,{preserveUploads=false}={}){vaultLocks++;draggedVaultPaths=[];vaultDragRenderPending=false;const activeVaultId=vaultMeta?.id||vaultSessionId||'';window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills(activeVaultId);if(!preserveUploads)window.ShNASVault?.cancelVaultUploadThumbnailWork(activeVaultId);const wasBrowsing=vaultBrowsePath(),modalBrowse=wasBrowsing&&$('#modal').open&&$('#vaultFileList');for(const job of uploads){if(job.kind!=='vault'||job.terminal||['done','expired','revoked'].includes(job.status))continue;const keepUpload=preserveUploads&&['queued','uploading','retrying','verifying'].includes(job.status)&&job.file&&job.targetKey&&job.targetFolder;if(keepUpload)continue;job.controller?.abort();job.targetKey=null;job.targetFolder=null;if(job.file){job.status='paused';job.error=t('upload.err.vaultLocked')}}if((vaultViewerEntry?.encrypted_vault_item||vaultItemIdFromPath(viewerPath))&&!$('#viewer').classList.contains('hidden'))closeViewer();vaultKey=null;clearVaultMetadataMemory();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();if(modalBrowse){vaultDialogSession=false;$('#modal').close();}if(!$('#modal').open)$('#modalBody').replaceChildren();if(wasBrowsing){path='';listGeneration++;listAbort?.abort();if(currentPage==='files'){items=[];renderFiles()}syncRoute()}renderUploads();vaultSummaryState();syncVaultHomeAction();if(modalBrowse&&currentPage==='files'&&me){loadFiles();loadQuota()}if(showToast)toast(t('vault.lockedToast'));return wasBrowsing}
 function leaveVaultBrowse(showToast=false){const wasBrowsing=lockVault(showToast);if(wasBrowsing&&currentPage==='files'&&me){loadFiles();loadQuota()}return wasBrowsing}
 const SHARED_TTL_CHOICES=[1800,3600,10800,21600,43200,86400];
 let sharedPolicy={automatic:false,ttl_max:86400,ttl_default:0};
@@ -606,6 +607,13 @@ function restoreRoute(){
  loadFiles();loadQuota();
 }
 window.addEventListener('popstate',()=>{if(me&&!$('#app').classList.contains('hidden'))restoreRoute()});
+// A notification was pressed. Before a sign-in the address waits, as any other.
+navigator.serviceWorker?.addEventListener('message',event=>{
+ const url=event.data?.type==='open-place'?event.data.url:'';if(!/^\/(\?|$)/.test(url))return;
+ const signedIn=me&&!$('#app').classList.contains('hidden');history[signedIn?'pushState':'replaceState']({},'',url);
+ // An archive member closes into its archive first.
+ if(signedIn){for(let i=0;i<2&&viewerOpen();i++)closeViewer();restoreRoute()}
+});
 function showLogin(message='',keepUploads=false){
  anonymousSharedOpening=false;
  if(transitioning)return;transitioning=true;window.shnasStart?.forget();resetSession('login',keepUploads);transitioning=false;$('#loginForm').classList.remove('hidden');$('#signupForm').classList.add('hidden');$('#signupError').textContent='';if(message)$('#loginError').textContent=message;revealShell();refreshGuestOffer();void initOidcLogin();void initLdapLogin();void ShNASPasskeys.offer()
@@ -1357,7 +1365,7 @@ function openItem(x){
  // taken out of it without unpacking anything into storage.
  if(archiveListable(x)){openViewer(x);return}
  if(inlineViewable(x)){openViewer(x);return}
- location.href=previewUrl(x,'download');
+ startDownload(previewUrl(x,'download'));
 }
 function archiveMemberUrl(container,memberPath,download=false){
  return `/api/v2/files/archive-member?scope=${encodeURIComponent(scope)}`
@@ -1367,6 +1375,8 @@ function archiveMemberUrl(container,memberPath,download=false){
 // A full-bleed viewer with prev/next and a details tab, the way a drive behaves.
 let viewerPath='',viewerTab='preview',viewerListKey='',viewerListStale=false;
 let mediaGalleryViewer=null;
+/** Hands a file to the browser's downloads. Not by going to its address: that asks whether to leave while files are being moved. */
+function startDownload(url){const link=document.createElement('a');link.href=url;link.download='';document.body.append(link);link.click();link.remove()}
 function mediaGalleryViewerCurrent(){const c=mediaGalleryViewer;return !!c&&c.generation===sessionGeneration&&c.scope===scope&&c.owner===me?.id&&currentPage==='files'&&(c.source==='search'?searchActive&&c.searchSequence===searchSequence:gallery&&(!c.galleryEpoch||window.ShNASGallery?.current(c)));}
 let viewerImage=null,viewerImagePath='';
 function releaseViewerImage(){
@@ -1498,7 +1508,11 @@ function renderDirectMedia(x,host){
  if(kind==='video')host.classList.add('viewer-media-stage');
  host.style.backgroundImage='';
  const player=mountViewerPlayer(host,kind,url,x,{preload:'auto'});
- player.media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('preview.videoFailed'))},{once:true});
+ const media=player.media,explain=what=>void loadUIFeature('reasons').then(()=>{if(viewerPlayer===player)return ShNASVideoReasons[what](player,x)}).catch(()=>{});
+ if(player.explained)return;player.explained=true;
+ media.addEventListener('error',()=>{host.classList.add('viewer-media-error');player.fail(t('preview.videoFailed'));explain('failed')});
+ const listen=()=>{if(media.currentTime<3)return;media.removeEventListener('timeupdate',listen);if(media.webkitAudioDecodedByteCount===0||media.mozHasAudio===false)explain('silent')};
+ if(kind==='video')media.addEventListener('timeupdate',listen);
 }
 let vaultPptxSession=null,vaultPptxLibraryPromise=null,vaultPptxToken=0;
 function viewerDetails(x){
@@ -1812,7 +1826,7 @@ function archiveOpenMember(row){
  if(!state)return;
  const entry=archiveEntryOf(row);
  if(inlineViewable(entry)){openArchiveMember(entry);return}
- location.href=archiveMemberUrl(state.container.path,row.path,true);
+ startDownload(archiveMemberUrl(state.container.path,row.path,true));
 }
 function renderArchiveLevel(host,entries){
  const state=archiveState;
@@ -1856,7 +1870,7 @@ function renderArchiveLevel(host,entries){
  for(const button of host.querySelectorAll('[data-archive-get]'))
   button.onclick=()=>{
    const container=archiveState?.container?.path;
-   if(container)location.href=archiveMemberUrl(container,button.dataset.archiveGet,true);
+   if(container)startDownload(archiveMemberUrl(container,button.dataset.archiveGet,true));
   };
  applyTips(host);
 }
@@ -2344,7 +2358,7 @@ function bindViewer(){
   if(x)openOffice(x);
  };
 $('#viewerDownload').onclick=()=>{
-  if(viewerMember){location.href=previewUrl(viewerMember,'download');return}
+  if(viewerMember){startDownload(previewUrl(viewerMember,'download'));return}
   if(vaultViewerEntry?.encrypted_vault_archive_member){const stored=vaultViewerUrls.get(vaultViewerEntry.vault_item_id);if(stored){const link=document.createElement('a');link.href=stored.url;link.download=vaultViewerEntry.name.split(/[\\/]/).pop()||'secure-file';document.body.append(link);link.click();link.remove()}return}
   const x=(mediaGalleryViewerCurrent()?mediaGalleryViewer.rows:items).find(item=>item.path===viewerPath);
   if(x?.encrypted_vault_item){
@@ -2352,7 +2366,7 @@ $('#viewerDownload').onclick=()=>{
    if(item)ShNASVault.downloadVaultItem(item);
    return;
   }
-  if(x)location.href=previewUrl(x,'download');
+  if(x)startDownload(previewUrl(x,'download'));
  };
  for(const button of $$('.viewer-tab'))button.onclick=()=>{viewerTab=button.dataset.viewerTab;showViewerChrome();renderViewer()};
  // Hover zones, not an always-visible arrow pair: nothing overlaps the picture

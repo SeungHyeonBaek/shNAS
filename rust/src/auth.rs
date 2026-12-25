@@ -1409,6 +1409,7 @@ fn guest_may_call(path: &str) -> bool {
         "/api/v2/files/download-ticket",
         "/api/v2/files/preview",
         "/api/v2/files/thumbnail",
+        "/api/v2/files/video-info",
         "/api/v2/files/document",
         "/api/v2/files/archive",
         "/api/v2/files/archive-list",

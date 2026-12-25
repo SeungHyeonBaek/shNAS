@@ -430,14 +430,18 @@ function renderVaultModal(){
  if(!vaultKey){
   clearVaultModalRender();
   modal(`<h2 id="modalTitle">${esc(t('vault.unlock'))}</h2><p class="muted">${esc(t('vault.passphraseHint'))}</p><form id="vaultUnlockForm" class="form"><label>${esc(t('vault.passphrase'))}<input name="passphrase" type="password" autocomplete="current-password" required autofocus></label><p id="vaultModalStatus" class="error" role="alert"></p><button class="lime" type="submit">${esc(t('vault.unlockAction'))}</button></form>`);
-  $('#vaultUnlockForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),submit=form.querySelector('button[type="submit"]')||form.querySelector('button'),summaryFolder=vaultMeta?.summary===true?vaultMeta:null;if(submit)submit.disabled=true;status.classList.remove('error');status.textContent=t('vault.unlocking');let key=null;try{
+  // The dialog knows its folder: an answer to an earlier address may take the page's own away meanwhile.
+  const asked=vaultMeta,generation=sessionGeneration;
+  $('#vaultUnlockForm').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,status=$('#vaultModalStatus'),submit=form.querySelector('button[type="submit"]')||form.querySelector('button');let folder=vaultFolders.find(value=>value.id===asked.id)||asked;const summaryFolder=folder.summary===true?folder:null,locks=vaultLocks;if(submit)submit.disabled=true;status.classList.remove('error');status.textContent=t('vault.unlocking');let key=null;try{
    // Derive and verify the key first. The old order started the listing
    // request before password verification, so a stale session or slow page
    // could strand a valid unlock attempt in this dialog.
-   key=await unlockVaultKey(vaultMeta,form.passphrase.value);let folder=vaultMeta;
+   key=await unlockVaultKey(folder,form.passphrase.value);
+   // Closed, signed out or locked while the key was made, as when the screen goes off.
+   if(locks!==vaultLocks||generation!==sessionGeneration||!form.isConnected||!$('#modal').open){status.textContent='';form.reset();if(submit)submit.disabled=false;return}
    // A valid passphrase enters the secure folder immediately. Listing hydration
    // and upload recovery are follow-up work and must never block navigation.
-   vaultKey=key;key=null;vaultMeta=folder;clearVaultMetadataMemory();vaultDialogSession=false;$('#modal').close();path=vaultFolderPath(vaultMeta.id);syncRoute(true);
+   vaultKey=key;key=null;vaultMeta=folder;vaultSessionId=folder.id;clearVaultMetadataMemory();vaultDialogSession=false;$('#modal').close();path=vaultFolderPath(vaultMeta.id);syncRoute(true);
    const enterUnlockedFolder=async()=>{try{await loadFiles()}catch(error){toast(error?.message||t('error.operation-failed'),true)}};
    void enterUnlockedFolder();
    if(summaryFolder){

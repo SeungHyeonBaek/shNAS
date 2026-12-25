@@ -345,6 +345,21 @@ def main():
                     shown(5)
                     page.wait_for_function("![...document.querySelectorAll('.album-chip')].some(x=>x.textContent.startsWith('제주'))")
                     check(f'{label}: deleting an album keeps the photos', chips() == ['전체', '장소', '+ 새 앨범'], chips())
+                    # Deleting several and stopping after the first: the others stay chosen, and the page as it was.
+                    held = []
+                    page.route('**/api/v2/files/delete?*', lambda route: held.append(route))
+                    page.click('#pickPhotos')
+                    for n in range(3):
+                        page.locator('.media-card').nth(n).click()
+                    page.click('.picker-tools button.danger')
+                    page.click('[data-confirm-accept]')
+                    page.click('[data-stop-batch]')
+                    held.pop().continue_()
+                    page.wait_for_selector('.ui-action-result [data-undo-trash]')
+                    check(f'{label}: photos that were left stay chosen', page.locator('.media-card').count() == 4 and page.locator('.media-card[aria-pressed=true]').count() == 2 and page.locator('.picker-tools strong').text_content() == '2장 선택', page.locator('.picker-tools strong').text_content())
+                    page.unroute('**/api/v2/files/delete?*')
+                    page.click('[data-undo-trash]')
+                    shown(5)
                     check(f'{label}: no script error', not errors, errors)
                     context.close()
                 browser.close()

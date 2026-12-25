@@ -5,13 +5,13 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use axum::{
-    body::{Body, to_bytes},
+    body::{Body, Bytes, to_bytes},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::Response,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use once_cell::sync::Lazy;
-use quick_xml::{Reader, events::Event};
+use quick_xml::{NsReader, Reader, events::Event, name::ResolveResult};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +22,11 @@ use std::{
 };
 use uuid::Uuid;
 
+const DAV_CLASSES: &str = "1, extended-mkcol, calendar-access, addressbook, sync-collection";
+/// Where Apple keeps the colour of a calendar. Everybody else reads it there too.
+const ICAL_NS: &str = "http://apple.com/ns/ical/";
+const CALDAV_NS: &str = "urn:ietf:params:xml:ns:caldav";
+const CARDDAV_NS: &str = "urn:ietf:params:xml:ns:carddav";
 const MAX_DAV_XML: usize = 1024 * 1024;
 const MAX_OBJECT_BYTES: usize = 5 * 1024 * 1024;
 const MAX_REPORT_RESULTS: usize = 20_000;
@@ -193,7 +198,7 @@ fn challenge() -> Response {
     response
         .headers_mut()
         .insert("www-authenticate", HeaderValue::from_static("Basic realm=\"shNAS PIM DAV\", charset=\"UTF-8\""));
-    response.headers_mut().insert("dav", HeaderValue::from_static("1, calendar-access, addressbook, sync-collection"));
+    response.headers_mut().insert("dav", HeaderValue::from_static(DAV_CLASSES));
     response
 }
 fn error_response(error: PimError) -> Response {
@@ -1228,7 +1233,7 @@ fn propstat(href: &str, properties: &str) -> String {
 }
 fn multistatus(responses: String, sync: Option<&str>) -> String {
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\" xmlns:A=\"urn:ietf:params:xml:ns:carddav\" xmlns:CS=\"http://calendarserver.org/ns/\">{}{}</D:multistatus>",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\" xmlns:A=\"urn:ietf:params:xml:ns:carddav\" xmlns:CS=\"http://calendarserver.org/ns/\" xmlns:I=\"{ICAL_NS}\">{}{}</D:multistatus>",
         responses,
         sync.map(|value| format!("<D:sync-token>{}</D:sync-token>", xml_escape(value))).unwrap_or_default()
     )
@@ -1242,9 +1247,9 @@ fn root_properties(kind: Kind, user: &SessionUser) -> String {
 }
 fn principal_properties(user: &SessionUser) -> String {
     format!(
-        "<D:resourcetype><D:principal/></D:resourcetype><D:displayname>{}</D:displayname><D:current-user-principal><D:href>{}</D:href></D:current-user-principal><C:calendar-home-set><D:href>{}</D:href></C:calendar-home-set><A:addressbook-home-set><D:href>{}</D:href></A:addressbook-home-set><D:current-user-privilege-set><D:privilege><D:all/></D:privilege></D:current-user-privilege-set>",
-        xml_escape(&user.username),
+        "<D:resourcetype><D:principal/></D:resourcetype><D:displayname>{1}</D:displayname><D:current-user-principal><D:href>{0}</D:href></D:current-user-principal><D:principal-URL><D:href>{0}</D:href></D:principal-URL><C:calendar-user-address-set><D:href>{0}</D:href></C:calendar-user-address-set><C:calendar-home-set><D:href>{2}</D:href></C:calendar-home-set><A:addressbook-home-set><D:href>{3}</D:href></A:addressbook-home-set><D:current-user-privilege-set><D:privilege><D:all/></D:privilege></D:current-user-privilege-set>",
         xml_escape(&principal_href(user)),
+        xml_escape(&user.username),
         xml_escape(&home_href(Kind::Calendar, user)),
         xml_escape(&home_href(Kind::Addressbook, user))
     )
@@ -1263,11 +1268,15 @@ fn collection_properties(collection: &Collection, user: &SessionUser) -> String 
     } else {
         "<D:collection/><A:addressbook/>"
     };
+    let color = match xml_escape(&collection.color) {
+        color if color.is_empty() => color,
+        color => format!("<I:calendar-color>{color}</I:calendar-color><CS:calendar-color>{color}</CS:calendar-color>"),
+    };
     let specialized = if collection.kind == Kind::Calendar {
         format!(
-            "<C:calendar-description>{}</C:calendar-description><CS:calendar-color>{}</CS:calendar-color><C:supported-calendar-component-set><C:comp name=\"VEVENT\"/><C:comp name=\"VTODO\"/><C:comp name=\"VJOURNAL\"/></C:supported-calendar-component-set>",
+            "<C:calendar-description>{}</C:calendar-description>{}<C:supported-calendar-component-set><C:comp name=\"VEVENT\"/><C:comp name=\"VTODO\"/><C:comp name=\"VJOURNAL\"/></C:supported-calendar-component-set>",
             xml_escape(&collection.description),
-            xml_escape(&collection.color)
+            color
         )
     } else {
         format!(
@@ -1753,6 +1762,98 @@ fn get_object(
     );
     Ok(response)
 }
+/// One property an app wants to set, with the names it uses for it.
+struct Wanted {
+    space: String,
+    name: String,
+    value: String,
+}
+/// What is under `DAV:prop` in a PROPPATCH, MKCOL or MKCALENDAR. Every app has its own prefixes.
+fn wanted_properties(xml: &[u8]) -> std::result::Result<Vec<Wanted>, PimError> {
+    let bad = || PimError::Bad("invalid-xml");
+    let mut reader = NsReader::from_reader(xml);
+    let (mut found, mut current, mut inside, mut inner) = (Vec::new(), None::<Wanted>, false, 0usize);
+    let mut buffer = Vec::new();
+    loop {
+        let (space, event) = reader.read_resolved_event_into(&mut buffer).map_err(|_| bad())?;
+        let space = match space {
+            ResolveResult::Bound(name) => {
+                let name = std::str::from_utf8(name.as_ref()).map_err(|_| bad())?;
+                quick_xml::escape::unescape(name).map_err(|_| bad())?.into_owned()
+            }
+            ResolveResult::Unbound => String::new(),
+            ResolveResult::Unknown(_) => return Err(bad()),
+        };
+        let named = |name: &[u8]| Wanted {
+            space: space.clone(),
+            name: String::from_utf8_lossy(name).into_owned(),
+            value: String::new(),
+        };
+        match event {
+            Event::Start(_) if current.is_some() => inner += 1,
+            Event::Start(tag) if inside => current = Some(named(tag.local_name().as_ref())),
+            Event::Start(tag) => inside = space == "DAV:" && tag.local_name().as_ref() == b"prop",
+            Event::Empty(tag) if inside && current.is_none() => found.push(named(tag.local_name().as_ref())),
+            Event::Text(text) if inner == 0 => {
+                if let Some(wanted) = &mut current {
+                    wanted.value.push_str(&text.decode().map_err(|_| bad())?);
+                }
+            }
+            Event::CData(text) if inner == 0 => {
+                if let Some(wanted) = &mut current {
+                    wanted.value.push_str(&text.decode().map_err(|_| bad())?);
+                }
+            }
+            Event::GeneralRef(name) if inner == 0 => {
+                if let Some(wanted) = &mut current {
+                    let name = name.decode().map_err(|_| bad())?;
+                    wanted.value.push_str(&quick_xml::escape::unescape(&format!("&{name};")).map_err(|_| bad())?);
+                }
+            }
+            Event::End(_) if inner > 0 => inner -= 1,
+            Event::End(_) => match current.take() {
+                Some(wanted) => found.push(wanted),
+                None => inside = false,
+            },
+            Event::DocType(_) => return Err(bad()),
+            Event::Eof => break,
+            _ => {}
+        }
+        if found.len() > 64 {
+            return Err(bad());
+        }
+        buffer.clear();
+    }
+    Ok(found)
+}
+/// The three things a calendar or an address book can be told about itself.
+#[derive(Default)]
+struct Look {
+    name: Option<String>,
+    description: Option<String>,
+    color: Option<String>,
+}
+impl Look {
+    /// Takes the property if it is one of the three and its value can be kept.
+    fn take(&mut self, kind: Kind, wanted: &Wanted) -> bool {
+        let value = wanted.value.trim().to_owned();
+        match (wanted.space.as_str(), wanted.name.as_str()) {
+            ("DAV:", "displayname") if valid_name(&value, 128) => self.name = Some(value),
+            (CALDAV_NS, "calendar-description") if kind == Kind::Calendar && valid_note(&value) => {
+                self.description = Some(value)
+            }
+            (CARDDAV_NS, "addressbook-description") if kind == Kind::Addressbook && valid_note(&value) => {
+                self.description = Some(value)
+            }
+            (_, "calendar-color") if kind == Kind::Calendar && valid_color(&value) => self.color = Some(value),
+            _ => return false,
+        }
+        true
+    }
+}
+fn valid_note(value: &str) -> bool {
+    value.chars().count() <= 1024 && !value.chars().any(char::is_control)
+}
 fn update_collection(
     config: &Config,
     user: &SessionUser,
@@ -1760,41 +1861,81 @@ fn update_collection(
     xml: &[u8],
 ) -> std::result::Result<Response, PimError> {
     lifecycle::require_writable(config).map_err(PimError::Internal)?;
-    let text = String::from_utf8(xml.to_vec()).map_err(|_| PimError::Bad("invalid-xml"))?;
-    if text.to_ascii_lowercase().contains("<!doctype") || text.to_ascii_lowercase().contains("<!entity") {
-        return Err(PimError::Bad("invalid-xml"));
-    }
-    let extract = |name: &str| -> Option<String> {
-        let start = text.find(&format!("<{name}>"))? + name.len() + 2;
-        let end = text[start..].find(&format!("</{name}>"))? + start;
-        quick_xml::escape::unescape(&text[start..end]).ok().map(|value| value.into_owned())
-    };
-    let display = extract("D:displayname").or_else(|| extract("displayname"));
-    let description =
-        extract(if collection.kind == Kind::Calendar { "C:calendar-description" } else { "A:addressbook-description" });
-    let color = extract("CS:calendar-color");
-    if display.is_none() && description.is_none() && color.is_none() {
+    let wanted = wanted_properties(xml)?;
+    if wanted.is_empty() {
         return Err(PimError::Bad("unsupported-property-update"));
     }
-    if display.as_ref().is_some_and(|value| !valid_name(value, 128))
-        || description.as_ref().is_some_and(|value| value.chars().count() > 1024 || value.chars().any(char::is_control))
-        || color.as_ref().is_some_and(|value| !valid_color(value))
-    {
-        return Err(PimError::Bad("invalid-property-value"));
+    // An app sends what it keeps for itself, such as the place in its list, along with the rest. The rest counts.
+    let mut look = Look::default();
+    // What Google calls its calendar, and in which colour, comes back with the next look at Google.
+    let google =
+        crate::google_calendar::managed_collection(config, &user.id, &collection.id).map_err(PimError::Internal)?;
+    let theirs = |wanted: &Wanted| google && matches!(wanted.name.as_str(), "displayname" | "calendar-color");
+    let (kept, refused): (Vec<_>, Vec<_>) =
+        wanted.iter().partition(|wanted| !theirs(wanted) && look.take(collection.kind, wanted));
+    if !kept.is_empty() {
+        let mut conn = db::open(&config.db).map_err(PimError::Internal)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(PimError::from)?;
+        tx.execute("UPDATE pim_collections SET display_name=COALESCE(?,display_name),description=COALESCE(?,description),color=COALESCE(?,color),updated=? WHERE id=? AND owner_id=?",params![look.name,look.description,look.color,now(),collection.id,user.id]).map_err(PimError::from)?;
+        audit(
+            &tx,
+            user,
+            "pim.collection.updated",
+            &collection.slug,
+            json!({"id":collection.id,"kind":collection.kind.db()}),
+        )
+        .map_err(PimError::Internal)?;
+        tx.commit().map_err(PimError::from)?;
     }
-    let mut conn = db::open(&config.db).map_err(PimError::Internal)?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(PimError::from)?;
-    tx.execute("UPDATE pim_collections SET display_name=COALESCE(?,display_name),description=COALESCE(?,description),color=COALESCE(?,color),updated=? WHERE id=? AND owner_id=?",params![display,description,color,now(),collection.id,user.id]).map_err(PimError::from)?;
-    audit(
-        &tx,
-        user,
-        "pim.collection.updated",
-        &collection.slug,
-        json!({"id":collection.id,"kind":collection.kind.db()}),
-    )
-    .map_err(PimError::Internal)?;
-    tx.commit().map_err(PimError::from)?;
-    Ok(empty(StatusCode::MULTI_STATUS))
+    let group = |list: &[&Wanted], status: &str| {
+        if list.is_empty() {
+            return String::new();
+        }
+        let names = list
+            .iter()
+            .map(|wanted| format!("<{} xmlns=\"{}\"/>", xml_escape(&wanted.name), xml_escape(&wanted.space)))
+            .collect::<String>();
+        format!("<D:propstat><D:prop>{names}</D:prop><D:status>HTTP/1.1 {status}</D:status></D:propstat>")
+    };
+    let answer = format!(
+        "<D:response><D:href>{}</D:href>{}{}</D:response>",
+        xml_escape(&collection_href(collection)),
+        group(&kept, "200 OK"),
+        group(&refused, "403 Forbidden")
+    );
+    Ok(xml_response(StatusCode::MULTI_STATUS, multistatus(answer, None)))
+}
+/// MKCOL and MKCALENDAR, with or without a name and a colour for the new one.
+fn make_collection(
+    config: &Config,
+    user: &SessionUser,
+    target: DavTarget,
+    method: &Method,
+    xml: &[u8],
+) -> std::result::Result<Response, PimError> {
+    let DavTarget::Collection(kind, owner, slug) = target else {
+        return Err(PimError::Bad("mkcol-target-invalid"));
+    };
+    if owner != user.id || !valid_slug(&slug) || method.as_str() == "MKCALENDAR" && kind != Kind::Calendar {
+        return Err(PimError::Forbidden);
+    }
+    if collection_by_slug(config, user, kind, &slug).map_err(PimError::Internal)?.is_some() {
+        return Err(PimError::Status(StatusCode::METHOD_NOT_ALLOWED));
+    }
+    let mut look = Look::default();
+    for wanted in wanted_properties(xml)? {
+        look.take(kind, &wanted);
+    }
+    let request = CollectionRequest {
+        v: 1,
+        kind: kind.db().into(),
+        display_name: look.name.unwrap_or_else(|| slug.clone()),
+        slug,
+        description: look.description.unwrap_or_default(),
+        color: look.color.unwrap_or_default(),
+    };
+    api_create_collection(config, user, request).map_err(PimError::Internal)?;
+    Ok(empty(StatusCode::CREATED))
 }
 fn delete_target(
     config: &Config,
@@ -1820,13 +1961,17 @@ fn delete_target(
             }
             let collection =
                 collection_by_slug(config, user, kind, &slug).map_err(PimError::Internal)?.ok_or(PimError::NotFound)?;
-            api_delete_collection(config, user, &collection.id).map_err(PimError::Internal)?;
+            api_delete_collection(config, user, &collection.id).map_err(|error| {
+                // The first two and those that come from Google stay.
+                if error.to_string().ends_with("-protected") { PimError::Forbidden } else { PimError::Internal(error) }
+            })?;
             Ok(empty(StatusCode::NO_CONTENT))
         }
         _ => Err(PimError::Forbidden),
     }
 }
 
+/// The routes take the body although nothing in it matters: see `handle`.
 pub fn well_known(kind: &str) -> Response {
     let location = if kind == "caldav" { "/caldav/" } else { "/carddav/" };
     let mut response = empty(StatusCode::TEMPORARY_REDIRECT);
@@ -1842,6 +1987,16 @@ pub async fn handle(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    // Read before anything is answered, also when the answer is no. A connection with half a request left on it
+    // is closed, and the app that sends its next request there loses it.
+    let (body, xml) = if method == Method::PUT {
+        (body, Bytes::new())
+    } else {
+        match to_bytes(body, MAX_DAV_XML).await {
+            Ok(xml) => (Body::empty(), xml),
+            Err(_) => return empty(StatusCode::PAYLOAD_TOO_LARGE),
+        }
+    };
     let user = match basic_auth(&config, peer, &headers) {
         Ok(user) => user,
         Err(response) => return response,
@@ -1858,18 +2013,15 @@ pub async fn handle(
             let mut response = empty(StatusCode::NO_CONTENT);
             response.headers_mut().insert(
                 "allow",
-                HeaderValue::from_static("OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE, MKCOL, PROPPATCH"),
+                HeaderValue::from_static(
+                    "OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE, MKCOL, MKCALENDAR, PROPPATCH",
+                ),
             );
-            response
-                .headers_mut()
-                .insert("dav", HeaderValue::from_static("1, calendar-access, addressbook, sync-collection"));
+            response.headers_mut().insert("dav", HeaderValue::from_static(DAV_CLASSES));
             Ok(response)
         }
         "PROPFIND" => propfind(&config, &user, target, &headers),
-        "REPORT" => match to_bytes(body, MAX_DAV_XML).await {
-            Ok(bytes) => report(&config, &user, target, &headers, &bytes),
-            Err(_) => Err(PimError::Status(StatusCode::PAYLOAD_TOO_LARGE)),
-        },
+        "REPORT" => report(&config, &user, target, &headers, &xml),
         "GET" => get_object(&config, &user, target, &headers, false),
         "HEAD" => get_object(&config, &user, target, &headers, true),
         "PUT" => {
@@ -1901,44 +2053,7 @@ pub async fn handle(
             }
         }
         "DELETE" => delete_target(&config, &user, target, &headers),
-        "MKCOL" => {
-            let DavTarget::Collection(kind, owner, slug) = target else {
-                return error_response(PimError::Bad("mkcol-target-invalid"));
-            };
-            if owner != user.id {
-                return error_response(PimError::Forbidden);
-            }
-            if collection_by_slug(&config, &user, kind, &slug).ok().flatten().is_some() {
-                Err(PimError::Status(StatusCode::METHOD_NOT_ALLOWED))
-            } else {
-                match to_bytes(body, MAX_DAV_XML).await {
-                    Ok(bytes) => {
-                        let text = String::from_utf8_lossy(&bytes);
-                        let display = text
-                            .split("displayname>")
-                            .nth(1)
-                            .and_then(|value| value.split('<').next())
-                            .unwrap_or(&slug)
-                            .to_owned();
-                        api_create_collection(
-                            &config,
-                            &user,
-                            CollectionRequest {
-                                v: 1,
-                                kind: kind.db().into(),
-                                slug,
-                                display_name: display,
-                                description: String::new(),
-                                color: String::new(),
-                            },
-                        )
-                        .map(|_| empty(StatusCode::CREATED))
-                        .map_err(PimError::Internal)
-                    }
-                    Err(_) => Err(PimError::Status(StatusCode::PAYLOAD_TOO_LARGE)),
-                }
-            }
-        }
+        "MKCOL" | "MKCALENDAR" => make_collection(&config, &user, target, &method, &xml),
         "PROPPATCH" => {
             let DavTarget::Collection(kind, owner, slug) = target else {
                 return error_response(PimError::Bad("proppatch-target-invalid"));
@@ -1951,10 +2066,7 @@ pub async fn handle(
                 Ok(None) => return error_response(PimError::NotFound),
                 Err(error) => return error_response(PimError::Internal(error)),
             };
-            match to_bytes(body, MAX_DAV_XML).await {
-                Ok(bytes) => update_collection(&config, &user, &collection, &bytes),
-                Err(_) => Err(PimError::Status(StatusCode::PAYLOAD_TOO_LARGE)),
-            }
+            update_collection(&config, &user, &collection, &xml)
         }
         "ACL" => Err(PimError::Forbidden),
         _ => Err(PimError::Status(StatusCode::METHOD_NOT_ALLOWED)),
@@ -2292,6 +2404,50 @@ mod tests {
         cached_headers.insert("if-none-match", current_etag);
         let cached = handle(config, peer, Method::GET, uri, cached_headers, Body::empty()).await;
         assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+    }
+
+    #[tokio::test]
+    async fn apps_make_name_and_colour_calendars_with_their_own_prefixes() {
+        let (_temporary, config, user) = setup();
+        let peer = "127.0.0.1:2050".parse::<SocketAddr>().unwrap();
+        let send = |method: &str, path: String, body: &str| {
+            let (config, method, body) = (Arc::clone(&config), method.parse::<Method>().unwrap(), body.to_owned());
+            async move {
+                let answer = handle(config, peer, method, path.parse().unwrap(), auth_headers(), body.into()).await;
+                let status = answer.status().as_u16();
+                (status, String::from_utf8(to_bytes(answer.into_body(), MAX_DAV_XML).await.unwrap().to_vec()).unwrap())
+            }
+        };
+        let home = format!("/caldav/{}", user.id);
+        let named = r##"<x0:mkcalendar xmlns:x0="urn:ietf:params:xml:ns:caldav" xmlns:x1="DAV:" xmlns:x2="http://apple.com/ns/ical/"><x1:set><x1:prop><x1:displayname>Work &amp; home</x1:displayname><x2:calendar-color symbolic-color="custom">#FF2968FF</x2:calendar-color><x2:calendar-order>3</x2:calendar-order><x0:supported-calendar-component-set><x0:comp name="VEVENT"/></x0:supported-calendar-component-set></x1:prop></x1:set></x0:mkcalendar>"##;
+        let place = format!("{home}/8A1B0C9D-1111-4222-8333-444455556666/");
+        assert_eq!(send("MKCALENDAR", place.clone(), named).await.0, 201);
+        assert_eq!(send("MKCALENDAR", place.clone(), "").await.0, 405);
+        assert_eq!(send("MKCALENDAR", format!("/carddav/{}/more/", user.id), "").await.0, 403);
+        assert_eq!(send("MKCOL", format!("/carddav/{}/more/", user.id), "").await.0, 201);
+        assert_eq!(send("MKCALENDAR", format!("{home}/a%20b/"), "").await.0, 403);
+        let (_, seen) = send("PROPFIND", place.clone(), "").await;
+        assert!(seen.contains("<D:displayname>Work &amp; home</D:displayname>"), "{seen}");
+        assert!(seen.contains("<I:calendar-color>#FF2968FF</I:calendar-color>"), "{seen}");
+        let change = r##"<propertyupdate xmlns="DAV:"><set><prop><displayname>Mine</displayname><c xmlns="urn:x">1</c></prop></set><set><prop><calendar-color xmlns="http://apple.com/ns/ical/">#112233</calendar-color></prop></set></propertyupdate>"##;
+        let (status, told) = send("PROPPATCH", place.clone(), change).await;
+        assert_eq!(status, 207);
+        let (kept, refused) = told.split_once("200 OK").unwrap();
+        assert!(kept.contains("<displayname xmlns=\"DAV:\"/>") && kept.contains("<calendar-color xmlns="), "{told}");
+        assert!(refused.contains("<c xmlns=\"urn:x\"/>") && refused.contains("403 Forbidden"), "{told}");
+        let (_, seen) = send("PROPFIND", place.clone(), "").await;
+        assert!(seen.contains(">Mine<") && seen.contains(">#112233<"), "{seen}");
+        let bare = r#"<propertyupdate xmlns="DAV:"><set><prop><c xmlns="">1</c><d xmlns="urn:a&amp;b"/></prop></set></propertyupdate>"#;
+        let (_, told) = send("PROPPATCH", place.clone(), bare).await;
+        assert!(told.contains("<c xmlns=\"\"/><d xmlns=\"urn:a&amp;b\"/>") && !told.contains("200 OK"), "{told}");
+        assert_eq!(send("PROPPATCH", place.clone(), "<a:b xmlns=\"DAV:\"/>").await.0, 400);
+        assert_eq!(send("PROPPATCH", place.clone(), "<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>").await.0, 400);
+        assert_eq!(send("DELETE", format!("{home}/personal/"), "").await.0, 403);
+        // One that comes from Google keeps the name and the colour it has there.
+        db::open(&config.db).unwrap().execute("INSERT INTO google_calendar_links(id,owner_id,local_collection_id,remote_calendar_id,access_role,color,selected,sync_token,last_sync,last_error,created,updated) SELECT 'google-link-named-123456',owner_id,id,'primary@example.test','writer','#4285F4FF',1,'',0,'',1,1 FROM pim_collections WHERE slug='personal' AND owner_id=?", params![user.id]).unwrap();
+        let (_, told) = send("PROPPATCH", format!("{home}/personal/"), change).await;
+        assert!(!told.contains("200 OK") && told.contains("<displayname"), "{told}");
+        assert_eq!(send("DELETE", place, "").await.0, 204);
     }
 
     #[tokio::test]
