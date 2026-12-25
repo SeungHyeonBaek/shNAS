@@ -193,7 +193,7 @@ flowchart TD
 | --- | --- | --- |
 | `/api/v2/search`, `recent`, `tags`, `dashboard` | GET | 찾기, 최근 파일, 태그, 첫 화면 |
 | `/api/v2/search/status`, `/api/v2/search/policy` | GET, GET와 POST | 색인 상태, 문자 인식 설정 |
-| `/api/v2/media/gallery`, `media/months`, `media/places` | GET | 사진 목록, 달마다의 수, 찍은 도시 |
+| `/api/v2/media/gallery`, `media/months`, `media/places`, `media/map` | GET | 사진 목록, 달마다의 수, 찍은 도시, 지도에 묶은 사진 |
 | `/api/v2/media/index`, `media/derivatives` | POST | 색인 요청, 재생용 동영상 요청 |
 | `/api/v2/media/derivatives/{id}[/artifact]`, `media/assets/{id}` | GET | 진행 상태와 결과, 원본 |
 | `/api/v2/albums[/{id}]` | GET, POST, PATCH, DELETE | 앨범 |

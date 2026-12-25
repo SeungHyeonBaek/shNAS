@@ -21,11 +21,11 @@ async function loadPlaces(options){
 }
 
 /** The row under the photo bar: all photos, places, each album, a new one. `show(id)` opens an album,
-    `show('',place)` the photos of a city. */
+    `show('',place)` the photos of a city or of a part of the map. */
 function row(current,place,show,options){
  const node=el('div','album-row');node.setAttribute('role','group');node.setAttribute('aria-label',text('앨범','Albums'));
  const chip=(id,label)=>{const item=el('button','album-chip',label);item.dataset.album=id;item.setAttribute('aria-pressed',String(id===current&&!place));item.addEventListener('click',()=>{if(id!==current||place)show(id);});return item;};
- const where=()=>{const item=el('button','album-chip',place?placeName(place):text('장소','Places'));item.id='photoPlaces';item.setAttribute('aria-pressed',String(!!place));item.setAttribute('aria-haspopup','dialog');item.addEventListener('click',()=>void dispatchUI('places','ShNASPhotoPlaces','choose',[places,place?.id,next=>show('',next)]));return item;};
+ const where=()=>{const item=el('button','album-chip',place?placeName(place):text('장소','Places'));item.id='photoPlaces';item.setAttribute('aria-pressed',String(!!place));item.setAttribute('aria-haspopup','dialog');item.addEventListener('click',()=>void dispatchUI('places','ShNASPhotoPlaces','choose',[places,place,next=>show('',next)]));return item;};
  const draw=()=>{
   node.replaceChildren(chip('',text('전체','All')),...(places.length||place?[where()]:[]),...listed.map(x=>chip(x.id,`${x.name} ${x.count.toLocaleString()}`)));
   if(mayWrite()){const add=el('button','album-chip album-new','+ '+text('새 앨범','New album'));add.addEventListener('click',()=>name(text('새 앨범','New album'),'',async value=>{const made=await call('/api/v2/albums','POST',{scope,name:value});show(made.id);}));node.append(add);}

@@ -116,4 +116,4 @@ Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.m
 
 [MIT](LICENSE)
 
-The list of cities for the places of photos is from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The outlines on the map of photos are from [Natural Earth](https://www.naturalearthdata.com), in the public domain. The list of cities for the places of photos is from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

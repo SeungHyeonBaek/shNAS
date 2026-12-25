@@ -164,7 +164,7 @@ mod tests {
                 50,
                 "",
                 None,
-                crate::photo_library::Only { album: id, place: 0 },
+                crate::photo_library::Only { album: id, ..Default::default() },
             )
             .unwrap()
             .0;
@@ -190,8 +190,17 @@ mod tests {
         for refused in [
             edit(&bob, &id, Some("x"), &[], &[]).map(|_| ()),
             change(config, &bob, Change::Delete { id: &id }).map(|_| ()),
-            media::gallery(config, &bob, "home", "", 50, "", None, crate::photo_library::Only { album: &id, place: 0 })
-                .map(|_| ()),
+            media::gallery(
+                config,
+                &bob,
+                "home",
+                "",
+                50,
+                "",
+                None,
+                crate::photo_library::Only { album: &id, ..Default::default() },
+            )
+            .map(|_| ()),
         ] {
             assert_eq!(refused.unwrap_err().to_string(), "not-found");
         }
@@ -234,7 +243,7 @@ mod tests {
                 50,
                 "",
                 None,
-                crate::photo_library::Only { album: id, place: 0 },
+                crate::photo_library::Only { album: id, ..Default::default() },
             )
             .unwrap()
             .0
@@ -285,8 +294,17 @@ mod tests {
         }
         // The album is asked for in another space than its own.
         assert!(
-            media::gallery(config, &ann, "home", "", 50, "", None, crate::photo_library::Only { album: &id, place: 0 })
-                .is_err()
+            media::gallery(
+                config,
+                &ann,
+                "home",
+                "",
+                50,
+                "",
+                None,
+                crate::photo_library::Only { album: &id, ..Default::default() }
+            )
+            .is_err()
         );
         let guest = SessionUser { guest: true, ..ann };
         assert!(list(config, &guest, "shared").is_err());

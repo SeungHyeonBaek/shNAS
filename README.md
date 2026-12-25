@@ -115,4 +115,4 @@ python3 scripts/official_update.py check
 
 [MIT](LICENSE)
 
-사진의 장소에 쓰는 도시 목록은 [GeoNames](https://www.geonames.org)의 자료이며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다.
+사진 지도의 해안선과 국경은 퍼블릭 도메인인 [Natural Earth](https://www.naturalearthdata.com)의 자료입니다. 사진의 장소에 쓰는 도시 목록은 [GeoNames](https://www.geonames.org)의 자료이며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다.

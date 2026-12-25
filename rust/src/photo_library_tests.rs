@@ -1,5 +1,5 @@
 use super::*;
-use crate::mutations;
+use crate::{mutations, photo_map};
 use std::{collections::HashMap, path::PathBuf};
 
 pub(crate) const ANN: &str = "a1b2c3d4-0000-4000-8000-000000000001";
@@ -342,7 +342,7 @@ fn photos_are_found_by_the_city_they_were_taken_in() {
     assert!(places::list(&nas.config, &user(ANN), "team:unknown").is_err());
 
     let place = places::list(&nas.config, &user(ANN), "home").unwrap()[0]["id"].as_i64().unwrap();
-    let only = Only { album: "", place };
+    let only = Only { place, ..Default::default() };
     let pictures = || {
         let rows = media::gallery(&nas.config, &user(ANN), "home", "", 50, "", None, only).unwrap().0;
         let mut names: Vec<_> = rows.iter().map(|row| row["path"].as_str().unwrap().to_owned()).collect();
@@ -351,6 +351,37 @@ fn photos_are_found_by_the_city_they_were_taken_in() {
     };
     assert_eq!(pictures(), ["square.jpg", "tower.jpg"]);
     assert_eq!(months(&nas.config, &user(ANN), "home", 0, only).unwrap()[0]["count"], 2);
+
+    // The same on the map: Korea without San Francisco, for who may see it.
+    let korea = places::area("124,33,132,39");
+    let map = |id: &str, scope: &str, area| photo_map::map(&nas.config, &user(id), scope, area, 6.0).unwrap();
+    let seen = map(ANN, "home", korea);
+    assert_eq!(
+        (&seen["total"], &seen["groups"][0]["count"], &seen["groups"][0]["name_ko"]),
+        (&json!(2), &json!(2), &json!("서울"))
+    );
+    assert_eq!(seen["groups"].as_array().unwrap().len(), 1);
+    let cities: Vec<_> =
+        seen["cities"].as_array().unwrap().iter().map(|city| city["name_ko"].as_str().unwrap()).collect();
+    assert!(cities.contains(&"서울") && cities.contains(&"부산") && !cities.contains(&"도쿄"), "{cities:?}");
+    assert_eq!(map(ANN, "home", None)["total"], 3);
+    assert_eq!(map(BOB, "home", None)["total"], 1, "only their own");
+    assert_eq!(map(ANN, "shared", korea)["total"], 1);
+    assert!(photo_map::map(&nas.config, &user(ANN), "team:unknown", None, 1.0).is_err());
+    let within = |area: &str| {
+        let only = Only { area: places::area(area), ..Default::default() };
+        let rows = media::gallery(&nas.config, &user(ANN), "home", "", 1, "", None, only).unwrap();
+        let next = media::gallery(&nas.config, &user(ANN), "home", "", 1, rows.1.as_deref().unwrap_or(""), None, only);
+        let months = months(&nas.config, &user(ANN), "home", 0, only).unwrap();
+        (
+            rows.0.len(),
+            rows.1.map(|_| next.unwrap().0.len()),
+            months.iter().map(|x| x["count"].as_i64().unwrap()).sum::<i64>(),
+        )
+    };
+    assert_eq!(within("124,33,132,39"), (1, Some(1), 2), "page after page");
+    assert_eq!(within("124,33,-100,50"), (1, Some(1), 3), "across the date line");
+    assert_eq!(within("0,0,1,1"), (0, None, 0));
 
     // The trash and back.
     let (ann, root) = (user(ANN), nas.config.root.join("homes").join(ANN));

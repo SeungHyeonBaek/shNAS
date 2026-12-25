@@ -175,6 +175,131 @@ def main():
                     page.click('.album-chip:has-text("전체")')
                     shown(5)
 
+                    # The map: all photos at first, then closer to a group, and the photos of what it shows.
+                    outside = []
+                    page.on('request', lambda ask: ask.url.startswith(('http://127.0.0.1', 'data:', 'blob:')) or outside.append(ask.url))
+                    page.click('#photoPlaces')
+                    # The outlines do not come at first: the photos are there all the same, and later the land is.
+                    broken = [0]
+
+                    def not_yet(route):
+                        broken[0] += 1
+                        route.fulfill(status=503, body='') if broken[0] == 1 else route.continue_()
+                    page.route('**/world-map-r300.json?**', not_yet)
+                    # Neither does the first answer about the photos. The map still goes to where they are.
+                    refused = [0]
+
+                    def not_now(route):
+                        refused[0] += 1
+                        route.fulfill(status=503, body='') if refused[0] == 1 else route.continue_()
+                    page.route('**/api/v2/media/map?**', not_now)
+                    page.click('#placesMap')
+                    seen = lambda: sorted(page.eval_on_selector_all('.map-photo:not([hidden])', 'n=>n.map(x=>x.getAttribute("aria-label"))'))
+
+                    def still(expected):
+                        try:
+                            page.wait_for_function("expected=>JSON.stringify([...document.querySelectorAll('.map-photo:not([hidden])')].map(x=>x.getAttribute('aria-label')).sort())===JSON.stringify(expected)", arg=expected)
+                        except Exception:
+                            shot('map-wrong')
+                            print('on the map', seen(), 'instead of', expected, page.text_content('.photo-map'), errors, flush=True)
+                            raise
+                    still(['제주, 사진 2개', '파리, 사진 1개'])
+                    page.wait_for_function("document.querySelector('.map-here').textContent==='이 화면의 사진 3개 보기'")
+                    check(f'{label}: a map without outlines says so', page.text_content('.map-none') == '지도를 불러오지 못했습니다.' or broken[0] > 1, page.text_content('.map-none'))
+                    # The land is there: more than one colour in the middle of the picture.
+                    page.wait_for_function("(c=>{const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data,s=new Set();for(let i=0;i<p.length;i+=404)s.add(p[i]+','+p[i+1]+','+p[i+2]);return s.size>3})(document.querySelector('.photo-map canvas'))")
+                    page.wait_for_function("[...document.querySelectorAll('.map-photo img')].filter(x=>x.complete&&x.naturalWidth).length===2")
+                    shot('map')
+                    check(f'{label}: the map fits', page.evaluate("(x=>x.scrollWidth<=x.clientWidth&&x.scrollHeight<=x.clientHeight)(document.querySelector('#modalBody'))"))
+                    page.click('.map-photo[aria-label^="제주"]')
+                    still(['제주, 사진 1개', '제주, 사진 1개'])
+                    page.wait_for_timeout(500)
+                    shot('map-near')
+                    box = page.locator('.photo-map').bounding_box()
+                    middle = (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2 + 60)
+                    before = page.locator('.map-photo').first.bounding_box()
+                    page.mouse.move(*middle)
+                    page.mouse.down()
+                    page.mouse.move(middle[0] + 30, middle[1] + 20, steps=5)
+                    page.mouse.up()
+                    page.wait_for_timeout(50)
+                    after = page.locator('.map-photo').first.bounding_box()
+                    check(f'{label}: the map moves with the hand', abs(after['x'] - before['x'] - 30) < 2 and abs(after['y'] - before['y'] - 20) < 2, (before, after))
+                    if not touch:
+                        # The button goes up outside of the map: coming back does not drag it.
+                        page.mouse.move(box['x'] + 2, middle[1])
+                        page.mouse.down()
+                        page.mouse.move(box['x'] - 60, middle[1])
+                        page.mouse.up()
+                        page.wait_for_timeout(400)
+                        still_there = page.locator('.map-photo').first.bounding_box()
+                        page.mouse.move(*middle, steps=4)
+                        page.wait_for_timeout(100)
+                        check(f'{label}: the map lets go of the mouse', page.locator('.map-photo').first.bounding_box() == still_there, still_there)
+                        # Pressing while the map is on its way stops it, and what it says is about what is seen then.
+                        asked = []
+                        listen = lambda request: asked.append(request.url) if '/media/map' in request.url else None
+                        page.on('request', listen)
+                        page.evaluate('''()=>{const map=document.querySelector('.photo-map');document.querySelector('.map-bar button').click();
+                          return new Promise(done=>setTimeout(()=>{for(const type of ['pointerdown','pointerup'])map.dispatchEvent(new PointerEvent(type,{pointerId:7,bubbles:true,clientX:400,clientY:400,buttons:type==='pointerdown'?1:0}));done();},80))}''')
+                        page.wait_for_timeout(500)
+                        page.remove_listener('request', listen)
+                        check(f'{label}: a stopped map asks again', len(asked) == 1, asked)
+                        page.click('.map-bar button >> nth=1')
+                        page.wait_for_timeout(600)
+                    if touch:
+                        # Real fingers: one that drags, beginning on a picture, and two that move apart.
+                        hand = context.new_cdp_session(page)
+                        middle_of = lambda box: (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+                        fingers = lambda kind, *points: hand.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': number} for number, (x, y) in enumerate(points)]})
+                        places = lambda: [middle_of(page.locator('.map-photo').nth(number).bounding_box()) for number in range(2)]
+                        page.wait_for_timeout(500)
+                        first = places()
+                        fingers('touchStart', first[0])
+                        for step in range(1, 11):
+                            fingers('touchMove', (first[0][0], first[0][1] + 6 * step))
+                        fingers('touchEnd')
+                        page.wait_for_timeout(500)
+                        then = places()
+                        check(f'{label}: a finger moves the map all the way', abs(then[0][1] - first[0][1] - 60) < 3 and page.locator('.photo-map').is_visible(), (first, then))
+                        apart = lambda two: abs(two[0][0] - two[1][0])
+                        for way, reach, times in (('together', [80 - 8 * step for step in range(6)], .5), ('apart', [40 + 8 * step for step in range(6)], 2)):
+                            was = places()
+                            for step, half in enumerate(reach):
+                                fingers('touchMove' if step else 'touchStart', (middle[0] - half, middle[1]), (middle[0] + half, middle[1]))
+                            fingers('touchEnd')
+                            page.wait_for_timeout(500)
+                            check(f'{label}: two fingers zoom, {way}', abs(apart(places()) / apart(was) / times - 1) < .1, (was, places()))
+                    page.wait_for_function("document.querySelector('.map-here').textContent==='이 화면의 사진 2개 보기'")
+                    page.click('.map-here')
+                    shown(2)
+                    check(f'{label}: the photos of a part of the map', [x for x in listed() if x[0] != '#'] == ['trip/evening.png', 'trip/noon.png'], listed())
+                    page.wait_for_function("document.querySelector('.gallery-bar>strong').textContent==='사진·동영상 2개'&&document.querySelector('#photoPlaces').textContent==='지도'")
+                    page.click('#photoPlaces')
+                    still(['제주, 사진 1개', '제주, 사진 1개'])
+                    page.click('.map-photo >> nth=0')
+                    shown(1)
+                    check(f'{label}: one photo on the map opens its place', page.text_content('#photoPlaces') == '제주' and listed()[-1].startswith('trip/'), listed())
+                    page.click('#photoPlaces')
+                    page.wait_for_selector('.map-photo')
+                    for _ in range(10):
+                        page.focus('.photo-map')
+                        page.keyboard.press('-')
+                        page.wait_for_timeout(330)
+                    page.keyboard.press('ArrowLeft')
+                    still(['제주, 사진 2개', '파리, 사진 1개'])
+                    check(f'{label}: the keys work too', True)
+                    page.evaluate("document.documentElement.dataset.theme='dark'")
+                    page.wait_for_timeout(400)
+                    shot('map-dark')
+                    page.evaluate("document.documentElement.dataset.theme='light'")
+                    page.click('#placesList')
+                    check(f'{label}: back to the cities', page.locator('.place-card').count() == 2 and page.locator('.photo-map').is_hidden())
+                    page.click('#closeModal')
+                    check(f'{label}: nobody else is asked about the map', not outside, outside)
+                    page.click('.album-chip:has-text("전체")')
+                    shown(5)
+
                     # Albums: choose photos, put them into a new album, look at it, take one out, delete it.
                     chips = lambda: page.eval_on_selector_all('.album-row .album-chip', 'n=>n.map(x=>x.textContent)')
                     card = lambda name: page.locator(f'.media-card[data-media-path="{name}"]')

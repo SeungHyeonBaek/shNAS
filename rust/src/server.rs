@@ -2672,9 +2672,12 @@ async fn media_gallery(
     let album = query.get("album").cloned().unwrap_or_default();
     let place = query.get("place").and_then(|v| v.parse().ok()).unwrap_or(0);
     let before = query.get("before").and_then(|v| v.parse::<i64>().ok());
+    let Ok(area) = asked_area(&query) else {
+        return auth::v2_error("invalid-area", StatusCode::BAD_REQUEST);
+    };
     let config = Arc::clone(&state.config);
     match tokio::task::spawn_blocking(move || {
-        let only = photo_library::Only { album: &album, place };
+        let only = photo_library::Only { album: &album, place, area };
         media::gallery(&config, &user, &scope, &path, limit, &cursor, before, only)
     })
     .await
@@ -2745,9 +2748,13 @@ async fn media_months(
     let album = query.get("album").cloned().unwrap_or_default();
     let place = query.get("place").and_then(|v| v.parse().ok()).unwrap_or(0);
     let offset = query.get("offset").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    let Ok(area) = asked_area(&query) else {
+        return auth::v2_error("invalid-area", StatusCode::BAD_REQUEST);
+    };
     let config = Arc::clone(&state.config);
-    let only =
-        move || photo_library::months(&config, &user, &scope, offset, photo_library::Only { album: &album, place });
+    let only = move || {
+        photo_library::months(&config, &user, &scope, offset, photo_library::Only { album: &album, place, area })
+    };
     match tokio::task::spawn_blocking(only).await {
         Ok(Ok(months)) => auth::v2_ok(json!({"v":1,"months":months})),
         Ok(Err(e)) => media_error(e),
@@ -2770,6 +2777,31 @@ async fn media_places(
         Ok(Err(e)) => media_error(e),
         Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
     }
+}
+async fn media_map(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let user = match auth::authenticate(&state.config, &headers, false, true, "/api/v2/media/map") {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(area) = asked_area(&query) else {
+        return auth::v2_error("invalid-area", StatusCode::BAD_REQUEST);
+    };
+    let zoom = query.get("zoom").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let scope = query.get("scope").cloned().unwrap_or_else(|| "home".into());
+    let config = Arc::clone(&state.config);
+    match tokio::task::spawn_blocking(move || crate::photo_map::map(&config, &user, &scope, area, zoom)).await {
+        Ok(Ok(map)) => auth::v2_ok(map),
+        Ok(Err(e)) => media_error(e),
+        Err(_) => auth::v2_error("internal-error", StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+/// A part of the map: `area=west,south,east,north`. Something else in it is an error, not everything.
+fn asked_area(query: &HashMap<String, String>) -> std::result::Result<Option<crate::places::Area>, ()> {
+    query.get("area").map(|text| crate::places::area(text).ok_or(())).transpose()
 }
 async fn media_asset(
     AxumPath(id): AxumPath<String>,
@@ -5332,6 +5364,7 @@ pub async fn run() -> Result<()> {
         .route("/api/v2/media/gallery", get(media_gallery))
         .route("/api/v2/media/months", get(media_months))
         .route("/api/v2/media/places", get(media_places))
+        .route("/api/v2/media/map", get(media_map))
         .route("/api/v2/albums", get(albums).post(albums))
         .route("/api/v2/albums/{id}", axum::routing::patch(albums).delete(albums))
         .route("/api/v2/media/index", post(media_index))

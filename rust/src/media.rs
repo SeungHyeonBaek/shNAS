@@ -3,8 +3,8 @@ use crate::{
     auth::{self, SessionUser},
     config::Config,
     content_identity, db, files, paths, perf,
-    photo_library::Only,
-    render_process,
+    photo_library::{CHOSEN, Only},
+    places, render_process,
 };
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, Mac};
@@ -289,19 +289,20 @@ pub fn gallery(
     if !only.album.is_empty() {
         albums::require_in(&conn, user, scope, only.album)?;
     }
-    const IN_FOLDER: &str = "scope=?2 AND (owner_id=?1 OR ?7) AND substr(path,1,length(?3))=?3 AND (?8='' OR id IN (SELECT asset_id FROM album_photos WHERE album_id=?8)) AND (?9=0 OR place=?9)";
+    let [west, south, east, north] = places::sides(only.area);
+    let chosen = format!("{CHOSEN} AND substr(path,1,length(?10))=?10");
     let (created, id) = if cursor.is_empty() {
         (before.unwrap_or(i64::MAX), String::new())
     } else {
         conn.query_row(
-            &format!("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE {IN_FOLDER} AND id=?4"),
-            params![user.id, scope, folder, cursor, "", 0, everyone, only.album, only.place],
+            &format!("SELECT COALESCE(captured_at,created),id FROM media_assets WHERE {chosen} AND id=?11"),
+            params![user.id, scope, everyone, only.album, only.place, west, south, east, north, folder, cursor],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
         .context("invalid-cursor")?
     };
-    let rows=conn.prepare(&format!("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE {IN_FOLDER} AND (COALESCE(captured_at,created)<?4 OR (COALESCE(captured_at,created)=?4 AND id<?5)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?6"))?.query_map(params![user.id,scope,folder,created,id,limit+1,everyone,only.album,only.place],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rows=conn.prepare(&format!("SELECT id,path,kind,size,modified,created,content_sha256,captured_at,mime FROM media_assets WHERE {chosen} AND (COALESCE(captured_at,created)<?11 OR (COALESCE(captured_at,created)=?11 AND id<?12)) ORDER BY COALESCE(captured_at,created) DESC,id DESC LIMIT ?13"))?.query_map(params![user.id,scope,everyone,only.album,only.place,west,south,east,north,folder,created,id,limit+1],row_json)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let more = rows.len() as i64 > limit;
     let rows = rows.into_iter().take(limit as usize).collect::<Vec<_>>();
     // Legacy rows may predate namespace reservation. Do not expose their
