@@ -1,6 +1,6 @@
 /* r276: which language the page speaks, and the texts of that one only. Loaded before app-ui, which
    shows the texts. A new language is a file strings-xx-r276.js and a line in STRING_FILES. */
-const STRING_FILES={ko:'/assets/strings-ko-r276.js?v=20261225-r310-subtitles2',en:'/assets/strings-en-r276.js?v=20261225-r310-subtitles2'};
+const STRING_FILES={ko:'/assets/strings-ko-r276.js?v=20261226-r310-vault2',en:'/assets/strings-en-r276.js?v=20261226-r310-vault2'};
 const LOCALES=Object.keys(STRING_FILES),STRINGS=Object.fromEntries(LOCALES.map(name=>[name,{}]));
 function systemLocale(){
  for(const tag of navigator.languages?.length?navigator.languages:[navigator.language||'en']){

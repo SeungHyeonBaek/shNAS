@@ -14,10 +14,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ENGINES = ('webkit', 'firefox')
-# These need an installed editor or a second machine, and have little of their own on the screen.
-LEFT_OUT = {'passkey_browser.py', 'office_conflict_browser.py', 'other_nas_browser.py'}
+# These need an installed editor, a second machine or Chromium's own tools (a key reader, a push message).
+LEFT_OUT = {'passkey_browser.py', 'office_conflict_browser.py', 'other_nas_browser.py', 'push_browser.py'}
 # WebKit on Linux plays films with other parts than Safari, and ends where they are not installed.
-NOT_IN = {('webkit', 'video_reasons_browser.py')}
+NOT_IN = {('webkit', 'video_reasons_browser.py'), ('webkit', 'subtitles_browser.py')}
 
 
 def inside(engine, script, arguments):
