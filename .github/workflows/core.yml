@@ -198,6 +198,8 @@ jobs:
           python3 vault_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 account_and_versions_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 links_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 send_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 selection_and_search_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 unpack_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 retention_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 converter_limit_http.py --binary ../rust/target/debug/shnas --web ../web

@@ -72,19 +72,12 @@
 
   const fileList = document.querySelector('#fileList');
   if (fileList) {
-    const syncRowSelection = row => {
-      if (!(row instanceof HTMLElement) || !row.classList.contains('file-row')) return;
-      const checkbox = row.querySelector(':scope > input[type="checkbox"]');
-      row.classList.toggle('is-selected', !!checkbox?.checked);
-    };
-
     const stageRows = nodes => {
       const rows = nodes.flatMap(node => {
         if (!(node instanceof HTMLElement)) return [];
         if (node.matches('.file-row, .media-card')) return [node];
         return [...node.querySelectorAll('.file-row, .media-card')];
       });
-      rows.forEach(syncRowSelection);
       if (reducedMotion.matches) return;
       rows.slice(0, 10).forEach((row, index) => {
         if (row.dataset.polishStaged === '1') return;
@@ -98,23 +91,6 @@
     stageRows([...fileList.children]);
     new MutationObserver(records => stageRows(records.flatMap(record => [...record.addedNodes])))
       .observe(fileList, {childList: true});
-
-    fileList.addEventListener('change', event => {
-      if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'checkbox') return;
-      syncRowSelection(event.target.closest('.file-row'));
-    });
-  }
-
-  const selectionActions = document.querySelector('#selectionActions');
-  const archiveHead = document.querySelector('#filesPage .archive-head');
-  if (selectionActions) {
-    const syncSelection = () => {
-      const active = !selectionActions.hidden;
-      body.classList.toggle('polish-selection', active);
-      archiveHead?.classList.toggle('polish-has-selection', active);
-    };
-    new MutationObserver(syncSelection).observe(selectionActions, {attributes: true, attributeFilter: ['hidden']});
-    syncSelection();
   }
 
   const inspector = document.querySelector('#inspector');

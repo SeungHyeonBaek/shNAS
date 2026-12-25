@@ -1168,14 +1168,21 @@ pub(crate) fn search_candidates_in(
         bail!("invalid-search-query")
     }
     let q = fold_text(query);
-    let words = q
+    // Only words of two letters or more have been recorded. A shorter one is looked for in what the others found.
+    let (words, short): (std::collections::BTreeSet<_>, std::collections::BTreeSet<_>) = q
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.chars().count() >= 2)
-        .collect::<std::collections::BTreeSet<_>>();
-    if words.len() > 32 {
+        .filter(|word| !word.is_empty())
+        .partition(|word| word.chars().count() >= 2);
+    // A name has every part of the query somewhere, in any order: `trip jeju` finds `Jeju island trip.jpg`.
+    let parts = q.split_whitespace().collect::<std::collections::BTreeSet<_>>();
+    if words.len() + short.len() > 32 || parts.len() > 32 {
         bail!("invalid-search-query")
     }
-    let pattern = format!("%{}%", like_literal(&q));
+    let contains = |text: &str| rusqlite::types::Value::from(format!("%{}%", like_literal(text)));
+    // A folder that a Mac made from outside may have its name in parts: 한 as three characters.
+    let apart = |text: &str| contains(&icu_normalizer::DecomposingNormalizer::new_nfd().normalize(text));
+    const IN_NAME: &str =
+        "(name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\')";
     // Collect matching paths first. Names and paths come from an index alone, words from
     // their own table and text only from files that have any, so a search does not read the
     // full record of every file in the library.
@@ -1183,15 +1190,15 @@ pub(crate) fn search_candidates_in(
     let mut sql = if q.is_empty() {
         "SELECT f.path,f.file_id,f.content_version FROM file_catalog f WHERE ".to_owned()
     } else {
-        let mut sql="WITH hits(path) AS (SELECT path FROM file_catalog INDEXED BY file_catalog_name_idx WHERE namespace=? AND deleted=0 AND (name_fold LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\')
-            UNION SELECT path FROM file_catalog INDEXED BY file_catalog_text_idx WHERE namespace=? AND deleted=0 AND search_text_state='ready' AND search_text LIKE ? ESCAPE '\\'".to_owned();
-        values.extend([
-            namespace.to_owned().into(),
-            pattern.clone().into(),
-            pattern.clone().into(),
-            namespace.to_owned().into(),
-            pattern.into(),
-        ]);
+        let mut sql = "WITH hits(path) AS (SELECT path FROM file_catalog INDEXED BY file_catalog_name_idx WHERE namespace=? AND deleted=0".to_owned();
+        values.push(namespace.to_owned().into());
+        for part in &parts {
+            sql.push_str(" AND ");
+            sql.push_str(IN_NAME);
+            values.extend([contains(part), contains(part), apart(part)]);
+        }
+        sql.push_str(" UNION SELECT path FROM file_catalog INDEXED BY file_catalog_text_idx WHERE namespace=? AND deleted=0 AND search_text_state='ready' AND search_text LIKE ? ESCAPE '\\'");
+        values.extend([namespace.to_owned().into(), contains(&q)]);
         if !words.is_empty() {
             sql.push_str(" UNION SELECT t.path FROM catalog_terms t WHERE t.namespace=? AND t.token=?");
             for (index, word) in words.iter().enumerate() {
@@ -1201,6 +1208,10 @@ pub(crate) fn search_candidates_in(
                     values.push(namespace.to_owned().into());
                 }
                 values.push((*word).to_owned().into());
+            }
+            for word in &short {
+                sql.push_str(&format!(" AND EXISTS(SELECT 1 FROM file_catalog WHERE namespace=t.namespace AND path=t.path AND ({IN_NAME} OR (search_text_state='ready' AND search_text LIKE ? ESCAPE '\\')))"));
+                values.extend([contains(word), contains(word), apart(word), contains(word)]);
             }
         }
         sql.push_str(") SELECT f.path,f.file_id,f.content_version FROM hits CROSS JOIN file_catalog f WHERE f.path=hits.path AND ");
@@ -1359,6 +1370,27 @@ fn open_cursor(config: &Config, raw: &str) -> Result<SeekCursor> {
         .map_err(|_| anyhow::anyhow!("invalid-list-cursor"))
 }
 
+/// Whether the record of a folder is the one of this generation, nothing has marked it as old, and no name
+/// was added to the folder or taken away since. A file that only grew is seen at the next first page.
+fn still_recorded(config: &Config, namespace: &str, directory: &Path, key: &str, generation: i64) -> Result<bool> {
+    let meta = fs::symlink_metadata(directory)?;
+    let now = (
+        ns_time(meta.mtime(), meta.mtime_nsec()),
+        ns_time(meta.ctime(), meta.ctime_nsec()),
+        meta.dev() as i64,
+        meta.ino() as i64,
+    );
+    let recorded = db::open_readonly(&config.db)?
+        .query_row(
+            "SELECT mtime_ns,ctime_ns,device,inode FROM catalog_directories
+             WHERE namespace=? AND path=? AND generation=? AND last_scan<>0",
+            params![namespace, key, generation],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    Ok(meta.is_dir() && recorded == Some(now))
+}
+
 pub fn list_page(
     config: &Config,
     namespace: &str,
@@ -1386,7 +1418,12 @@ pub fn list_page(
     let context = hex::encode(crate::security::hmac_sha256(&config.secret, &binding));
     let seek = if cursor.starts_with("c2.") { Some(open_cursor(config, cursor)?) } else { None };
     for _ in 0..3 {
-        let generation = refresh_directory(config, namespace, root, directory)?;
+        // A later page continues what the first one found. Every file is looked at again only after a
+        // change: for the pages of a large folder this was most of the work.
+        let generation = match &seek {
+            Some(c) if still_recorded(config, namespace, directory, &key, c.generation)? => c.generation,
+            _ => refresh_directory(config, namespace, root, directory)?,
+        };
         let mut conn = db::open_readonly(&config.db)?;
         let tx = conn.transaction()?;
         let counts = tx.query_row(
@@ -2064,10 +2101,52 @@ mod tests {
         assert!(!cursor.is_empty());
         let second = list_page(&config, "home:u1", &root, &root, &cursor, 2, "name", true).unwrap();
         assert_eq!(second["items"].as_array().unwrap().len(), 1);
-        std::fs::write(root.join("d.txt"), b"d").unwrap();
         std::thread::sleep(std::time::Duration::from_secs(4));
+        // Long after, a page still does not look at every file again.
+        let scanned = || -> i64 {
+            let conn = db::open_readonly(&config.db).unwrap();
+            conn.query_row("SELECT last_scan FROM catalog_directories WHERE path='.'", [], |r| r.get(0)).unwrap()
+        };
+        let before = scanned();
+        assert_eq!(
+            list_page(&config, "home:u1", &root, &root, &cursor, 2, "name", true).unwrap()["items"],
+            second["items"]
+        );
+        assert_eq!(scanned(), before);
+        std::fs::write(root.join("d.txt"), b"d").unwrap();
         let error = list_page(&config, "home:u1", &root, &root, &cursor, 2, "name", true).unwrap_err();
         assert!(error.to_string().contains("invalid-list-cursor"));
+    }
+    #[test]
+    fn a_search_wants_every_part_in_any_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::test(dir.path());
+        db::initialize(&config).unwrap();
+        let root = dir.path().join("home");
+        for folder in ["제주도", "\u{110c}\u{1175}\u{11b8}"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for (name, text) in [
+            ("note 1.txt", "about apples"),
+            ("note 2.txt", "chapter 7 of the pears"),
+            ("note 3.txt", "chapter 8 of the pears"),
+            ("v1.2.txt", "x"),
+            ("v2 1.txt", "x"),
+            ("제주도/가족 여행.txt", "x"),
+            ("\u{110c}\u{1175}\u{11b8}/사진.txt", "x"),
+        ] {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        reconcile_namespace(&config, "home:u1", &root).unwrap();
+        let found = |query: &str| search_paths(&config, "home:u1", &root, query, 10).unwrap();
+        assert_eq!(found("note 1"), ["note 1.txt"]);
+        assert_eq!(found("1 note"), ["note 1.txt"]);
+        assert_eq!(found("note"), ["note 1.txt", "note 2.txt", "note 3.txt"]);
+        assert_eq!(found("pears 7"), ["note 2.txt"]);
+        assert_eq!(found("v1.2"), ["v1.2.txt"]);
+        assert_eq!(found("여행 제주"), ["제주도/가족 여행.txt"]);
+        assert_eq!(found("여행 서울"), Vec::<String>::new());
+        assert_eq!(found("집 사진"), ["\u{110c}\u{1175}\u{11b8}/사진.txt"]);
     }
     #[test]
     fn search_and_duplicate_candidates_use_persistent_catalog() {
