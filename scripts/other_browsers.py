@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ENGINES = ('webkit', 'firefox')
 # These need an installed editor or a second machine, and have little of their own on the screen.
-LEFT_OUT = {'office_conflict_browser.py', 'other_nas_browser.py'}
+LEFT_OUT = {'passkey_browser.py', 'office_conflict_browser.py', 'other_nas_browser.py'}
 
 
 def inside(engine, script, arguments):

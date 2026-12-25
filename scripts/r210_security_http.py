@@ -344,11 +344,20 @@ def main() -> None:
             checks.append('previously-trusted-device-cookie-cannot-bypass-new-mfa')
 
             token = proof(admin, 'admin-totp-reset', target='proof-target')
+            with sqlite3.connect(database) as conn:
+                for owner in ('proof-target', 'step-user'):
+                    conn.execute("INSERT INTO passkeys(id,user_id,credential_id,credential_json,label,created,last_used,revoked) VALUES(?,?,?,'{}','lost',1,0,0)", ('key-' + owner, owner, 'credential-' + owner))
+            conn.close()
             expect(admin.request('POST', '/api/v2/admin/users/step-user/totp/reset', {'step_up_token': token}), 403, 'step-up-required')
             expect(admin.request('POST', '/api/v2/admin/users/proof-target/totp/reset', {'step_up_token': token}), 200)
             checks.append('administrator-proof-is-bound-to-target-user')
+            with sqlite3.connect(database) as conn:
+                assert dict(conn.execute('SELECT user_id,revoked FROM passkeys')) == {'proof-target': 1, 'step-user': 0}
+                conn.execute("DELETE FROM passkeys WHERE user_id='step-user'")
+            conn.close()
+            checks.append('administrator-reset-removes-the-passkeys-of-that-user-only')
 
-            for _ in range(4):
+            for _ in range(20):
                 result = expect(anonymous.request('POST', '/api/v2/passkeys/auth/start', {'v': 1, 'username': 'missing-passkey-user'}), 200)
                 assert len(result['options']['allowCredentials']) == 32
                 assert result['options']['userVerification'] == 'required'

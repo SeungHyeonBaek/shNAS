@@ -61,8 +61,6 @@ function qrDataUri(text){const grid=qrMatrix(text);if(!grid)return '';const size
  for(let y=0;y<size;y++){let x=0;while(x<size){if(!grid[y][x]){x++;continue}let run=0;while(x+run<size&&grid[y][x+run])run++;parts.push(`M${x+quiet} ${y+quiet}h${run}v1h-${run}z`);x+=run}}
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" shape-rendering="crispEdges"><rect width="${span}" height="${span}" fill="#ffffff"/><path fill="#101010" d="${parts.join('')}"/></svg>`;
  return 'data:image/svg+xml;base64,'+btoa(svg)}
-function stepUpBase64ToBytes(value){const raw=atob(String(value).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
-function stepUpBytesToBase64(value){return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 async function stepUpPasskey(purpose,target,signal){
  if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
  if(typeof ShNASAndroid!=='undefined'&&typeof ShNASAndroid.beginPasskeyReauthentication==='function'){
@@ -78,11 +76,7 @@ async function stepUpPasskey(purpose,target,signal){
  }
  if(!window.PublicKeyCredential||!navigator.credentials?.get)throw Error(t('error.step-up-method-unavailable'));
  const start=await post('/api/v2/passkeys/reauth/start',{v:1,purpose,target},{signal});
- const options={...start.options,challenge:stepUpBase64ToBytes(start.options.challenge),allowCredentials:(start.options.allowCredentials||[]).map(item=>({...item,id:stepUpBase64ToBytes(item.id)}))};
- const credential=await navigator.credentials.get({publicKey:options,signal});
- if(!credential)throw Error(t('error.passkey-verification-failed'));
- const response=credential.response;
- return post('/api/v2/passkeys/reauth/finish',{v:1,challenge_id:start.challenge_id,credential:{id:credential.id,rawId:stepUpBytesToBase64(credential.rawId),type:credential.type,response:{authenticatorData:stepUpBytesToBase64(response.authenticatorData),clientDataJSON:stepUpBytesToBase64(response.clientDataJSON),signature:stepUpBytesToBase64(response.signature),userHandle:response.userHandle?stepUpBytesToBase64(response.userHandle):null},extensions:credential.getClientExtensionResults()}},{signal});
+ return post('/api/v2/passkeys/reauth/finish',{v:1,challenge_id:start.challenge_id,credential:await ShNASPasskeys.sign(start.options,signal)},{signal});
 }
 let stepUpPendingAbort=null;
 async function requestStepUp(purpose,target='',options={}){
@@ -96,9 +90,13 @@ async function requestStepUp(purpose,target='',options={}){
   const methods=await json('/api/v2/security/reauth/methods',{signal:controller.signal});
   if(controller.signal.aborted||generation!==sessionGeneration)throw new DOMException('Cancelled','AbortError');
   if(methods.v!==1||typeof methods.totp!=='boolean'||typeof methods.passkey!=='boolean'||typeof methods.existing_factor_required!=='boolean')throw Error(t('error.badResponse',t('stepup.title')));
+  // A passkey works only at the address it was made for. The app has its own way of asking. Without an
+  // answer the window opens all the same, because an authenticator app does not need that address.
+  const place=methods.passkey&&!ShNASPasskeys.inApp()?await ShNASPasskeys.place().catch(()=>null):null,obstacle=place?ShNASPasskeys.obstacle(place):'';
+  if(controller.signal.aborted||generation!==sessionGeneration)throw new DOMException('Cancelled','AbortError');
   return await new Promise((resolve,reject)=>{
    let settled=false,observer=null;
-  modal(`<h2 id="modalTitle">${esc(t('stepup.title'))}</h2><p class="muted">${esc(t('stepup.hint'))}</p>${['totp-enroll','totp-disable','passkey-register','passkey-revoke','admin-totp-reset'].includes(purpose)?`<p class="muted">${esc(t('stepup.impact'))}</p>`:''}${methods.federated?`<p class="muted">${esc(t('stepup.federated'))}</p>`:''}<form id="stepUpForm" class="form">${methods.totp?`<label>${esc(t('stepup.totp'))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>`:!methods.existing_factor_required?`<label>${esc(t('stepup.password'))}<input name="current_password" type="password" autocomplete="current-password" required autofocus></label>`:''}${methods.totp||!methods.existing_factor_required?`<button type="submit" class="lime">${esc(t('stepup.confirm'))}</button>`:''}${methods.passkey?`<button type="button" id="stepUpPasskey">${esc(t('stepup.passkey'))}</button>`:''}<button type="button" id="stepUpCancel">${esc(t('upload.action.cancel'))}</button><p id="stepUpStatus" class="error" role="alert"></p></form>`);
+  modal(`<h2 id="modalTitle">${esc(t('stepup.title'))}</h2><p class="muted">${esc(t('stepup.hint'))}</p>${['totp-enroll','totp-disable','passkey-register','passkey-revoke','admin-totp-reset'].includes(purpose)?`<p class="muted">${esc(t('stepup.impact'))}</p>`:''}${methods.federated?`<p class="muted">${esc(t('stepup.federated'))}</p>`:''}<form id="stepUpForm" class="form">${methods.totp?`<label>${esc(t('stepup.totp'))}<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>`:!methods.existing_factor_required?`<label>${esc(t('stepup.password'))}<input name="current_password" type="password" autocomplete="current-password" required autofocus></label>`:''}${methods.totp||!methods.existing_factor_required?`<button type="submit" class="lime">${esc(t('stepup.confirm'))}</button>`:''}${obstacle?`<p id="stepUpObstacle" class="muted">${esc(obstacle)}</p>`:methods.passkey?`<button type="button" id="stepUpPasskey">${esc(t('stepup.passkey'))}</button>`:''}<button type="button" id="stepUpCancel">${esc(t('upload.action.cancel'))}</button><p id="stepUpStatus" class="error" role="alert"></p></form>`);
    const dialog=$('#modal'),form=$('#stepUpForm'),status=$('#stepUpStatus');
    const owns=()=>dialog.querySelector('#stepUpForm')===form;
    const cleanup=()=>{observer?.disconnect();dialog.removeEventListener('close',onClose);for(const input of form.querySelectorAll('input'))input.value=''};
@@ -107,7 +105,8 @@ async function requestStepUp(purpose,target='',options={}){
    const onClose=()=>{if(dialog.open&&owns())return;cancel()};
    dialog.addEventListener('close',onClose);
    observer=new MutationObserver(()=>{if(!owns())cancel()});observer.observe($('#modalBody'),{childList:true});
-   $('#stepUpCancel').onclick=cancel;
+   // Once confirmed there is nothing to cancel, but the window still closes while the next step is on its way.
+   $('#stepUpCancel').onclick=()=>{if(!settled)cancel();else if(owns()&&dialog.open)dialog.close()};
    const verify=async mode=>{
     if(settled)return;if(!owns()||generation!==sessionGeneration||controller.signal.aborted){cancel();return}
     for(const button of form.querySelectorAll('button:not(#stepUpCancel)'))button.disabled=true;status.textContent=t('stepup.working');
@@ -116,7 +115,7 @@ async function requestStepUp(purpose,target='',options={}){
      if(settled)return;if(!owns()||generation!==sessionGeneration||controller.signal.aborted){cancel();return}
      if(!exactEnvelope(value,['v','step_up_token','purpose','target','expires'])||value.v!==1||value.purpose!==purpose||(target&&value.target!==target)||!Number.isInteger(value.expires)||typeof value.step_up_token!=='string'||!/^[A-Za-z0-9_-]{32,128}$/.test(value.step_up_token))throw Error(t('error.badResponse',t('stepup.title')));
      settled=true;cleanup();status.textContent='';if(options.closeOnSuccess===true&&owns()&&generation===sessionGeneration&&dialog.open)dialog.close();resolve(value.step_up_token);
-    }catch(error){if(settled)return;if(error.name==='AbortError'||!owns()||generation!==sessionGeneration){cancel();return}status.textContent=error.name==='NotAllowedError'?t('error.passkey-verification-failed'):error.message;for(const button of form.querySelectorAll('button'))button.disabled=false}
+    }catch(error){if(settled)return;if(error.name==='AbortError'||!owns()||generation!==sessionGeneration){cancel();return}status.textContent=mode==='passkey'?ShNASPasskeys.reason(error,'error.passkey-verification-failed'):error.message;for(const button of form.querySelectorAll('button'))button.disabled=false}
    };
    form.onsubmit=event=>{event.preventDefault();verify('code')};
    if($('#stepUpPasskey'))$('#stepUpPasskey').onclick=()=>verify('passkey');
@@ -135,7 +134,64 @@ async function revokeAccess(kind,id){
  if(!await confirmAction(t(kind==='session'?'security.confirmRevokeSession':'security.confirmRevokeDevice')))return;
  try{await request(`/api/v2/${kind==='session'?'sessions':'devices'}/${encodeURIComponent(id)}`,{method:'DELETE'});toast(t('security.revoked'));loadSecurity()}catch(e){toast(e.message,true)}
 }
+/** The list of passkeys. Where they cannot work it says why. Those that exist can be removed there with the authenticator app. */
+async function loadPasskeys(){
+ const card=$('#passkeyCard'),state=$('#passkeyState'),add=$('#passkeyAdd'),generation=sessionGeneration;
+ if(!me||me.guest||ShNASPasskeys.inApp()){card.classList.add('hidden');return;}
+ try{
+  const [place,data]=await Promise.all([ShNASPasskeys.place(),json('/api/v2/passkeys')]),{origin,here}=place;
+  if(generation!==sessionGeneration)return;
+  const rows=data?.v===1&&Array.isArray(data.passkeys)?data.passkeys:null;if(!rows)throw Error(t('error.badResponse',t('passkey.title')));
+  card.classList.toggle('hidden',!origin&&!rows.length&&me.role!=='admin');add.classList.toggle('hidden',!here);
+  state.textContent=!here?ShNASPasskeys.obstacle(place):!rows.length?t('passkey.none'):rows.length===1?t('passkey.second'):'';
+  rowList('#passkeyList',rows,x=>`<article class="lifecycle-row"><div><b>${esc(x.label)}</b><small>${esc(t('device.created',dateTime(x.created)))} · ${esc(x.last_used?t('passkey.used',dateTime(x.last_used)):t('passkey.unused'))}</small></div><button data-passkey="${esc(x.id)}" class="danger">${esc(t('passkey.remove'))}</button></article>`);
+  for(const button of $$('[data-passkey]'))button.onclick=()=>removePasskey(button.dataset.passkey,rows.find(x=>x.id===button.dataset.passkey).label);
+ }catch(error){if(generation!==sessionGeneration)return;card.classList.remove('hidden');add.classList.add('hidden');$('#passkeyList').replaceChildren();state.textContent=error.message;}
+}
+async function removePasskey(id,label){
+ if(!await confirmAction(t('passkey.removeConfirm',label)))return;
+ try{const proof=await requestStepUp('passkey-revoke',id,{closeOnSuccess:true});await request(`/api/v2/passkeys/${encodeURIComponent(id)}`,{method:'DELETE',headers:{'X-Shnas-Step-Up':proof}});toast(t('passkey.removed'));loadSecurity();}
+ catch(error){if(error.name!=='AbortError')toast(error.message,true);}
+}
+$('#passkeyAdd').onclick=async()=>{
+ const generation=sessionGeneration,dialog=$('#modal');let confirmed=null;
+ try{
+  const proof=await requestStepUp('passkey-register');confirmed=$('#stepUpForm');
+  const start=await post('/api/v2/passkeys/register/start',{v:1},{headers:{'X-Shnas-Step-Up':proof}});
+  // Closed meanwhile, or used for something else: it does not open again by itself.
+  if(generation!==sessionGeneration||!dialog.open||!confirmed?.isConnected)return;
+  const until=performance.now()+270000;
+  // The browser makes a passkey only right after a click, and what came before took a moment.
+  modal(`<h2 id="modalTitle">${esc(t('passkey.add'))}</h2><p class="muted">${esc(t('passkey.makeHint'))}</p><form id="passkeyForm" class="form"><label>${esc(t('passkey.name'))}<input name="label" maxlength="64" autocomplete="off" placeholder="${esc(t('passkey.namePlace'))}"></label><button type="submit" class="lime">${esc(t('passkey.make'))}</button><p id="passkeyError" class="error" role="alert"></p></form>`);
+  const form=$('#passkeyForm'),button=form.querySelector('button'),controller=new AbortController();
+  dialog.addEventListener('close',()=>controller.abort(),{once:true});
+  // The server takes every challenge once and for five minutes, so after that this has to begin again.
+  const again=message=>{$('#passkeyError').textContent=message;button.textContent=t('passkey.again');button.disabled=false;form.onsubmit=event=>{event.preventDefault();$('#passkeyAdd').click()}};
+  form.onsubmit=async event=>{
+   event.preventDefault();if(button.disabled)return;
+   if(performance.now()>until){again(t('error.passkey-challenge-invalid'));return;}
+   button.disabled=true;$('#passkeyError').textContent='';let made=false;
+   try{
+    const credential=await ShNASPasskeys.create(start.options,controller.signal);made=true;
+    await post('/api/v2/passkeys/register/finish',{v:1,challenge_id:start.challenge_id,label:form.elements.label.value.trim(),credential});
+    if(generation!==sessionGeneration)return;
+    if(form.isConnected)dialog.close();toast(t('passkey.added'));loadSecurity();
+   }catch(error){
+    if(generation!==sessionGeneration||error.name==='AbortError')return;
+    const message=ShNASPasskeys.reason(error,'passkey.makeRefused');
+    if(!form.isConnected||!dialog.open){toast(message,true);return;}
+    if(made)again(message);else{$('#passkeyError').textContent=message;button.disabled=false;}
+   }
+  };
+ }catch(error){
+  if(generation!==sessionGeneration||error.name==='AbortError')return;
+  // The window that asked for the password is still open and has nothing left to do.
+  if(confirmed?.isConnected&&dialog.open)dialog.close();
+  toast(error.message,true);
+ }
+};
 async function loadSecurity(){
+ void loadPasskeys();
  void withTools('settings',()=>{window.shnasNetworkDrive?.refresh();window.shnasInternetDrive?.refresh();window.shnasSftp?.refresh()});
  const status=$('#securityStatus');
  const renderRows=(target,empty,rows,kind)=>{
@@ -173,7 +229,7 @@ async function confirmTotp(event,enrollmentId){
   if(form.isConnected)form.elements.code.select();
  }
 }
-$('#totpEnroll').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('totp-enroll');const d=await post('/api/v2/security/totp/enroll',{step_up_token:proof});if(!totpSetupDto(d))throw Error(t('error.badResponse',t('security.totp')));showTotpSetup(d.otpauth_uri,d.secret,d.enrollment_id);$('#totpVerify').onsubmit=e=>confirmTotp(e,d.enrollment_id)}catch(e){toast(e.message,true)}};
+$('#totpEnroll').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('totp-enroll');const d=await post('/api/v2/security/totp/enroll',{step_up_token:proof});if(!totpSetupDto(d))throw Error(t('error.badResponse',t('security.totp')));showTotpSetup(d.otpauth_uri,d.secret,d.enrollment_id);$('#totpVerify').onsubmit=e=>confirmTotp(e,d.enrollment_id)}catch(e){if(e.name!=='AbortError')toast(e.message,true)}};
 $('#totpResume').onclick=async()=>{try{const d=await json('/api/v2/security/totp/pending');if(!totpSetupDto(d))throw Error(t('error.badResponse',t('security.totp')));showTotpSetup(d.otpauth_uri,d.secret,d.enrollment_id);$('#totpVerify').onsubmit=e=>confirmTotp(e,d.enrollment_id)}catch(error){toast(error.message,true)}};
 $('#totpDisable').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('totp-disable');const d=await post('/api/v2/security/totp/disable',{step_up_token:proof});if(!exactEnvelope(d,['enabled'])||d.enabled!==false)throw Error(t('error.badResponse',t('security.totp')));$('#modal').close();loadSecurity();toast(t('totp.disabled2'))}catch(error){if(error.name!=='AbortError')toast(error.message,true)}};
 $('#recoveryCodes').onclick=async()=>{if(!capabilities.totp)return;try{const proof=await requestStepUp('recovery-regenerate');const d=await post('/api/v2/security/recovery/regenerate',{step_up_token:proof});if(!recoveryDto(d))throw Error(t('error.badResponse',t('security.recovery')));showRecoveryCodes(d.recovery_codes)}catch(e){toast(e.message,true)}};

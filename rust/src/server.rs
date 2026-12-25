@@ -315,6 +315,11 @@ async fn login(
     auth::login(state.config, connect, headers, body).await
 }
 
+/// Asked before signing in, so that the page offers a passkey only where one can work. The start of a
+/// sign-in tells everybody the same address.
+async fn passkey_config() -> Response {
+    auth::v2_ok(json!({"v":1,"origin":passkeys::usable_origin()}))
+}
 async fn passkey_register_start(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if lifecycle::require_writable(&state.config).is_err() {
         return auth::v2_error("emergency-read-only", StatusCode::SERVICE_UNAVAILABLE);
@@ -5279,6 +5284,7 @@ pub async fn run() -> Result<()> {
         .route("/ocm/dav/{provider_id}", any(ocm_dav_root))
         .route("/ocm/dav/{provider_id}/", any(ocm_dav_root))
         .route("/ocm/dav/{provider_id}/{*path}", any(ocm_dav))
+        .route("/api/v2/passkeys/config", get(passkey_config))
         .route("/api/v2/passkeys/register/start", post(passkey_register_start))
         .route("/api/v2/passkeys/register/finish", post(passkey_register_finish))
         .route("/api/v2/passkeys/reauth/start", post(passkey_reauth_start))

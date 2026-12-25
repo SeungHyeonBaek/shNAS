@@ -142,6 +142,7 @@ flowchart TD
 | `/api/v2/security/totp/{enroll,confirm,cancel,disable,pending}` | POST(`pending`은 GET) | 2단계 인증 |
 | `/api/v2/security/recovery/regenerate` | POST | 복구 코드 다시 만들기 |
 | `/api/v2/passkeys[/{id}]` | GET, DELETE | 패스키 |
+| `/api/v2/passkeys/config` | GET | 패스키가 묶인 주소. 로그인 없이 부름 |
 | `/api/v2/passkeys/{register,auth,reauth}/{start,finish}` | POST | 패스키 등록, 로그인, 재확인 |
 | `/api/v2/oidc/{config,start,callback,status}` | GET | 외부 계정 로그인 |
 | `/api/v2/oidc/link/start` | POST | 외부 계정 연결 |

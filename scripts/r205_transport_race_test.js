@@ -9,7 +9,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const tick=()=>new Promise(r=>setImmediate(r));
 const cap=(token='fixture-A')=>({v:1,enabled:true,upload_base:'https://upload.example.invalid',token,expires:Math.floor(Date.now()/1000)+3600});
 const response=()=>({ok:true,status:201,json:async()=>({ok:true})});
-function fixture(){const calls={post:[],fetch:[],fallback:[]};const ctx={console,URL,Date,Promise,Object,Number,String,DOMException,AbortController,sessionGeneration:7,me:{id:'account-A'},directUploadState:{base:'',token:'',expires:0,checkedAt:0,disabledUntil:0,promise:null},
+function fixture(){const calls={post:[],fetch:[],fallback:[]};const ctx={console,t:key=>key,URL,Date,Promise,Object,Number,String,DOMException,AbortController,sessionGeneration:7,me:{id:'account-A'},directUploadState:{base:'',token:'',expires:0,checkedAt:0,disabledUntil:0,promise:null},
  post:async(...args)=>{calls.post.push(args);return cap()},fetch:async(...args)=>{calls.fetch.push(args);return response()},request:async(...args)=>{calls.fallback.push(args);return response()},errorInfo:data=>({code:data?.error?.code||'http-error',message:'fixture-error'})};vm.createContext(ctx);vm.runInContext(code,ctx);return {ctx,calls}}
 const checks=[];async function test(name,fn){let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('scenario-did-not-settle')),1000)})]);checks.push({name,passed:true})}catch(e){checks.push({name,passed:false,error:e.message})}finally{clearTimeout(timer)}}
 const abort=e=>e?.name==='AbortError';

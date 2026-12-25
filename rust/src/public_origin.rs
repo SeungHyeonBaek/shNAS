@@ -37,7 +37,12 @@ pub fn passkey() -> Result<(String, String)> {
 fn passkey_from(id: Option<String>, origin: Option<String>, shared: Option<String>) -> Result<(String, String)> {
     let Some(origin) = origin.or(shared) else { bail!("passkey-not-configured") };
     let url = parse(&origin)?;
-    let id = id.unwrap_or_else(|| url.host_str().unwrap_or_default().to_owned());
+    // Browsers tie a passkey to a name: an IP address has none, and only the name itself or one above it will do.
+    let Some(name) = url.domain() else { bail!("passkey-not-configured") };
+    let id = id.unwrap_or_else(|| name.to_owned());
+    if name != id && !name.ends_with(&format!(".{id}")) {
+        bail!("passkey-not-configured")
+    }
     Ok((id, url.origin().ascii_serialization()))
 }
 
@@ -63,6 +68,18 @@ mod tests {
             passkey_from(s("example.com"), s("https://a.example.com"), s("https://b.example.com")).unwrap(),
             ("example.com".into(), "https://a.example.com".into())
         );
+        for (id, origin) in [
+            (None, "https://192.168.0.10"),
+            (None, "https://[fd00::1]"),
+            (s("other.example"), "https://nas.example.com"),
+            (s("ple.com"), "https://nas.example.com"),
+        ] {
+            assert_eq!(
+                passkey_from(id, None, s(origin)).unwrap_err().to_string(),
+                "passkey-not-configured",
+                "{origin}"
+            );
+        }
     }
 
     #[test]
