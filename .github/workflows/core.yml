@@ -15,7 +15,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Code nobody uses, and calls a library is about to remove, do not pile up again.
       RUSTFLAGS: -D warnings
@@ -194,6 +194,10 @@ jobs:
           python3 office_conflict_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           echo "$(hostname -I | cut -d' ' -f1) nas.test" | sudo tee -a /etc/hosts >/dev/null
           python3 other_nas_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+      - name: The same pages in the engine of iPhones and Macs, and in Firefox
+        run: |
+          python3 -m playwright install --with-deps webkit firefox >/dev/null
+          python3 scripts/other_browsers.py --binary rust/target/debug/shnas --web web --together 3
       - name: Install for one address and reach it through the real HTTPS front end
         run: |
           python3 scripts/https_front_end_test.py --binary rust/target/debug/shnas

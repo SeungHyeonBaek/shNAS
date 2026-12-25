@@ -61,8 +61,10 @@ def main():
                 shot = lambda name: a.shots and page.screenshot(path=str(a.shots / f'{width}-{name}.png'))
                 try:
                     # A connection that breaks while the page loads: it loads again by itself, once.
+                    # Counted by page: some browsers ask twice for a file before they give up.
                     lost, address = [2], f'http://127.0.0.1:{port}/'
-                    broken = lambda route: (lost.__setitem__(0, lost[0] - 1), route.abort('connectionreset')) if lost[0] else route.continue_()
+                    broken = lambda route: route.abort('connectionreset') if lost[0] >= 0 else route.continue_()
+                    context.on('request', lambda request: lost.__setitem__(0, lost[0] - 1) if request.resource_type == 'document' and request.is_navigation_request() else None)
                     context.route('**/assets/app-ui-r217.js*', broken)
                     page.goto(address)
                     page.locator('.splash-retry button').wait_for()
@@ -75,7 +77,7 @@ def main():
                     lost[0] = 1
                     page.goto(address)
                     page.wait_for_selector('#login:not(.hidden) [name=username]')
-                    check(f'{label}: the first time it does so by itself', lost[0] == 0)
+                    check(f'{label}: the first time it does so by itself', lost[0] == -1, lost)
                     context.unroute('**/assets/app-ui-r217.js*')
                     errors.clear()
                     page.fill('#loginForm [name=username]', 'root1')
@@ -105,9 +107,16 @@ def main():
                         page.evaluate("setTheme('light')")
 
                     readable('the file list')
+                    # What is on the screen in every frame until it is complete: never the sections of another tab.
+                    page.evaluate('''()=>{window.other=new Set();const end=performance.now()+2000;(function look(){
+                      for(const x of %s)if(!['advisorHeading','monitorHeading','updateHeading'].includes(x))other.add(x);
+                      if(performance.now()<end)requestAnimationFrame(look)})()}''' % (SEEN % '#adminPage'))
                     page.evaluate("setPage('admin')")
                     page.wait_for_selector('#adminPage .ui-section-nav [data-category=people]')
                     page.wait_for_load_state('networkidle')
+                    page.wait_for_selector('#monitorHeading')
+                    page.wait_for_timeout(300)
+                    check(f'{label}: nothing of another tab flashes by', not page.evaluate('[...other]'), page.evaluate('[...other]'))
                     seen = page.evaluate(SEEN % '#adminPage')
                     check(f'{label}: the admin page opens with an overview', set(seen) <= {'advisorHeading', 'monitorHeading', 'updateHeading'} and 'monitorHeading' in seen, seen)
                     shot('admin-overview')

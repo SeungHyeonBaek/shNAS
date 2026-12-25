@@ -120,6 +120,8 @@ def main():
                     lost = []
                     page = signed_in('ann', prepare=lambda context: context.route('**/assets/settings-r296.js*', lambda route: (lost.append(1), route.abort('connectionreset')) if len(lost) < 2 else route.continue_()))
                     # Lost once while the page was idle; the first time the settings are opened it is lost again.
+                    while not lost:
+                        page.wait_for_timeout(50)
                     page.wait_for_function("()=>!toolFiles.has(TOOL_FILES.find(file=>file.startsWith('settings-')))")
                     page.evaluate("setPage('settings')")
                     page.wait_for_selector('.toast.bad', state='attached')

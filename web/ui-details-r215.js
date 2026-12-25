@@ -54,14 +54,17 @@ function categoryFor(node,page){
  const key=node.matches('.dashboard')?'dashboard':(title=>title?((title.id||'')+' '+(title.dataset.i18n||'')).toLowerCase():'')(node.querySelector('h2,h3'));
  return categories[page.id].find(([,,,names])=>names.test(key))?.[0]||'advanced';
 }
+const SOON=2500;
 function filterSections(page,model,entries){
- // A tab whose sections are not there (yet) shows everything instead of an empty page.
- const chosen=entries.some(x=>x.category===model.category)?model.category:'all';
+ // A tab whose sections are not there shows everything instead of an empty page. When the page has just been
+ // opened they are still on their way, and everything would only flash by.
+ const there=entries.some(x=>x.category===model.category),early=!there&&performance.now()-model.began<SOON;
+ const chosen=there||early?model.category:'all';
  const query=model.query.trim().toLocaleLowerCase(root.lang.startsWith('ko')?'ko-KR':'en-US');let matches=0;
  for(const {node,category,terms}of entries){const show=query?terms.toLocaleLowerCase(root.lang.startsWith('ko')?'ko-KR':'en-US').includes(query):chosen==='all'||chosen===category;node.dataset.uiFiltered=String(!show);if(show)matches++;}
  for(const section of sectionsFor(page).filter(e=>e.matches('.settings-grid'))){const nodes=entries.filter(x=>x.node.parentElement===section);section.dataset.uiFiltered=String(nodes.length>0&&nodes.every(x=>x.node.dataset.uiFiltered==='true'));}
  for(const link of model.nav.querySelectorAll('[data-category]'))link.setAttribute('aria-current',String(!query&&link.dataset.category===chosen));
- const message=matches?'':text('일치하는 설정이 없습니다. 다른 검색어나 분류를 선택하세요.','No matching settings. Try another search or category.');if(model.status.textContent!==message)model.status.textContent=message;if(model.status.hidden!==!!matches)model.status.hidden=!!matches;
+ const message=matches||early?'':text('일치하는 설정이 없습니다. 다른 검색어나 분류를 선택하세요.','No matching settings. Try another search or category.');if(model.status.textContent!==message)model.status.textContent=message;if(model.status.hidden!==!message)model.status.hidden=!message;
 }
 /** Opens the tab that holds this section, unless it is on the screen already. */
 function reveal(section){
@@ -70,13 +73,13 @@ function reveal(section){
  model.query='';model.input.value='';model.category=categoryFor(section,page);filterSections(page,model,model.entries);
 }
 function refreshSections(page){
- const sections=sectionsFor(page);if(sections.length<2)return;let model=navigatorStates.get(page);
+ const sections=sectionsFor(page);if(sections.length<2){for(const node of [...sections,...page.querySelectorAll('.setting-card')])node.dataset.uiFiltered='false';return;}let model=navigatorStates.get(page);
  if(!model){
   const box=document.createElement('div');box.className='ui-settings-browser';box.dataset.uiOwned='true';
   const searchLabel=document.createElement('label');searchLabel.className='ui-settings-search';const title=document.createElement('span');title.className='sr-only';const input=document.createElement('input');input.type='search';input.autocomplete='off';input.maxLength=128;input.className='ui-settings-query';searchLabel.append(title,input);
   const nav=document.createElement('nav');nav.className='ui-section-nav';const status=document.createElement('p');status.className='ui-settings-empty muted';status.setAttribute('role','status');status.hidden=true;box.append(searchLabel,nav,status);
   const top=page.querySelector(':scope>.admin-top');if(top)top.after(box);else page.prepend(box);
-  model={box,nav,status,input,title,category:categories[page.id][0][0],query:'',signature:'',entries:[]};navigatorStates.set(page,model);sectionNavigators.set(page,box);
+  model={box,nav,status,input,title,category:categories[page.id][0][0],query:'',signature:'',entries:[],began:performance.now()};navigatorStates.set(page,model);setTimeout(()=>filterSections(page,model,model.entries),SOON+50);sectionNavigators.set(page,box);
   on(input,'input',()=>{model.query=input.value;filterSections(page,model,model.entries);});
  }
  label(model.nav,'설정 분류','Settings categories');label(model.input,'설정 검색','Search settings');model.input.placeholder=text('설정 이름이나 기능 검색','Search settings and features');const title=text('설정 검색','Search settings');if(model.title.textContent!==title)model.title.textContent=title;

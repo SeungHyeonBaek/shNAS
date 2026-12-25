@@ -2623,8 +2623,16 @@ document.addEventListener('click',event=>{
  (async()=>{if(!await confirmAction(t('confirm.trashMany',paths.length)))return;const failed=[];for(const target of paths){const password=await guestFilePasswordFor(target);if(!password)return;try{await request(`/api/v2/files/delete?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(target)}`,{method:'DELETE',headers:guestFileRequestHeaders(password)});const entry=items.find(item=>item.path===target);if(entry)applyLocalDelete(entry)}catch(error){failed.push(`${target}: ${error.message}`)}}selected.clear();void loadFiles();void loadQuota();toast(failed.length?failed.join(' / '):t('toast.trashedMany'),!!failed.length)})();
 },true);
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeRowMenu()});
-window.addEventListener('resize',()=>closeRowMenu(false));
-document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);
+/* A list that was drawn anew scrolls by itself a moment later, and a phone changes its height when the address bar
+   goes. The menu stays as long as what it belongs to is where it was. */
+let rowMenuAt=null;
+function rowMenuMoved(){
+ if(!$('#rowMenu')||!rowMenuAt)return true;
+ const {anchor,left,top}=rowMenuAt,now=anchor.getBoundingClientRect();
+ return !anchor.isConnected||Math.hypot(now.left-left,now.top-top)>8;
+}
+window.addEventListener('resize',()=>{if(rowMenuMoved())closeRowMenu(false)});
+document.addEventListener('scroll',event=>{if(!event.target?.closest?.('#rowMenu')&&rowMenuMoved())closeRowMenu(false)},true);
 // Row actions open next to the trigger, the way a file manager behaves.
 // What each entry looks like and which entries belong together, in the order they are shown.
 const MENU_GROUPS=[
@@ -2667,6 +2675,7 @@ function rowMenu(html,anchor){
   menu.dataset.owner=key;
   placeRowMenu(menu,anchor);
  }
+ const place=anchor?.getBoundingClientRect();rowMenuAt=place?{anchor,left:place.left,top:place.top}:null;
  const menuButtons=[...menu.querySelectorAll('button')];
  menuButtons.forEach(button=>{
   button.setAttribute('role','menuitem');

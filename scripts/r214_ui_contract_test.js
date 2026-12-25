@@ -3,12 +3,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const web=path.resolve(__dirname,'../web');const read=name=>fs.readFileSync(path.join(web,name),'utf8');let count=0;
 function test(name,fn){fn();count++;console.log('PASS '+name);}
 const active=read('app-ui-r217.js'),details=read('ui-details-r215.js'),css=read('shnas.css'),html=read('index.html');
-test('active app keeps the menu scroll repair',()=>assert.ok(active.includes("document.addEventListener('scroll',event=>{if(event.target?.closest?.('#rowMenu'))return;closeRowMenu(false)},true);")));
-let listener,closed=0;const fragment=active.match(/document\.addEventListener\('scroll',event=>\{if\(event\.target\?\.closest\?\.\('#rowMenu'\)\)return;closeRowMenu\(false\)\},true\);/)[0];
-vm.runInNewContext(fragment,{document:{addEventListener:(_,fn)=>listener=fn},closeRowMenu:()=>closed++});
-test('scroll inside menu preserves active actions',()=>{listener({target:{closest:()=>({})}});assert.equal(closed,0);});
-test('scroll elsewhere dismisses stale positioned menu',()=>{listener({target:{closest:()=>null}});assert.equal(closed,1);});
-test('document scroll also dismisses menu without invoking missing closest',()=>{listener({target:{}});assert.equal(closed,2);});
+const fragment=active.match(/let rowMenuAt=null;\nfunction rowMenuMoved\(\)\{[\s\S]*?\n\}\nwindow\.addEventListener\('resize'[^\n]+\ndocument\.addEventListener\('scroll'[^\n]+,true\);/)[0];
+let scrolled,resized,closed=0,place={left:10,top:100};
+const anchor={isConnected:true,getBoundingClientRect:()=>place},world=vm.createContext({window:{addEventListener:(_,fn)=>resized=fn},document:{addEventListener:(_,fn)=>scrolled=fn},closeRowMenu:()=>closed++,$:()=>({}),anchor});
+vm.runInContext(fragment,world);const closes=act=>{const before=closed;act();return closed-before;};
+const list={target:{closest:()=>null}},inside={target:{closest:()=>({})}},page={target:{}};
+test('a menu without a place of its own goes with any scroll',()=>assert.equal(closes(()=>scrolled(list)),1));
+vm.runInContext('rowMenuAt={anchor,left:10,top:100}',world);
+test('a menu stays when what it belongs to did not move',()=>assert.equal(closes(()=>{scrolled(list);scrolled(page);resized();}),0));
+place={left:10,top:60};
+test('scroll inside menu preserves active actions',()=>assert.equal(closes(()=>scrolled(inside)),0));
+test('scroll elsewhere dismisses stale positioned menu',()=>assert.equal(closes(()=>scrolled(list)),1));
+test('document scroll also dismisses menu without invoking missing closest',()=>assert.equal(closes(()=>scrolled(page)),1));
+test('a window of another size dismisses a menu that is in the wrong place',()=>assert.equal(closes(resized),1));
+place={left:10,top:100};anchor.isConnected=false;
+test('a menu goes when what it belongs to is no longer there',()=>assert.equal(closes(()=>scrolled(list)),1));
 test('one design-system stylesheet drives the shell',()=>{const sheets=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1]);assert.equal(sheets.length,1);assert.ok(sheets[0].startsWith('/assets/shnas.css?v='));});
 test('no inline style that the security policy would ignore',()=>{for(const n of [...fs.readdirSync(web).filter(n=>/\.(js|html)$/.test(n)&&!n.startsWith('rhwp-studio'))])assert.ok(!/[\s"']style="|setAttribute\(['"]style/.test(read(n)),n+': set element.style.… or use a class');});
 test('media source entrypoints retained',()=>{for(const n of ['shnas-player-r215.js','shnas-image-viewer-r213.js','media-focus-r213.js','media-navigation-r215.js'])assert.ok(html.includes('/assets/'+n));});
