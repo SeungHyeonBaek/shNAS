@@ -78,6 +78,11 @@ fn webauthn() -> Result<Webauthn> {
     build_webauthn(&rp_id, &rp_origin, &android)
 }
 
+/// The address passkeys belong to, or nothing where the settings do not allow any.
+pub fn usable_origin() -> String {
+    webauthn().and_then(|_| public_origin::passkey()).map(|(_, origin)| origin).unwrap_or_default()
+}
+
 fn user_uuid(user_id: &str) -> Uuid {
     if let Ok(value) = Uuid::parse_str(user_id) {
         return value;
@@ -153,11 +158,14 @@ fn clear_failure(key: &str) {
 // shared by processes using the same database. Pending maps also have hard caps.
 fn public_admission(config: &Config, peer: SocketAddr, headers: &HeaderMap, username: &str, stage: &str) -> Result<()> {
     let ip = auth::remote_ip(peer, headers, config).to_string();
-    let account = username.trim().to_lowercase();
+    // A passkey cannot be guessed. Counted for the account alone, this would let anybody who knows a
+    // name keep its owner out.
+    let account = format!("{ip}\0{}", username.trim().to_lowercase());
+    // The one for everybody comes last: what is refused before it takes nothing from the others.
     for (purpose, subject, limit) in [
-        (format!("passkey-{stage}-global"), "all".to_owned(), 600),
         (format!("passkey-{stage}-ip"), ip, 120),
         (format!("passkey-{stage}-account"), account, 20),
+        (format!("passkey-{stage}-global"), "all".to_owned(), 600),
     ] {
         if !auth::security_budget(config, &purpose, &subject, limit, 60)? {
             bail!("passkey-login-throttled")
@@ -173,26 +181,49 @@ fn private_admission(config: &Config, user: &auth::SessionUser, stage: &str) -> 
     }
     Ok(())
 }
-fn padded_auth_options(config: &Config, username: &str, mut options: Value) -> Value {
-    options["timeout"] = json!(300000);
-    options["userVerification"] = json!("required");
-    let descriptors = options.as_object_mut().unwrap().entry("allowCredentials").or_insert_with(|| json!([]));
-    if let Some(values) = descriptors.as_array_mut() {
-        for descriptor in values.iter_mut() {
-            if let Some(object) = descriptor.as_object_mut() {
-                object.remove("transports");
-            }
-        }
-        while values.len() < MAX_USER_KEYS {
-            use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-            let id = security::hmac_sha256(
-                &config.secret,
-                format!("shnas/passkey-padding/v1\0{}\0{}", username.to_lowercase(), values.len()).as_bytes(),
-            );
-            values.push(json!({"type":"public-key","id":URL_SAFE_NO_PAD.encode(id)}));
+/// Someone who gave up may begin again: their oldest unfinished one makes room. A full map loses the
+/// oldest of all, so that filling it keeps nobody out who finishes soon.
+fn make_room<V>(map: &mut HashMap<String, V>, most: usize, mine: impl Fn(&V) -> bool, expires: impl Fn(&V) -> i64) {
+    fn drop_oldest<V>(map: &mut HashMap<String, V>, most: usize, of: impl Fn(&V) -> bool, expires: impl Fn(&V) -> i64) {
+        while map.values().filter(|value| of(value)).count() >= most {
+            let oldest = map.iter().filter(|(_, value)| of(value)).min_by_key(|(_, value)| expires(value));
+            let Some(id) = oldest.map(|(id, _)| id.clone()) else { return };
+            map.remove(&id);
         }
     }
-    options
+    drop_oldest(map, MAX_USER_PENDING, mine, &expires);
+    drop_oldest(map, most, |_| true, &expires);
+}
+/// The same fields and number of keys for every name. The made-up keys have lengths that are common
+/// among real ones, and the order depends on a secret. Only a key of a rare length can still stand out.
+fn padded_auth_options(config: &Config, username: &str, options: Value) -> Value {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    const LENGTHS: [usize; 6] = [16, 20, 32, 48, 64, 65];
+    // Only what the database takes for the same name (NOCASE knows ASCII) may get the same made-up keys.
+    // Otherwise "\u{212a}im" (Kelvin sign), which has no account, would show which key of "kim" is real.
+    let account = username.to_ascii_lowercase();
+    let secret = |text: String| security::hmac_sha256(&config.secret, text.as_bytes()).to_vec();
+    let mut ids = options["allowCredentials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|key| key["id"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    while ids.len() < MAX_USER_KEYS {
+        let number = ids.len();
+        let part = |name: &str| secret(format!("shnas/passkey-padding/v2\0{account}\0{number}\0{name}"));
+        let length = LENGTHS[usize::from(part("length")[0]) % LENGTHS.len()];
+        // Android begins its keys of 65 bytes with a 1.
+        let mut id = if length == 65 { vec![1] } else { Vec::new() };
+        id.extend(part("first"));
+        id.extend(part("second"));
+        id.truncate(length);
+        ids.push(URL_SAFE_NO_PAD.encode(id));
+    }
+    ids.sort_by_cached_key(|id| secret(format!("shnas/passkey-order/v1\0{account}\0{id}")));
+    let keys = ids.into_iter().map(|id| json!({"type":"public-key","id":id})).collect::<Vec<_>>();
+    json!({"challenge":options["challenge"],"timeout":300000,"rpId":options["rpId"],
+        "allowCredentials":keys,"userVerification":"required"})
 }
 fn dummy_auth_options(config: &Config, rp_id: &str, username: &str) -> Value {
     padded_auth_options(
@@ -213,7 +244,7 @@ fn error_response(error: anyhow::Error) -> Response {
         "passkey-unavailable" => (StatusCode::UNAUTHORIZED, "passkey-unavailable"),
         "passkey-challenge-invalid" => (StatusCode::UNAUTHORIZED, "passkey-challenge-invalid"),
         "passkey-verification-failed" => (StatusCode::UNAUTHORIZED, "passkey-verification-failed"),
-        "passkey-login-throttled" | "passkey-capacity" | "security-budget-capacity" => {
+        "passkey-login-throttled" | "security-budget-capacity" => {
             (StatusCode::TOO_MANY_REQUESTS, "passkey-login-throttled")
         }
         "step-up-required"
@@ -225,6 +256,10 @@ fn error_response(error: anyhow::Error) -> Response {
             (StatusCode::BAD_REQUEST, code.as_str())
         }
         "passkey-not-configured" | "public-origin-invalid" => (StatusCode::CONFLICT, "passkey-not-configured"),
+        "passkey-config-invalid" | "passkey-origin-invalid" | "passkey-android-origin-invalid" => {
+            eprintln!("passkey settings: {error:#}");
+            (StatusCode::CONFLICT, "passkey-not-configured")
+        }
         "passkey-limit" => (StatusCode::CONFLICT, "passkey-limit"),
         "step-up-capacity" | "step-up-throttled" => (StatusCode::TOO_MANY_REQUESTS, "step-up-throttled"),
         _ => {
@@ -272,11 +307,7 @@ fn registration_start_inner(config: &Config, user: &auth::SessionUser, proof: &s
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let binding = security_stepup::consume(&tx, config, user, "passkey-register", "", proof)?;
     let mut map = REGISTRATIONS.lock().unwrap_or_else(|p| p.into_inner());
-    if map.len() >= MAX_REGISTRATIONS
-        || map.values().filter(|p| p.binding.user_id == user.id).count() >= MAX_USER_PENDING
-    {
-        bail!("passkey-capacity")
-    }
+    make_room(&mut map, MAX_REGISTRATIONS, |p| p.binding.user_id == user.id, |p| p.expires);
     tx.commit()?;
     map.insert(id.clone(), PendingRegistration { binding, expires: now + CHALLENGE_TTL, state });
     Ok(json!({"v":1,"challenge_id":id,"options":challenge.public_key,"expires":now+CHALLENGE_TTL}))
@@ -287,13 +318,23 @@ pub fn registration_finish(config: &Config, headers: &HeaderMap, body: &Value) -
         Ok(user) => user,
         Err(response) => return response,
     };
-    match registration_finish_inner(config, &user, body) {
+    match registration_finish_inner(
+        config,
+        &user,
+        headers.get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or(""),
+        body,
+    ) {
         Ok(value) => auth::v2_ok(value),
         Err(error) => error_response(error),
     }
 }
 
-fn registration_finish_inner(config: &Config, user: &auth::SessionUser, body: &Value) -> Result<Value> {
+fn registration_finish_inner(
+    config: &Config,
+    user: &auth::SessionUser,
+    user_agent: &str,
+    body: &Value,
+) -> Result<Value> {
     private_admission(config, user, "register-finish")?;
     if body.get("v").and_then(Value::as_i64) != Some(1) {
         bail!("invalid-passkey-dto")
@@ -320,8 +361,8 @@ fn registration_finish_inner(config: &Config, user: &auth::SessionUser, body: &V
         .finish_passkey_registration(&credential, &pending.state)
         .map_err(|_| anyhow::anyhow!("passkey-verification-failed"))?;
     let credential_id = passkey_id(&passkey)?;
-    let label = body.get("label").and_then(Value::as_str).unwrap_or("Android").trim();
-    let label = label.chars().take(64).collect::<String>();
+    let label = body.get("label").and_then(Value::as_str).unwrap_or("").trim();
+    let label = if label.is_empty() { auth::device_label(user_agent) } else { label.chars().take(64).collect() };
     let passkey_json = serde_json::to_string(&passkey)?;
     let row_id = security::random_token(18);
     let now = auth::now();
@@ -349,9 +390,9 @@ fn registration_finish_inner(config: &Config, user: &auth::SessionUser, body: &V
 }
 
 pub fn authentication_start(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Response {
-    // Checked for every account alike, so an unconfigured server reveals nothing about accounts.
+    // Checked for every account alike, so a server with wrong settings reveals nothing about accounts.
     match public_origin::passkey()
-        .and_then(|(rp_id, _)| authentication_start_inner(config, &rp_id, peer, headers, body))
+        .and_then(|(rp_id, _)| authentication_start_inner(config, &webauthn()?, &rp_id, peer, headers, body))
     {
         Ok(value) => auth::v2_ok(value),
         Err(error) => error_response(error),
@@ -360,6 +401,7 @@ pub fn authentication_start(config: &Config, peer: SocketAddr, headers: &HeaderM
 
 fn authentication_start_inner(
     config: &Config,
+    webauthn: &Webauthn,
     rp_id: &str,
     peer: SocketAddr,
     headers: &HeaderMap,
@@ -374,29 +416,27 @@ fn authentication_start_inner(
     }
     public_admission(config, peer, headers, username, "start")?;
     let now = auth::now();
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let row:Option<(String,i64,i64)>=conn.query_row("SELECT id,session_epoch,factor_version FROM users WHERE username=? COLLATE NOCASE AND guest=0 AND state NOT IN ('disabled','retired')",params![username],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     let (user_id, session_epoch, factor_version) = row.unwrap_or((String::new(), 0, 0));
     let keys = load_passkeys(&conn, &user_id)?;
     let (options, state) = if keys.is_empty() {
-        // The same successful DTO and descriptor count for an unknown account
-        // and an account with credentials. The dummy can never authenticate.
+        // The same successful answer for an unknown account and an account
+        // with credentials. The dummy can never authenticate.
         (dummy_auth_options(config, rp_id, username), None)
     } else {
         let values = keys.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>();
         let (challenge, state) =
-            webauthn()?.start_passkey_authentication(&values).map_err(|_| anyhow::anyhow!("passkey-unavailable"))?;
+            webauthn.start_passkey_authentication(&values).map_err(|_| anyhow::anyhow!("passkey-unavailable"))?;
         (padded_auth_options(config, username, serde_json::to_value(challenge.public_key)?), Some(state))
     };
     let id = security::random_token(24);
     clean_pending(now);
-    let account_key = hex::encode(security::hmac_sha256(&config.secret, username.to_lowercase().as_bytes()));
+    // With the address in it, a stranger pushes out only sign-ins of their own.
+    let from = format!("{}\0{}", auth::remote_ip(peer, headers, config), username.to_lowercase());
+    let account_key = hex::encode(security::hmac_sha256(&config.secret, from.as_bytes()));
     let mut map = AUTHENTICATIONS.lock().unwrap_or_else(|p| p.into_inner());
-    if map.len() >= MAX_AUTHENTICATIONS
-        || map.values().filter(|p| p.account_key == account_key).count() >= MAX_USER_PENDING
-    {
-        bail!("passkey-capacity")
-    }
+    make_room(&mut map, MAX_AUTHENTICATIONS, |p| p.account_key == account_key, |p| p.expires);
     map.insert(
         id.clone(),
         PendingAuthentication {
@@ -412,14 +452,31 @@ fn authentication_start_inner(
 }
 
 pub fn authentication_finish(config: &Config, peer: SocketAddr, headers: &HeaderMap, body: &Value) -> Response {
-    match authentication_finish_inner(config, peer, headers, body) {
+    match webauthn().and_then(|webauthn| authentication_finish_inner(config, &webauthn, peer, headers, body)) {
         Ok(response) => response,
         Err(error) => error_response(error),
     }
 }
 
+/// Written aside: waiting for the disk only where a passkey exists would show that there is one.
+fn note_refused_passkey(config: &Config, user_id: &str, remote: String, now: i64) {
+    let (path, user_id) = (config.db.clone(), user_id.to_owned());
+    std::thread::spawn(move || {
+        let written = db::open(&path).and_then(|conn| {
+            Ok(conn.execute(
+                "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'security.passkey.failed','',?,?)",
+                params![user_id, remote, now],
+            )?)
+        });
+        if let Err(error) = written {
+            eprintln!("passkey audit: {error:#}");
+        }
+    });
+}
+
 fn authentication_finish_inner(
     config: &Config,
+    webauthn: &Webauthn,
     peer: SocketAddr,
     headers: &HeaderMap,
     body: &Value,
@@ -432,6 +489,11 @@ fn authentication_finish_inner(
     if username.is_empty() || username.len() > 128 || challenge_id.len() < 20 || challenge_id.len() > 128 {
         bail!("invalid-passkey-dto")
     }
+    // The apps do not send it. A browser somebody else may use has to forget the session when it closes.
+    let remember = match body.get("remember") {
+        None => true,
+        Some(value) => value.as_bool().context("invalid-passkey-dto")?,
+    };
     public_admission(config, peer, headers, username, "finish")?;
     let now = auth::now();
     let rate = rate_key(config, peer, headers, username);
@@ -447,11 +509,7 @@ fn authentication_finish_inner(
         record_failure(&rate, now);
         bail!("passkey-challenge-invalid")
     }
-    if pending.state.is_none() {
-        record_failure(&rate, now);
-        bail!("passkey-verification-failed")
-    }
-    let conn = db::open(&config.db)?;
+    let conn = db::open_readonly(&config.db)?;
     let user = conn
         .query_row(
             &format!("SELECT {} FROM users WHERE username=? COLLATE NOCASE", auth::LoginUser::COLUMNS),
@@ -465,6 +523,7 @@ fn authentication_finish_inner(
     };
     let factor_version: i64 =
         conn.query_row("SELECT factor_version FROM users WHERE id=?", params![user.id], |r| r.get(0))?;
+    drop(conn);
     if pending.user_id != user.id
         || pending.session_epoch != user.session_epoch
         || pending.factor_version != factor_version
@@ -482,15 +541,15 @@ fn authentication_finish_inner(
                 bail!("passkey-verification-failed")
             }
         };
-    let result = match webauthn()?
-        .finish_passkey_authentication(&credential, pending.state.as_ref().context("passkey-challenge-invalid")?)
-    {
+    // Only now, after the same work as for an account that has passkeys.
+    let Some(state) = pending.state.as_ref() else {
+        record_failure(&rate, now);
+        bail!("passkey-verification-failed")
+    };
+    let result = match webauthn.finish_passkey_authentication(&credential, state) {
         Ok(result) => result,
         Err(_) => {
-            let _ = conn.execute(
-                "INSERT INTO audit_log(actor_id,action,path,detail,created) VALUES(?,'security.passkey.failed','',?,?)",
-                params![user.id, auth::remote_ip(peer, headers, config).to_string(), now],
-            );
+            note_refused_passkey(config, &user.id, auth::remote_ip(peer, headers, config).to_string(), now);
             record_failure(&rate, now);
             bail!("passkey-verification-failed")
         }
@@ -500,7 +559,6 @@ fn authentication_finish_inner(
         record_failure(&rate, now);
         bail!("passkey-verification-failed")
     }
-    drop(conn);
 
     let mut conn = db::open(&config.db)?;
     let mut keys = load_passkeys(&conn, &user.id)?;
@@ -551,7 +609,7 @@ fn authentication_finish_inner(
         HeaderValue::from_str(&auth::login_cookie(
             auth::session_cookie_name(secure),
             &sid,
-            true,
+            remember,
             config.session_ttl,
             true,
             secure,
@@ -559,10 +617,7 @@ fn authentication_finish_inner(
     );
     response.headers_mut().append(
         "set-cookie",
-        HeaderValue::from_str(&format!(
-            "nas_csrf={csrf}; Max-Age={}; SameSite=Strict; Path=/{secure_attr}",
-            config.session_ttl
-        ))?,
+        HeaderValue::from_str(&auth::login_cookie("nas_csrf", &csrf, remember, config.session_ttl, false, secure))?,
     );
     response.headers_mut().append(
         "set-cookie",
@@ -606,11 +661,7 @@ pub fn reauthentication_start(config: &Config, peer: SocketAddr, headers: &Heade
         let id = security::random_token(24);
         clean_pending(now);
         let mut map = REAUTHENTICATIONS.lock().unwrap_or_else(|p| p.into_inner());
-        if map.len() >= MAX_REAUTHENTICATIONS
-            || map.values().filter(|p| p.binding.user_id == user.id).count() >= MAX_USER_PENDING
-        {
-            bail!("passkey-capacity")
-        }
+        make_room(&mut map, MAX_REAUTHENTICATIONS, |p| p.binding.user_id == user.id, |p| p.expires);
         map.insert(id.clone(), PendingReauthentication { binding, expires: now + CHALLENGE_TTL, state });
         Ok(json!({"v":1,"challenge_id":id,"options":challenge.public_key,"expires":now+CHALLENGE_TTL}))
     })();
@@ -723,6 +774,31 @@ mod tests {
     }
 
     #[test]
+    fn one_address_cannot_use_up_what_everybody_shares() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::test(tmp.path());
+        db::initialize(&config).unwrap();
+        let peer = |last: u8| -> std::net::SocketAddr { format!("198.51.100.{last}:1234").parse().unwrap() };
+        let ask =
+            |last: u8, n: usize| public_admission(&config, peer(last), &HeaderMap::new(), &format!("n{n}"), "test");
+        assert_eq!((0..140).filter(|n| ask(70, *n).is_ok()).count(), 120);
+        assert!(ask(71, 0).is_ok());
+        let conn = db::open_readonly(&config.db).unwrap();
+        let most: i64 = conn.query_row("SELECT max(hits) FROM security_budgets", [], |r| r.get(0)).unwrap();
+        assert_eq!(most, 121, "refused requests must not count for everybody");
+    }
+
+    #[test]
+    fn a_full_map_loses_its_oldest_and_nobody_is_kept_out() {
+        let mut map = (0..10).map(|n| (format!("id-{n}"), ("stranger", n))).collect::<HashMap<_, _>>();
+        make_room(&mut map, 10, |v| v.0 == "owner", |v| v.1);
+        assert!(map.len() == 9 && !map.contains_key("id-0"));
+        map.insert("own".into(), ("owner", 99));
+        make_room(&mut map, 10, |v| v.0 == "owner", |v| v.1);
+        assert!(map.len() == 9 && map.contains_key("own") && !map.contains_key("id-1"));
+    }
+
+    #[test]
     fn successful_starts_consume_a_budget_and_pending_capacity() {
         let tmp = tempfile::tempdir().unwrap();
         let config = Config::test(tmp.path());
@@ -731,21 +807,33 @@ mod tests {
         let headers = HeaderMap::new();
         let username = format!("absent-{}", uuid::Uuid::new_v4());
         let body = json!({"v":1,"username":username});
+        let webauthn = build_webauthn("nas.example.com", "https://nas.example.com", "").unwrap();
+        let start = |from: std::net::SocketAddr, body: &Value| {
+            authentication_start_inner(&config, &webauthn, "nas.example.com", from, &headers, body).unwrap()
+        };
         let mut ids = Vec::new();
         for _ in 0..MAX_USER_PENDING {
-            let value = authentication_start_inner(&config, "nas.example.com", peer, &headers, &body).unwrap();
+            let value = start(peer, &body);
             assert_eq!(value["options"]["allowCredentials"].as_array().unwrap().len(), MAX_USER_KEYS);
             ids.push(value["challenge_id"].as_str().unwrap().to_owned());
         }
-        assert_eq!(
-            authentication_start_inner(&config, "nas.example.com", peer, &headers, &body).unwrap_err().to_string(),
-            "passkey-capacity"
-        );
+        // Giving up and beginning again always works, here and at another address, and only an own one goes.
+        let elsewhere: std::net::SocketAddr = "198.51.100.65:1234".parse().unwrap();
+        for from in [elsewhere, peer] {
+            let value = start(from, &body);
+            ids.push(value["challenge_id"].as_str().unwrap().to_owned());
+        }
+        {
+            let map = AUTHENTICATIONS.lock().unwrap();
+            assert_eq!(ids.iter().filter(|id| map.contains_key(*id)).count(), MAX_USER_PENDING + 1);
+            assert!(map.contains_key(&ids[MAX_USER_PENDING]) && map.contains_key(ids.last().unwrap()));
+        }
         let another = json!({"v":1,"username":format!("other-{}",uuid::Uuid::new_v4())});
-        let allowed = authentication_start_inner(&config, "nas.example.com", peer, &headers, &another).unwrap();
+        let allowed = start(peer, &another);
         ids.push(allowed["challenge_id"].as_str().unwrap().to_owned());
         let rejected = authentication_finish_inner(
             &config,
+            &webauthn,
             peer,
             &headers,
             &json!({"v":1,"username":username,"challenge_id":ids[0],"credential":{}}),
@@ -765,7 +853,44 @@ mod tests {
         let second = dummy_auth_options(&config, "nas.example.com", "someuser");
         assert_eq!(first["allowCredentials"], second["allowCredentials"]);
         assert_ne!(first["challenge"], second["challenge"]);
+        let (plain, kelvin) = ("kim", "\u{212a}im");
+        assert_eq!(plain, kelvin.to_lowercase());
+        assert_ne!(
+            dummy_auth_options(&config, "nas.example.com", plain)["allowCredentials"],
+            dummy_auth_options(&config, "nas.example.com", kelvin)["allowCredentials"]
+        );
         assert_eq!(first["userVerification"], "required");
         assert_eq!(first["timeout"], 300000);
+        // An account with a key gets the same fields, and its key has no place or length of its own.
+        let real = "AAAAAAAAAAAAAAAAAAAAAA";
+        let options = json!({"challenge":"c","rpId":"nas.example.com","userVerification":"preferred","extensions":{"uvm":true},
+            "allowCredentials":[{"type":"public-key","id":real,"transports":["internal"]}]});
+        let mut places = std::collections::HashSet::new();
+        for number in 0..20 {
+            let answer = padded_auth_options(&config, &format!("user-{number}"), options.clone());
+            assert!(answer.as_object().unwrap().keys().eq(first.as_object().unwrap().keys()));
+            let keys = answer["allowCredentials"].as_array().unwrap();
+            assert_eq!(keys.len(), MAX_USER_KEYS);
+            assert!(keys.iter().all(|key| key.as_object().unwrap().len() == 2));
+            places.insert(keys.iter().position(|key| key["id"] == real).unwrap());
+        }
+        assert!(places.len() > 1);
+        let lengths = |answer: &Value| {
+            let keys = answer["allowCredentials"].as_array().unwrap().iter();
+            keys.map(|key| key["id"].as_str().unwrap().len()).collect::<std::collections::HashSet<_>>()
+        };
+        assert!(lengths(&first).len() > 1);
+        // Android's own length comes with Android's first byte.
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        let mut long = 0;
+        for number in 0..20 {
+            let answer = dummy_auth_options(&config, "nas.example.com", &format!("user-{number}"));
+            for key in answer["allowCredentials"].as_array().unwrap() {
+                let id = URL_SAFE_NO_PAD.decode(key["id"].as_str().unwrap()).unwrap();
+                assert!(id.len() != 65 || id[0] == 1);
+                long += usize::from(id.len() == 65);
+            }
+        }
+        assert!(long > 0);
     }
 }

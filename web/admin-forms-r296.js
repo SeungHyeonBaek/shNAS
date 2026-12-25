@@ -305,7 +305,7 @@ function userActions(u){const self=u.id===me?.id;modal(`<h2 id="modalTitle">${es
   const button=document.createElement('button');
   button.id='resetTotp';button.className='danger';button.textContent=t('admin.totpReset');
   $('#modalBody')?.append(button);
-  button.onclick=async()=>{if(!await confirmAction(t('admin.confirmTotpReset',u.username)))return;button.disabled=true;try{const proof=await requestStepUp('admin-totp-reset',u.id);await post(`/api/v2/admin/users/${encodeURIComponent(u.id)}/totp/reset`,{step_up_token:proof});$('#modal').close();loadUsers();toast(t('admin.totpResetDone'))}catch(error){button.disabled=false;toast(error.message,true)}};
+  button.onclick=async()=>{if(!await confirmAction(t('admin.confirmTotpReset',u.username)))return;button.disabled=true;try{const proof=await requestStepUp('admin-totp-reset',u.id);await post(`/api/v2/admin/users/${encodeURIComponent(u.id)}/totp/reset`,{step_up_token:proof});$('#modal').close();loadUsers();toast(t('admin.totpResetDone'))}catch(error){button.disabled=false;if(error.name!=='AbortError')toast(error.message,true)}};
  }
  const ko=locale==='ko',button=document.createElement('button');
  button.type='button';button.id='revokeUserSessions';button.className='danger';

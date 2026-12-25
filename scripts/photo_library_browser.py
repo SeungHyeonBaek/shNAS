@@ -144,7 +144,9 @@ def main():
                     shown(5)
                     check(f'{label}: the back button returns to the photos', photos.get_attribute('aria-current') == 'page')
 
-                    # Places: the cities without a map service, one with its photos, and back.
+                    # Places: the cities without a map service, one with its photos, and back. Only their pictures are
+                    # counted, so those of the page behind have to be there first.
+                    page.wait_for_function("!document.querySelector('.media-card .media-loading')")
                     busy = []
 
                     def at_first(route):

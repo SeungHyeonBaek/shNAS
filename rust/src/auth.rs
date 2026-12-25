@@ -314,7 +314,7 @@ pub(crate) fn supplied_device(cookies: &HashMap<String, String>, user_id: &str) 
     cookies.get(&device_cookie_name(user_id)).or_else(|| cookies.get("nas_device_id")).cloned().unwrap_or_default()
 }
 
-fn device_label(user_agent: &str) -> String {
+pub(crate) fn device_label(user_agent: &str) -> String {
     let ua = user_agent.to_ascii_lowercase();
     let platform = if ua.contains("iphone") || ua.contains("ipad") {
         "iOS"

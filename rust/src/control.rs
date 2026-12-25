@@ -4044,12 +4044,21 @@ pub fn post(config: &Config, headers: &HeaderMap, path: &str, body: &Value, remo
                     tx.query_row("SELECT username FROM users WHERE id=?", params![uid], |r| r.get(0)).optional()?;
                 let Some(username) = username else { return Ok(err("user-not-found", StatusCode::NOT_FOUND)) };
                 clear_totp(&tx, uid)?;
+                // A lost passkey asks for itself at every change, so only this lets its owner in again.
+                let passkeys =
+                    tx.execute("UPDATE passkeys SET revoked=1 WHERE user_id=? AND revoked=0", params![uid])?;
                 crate::security_stepup::changed_factor(
                     &tx,
                     uid,
                     if uid == user.id { Some(user.sid.as_str()) } else { None },
                 )?;
-                audit_tx(&tx, Some(&user.id), "security.totp.admin_reset", "", json!({"username":username}))?;
+                audit_tx(
+                    &tx,
+                    Some(&user.id),
+                    "security.totp.admin_reset",
+                    "",
+                    json!({"username":username,"passkeys":passkeys}),
+                )?;
                 tx.commit()?;
                 Ok(auth::v2_ok(json!({"reset":true})))
             })();

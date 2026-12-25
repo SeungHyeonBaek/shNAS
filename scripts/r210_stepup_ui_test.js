@@ -39,6 +39,18 @@ function context(){
 }
 async function rejectsAbort(promise){await assert.rejects(promise,error=>error.name==='AbortError');checks++}
 async function run(){
+ for(const [place,button,obstacle] of [[async()=>{throw Error('no answer')},true,false],[async()=>'here',true,false],[async()=>'elsewhere',false,true]]){
+  // The authenticator app can always confirm; the passkey only where it works or where that is not known.
+  const x=context();x.sandbox.json=async()=>({...methods,totp:true,passkey:true,existing_factor_required:true});
+  x.sandbox.ShNASPasskeys={inApp:()=>false,place,obstacle:value=>value==='here'?'':'only at that address'};
+  const request=x.sandbox.requestStepUp('dav-password'),rejected=rejectsAbort(request);await flush();await flush();
+  assert(x.calls.lastMarkup.includes('name="code"'));assert.equal(x.calls.lastMarkup.includes('id="stepUpPasskey"'),button);assert.equal(x.calls.lastMarkup.includes('only at that address'),obstacle);
+  x.cancel.onclick();await rejected;checks++;
+ }
+ {
+  const x=context(),request=x.sandbox.requestStepUp('passkey-register');await flush();x.form.onsubmit({preventDefault(){}});await request;assert.equal(x.dialog.open,true);
+  x.cancel.onclick();assert.equal(x.dialog.open,false,'the window still closes while the caller goes on');checks++;
+ }
  {
   const x=context(),external=new AbortController();external.abort();await rejectsAbort(x.sandbox.requestStepUp('totp-enroll','',{signal:external.signal}));assert.equal(x.calls.methods.length,0);assert.equal(x.calls.modals,0);checks++;
  }
