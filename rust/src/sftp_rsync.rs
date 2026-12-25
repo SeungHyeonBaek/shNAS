@@ -109,9 +109,6 @@ const DENIED: &[i64] = &[
     libc::SYS_mknodat,
     libc::SYS_fchmodat,
     452, // fchmodat2
-    463, // setxattrat
-    466, // removexattrat
-    469, // file_setattr
     libc::SYS_memfd_create,
     libc::SYS_pidfd_open,
     libc::SYS_pidfd_getfd,

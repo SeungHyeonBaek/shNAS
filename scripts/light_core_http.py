@@ -5,7 +5,7 @@
 
 Needs ffmpeg and heif-convert (libheif-examples; on Ubuntu also libheif-plugin-libde265).
 """
-import argparse, base64, io, sqlite3, tempfile, time, zipfile
+import argparse, base64, io, os, shutil, sqlite3, subprocess, tempfile, time, zipfile
 from pathlib import Path
 import r203_http_regression as f
 from r205_recovery_http import freeport
@@ -65,6 +65,30 @@ def main():
                 for kind in ('thumbnail', 'document'):
                     status, body = get(kind, name)
                     check(f'{kind} of {name}', status == 200 and body[:3] == b'\xff\xd8\xff', (status, body[:200]))
+            # What ffmpeg can make here to be read back; the server uses the same program.
+            for name in ('film.mkv', 'film.m4v', 'film.avi', 'film.mp4', 'moving.gif', 'plain.bmp', 'scan.tiff', 'new.avif'):
+                if not shutil.which('ffmpeg') or subprocess.run(['ffmpeg', '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc=s=640x480:d=2:r=5', *(['-frames:v', '1'] if name[-4:] in ('.bmp', 'tiff', 'avif') else []), str(home / name)], capture_output=True).returncode:
+                    print('skip', name, 'cannot be made here')
+                    continue
+                status, body = get('thumbnail', name)
+                check(f'thumbnail of {name}', status == 200 and body[:3] == b'\xff\xd8\xff' and len(body) < 40000, (status, body[:200]))
+            if (home / 'film.mp4').is_file():
+                # Eight gigabytes less a little, of which only the beginning is there. Copying it would take minutes.
+                (home / 'long.mp4').write_bytes((home / 'film.mp4').read_bytes())
+                os.truncate(home / 'long.mp4', (8 << 30) - 4096)
+                before = time.monotonic()
+                status, body = get('thumbnail', 'long.mp4')
+                took = time.monotonic() - before
+                check('a very large film has its picture in a moment', status == 200 and took < 15, (status, body[:200], took))
+                print(f'     {took:.2f} s')
+            (home / 'torn.mkv').write_bytes(b'\x1a\x45\xdf\xa3' + b'x' * 5000)
+            get('thumbnail', 'torn.mkv')
+            before = time.monotonic()
+            status, body = get('thumbnail', 'torn.mkv')
+            check('a damaged film is not tried again and again', status == 400 and time.monotonic() - before < 0.1, (status, body[:200], time.monotonic() - before))
+            (home / 'playlist.avi').write_bytes(b'#EXTM3U\nfile:///etc/passwd\n')
+            status, body = get('thumbnail', 'playlist.avi')
+            check('a file that is not what its name says has no picture', status >= 400, status)
             status, body = get('document', 'broken.heic')
             check('a broken photo is an error, not a hang', status >= 400, status)
             status, body = get('document', 'letter.docx')

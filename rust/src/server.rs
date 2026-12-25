@@ -2088,16 +2088,18 @@ async fn file_thumbnail(
         Err(r) => return r,
     };
     let config = Arc::clone(&state.config);
-    let result = preview_task(&state.config, Duration::from_secs(1), async move {
-        documents::thumbnail(
-            &config,
-            &user,
-            q.get("scope").map(String::as_str).unwrap_or("home"),
-            q.get("path").map(String::as_str).unwrap_or(""),
-        )
-        .await
-    })
-    .await;
+    let (scope, path) =
+        (q.get("scope").cloned().unwrap_or_else(|| "home".to_owned()), q.get("path").cloned().unwrap_or_default());
+    let result = match documents::ready_thumbnail(&config, &user, &scope, &path).await {
+        Ok(Some(ready)) => Ok(ready),
+        Ok(None) => {
+            preview_task(&state.config, Duration::from_secs(1), async move {
+                documents::thumbnail(&config, &user, &scope, &path).await
+            })
+            .await
+        }
+        Err(error) => Err(error),
+    };
     match result {
         Ok((path, label, etag)) => {
             cached_private_file(&state.config, &path, &label, &etag, "image/jpeg", &headers, &method).await

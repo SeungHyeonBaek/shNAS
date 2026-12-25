@@ -353,11 +353,22 @@ async fn run_with_files(
 /// current-thread runtime or a spawn_blocking caller. The child has the same
 /// deadline, output and resource policy as asynchronous document converters.
 pub fn run_blocking(command: std::process::Command, duration: Duration, stdout_max: usize) -> Result<Output> {
+    run_blocking_from(command, None, duration, stdout_max)
+}
+
+/// The same with an open file as the standard input of the converter.
+pub fn run_blocking_from(
+    command: std::process::Command,
+    input: Option<std::fs::File>,
+    duration: Duration,
+    stdout_max: usize,
+) -> Result<Output> {
     std::thread::Builder::new()
         .name("shnas-converter".into())
         .spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-            runtime.block_on(run(command.into(), duration, stdout_max))
+            let limits = Limits::for_duration(duration);
+            runtime.block_on(run_with_files(command.into(), duration, stdout_max, limits, input, None))
         })
         .context("render-runner-start-failed")?
         .join()

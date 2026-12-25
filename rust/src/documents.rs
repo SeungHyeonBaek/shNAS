@@ -19,6 +19,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 const THUMB_EDGE: u32 = 320;
+/// How large a finished picture may be.
 const THUMB_MAX_IMAGE: u64 = 64 * 1024 * 1024;
 const THUMB_MAX_VIDEO: u64 = 8 * 1024 * 1024 * 1024;
 const DOC_MAX: u64 = 256 * 1024 * 1024;
@@ -63,8 +64,48 @@ fn archive_suffixes() -> HashSet<&'static str> {
 fn local_archive_suffixes() -> HashSet<&'static str> {
     ["zip", "cbz", "jar", "war", "apk"].into_iter().collect()
 }
-fn local_thumb_suffixes() -> HashSet<&'static str> {
-    ["jpg", "jpeg", "png", "webp", "heic", "heif", "mp4", "mov", "webm"].into_iter().collect()
+/// Who makes the small picture of such a file: this server, or the document service. That one reads
+/// more kinds of raw and layered pictures, so they go there when it is installed.
+fn thumbnail_is_local(ext: &str) -> Result<bool> {
+    let delegated = office_suffixes().contains(ext)
+        || image_suffixes().contains(ext)
+        || text_thumb_suffixes().contains(ext)
+        || ext == "pdf";
+    if media::makes_thumbnail(ext) && !(matches!(ext, "dng" | "tif" | "tiff") && docrender_enabled()) {
+        return Ok(true);
+    }
+    if !delegated {
+        bail!("unsupported-media")
+    }
+    Ok(false)
+}
+fn thumbnail_source_max(ext: &str) -> u64 {
+    if media::is_video(ext) { THUMB_MAX_VIDEO } else { DOC_MAX }
+}
+/// Files no picture could be made of, by the name the picture would have had, which stands for this
+/// version of the file, with the answer and how long it holds. A damaged film would otherwise be
+/// tried again at every visit of its folder. A timeout may be the fault of a busy server.
+type Unreadable = std::collections::HashMap<PathBuf, (std::time::Instant, &'static str)>;
+static UNREADABLE: std::sync::LazyLock<std::sync::Mutex<Unreadable>> = std::sync::LazyLock::new(Default::default);
+fn unreadable(cached: &Path) -> Option<&'static str> {
+    let known = UNREADABLE.lock().unwrap_or_else(|e| e.into_inner());
+    known.get(cached).filter(|(until, _)| *until > std::time::Instant::now()).map(|(_, answer)| *answer)
+}
+fn remember_unreadable(cached: &Path, error: &anyhow::Error) {
+    let (answer, seconds) = match error.to_string().as_str() {
+        "thumbnail-failed" => ("thumbnail-failed", 600),
+        "render-timeout" => ("render-timeout", 60),
+        _ => return,
+    };
+    let now = std::time::Instant::now();
+    let mut known = UNREADABLE.lock().unwrap_or_else(|e| e.into_inner());
+    if known.len() >= 4096 {
+        known.retain(|_, (until, _)| *until > now);
+        if known.len() >= 4096 {
+            known.clear();
+        }
+    }
+    known.insert(cached.to_path_buf(), (now + std::time::Duration::from_secs(seconds), answer));
 }
 /// Photos of a phone that few browsers show. This server converts them itself, so photos are whole
 /// on a NAS without the document service.
@@ -380,22 +421,8 @@ async fn public_thumbnail(
 ) -> Result<(PathBuf, String, String)> {
     let (source, artifact) = public_source(config, user, scope, raw).await?;
     let ext = suffix(&source);
-    let local = local_thumb_suffixes().contains(ext.as_str());
-    let delegated = office_suffixes().contains(ext.as_str())
-        || image_suffixes().contains(ext.as_str())
-        || text_thumb_suffixes().contains(ext.as_str())
-        || ext == "pdf";
-    if !local && !delegated {
-        bail!("unsupported-media")
-    }
-    let max = if matches!(ext.as_str(), "mp4" | "mov" | "webm") {
-        THUMB_MAX_VIDEO
-    } else if local {
-        THUMB_MAX_IMAGE
-    } else {
-        DOC_MAX
-    };
-    if artifact.size > max {
+    let local = thumbnail_is_local(&ext)?;
+    if artifact.size > thumbnail_source_max(&ext) {
         bail!("media-too-large")
     }
     let cached = public_cache_path(config, "thumb", &artifact.digest, &ext, &THUMB_EDGE.to_string(), "jpg")?;
@@ -565,6 +592,75 @@ async fn public_archive_member(
     Ok((cached, label))
 }
 
+/// A file of a member and where its small picture belongs. Pictures this server makes are found by
+/// the version of the file, those of the document service by its contents.
+struct ThumbnailPlace {
+    root: PathBuf,
+    source: PathBuf,
+    relative: String,
+    meta: fs::Metadata,
+    local: bool,
+}
+impl ThumbnailPlace {
+    fn find(config: &Config, user: &SessionUser, scope: &str, raw: &str) -> Result<Self> {
+        let root = crate::auth::scope_root(config, user, scope)?;
+        let source = paths::user_path(&root, raw)?;
+        let meta = fs::symlink_metadata(&source)?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            bail!("not-found")
+        };
+        let ext = suffix(&source);
+        let local = thumbnail_is_local(&ext)?;
+        if meta.len() > thumbnail_source_max(&ext) {
+            bail!("media-too-large")
+        };
+        let relative = files::rel(&source, &root)?;
+        Ok(Self { root, source, relative, meta, local })
+    }
+    fn cached(&self, digest: Option<&str>) -> Result<PathBuf> {
+        cache_path(&self.root, "thumb", &self.relative, &self.meta, &THUMB_EDGE.to_string(), "jpg", digest)
+    }
+    fn answer(&self, cached: PathBuf) -> (PathBuf, String, String) {
+        let etag = format!("\"{}\"", cached.file_stem().and_then(|v| v.to_str()).unwrap_or(""));
+        (cached, format!("{}.jpg", self.source.file_stem().and_then(|v| v.to_str()).unwrap_or("preview")), etag)
+    }
+}
+
+/// The small picture if it was made before. Sending it needs none of the places for conversions, so
+/// a folder one has seen is complete at once, however busy the server is.
+pub async fn ready_thumbnail(
+    config: &Config,
+    user: &SessionUser,
+    scope: &str,
+    raw: &str,
+) -> Result<Option<(PathBuf, String, String)>> {
+    if user.guest {
+        return Ok(None);
+    }
+    let (config, user, scope, raw) = (config.clone(), user.clone(), scope.to_owned(), raw.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let place = ThumbnailPlace::find(&config, &user, &scope, &raw)?;
+        let digest = if place.local {
+            None
+        } else {
+            let namespace = content_identity::namespace(&user.id, &scope);
+            match content_identity::known(&config, &namespace, &place.relative, &place.source)? {
+                Some(digest) => Some(digest),
+                None => return Ok(None),
+            }
+        };
+        let cached = place.cached(digest.as_deref())?;
+        if cached.is_file() {
+            return Ok(Some(place.answer(cached)));
+        }
+        if let Some(answer) = unreadable(&cached) {
+            bail!(answer)
+        }
+        Ok(None)
+    })
+    .await?
+}
+
 pub async fn thumbnail(
     config: &Config,
     user: &SessionUser,
@@ -574,60 +670,31 @@ pub async fn thumbnail(
     if user.guest {
         return public_thumbnail(config, user, scope, raw).await;
     }
-    let root = crate::auth::scope_root(config, user, scope)?;
-    let source = paths::user_path(&root, raw)?;
-    let meta = fs::symlink_metadata(&source)?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        bail!("not-found")
-    };
-    let ext = suffix(&source);
-    let local = local_thumb_suffixes().contains(ext.as_str());
-    let delegated = office_suffixes().contains(ext.as_str())
-        || image_suffixes().contains(ext.as_str())
-        || text_thumb_suffixes().contains(ext.as_str())
-        || ext == "pdf";
-    if !local && !delegated {
-        bail!("unsupported-media")
-    };
-    let max = if matches!(ext.as_str(), "mp4" | "mov" | "webm") {
-        THUMB_MAX_VIDEO
-    } else if local {
-        THUMB_MAX_IMAGE
+    let place = ThumbnailPlace::find(config, user, scope, raw)?;
+    let digest = if place.local {
+        None
     } else {
-        DOC_MAX
-    };
-    if meta.len() > max {
-        bail!("media-too-large")
-    };
-    let relative = files::rel(&source, &root)?;
-    let digest = if delegated {
         let cfg = config.clone();
         let namespace = content_identity::namespace(&user.id, scope);
-        let key = relative.clone();
-        let source_for_hash = source.clone();
-        Some(
-            tokio::task::spawn_blocking(move || {
-                content_identity::get_or_hash(&cfg, &namespace, &key, &source_for_hash)
-            })
-            .await??
-            .sha256,
-        )
-    } else {
-        None
+        let (key, source) = (place.relative.clone(), place.source.clone());
+        let identity =
+            tokio::task::spawn_blocking(move || content_identity::get_or_hash(&cfg, &namespace, &key, &source))
+                .await??;
+        Some(identity.sha256)
     };
-    let cached = cache_path(&root, "thumb", &relative, &meta, &THUMB_EDGE.to_string(), "jpg", digest.as_deref())?;
+    let cached = place.cached(digest.as_deref())?;
     if !cached.is_file() {
-        if local {
-            let source_for_worker = source.clone();
-            let cached_for_worker = cached.clone();
+        if place.local {
+            let (source, target) = (place.source.clone(), cached.clone());
             tokio::task::spawn_blocking(move || {
-                media::build_thumbnail(&source_for_worker, &cached_for_worker, THUMB_EDGE)
+                media::build_thumbnail(&source, &target, THUMB_EDGE)
+                    .inspect_err(|error| remember_unreadable(&target, error))
             })
             .await??
         } else {
             docrender_to_cache(
                 "/render/thumbnail",
-                &source,
+                &place.source,
                 &[("x-docrender-edge", THUMB_EDGE.to_string())],
                 &cached,
                 THUMB_MAX_IMAGE,
@@ -635,8 +702,7 @@ pub async fn thumbnail(
             .await?;
         }
     }
-    let etag = format!("\"{}\"", cached.file_stem().and_then(|v| v.to_str()).unwrap_or(""));
-    Ok((cached, format!("{}.jpg", source.file_stem().and_then(|v| v.to_str()).unwrap_or("preview")), etag))
+    Ok(place.answer(cached))
 }
 
 pub async fn document(
@@ -1152,6 +1218,44 @@ mod public_tests {
         db::open(&config.db).unwrap().execute("DELETE FROM app_installs WHERE app_id='clamav'", []).unwrap();
         apps::install_for_test(config, "clamav", &antivirus::fake_clamd("stream: OK\0")).unwrap();
         assert_eq!(antivirus::scan_one(config, "shared", path).await.unwrap(), antivirus::Verdict::Clean);
+    }
+    #[tokio::test]
+    async fn a_picture_made_before_is_found_without_a_conversion_and_never_for_a_guest() {
+        let (_temporary, config, guest) = fixture();
+        let member = SessionUser { guest: false, ..guest.clone() };
+        db::open(&config.db).unwrap().execute("UPDATE users SET guest=0", []).unwrap();
+        let source = config.root.join("shared/photo.jpg");
+        fs::write(&source, b"first").unwrap();
+        assert!(ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap().is_none());
+        let place = ThumbnailPlace::find(&config, &member, "shared", "photo.jpg").unwrap();
+        let made = place.cached(None).unwrap();
+        fs::create_dir_all(made.parent().unwrap()).unwrap();
+        fs::write(&made, b"small").unwrap();
+        assert_eq!(ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap().unwrap().0, made);
+        assert!(ready_thumbnail(&config, &guest, "shared", "photo.jpg").await.unwrap().is_none());
+        fs::write(&source, b"the second version").unwrap();
+        assert!(ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap().is_none());
+        // This version could not be read, a later one may be.
+        let missing = ThumbnailPlace::find(&config, &member, "shared", "photo.jpg").unwrap().cached(None).unwrap();
+        remember_unreadable(&missing, &anyhow::anyhow!("render-sandbox-unavailable"));
+        assert!(ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap().is_none());
+        remember_unreadable(&missing, &anyhow::anyhow!("thumbnail-failed"));
+        let again = ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap_err();
+        assert_eq!(again.to_string(), "thumbnail-failed");
+        fs::write(&source, b"and a third version").unwrap();
+        assert!(ready_thumbnail(&config, &member, "shared", "photo.jpg").await.unwrap().is_none());
+        std::os::unix::fs::symlink(&source, config.root.join("shared/link.jpg")).unwrap();
+        assert!(ready_thumbnail(&config, &member, "shared", "link.jpg").await.is_err());
+        // A document is known by its contents, which are not read only to look.
+        fs::write(config.root.join("shared/letter.pdf"), b"%PDF").unwrap();
+        assert!(ready_thumbnail(&config, &member, "shared", "letter.pdf").await.unwrap().is_none());
+        assert!(ready_thumbnail(&config, &member, "shared", "missing.jpg").await.is_err());
+        for (name, small) in
+            [("mkv", true), ("m4v", true), ("avi", true), ("gif", true), ("avif", true), ("svg", false)]
+        {
+            assert_eq!(thumbnail_is_local(name).unwrap(), small, "{name}");
+        }
+        assert!(thumbnail_is_local("exe").is_err());
     }
     #[tokio::test]
     async fn every_guest_derivative_entry_point_requires_the_scanner() {

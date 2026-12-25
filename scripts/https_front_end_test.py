@@ -4,7 +4,7 @@
 Runs the web app, WebDAV and Caddy from the shipped compose files under a throwaway project name.
 Only the Office editor is replaced, by a stub that reports what it was sent.
 """
-import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, base64, hashlib, json, os, random, re, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -37,13 +37,30 @@ app_center.main()
 """
 
 
+def free_ports(count):
+    """Neighbouring free ports below the range the system lends to outgoing connections (from 32768)."""
+    for base in random.sample(range(20000, 32000, 10), 200):
+        held = []
+        try:
+            for port in range(base, base + count):
+                probe = socket.socket()
+                held.append(probe)
+                probe.bind(('0.0.0.0', port))
+            return range(base, base + count)
+        except OSError:
+            continue
+        finally:
+            for probe in held:
+                probe.close()
+    raise SystemExit('no free ports')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--binary', type=Path, required=True)
     p.add_argument('--image', default='ubuntu:24.04', help='glibc image able to run --binary')
-    p.add_argument('--port-base', type=int, default=58440)
     a = p.parse_args()
-    http, https, web, dav, office = range(a.port_base, a.port_base + 5)
+    http, https, web, dav, office = free_ports(5)
     temp = Path(tempfile.mkdtemp(prefix='shnas-https-'))
     repo = temp / 'repo'
     data = temp / 'data'

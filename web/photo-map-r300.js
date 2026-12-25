@@ -141,11 +141,8 @@ function open(host,{start='',show}){
  function card(group){
   let node=cards.get(group.cover);
   if(!node){
-   node=el('button','map-photo');const image=new Image(),source='/api/v2/files/thumbnail?'+new URLSearchParams({scope:space,path:group.cover,v:String(group.newest)});
-   image.alt='';image.decoding='async';image.draggable=false;
-   // A busy server makes the picture a moment later.
-   let tries=0;image.addEventListener('error',()=>{if(++tries>3||!image.isConnected){image.remove();return;}setTimeout(()=>{image.src=source+'&try='+tries;},tries*1500);});
-   image.src=source;node.append(image,el('b'));cards.set(group.cover,node);layer.append(node);
+   node=el('button','map-photo');node.append(el('b'));cards.set(group.cover,node);layer.append(node);
+   ShNASThumbnails.watch(node,{url:ShNASThumbnails.address(space,group.cover,group.newest),show:image=>node.prepend(image)});
    node.addEventListener('click',()=>enter(node.group));
    node.addEventListener('focus',()=>{if(node.matches(':focus-visible')&&!node.hidden)reveal(node.group);});
   }

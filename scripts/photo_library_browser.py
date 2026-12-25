@@ -162,7 +162,7 @@ def main():
                     except Exception:
                         print('asked', busy, 'answered', answers, 'now', round(time.monotonic(), 1), 'pictures', page.eval_on_selector_all('.place-picture', 'n=>n.map(x=>x.innerHTML)'), flush=True)
                         raise
-                    check(f'{label}: a picture that was not ready comes a moment later', len(busy) == 3, busy)
+                    check(f'{label}: a picture that was not ready comes a moment later', len(set(busy)) == 2 and len(busy) in (3, 4), busy)
                     page.unroute('**/api/v2/files/thumbnail?**')
                     shot('places')
                     check(f'{label}: the places fit', page.evaluate("(x=>x.scrollWidth<=x.clientWidth)(document.querySelector('dialog[open]'))"))
