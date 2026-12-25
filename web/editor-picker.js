@@ -1,9 +1,6 @@
-const LIST_URL = '/api/v2/files/list';
+import { L, csrf } from '/assets/editor-page.js?v=20261226-r312-editors';
 
-function csrfToken() {
-  const value = document.cookie.match(/(?:^|;\s*)nas_csrf=([^;]+)/)?.[1] || '';
-  return decodeURIComponent(value);
-}
+const LIST_URL = '/api/v2/files/list';
 
 function makeElement(tag, className, text = '') {
   const element = document.createElement(tag);
@@ -23,10 +20,10 @@ function childPath(directory, name) {
 }
 
 function copyName(name, suffix = '') {
-  const value = String(name || '').trim() || `복사본${suffix}`;
+  const value = String(name || '').trim() || L(`복사본${suffix}`, `Copy${suffix}`);
   const dot = value.lastIndexOf('.');
-  if (dot > 0) return `${value.slice(0, dot)} (복사)${value.slice(dot)}`;
-  return `${value} (복사)${suffix}`;
+  if (dot > 0) return `${value.slice(0, dot)} (${L('복사', 'copy')})${value.slice(dot)}`;
+  return `${value} (${L('복사', 'copy')})${suffix}`;
 }
 
 function withSuffix(name, suffix = '', replaceExtension = false) {
@@ -49,7 +46,7 @@ function listUrl(scope, directory) {
 async function readJson(response) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(body?.error?.message || body?.error?.code || '폴더 목록을 불러오지 못했습니다.');
+    throw new Error(body?.error?.message || body?.error?.code || L('폴더 목록을 불러오지 못했습니다.', 'The folders could not be loaded.'));
   }
   return body;
 }
@@ -65,7 +62,7 @@ export function chooseSaveTarget({
   suffix = '',
   copyInitialName = true,
   replaceExtension = false,
-  title = '다른 이름으로 저장',
+  title = L('다른 이름으로 저장', 'Save as'),
 } = {}) {
   const dialog = makeElement('dialog', 'editor-save-picker');
   const card = makeElement('form', 'editor-save-picker-card');
@@ -73,11 +70,11 @@ export function chooseSaveTarget({
   const heading = makeElement('h2', '', title);
   const close = makeElement('button', 'editor-save-picker-close', '×');
   close.type = 'button';
-  close.setAttribute('aria-label', '닫기');
+  close.setAttribute('aria-label', L('닫기', 'Close'));
   head.append(heading, close);
 
   const pathBar = makeElement('div', 'editor-save-picker-path');
-  const up = makeElement('button', 'editor-save-picker-up', '상위 폴더');
+  const up = makeElement('button', 'editor-save-picker-up', L('상위 폴더', 'Up'));
   up.type = 'button';
   const breadcrumbs = makeElement('div', 'editor-save-picker-breadcrumbs');
   pathBar.append(up, breadcrumbs);
@@ -87,7 +84,7 @@ export function chooseSaveTarget({
   const folders = makeElement('div', 'editor-save-picker-folders');
   folders.setAttribute('role', 'list');
 
-  const nameLabel = makeElement('label', 'editor-save-picker-name', '파일 이름');
+  const nameLabel = makeElement('label', 'editor-save-picker-name', L('파일 이름', 'File name'));
   const nameInput = makeElement('input');
   nameInput.type = 'text';
   nameInput.required = true;
@@ -100,11 +97,11 @@ export function chooseSaveTarget({
   nameLabel.append(nameInput);
 
   const actions = makeElement('footer', 'editor-save-picker-actions');
-  const newFolder = makeElement('button', 'editor-save-picker-new-folder', '새 폴더');
+  const newFolder = makeElement('button', 'editor-save-picker-new-folder', L('새 폴더', 'New folder'));
   newFolder.type = 'button';
-  const cancel = makeElement('button', '', '취소');
+  const cancel = makeElement('button', '', L('취소', 'Cancel'));
   cancel.type = 'button';
-  const save = makeElement('button', 'lime', '저장');
+  const save = makeElement('button', 'lime', L('저장', 'Save'));
   save.type = 'submit';
   actions.append(newFolder, cancel, save);
 
@@ -124,7 +121,7 @@ export function chooseSaveTarget({
 
   const renderBreadcrumbs = () => {
     breadcrumbs.replaceChildren();
-    const root = makeElement('button', '', '내 디렉터리');
+    const root = makeElement('button', '', L('맨 위 폴더', 'Top folder'));
     root.type = 'button';
     root.onclick = () => { state.directory = ''; load(); };
     breadcrumbs.append(root);
@@ -148,7 +145,7 @@ export function chooseSaveTarget({
     save.disabled = true;
     newFolder.disabled = true;
     status.classList.remove('error');
-    status.textContent = '폴더를 불러오는 중입니다.';
+    status.textContent = L('폴더를 불러오는 중입니다.', 'Loading the folders.');
     folders.replaceChildren();
     renderBreadcrumbs();
     try {
@@ -160,7 +157,7 @@ export function chooseSaveTarget({
       const directories = entries.filter((entry) => entry && entry.directory)
         .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
       if (!directories.length) {
-        folders.append(makeElement('p', 'editor-save-picker-empty', '하위 폴더가 없습니다.'));
+        folders.append(makeElement('p', 'editor-save-picker-empty', L('하위 폴더가 없습니다.', 'There are no folders here.')));
       } else {
         for (const entry of directories) {
           const button = makeElement('button', 'editor-save-picker-folder');
@@ -172,12 +169,12 @@ export function chooseSaveTarget({
           folders.append(button);
         }
       }
-      status.textContent = state.directory ? `저장 위치: ${state.directory}` : '저장 위치: 내 디렉터리';
+      status.textContent = state.directory ? L(`저장 위치: ${state.directory}`, `Save in: ${state.directory}`) : L('저장 위치: 맨 위 폴더', 'Save in: top folder');
       save.disabled = false;
       newFolder.disabled = false;
     } catch (error) {
       if (request !== state.request || state.done) return;
-      status.textContent = error.message || '폴더 목록을 불러오지 못했습니다.';
+      status.textContent = error.message || L('폴더 목록을 불러오지 못했습니다.', 'The folders could not be loaded.');
       status.classList.add('error');
     } finally {
       if (request === state.request) {
@@ -201,14 +198,14 @@ export function chooseSaveTarget({
   });
   up.onclick = () => { state.directory = parentPath(state.directory); load(); };
   newFolder.onclick = async () => {
-    const name = window.prompt('새 폴더 이름');
+    const name = window.prompt(L('새 폴더 이름', 'Name of the new folder'));
     if (!name?.trim() || state.loading) return;
     state.loading = true;
     newFolder.disabled = true;
     try {
       await readJson(await fetch('/api/v2/files/mkdir', {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
         body: JSON.stringify({ v: 1, scope, path: state.directory, name: name.trim() }),
       }));
       state.directory = childPath(state.directory, name.trim());
@@ -216,7 +213,7 @@ export function chooseSaveTarget({
     } catch (error) {
       state.loading = false;
       newFolder.disabled = false;
-      status.textContent = error.message || '폴더를 만들지 못했습니다.';
+      status.textContent = error.message || L('폴더를 만들지 못했습니다.', 'The folder could not be made.');
       status.classList.add('error');
     }
   };

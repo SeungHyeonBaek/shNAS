@@ -4,20 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>shNAS Text</title>
-<link rel="stylesheet" href="/assets/shnas.css?v=20261226-r311-send14">
+<link rel="stylesheet" href="/assets/shnas.css?v=20261226-r312-editors4">
 </head>
 <body class="special-editor-body text-editor-body">
 <header class="special-editor-head">
-  <button id="editorBack" class="office-back" type="button">보관함으로</button>
+  <button id="editorBack" class="office-back" type="button"></button>
   <h1 id="editorTitle" class="office-title"></h1>
-  <p id="editorStatus" class="office-status" role="status">파일을 불러오는 중입니다.</p>
-  <button id="editorPrint" class="editor-print" type="button">인쇄</button>
-  <button id="editorSaveAs" class="editor-save" type="button">다른 이름으로 저장</button>
-  <button id="editorSave" class="lime editor-save" type="button">저장</button>
+  <p id="editorStatus" class="office-status" role="status"></p>
+  <button id="editorRevert" class="editor-save" type="button" hidden></button>
+  <button id="editorPrint" class="editor-print" type="button"></button>
+  <button id="editorSaveAs" class="editor-save" type="button"></button>
+  <button id="editorSave" class="lime editor-save" type="button"></button>
 </header>
 <main id="editorHost" class="special-editor-host text-editor-host">
-  <textarea id="textEditor" class="text-editor" spellcheck="false" aria-label="텍스트 편집기"></textarea>
+  <textarea id="textEditor" class="text-editor" spellcheck="false"></textarea>
 </main>
-<script type="module" src="/assets/text.js"></script>
+<pre id="textPrint" class="text-print"></pre>
+<script type="module" src="/assets/text.js?v=20261226-r312-editors"></script>
 </body>
 </html>

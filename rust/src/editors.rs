@@ -179,6 +179,7 @@ fn editor_grant(
 }
 #[derive(Clone, Copy)]
 pub struct EditorGrant {
+    expires: i64,
     pub mtime_ns: i64,
     pub size: u64,
 }
@@ -206,10 +207,14 @@ fn parse_editor_grant(
     if !bool::from(mac[..40].as_bytes().ct_eq(p[4].as_bytes())) {
         return None;
     }
-    Some(EditorGrant { mtime_ns: mtime, size })
+    Some(EditorGrant { expires, mtime_ns: mtime, size })
 }
 fn meta_mtime_ns(m: &fs::Metadata) -> i64 {
     m.mtime().saturating_mul(1_000_000_000).saturating_add(m.mtime_nsec())
+}
+/// A file that is there, and is no link.
+fn plain_file(path: &Path) -> Result<fs::Metadata> {
+    fs::symlink_metadata(path).ok().filter(fs::Metadata::is_file).context("not-found")
 }
 fn supported(kind: &str, path: &Path) -> bool {
     let ext = suffix(path);
@@ -222,11 +227,13 @@ pub fn editor_body_limit(kind: &str) -> usize {
     editor_limit(kind)
 }
 
+/// `copy` is for a file beside this one, which may be saved whatever became of this one.
 pub fn editor_staging_path(
     config: &Config,
     user: &SessionUser,
     kind: &str,
     q: &HashMap<String, String>,
+    copy: bool,
 ) -> Result<PathBuf> {
     let owner = q.get("owner").map(String::as_str).unwrap_or("");
     let scope = q.get("scope").map(String::as_str).unwrap_or("home");
@@ -238,16 +245,17 @@ pub fn editor_staging_path(
     let grant = parse_editor_grant(config, kind, owner, scope, path, token).context("forbidden")?;
     let root = auth::scope_root(config, user, scope)?;
     let target = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&target)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
-    if !supported(kind, &target) {
-        bail!("unsupported-media")
-    };
-    if meta_mtime_ns(&m) != grant.mtime_ns || m.len() != grant.size {
-        bail!("editor-conflict")
-    };
+    if copy {
+        check_copied(config, user, kind, scope, path, &target)?
+    } else {
+        let m = plain_file(&target)?;
+        if !supported(kind, &target) {
+            bail!("unsupported-media")
+        };
+        if meta_mtime_ns(&m) != grant.mtime_ns || m.len() != grant.size {
+            bail!("editor-conflict")
+        }
+    }
     let uploads = mutations::internal_dir(&root, ".uploads")?;
     Ok(uploads.join(format!("{kind}-stream-{}", security::random_token(18))))
 }
@@ -403,7 +411,7 @@ fn stage_bytes(
     bytes: &[u8],
     replace: bool,
     prefix: &str,
-) -> Result<()> {
+) -> Result<fs::Metadata> {
     let old = fs::symlink_metadata(target).ok().filter(|m| m.is_file() && !m.file_type().is_symlink());
     let growth = if replace {
         (bytes.len() as u64).saturating_sub(old.as_ref().map_or(0, files::freed))
@@ -412,8 +420,8 @@ fn stage_bytes(
     };
     let owner = mutations::quota_owner_id(user, scope);
     let reservation = mutations::check_quota(config, owner.as_deref(), root, scope, growth)?;
-    let result = (|| -> Result<()> {
-        if user.guest {
+    let result = (|| -> Result<fs::Metadata> {
+        let written = if user.guest {
             if replace && old.is_none() {
                 bail!("editor-conflict")
             }
@@ -423,18 +431,30 @@ fn stage_bytes(
             let path = staging.into_temp_path();
             let artifact = antivirus::scan_private_source(config, &path)?;
             crate::uploads::publish_scanned(config, &artifact, target, if replace { old.as_ref() } else { None })?;
+            fs::symlink_metadata(target)?
         } else {
             if replace && target.exists() {
                 let _ = mutations::capture_version(config, user, scope, root, target);
             }
             let uploads = mutations::internal_dir(root, ".uploads")?;
             let staging = uploads.join(format!("{prefix}-{}", security::random_token(18)));
-            let mut file = OpenOptions::new().write(true).create_new(true).mode(0o660).open(&staging)?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            drop(file);
-            if replace { fs::rename(&staging, target)? } else { mutations::rename_noreplace(&staging, target)? }
-        }
+            let published = (|| -> Result<fs::Metadata> {
+                let mut file = OpenOptions::new().write(true).create_new(true).mode(0o660).open(&staging)?;
+                file.write_all(bytes)?;
+                file.sync_all()?;
+                let written = file.metadata()?;
+                if replace {
+                    fs::rename(&staging, target)?
+                } else {
+                    mutations::rename_noreplace(&staging, target)?
+                }
+                Ok(written)
+            })();
+            if published.is_err() {
+                let _ = fs::remove_file(&staging);
+            }
+            published?
+        };
         mutations::cooperative_permissions(target)?;
         let relative = files::rel(target, root)?;
         let namespace = crate::content_identity::namespace(&user.id, scope);
@@ -444,7 +464,7 @@ fn stage_bytes(
         }
         let _ = antivirus::enqueue(config, &namespace, &relative, "upload");
         let _ = crate::catalog::mark_dirty(config, &namespace, &relative, "file.editor-saved", None);
-        Ok(())
+        Ok(written)
     })();
     mutations::release_quota(config, reservation.as_deref());
     result
@@ -509,18 +529,15 @@ async fn stage_bytes_async(
     bytes: Vec<u8>,
     replace: bool,
     prefix: &str,
-) -> Result<usize> {
+) -> Result<fs::Metadata> {
     let config = config.clone();
     let user = user.clone();
     let scope = scope.to_owned();
     let root = root.to_path_buf();
     let target = target.to_path_buf();
     let prefix = prefix.to_owned();
-    tokio::task::spawn_blocking(move || {
-        stage_bytes(&config, &user, &scope, &root, &target, &bytes, replace, &prefix)?;
-        Ok(bytes.len())
-    })
-    .await?
+    tokio::task::spawn_blocking(move || stage_bytes(&config, &user, &scope, &root, &target, &bytes, replace, &prefix))
+        .await?
 }
 async fn stage_file_async(
     config: &Config,
@@ -568,10 +585,7 @@ pub fn editor_save_staged(
     mutations::require_scope_write(config, user, scope)?;
     mutations::require_shared_owner(config, user, scope, path, false)?;
     let target = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&target)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    let m = plain_file(&target)?;
     if !supported(kind, &target) {
         bail!("unsupported-media")
     };
@@ -583,6 +597,43 @@ pub fn editor_save_staged(
     Ok(json!({"saved":true,"size":size}))
 }
 
+/// What a page needs to read and save a file as it is now. The right ends at `expires`.
+fn editor_links(
+    config: &Config,
+    kind: &str,
+    user: &SessionUser,
+    scope: &str,
+    path: &str,
+    expires: i64,
+    m: &fs::Metadata,
+) -> Value {
+    let mtime = meta_mtime_ns(m);
+    let grant = editor_grant(config, kind, user, scope, path, expires, mtime, m.len());
+    let query = quoted(&[("owner", &user.id), ("scope", scope), ("path", path), ("grant", &grant)]);
+    let link = |action: &str| format!("/api/v2/files/{kind}-{action}?{query}");
+    json!({
+        "grant": grant, "expires": expires, "size": m.len(), "mtime_ns": mtime,
+        "content_url": link("content"), "save_url": link("save"), "save_as_url": link("save-as"),
+    })
+}
+/// A copy may be saved after the file itself was moved or deleted: what somebody wrote must not be
+/// lost with it. Guests need the file, because its password goes on to the copy.
+fn check_copied(config: &Config, user: &SessionUser, kind: &str, scope: &str, path: &str, file: &Path) -> Result<()> {
+    if !supported(kind, file) {
+        bail!("unsupported-media")
+    }
+    match fs::symlink_metadata(file) {
+        Ok(m) if m.is_file() => mutations::require_shared_owner(config, user, scope, path, false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if user.guest {
+                bail!("not-found")
+            }
+            Ok(())
+        }
+        _ => bail!("unsupported-media"),
+    }
+}
+
 pub fn editor_session(config: &Config, user: &SessionUser, kind: &str, body: &Value) -> Result<Value> {
     if body.get("v").and_then(Value::as_i64) != Some(1) {
         bail!("invalid-editor-dto")
@@ -592,10 +643,7 @@ pub fn editor_session(config: &Config, user: &SessionUser, kind: &str, body: &Va
     let root = auth::scope_root(config, user, scope)?;
     mutations::require_scope_write(config, user, scope)?;
     let source = paths::user_path(&root, relative)?;
-    let m = fs::symlink_metadata(&source)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    let m = plain_file(&source)?;
     if !supported(kind, &source) {
         bail!("unsupported-media")
     };
@@ -615,11 +663,10 @@ pub fn editor_session(config: &Config, user: &SessionUser, kind: &str, body: &Va
         bail!("editor-source-too-large")
     };
     let expires = auth::now() + editor_ttl();
-    let mtime = meta_mtime_ns(&m);
-    let grant = editor_grant(config, kind, user, scope, relative, expires, mtime, m.len());
-    let endpoint = if kind == "hwp" { "hwp" } else { "text" };
-    let query = quoted(&[("owner", &user.id), ("scope", scope), ("path", relative), ("grant", &grant)]);
-    let mut out = json!({"v":1,"kind":kind,"file_name":source.file_name().and_then(|v|v.to_str()).unwrap_or(""),"grant":grant,"expires":expires,"size":m.len(),"mtime_ns":mtime,"content_url":format!("/api/v2/files/{endpoint}-content?{query}"),"save_url":format!("/api/v2/files/{endpoint}-save?{query}"),"save_as_url":format!("/api/v2/files/{endpoint}-save-as?{query}")});
+    let mut out = editor_links(config, kind, user, scope, relative, expires, &m);
+    out["v"] = json!(1);
+    out["kind"] = json!(kind);
+    out["file_name"] = json!(source.file_name().and_then(|v| v.to_str()).unwrap_or(""));
     if kind == "hwp" {
         out["format"] = json!(if suffix(&source) == "hwpx" { "hwpx" } else { "hwp" });
         out["studio_url"] = json!("/assets/vendor/rhwp/index.html")
@@ -645,10 +692,7 @@ pub fn editor_content(
     let grant = parse_editor_grant(config, kind, owner, scope, path, token).context("forbidden")?;
     let root = auth::scope_root(config, user, scope)?;
     let source = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&source)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    let m = plain_file(&source)?;
     if !supported(kind, &source) {
         bail!("unsupported-media")
     };
@@ -688,19 +732,19 @@ pub fn editor_save(
     mutations::require_scope_write(config, user, scope)?;
     mutations::require_shared_owner(config, user, scope, path, false)?;
     let target = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&target)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    let m = plain_file(&target)?;
     if !supported(kind, &target) {
         bail!("unsupported-media")
     };
     if meta_mtime_ns(&m) != grant.mtime_ns || m.len() != grant.size {
         bail!("editor-conflict")
     };
-    stage_bytes(config, user, scope, &root, &target, payload, true, kind)?;
+    let written = stage_bytes(config, user, scope, &root, &target, payload, true, kind)?;
     mutations::audit_event(config, &user.id, &format!("{kind}.save"), path, json!(payload.len()))?;
-    Ok(json!({"saved":true,"size":payload.len()}))
+    // The next save is for the file as it is now, so the page need not ask again.
+    let mut out = editor_links(config, kind, user, scope, path, grant.expires, &written);
+    out["saved"] = json!(true);
+    Ok(out)
 }
 
 pub async fn editor_save_as(
@@ -714,16 +758,12 @@ pub async fn editor_save_as(
     let scope = q.get("scope").map(String::as_str).unwrap_or("home");
     let src = q.get("path").map(String::as_str).unwrap_or("");
     let token = q.get("grant").map(String::as_str).unwrap_or("");
-    if owner != user.id || parse_editor_grant(config, kind, owner, scope, src, token).is_none() {
-        bail!("forbidden")
-    };
+    let grant =
+        parse_editor_grant(config, kind, owner, scope, src, token).filter(|_| owner == user.id).context("forbidden")?;
     let root = auth::scope_root(config, user, scope)?;
     mutations::require_scope_write(config, user, scope)?;
-    mutations::require_shared_owner(config, user, scope, src, false)?;
     let target = paths::user_path(&root, src)?;
-    if !target.is_file() || target.symlink_metadata()?.file_type().is_symlink() || !supported(kind, &target) {
-        bail!("unsupported-media")
-    };
+    check_copied(config, user, kind, scope, src, &target)?;
     let mut name = q.get("name").map(|v| v.trim().to_owned()).unwrap_or_default();
     let requested = q.get("format").map(|v| v.trim_start_matches('.').to_ascii_lowercase()).unwrap_or_default();
     if name.is_empty() {
@@ -763,7 +803,7 @@ pub async fn editor_save_as(
         bail!("invalid-save-as-path")
     };
     let destination = dir.join(&name);
-    let saved_size =
+    let written =
         stage_bytes_async(config, user, scope, &root, &destination, payload, false, &format!("{kind}-copy")).await?;
     let relative = files::rel(&destination, &root)?;
     if scope == "shared" {
@@ -773,8 +813,16 @@ pub async fn editor_save_as(
             mutations::register_shared_owner(config, &user.id, &relative)?
         }
     }
-    mutations::audit_event(config, &user.id, &format!("{kind}.save_as"), &relative, json!(saved_size))?;
-    Ok(json!({"saved":true,"size":saved_size,"path":relative}))
+    mutations::audit_event(config, &user.id, &format!("{kind}.save_as"), &relative, json!(written.len()))?;
+    // The page goes on with the new file. A guest needs its password for that.
+    let mut out = if user.guest {
+        json!({"size": written.len()})
+    } else {
+        editor_links(config, kind, user, scope, &relative, grant.expires, &written)
+    };
+    out["saved"] = json!(true);
+    out["path"] = json!(relative);
+    Ok(out)
 }
 
 pub async fn editor_save_as_staged(
@@ -797,11 +845,8 @@ pub async fn editor_save_as_staged(
     };
     let root = auth::scope_root(config, user, scope)?;
     mutations::require_scope_write(config, user, scope)?;
-    mutations::require_shared_owner(config, user, scope, src, false)?;
     let target = paths::user_path(&root, src)?;
-    if !target.is_file() || target.symlink_metadata()?.file_type().is_symlink() || !supported(kind, &target) {
-        bail!("unsupported-media")
-    };
+    check_copied(config, user, kind, scope, src, &target)?;
     let mut name = q.get("name").map(|v| v.trim().to_owned()).unwrap_or_default();
     let requested = q.get("format").map(|v| v.trim_start_matches('.').to_ascii_lowercase()).unwrap_or_default();
     if name.is_empty() {
@@ -859,10 +904,7 @@ pub fn guest_edit(config: &Config, user: &SessionUser, body: &Value, password: &
     let path = body.get("path").and_then(Value::as_str).unwrap_or("");
     let root = auth::scope_root(config, user, scope)?;
     let source = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&source)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    plain_file(&source)?;
     guest_password_ok(config, user, scope, path, password)?;
     let ext = suffix(&source);
     if !office_editable().contains(ext.as_str())
@@ -988,10 +1030,7 @@ pub fn office_session(config: &Config, user: &SessionUser, body: &Value) -> Resu
     };
     let root = auth::scope_root(config, user, scope)?;
     let source = paths::user_path(&root, path)?;
-    let m = fs::symlink_metadata(&source)?;
-    if m.file_type().is_symlink() || !m.is_file() {
-        bail!("not-found")
-    };
+    let m = plain_file(&source)?;
     let ext = suffix(&source);
     let kind = *office_types().get(ext.as_str()).context("unsupported-media")?;
     if mode == "edit" {
@@ -1196,7 +1235,7 @@ fn save_beside(
         }
         match stage_bytes(config, user, scope, root, &place, bytes, false, "office-copy") {
             Err(error) if mutations::is_exists_error(&error) => continue,
-            result => result?,
+            result => drop(result?),
         }
         let relative = files::rel(&place, root)?;
         if scope == "shared" {
@@ -1556,7 +1595,7 @@ pub async fn office_save_as(
         bail!("invalid-save-as-path")
     };
     let dst = dir.join(name);
-    let saved_size = stage_bytes_async(config, user, scope, &root, &dst, payload, false, "office-copy").await?;
+    let written = stage_bytes_async(config, user, scope, &root, &dst, payload, false, "office-copy").await?;
     let relative = files::rel(&dst, &root)?;
     if scope == "shared" {
         if user.guest {
@@ -1565,7 +1604,7 @@ pub async fn office_save_as(
             mutations::register_shared_owner(config, &user.id, &relative)?
         }
     }
-    Ok(json!({"saved":true,"size":saved_size,"path":relative}))
+    Ok(json!({"saved":true,"size":written.len(),"path":relative}))
 }
 pub async fn office_convert_save(
     config: &Config,
@@ -1606,7 +1645,7 @@ pub async fn office_convert_save(
         bail!("invalid-save-as-path")
     };
     let dst = dir.join(name);
-    let saved_size = stage_bytes_async(config, user, scope, &root, &dst, payload, false, "office-image-copy").await?;
+    let written = stage_bytes_async(config, user, scope, &root, &dst, payload, false, "office-image-copy").await?;
     let relative = files::rel(&dst, &root)?;
     if scope == "shared" {
         if user.guest {
@@ -1615,7 +1654,7 @@ pub async fn office_convert_save(
             mutations::register_shared_owner(config, &user.id, &relative)?
         }
     }
-    Ok(json!({"saved":true,"size":saved_size,"path":relative}))
+    Ok(json!({"saved":true,"size":written.len(),"path":relative}))
 }
 
 #[cfg(test)]
@@ -1739,6 +1778,51 @@ mod tests {
                 params![path, owner, verifier],
             )
             .unwrap();
+    }
+
+    /// The query of the address that a page got for one of its actions.
+    fn query(links: &Value, action: &str) -> HashMap<String, String> {
+        let link = url::Url::parse("http://nas").unwrap().join(links[action].as_str().unwrap()).unwrap();
+        link.query_pairs().into_owned().collect()
+    }
+
+    #[tokio::test]
+    async fn text_is_saved_again_and_again_and_never_over_somebody_elses_words() {
+        let (_temporary, config, _, _) = setup();
+        db::open(&config.db)
+            .unwrap()
+            .execute("UPDATE users SET guest=0,quota_bytes=1000000 WHERE id='guest-1'", [])
+            .unwrap();
+        let user = crate::public_files::principal(&config, "guest-1", Some(0)).unwrap();
+        let root = auth::scope_root(&config, &user, "home").unwrap();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        let file = root.join("notes/a.txt");
+        fs::write(&file, "one").unwrap();
+        let ask = json!({"v": 1, "scope": "home", "path": "notes/a.txt"});
+        let mut links = editor_session(&config, &user, "text", &ask).unwrap();
+        let ends = links["expires"].clone();
+        for text in ["two", "three"] {
+            links = editor_save(&config, &user, "text", &query(&links, "save_url"), text.as_bytes()).unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+            assert_eq!(links["expires"], ends, "saving does not lengthen the right to save");
+        }
+        fs::write(&file, "from elsewhere").unwrap();
+        let error = editor_save(&config, &user, "text", &query(&links, "save_url"), b"four").unwrap_err();
+        assert_eq!(error.to_string(), "editor-conflict");
+        // The words can still be saved when the file and its folder are gone.
+        fs::remove_dir_all(root.join("notes")).unwrap();
+        let error = editor_save(&config, &user, "text", &query(&links, "save_url"), b"four").unwrap_err();
+        assert_eq!(error.to_string(), "not-found");
+        let mut copy = query(&links, "save_as_url");
+        copy.insert("name".into(), "b.txt".into());
+        let saved = editor_save_as(&config, &user, "text", &copy, b"four".to_vec()).await.unwrap();
+        assert_eq!(saved["path"], "b.txt");
+        assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "four");
+        editor_save(&config, &user, "text", &query(&saved, "save_url"), b"five").unwrap();
+        assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "five");
+        let taken = editor_save_as(&config, &user, "text", &copy, b"six".to_vec()).await.unwrap_err();
+        assert!(mutations::is_exists_error(&taken), "{taken:#}");
+        assert_eq!(fs::read_dir(root.join(".uploads")).unwrap().count(), 0, "nothing is left behind");
     }
 
     #[test]

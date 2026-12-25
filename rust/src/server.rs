@@ -2293,6 +2293,9 @@ async fn file_archive_create(State(state): State<AppState>, headers: HeaderMap, 
     }
 }
 fn editor_error(error: anyhow::Error) -> Response {
+    if mutations::is_exists_error(&error) {
+        return auth::v2_error("destination-exists", StatusCode::CONFLICT);
+    }
     if error.to_string().starts_with("antivirus-") || error.to_string().starts_with("public-upload-") {
         return crate::public_files::error_response(error);
     }
@@ -2429,7 +2432,7 @@ async fn editor_save_handler(
         Err(r) => return r,
     };
     if kind == "hwp" {
-        let staging = match editors::editor_staging_path(&state.config, &user, kind, &q) {
+        let staging = match editors::editor_staging_path(&state.config, &user, kind, &q, false) {
             Ok(v) => v,
             Err(e) => return editor_error(e),
         };
@@ -2496,7 +2499,7 @@ async fn editor_save_as_handler(
         Err(r) => return r,
     };
     if kind == "hwp" {
-        let staging = match editors::editor_staging_path(&state.config, &user, kind, &q) {
+        let staging = match editors::editor_staging_path(&state.config, &user, kind, &q, true) {
             Ok(v) => v,
             Err(e) => return editor_error(e),
         };

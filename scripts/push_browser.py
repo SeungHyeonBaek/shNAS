@@ -175,13 +175,16 @@ def main():
             page.wait_for_timeout(300)
 
             def shown(message):
-                line.send('ServiceWorker.deliverPushMessage', {'origin': f'http://127.0.0.1:{port}', 'registrationId': found[0], 'data': json.dumps(message)})
-                # As a string, so that the promise is waited for once and not taken for a yes.
-                for _ in range(50):
-                    all_shown = page.evaluate("navigator.serviceWorker.ready.then(r=>r.getNotifications()).then(all=>all.map(n=>({title:n.title,body:n.body,tag:n.tag,url:n.data.url})))")
-                    if any(n['tag'] == message['tag'] for n in all_shown):
-                        return all_shown
-                    time.sleep(.1)
+                # A browser that is asked for its notices while it puts one up may forget that one, though it
+                # was shown. So it is asked a little later, and told again: one tag is one notice.
+                for _ in range(5):
+                    line.send('ServiceWorker.deliverPushMessage', {'origin': f'http://127.0.0.1:{port}', 'registrationId': found[0], 'data': json.dumps(message)})
+                    for _ in range(4):
+                        page.wait_for_timeout(400)
+                        # As a string, so that the promise is waited for once and not taken for a yes.
+                        all_shown = page.evaluate("navigator.serviceWorker.ready.then(r=>r.getNotifications()).then(all=>all.map(n=>({title:n.title,body:n.body,tag:n.tag,url:n.data.url})))")
+                        if any(n['tag'] == message['tag'] for n in all_shown):
+                            return all_shown
                 return []
             seen = shown(mention[0]) if mention else []
             check('the device tells it in its language', any((n['title'], n['body']) == ('root1님이 나를 불렀습니다', 'trip.txt') and n['url'] == mention[0]['url'] for n in seen), seen)
