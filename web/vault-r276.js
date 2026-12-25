@@ -216,7 +216,7 @@ function vaultThumbnailCanRetry(item,meta){
  const attempt=vaultThumbnailRetries.get(item.id);
  return !attempt||attempt.key!==vaultKey||(attempt.count<3&&Date.now()>=attempt.nextAt);
 }
-function clearVaultThumbnailUrls(){for(const controller of vaultThumbnailLoadControllers.values())controller.abort();vaultThumbnailLoadControllers.clear();vaultThumbnailRetries.clear();renderedListSignature='';vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear();vaultThumbnailLoads.clear();vaultThumbnailRepairCandidates.clear();vaultThumbnailRepairAttempted.clear()}
+function clearVaultThumbnailUrls(){for(const controller of vaultThumbnailLoadControllers.values())controller.abort();vaultThumbnailLoadControllers.clear();vaultThumbnailRetries.clear();if(vaultBrowsePath())renderedListSignature='';vaultThumbnailObserver?.disconnect();vaultThumbnailObserver=null;vaultThumbnailObserverGeneration++;for(const url of vaultThumbnailUrls.values())URL.revokeObjectURL(url);vaultThumbnailUrls.clear();vaultThumbnailLoads.clear();vaultThumbnailRepairCandidates.clear();vaultThumbnailRepairAttempted.clear()}
 // A mounted thumbnail is either the node itself, because the gallery replaces
 // its placeholder outright, or the node's only child, because a file row keeps
 // its icon frame. Both spellings have to count as shown, otherwise a rebuild

@@ -272,6 +272,7 @@ node scripts/asset_version_guard.js --base origin/master --bump 20261224-r280-�
 | `scripts/start_browser.py` | 처음 묻는 순서, 관리 도구를 나중에 받기, 열고 닫을 때의 움직임 |
 | `scripts/settings_pages_browser.py` | 탭, 검색, 실행 취소, 남은 한국어, 대비 |
 | `scripts/on_demand_pages_browser.py` | 캘린더, 주소록, 저장소 풀 |
+| `scripts/file_list_browser.py` | 긴 파일 목록. 끊긴 쪽, 전체 선택, 다시 읽기, 보던 자리 |
 | `scripts/gallery_viewer_browser.py` | 갤러리와 열린 파일 |
 | `scripts/photo_library_browser.py` | 사진 화면 |
 | `scripts/other_nas_browser.py` | 서버 두 대로 공유, 수락, 열기, 끝내기 |

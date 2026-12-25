@@ -851,6 +851,7 @@ Object.assign(STRINGS.ko,{
  'files.selectAll':'전체 선택',
  'files.selectedCount':n=>`${n}개 선택`,
  'files.entryCount':n=>`${n}개 항목`,
+ 'files.moreFailed':'목록의 나머지를 불러오지 못했습니다.',
  'files.loadFailed':m=>`목록을 불러오지 못했습니다: ${m}`,
  'files.heading':'항목',
  'files.loading':'불러오는 중',

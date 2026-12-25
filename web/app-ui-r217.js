@@ -26,7 +26,7 @@ function withTools(page,show,files=TOOL_FILES){const generation=sessionGeneratio
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261225-r300-map',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261224-r292-motion6',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261224-r279-security',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r300-map',map:'photo-map-r300.js?v=20261225-r300-map',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
+ const files={gallery:'gallery-r215.js?v=20261225-r300-map',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r302-lists4',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r300-map',map:'photo-map-r300.js?v=20261225-r300-map',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
@@ -344,10 +344,19 @@ function syncSort(){
   button.dataset.tip=t(active&&ascending?'tip.sortDesc':'tip.sortAsc');
  }
 }
+let selectAllTurn=0;
 function bindListHeader(){
  const master=$('#selectAll');
  if(master)master.onchange=async()=>{
-  const checked=master.checked;if(checked&&fileListCursor)await loadAllFilePages();
+  // Taking the tick away again while the rest is being read stops the reading.
+  if($('#fileList').inert){syncSelectionUi();return} // these are still the files of the folder one is leaving
+  const turn=++selectAllTurn,checked=master.checked,current=()=>turn===selectAllTurn;master.removeAttribute('aria-busy');
+  if(checked&&fileListCursor){
+   master.setAttribute('aria-busy','true');
+   try{if(!await loadAllFilePages(current)){if(current())syncSelectionUi();return}}
+   catch(error){if(current()){if(error?.name!=='AbortError')toast(t('files.moreFailed'),true);syncSelectionUi()}return}
+   finally{if(current())master.removeAttribute('aria-busy')}
+  }
   if(checked&&vaultBrowseCompletion){ShNASVault.completeVaultBrowse();try{await vaultBrowseCompletion}catch{}}
   const rows=fileRenderRows.length?fileRenderRows:sortedItems();selected.clear();
   if(checked)for(const item of rows)selected.add(item.path);
@@ -451,6 +460,13 @@ function offlineApiAllowed(url){
  if(privacyMode)return false;
  try{const parsed=new URL(url,location.origin);if(parsed.origin!==location.origin||parsed.pathname.startsWith('/api/v2/security/')||parsed.pathname.includes('/thumbnail')||parsed.pathname.includes('/preview')||parsed.pathname.includes('/download'))return false;return ['/api/v2/me','/api/v2/files/list','/api/v2/folders','/api/v2/groups','/api/v2/storage'].includes(parsed.pathname)}catch{return false}
 }
+// Answers that are too old to be shown would stay for ever, under addresses nobody asks for again.
+let offlineDroppedAt=0;
+async function offlineDropOld(){
+ const now=Date.now();if(now-offlineDroppedAt<60000)return;offlineDroppedAt=now;
+ const db=await offlineDb();if(!db)return;
+ try{db.transaction('api','readwrite').objectStore('api').openCursor().onsuccess=event=>{const at=event.target.result;if(!at)return;if(!(now-at.value?.saved<=OFFLINE_API_TTL_MS))at.delete();at.continue()}}catch{}
+}
 async function offlinePutApi(url,response){
  if(!offlineApiAllowed(url)||!response?.ok)return;
  try{
@@ -459,7 +475,7 @@ async function offlinePutApi(url,response){
   const body=await response.clone().arrayBuffer();
   if(body.byteLength>OFFLINE_API_MAX_BYTES)return;
   const headers={};response.headers.forEach((value,key)=>{if(['content-type','cache-control'].includes(key))headers[key]=value});
-  await offlineWrite('api',url,{body,headers,saved:Date.now()});
+  await offlineWrite('api',url,{body,headers,saved:Date.now()});void offlineDropOld();
  }catch{}
 }
 async function offlineCachedApi(url){
@@ -501,10 +517,11 @@ function railStorage(){
  box.querySelector('small').textContent=metered?t('rail.usedOf',fmt(used),fmt(quota)):t('quota.used',fmt(used));
  box.querySelector('.meter').hidden=!metered;if(metered)setQuotaMeter(quota?used/quota*100:used?100:0,box.querySelector('i'));
 }
-function clearQuota(){ $('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';setQuotaMeter(0) }
+let quotaShown='';
+function clearQuota(){ quotaShown='';$('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';setQuotaMeter(0) }
 function clearPrincipalState(clearCsrf=true){
  window.ShNASAppCenter?.reset();window.ShNASTransferUpload?.reset();window.ShNASTransferDownload?.reset();
- invalidateSearch();window.ShNASGallery?.reset();window.ShNASBrowsePosition?.reset();window.ShNASMediaExperience?.reset();window.ShNASFileActions?.reset();
+ invalidateSearch();window.ShNASGallery?.reset();window.ShNASBrowsePosition?.reset();window.ShNASFileList.reset();window.ShNASMediaExperience?.reset();window.ShNASFileActions?.reset();
  mediaGalleryViewer=null;
  window.ShNASMediaFocus?.reset();releaseViewerPlayer();releaseViewerImage();viewerCache.clear();
  window.ShNASUX?.reset();
@@ -515,7 +532,7 @@ function clearPrincipalState(clearCsrf=true){
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  try{window.__shnasClearNativeUploadDismissals?.()}catch{}
  setUploadPanelDismissed(false);
- sessionGeneration++;listGeneration++;listAbort?.abort();quotaAbort?.abort();listAbort=quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
+ sessionGeneration++;endFolderList();quotaAbort?.abort();quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
 }
 function resetCredentials(){
  $('#loginForm').reset();$('#passwordForm').reset();$('#loginError').textContent='';$('#passwordError').textContent='';$('#bootstrapWrap').classList.add('hidden');$('#challengeWrap').classList.add('hidden');
@@ -601,7 +618,7 @@ function clientInstanceId(){
  }catch{return ''}
 }
 async function request(url,opt={}){
- const generation=opt.sessionGeneration??sessionGeneration;const {sessionGeneration:_,...options}=opt;const method=String(options.method||'GET').toUpperCase();let r;
+ const generation=opt.sessionGeneration??sessionGeneration;const {sessionGeneration:_,keepOffline=true,...options}=opt;const method=String(options.method||'GET').toUpperCase();let r;
  try{
   try{const instance=clientInstanceId(),early=method==='GET'?window.shnasStart?.take(url):null;r=early&&await early.catch(()=>null)||await fetch(url,{credentials:'same-origin',cache:'no-store',...options,headers:{...(options.headers||{}),'X-CSRF-Token':csrf,...(instance?{'X-NAS-Client-Instance':instance}:{})}})}
   catch(failure){
@@ -610,7 +627,7 @@ async function request(url,opt={}){
    const network=Error(failure.message||'network-request-failed');network.code='network-request-failed';network.networkFailure=true;throw network
   }
   if(!r.ok){const data=await r.json().catch(()=>null),info=errorInfo(data),error=Error(info.message);Object.assign(error,info,{status:r.status,responseEmpty:!data,retryAfter:r.headers.get('Retry-After')});if(generation===sessionGeneration&&['authentication-required','password-change-required','password_change_required'].includes(info.code)){const hadSession=!!me;showLogin(hadSession?info.message+(info.requestId?` (${info.requestId})`:''):'');}throw error}
-  if(method==='GET')offlinePutApi(url,r).catch(()=>{});
+  if(method==='GET'&&keepOffline)offlinePutApi(url,r).catch(()=>{});
   return r
  }catch(e){if(!navigator.onLine)$('#offline').classList.remove('hidden');throw e}
 }
@@ -884,7 +901,8 @@ function sortedItems(){
  };
  return items.slice().sort(compare);
 }
-const FILE_RENDER_BATCH=100,FILE_INITIAL_RENDER_BATCH=40;
+// Rows drawn at a time, rows in the first paint, and entries in one answer after the first.
+const FILE_RENDER_BATCH=100,FILE_INITIAL_RENDER_BATCH=40,FILE_PAGE=500;
 // Secure-folder rows are virtual: their names have to be decrypted in the
 // browser before we can place them in a directory. Keep the first paint small
 // while that work continues. Ordinary folders keep the larger batch so paging
@@ -924,7 +942,7 @@ function fileRowHtml(x){
   :secureFolder?`<span class="type folder vault-lock" aria-label="${esc(t('vault.folder'))}"><svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder-lock"></use></svg></span>`
   :!privacyMode&&previewable(x)?`<span class="type ${c} thumb${isVideoName(x.name)?' thumb-video':''}" data-thumb="${esc(x.path)}" data-thumb-revision="${esc(x.revision||x.modified||0)}"${fallback} aria-hidden="true">${i}</span>`
   :`<span class="type ${c}" aria-hidden="true">${i}</span>`;
- const select=`<label class="file-select"><input type="checkbox" aria-label="${esc(t('item.select',label))}" ${selected.has(x.path)?'checked':''}></label>`,more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg></button>`;
+ const select=`<label class="file-select"><input type="checkbox" aria-label="${esc(t('item.select',label))}"></label>`,more=`<button class="more icon-button" data-tip="${esc(t('item.menu',label))}" aria-label="${esc(t('item.menu',label))}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg></button>`;
  return `<article class="file-row" data-path="${esc(x.path)}" data-directory="${x.directory?'1':''}" data-encrypted-vault="${x.encrypted_vault?'1':'0'}" data-encrypted-vault-item="${secureItem?'1':'0'}" data-encrypted-vault-folder="${secureFolder?'1':'0'}" draggable="true">`
   +`${select}<button class="file-name" aria-label="${esc(t('item.open',label))}">${thumb}<span class="file-copy"><b>${esc(label)}</b><small class="file-mobile-meta" title="${esc(dateTime(x.modified))}">${esc([x.directory&&x.entries==null?'':fileMeta(x),dateShort(x.modified)].filter(Boolean).join(' · '))}</small></span></button>`
   +`<span class="kind">${esc(kindLabel(x))}</span><span class="size">${esc(fileMeta(x))}</span>`
@@ -934,6 +952,7 @@ function bindFileRows(nodes){
  for(const row of nodes){
   const x=fileRenderIndex.get(row.dataset.path);if(!x)continue;
   const secureItem=row.dataset.encryptedVaultItem==='1',secureFolder=row.dataset.encryptedVaultFolder==='1',checkbox=row.querySelector('input');
+  checkbox.checked=selected.has(x.path);if(!secureItem&&!secureFolder)window.ShNASFileList.remember(row,x);
   checkbox.onclick=event=>{
    if(event.shiftKey&&lastPicked&&lastPicked!==x.path){
     const from=fileRenderRows.findIndex(item=>item.path===lastPicked),to=fileRenderRows.findIndex(item=>item.path===x.path);
@@ -968,7 +987,7 @@ function secureFileVirtualMode(){
 }
 function armFileRenderSentinel(token){
  const secureMore=secureBrowseScanPending();
- if(token!==fileRenderToken||fileRenderObserver||fileRenderScrollHandler||(!fileListCursor&&fileRenderCount>=fileRenderRows.length&&!secureMore))return;
+ if(gallery&&!vaultBrowsePath()||token!==fileRenderToken||fileRenderObserver||fileRenderScrollHandler||(!fileListCursor&&fileRenderCount>=fileRenderRows.length&&!secureMore))return;
  const host=$('#fileList');if(!host)return;host.querySelector('.file-render-sentinel')?.remove();
  const sentinel=document.createElement('div');sentinel.className='file-render-sentinel';sentinel.setAttribute('aria-hidden','true');host.append(sentinel);
  const append=async()=>{
@@ -976,7 +995,16 @@ function armFileRenderSentinel(token){
   clearFileRenderObserver();sentinel.remove();
   if(token!==fileRenderToken)return;
   if(fileRenderCount<fileRenderRows.length)appendFileRenderBatch(token);
-  else if(fileListCursor){await loadNextFilePage(token,false);if(token===fileRenderToken)appendFileRenderBatch(token)}
+  else if(fileListCursor){
+   try{await loadNextFilePage(token,false)}catch(error){
+    if(token===fileRenderToken)window.ShNASFileList.failed(error,()=>{if(token===fileRenderToken)void append()});
+    // The rows were drawn again meanwhile: their end asks once more.
+    else if(error?.name!=='AbortError')armFileRenderSentinel(fileRenderToken);
+    return;
+   }
+   // While the list is being loaded again no page comes, and whoever draws it looks further from there.
+   if(token===fileRenderToken&&(fileRenderCount<fileRenderRows.length||!fileListCursor))appendFileRenderBatch(token);
+  }
   else if(secureBrowseScanPending())window.ShNASVault?.requestVaultBrowseMore();
  };
  if(typeof IntersectionObserver==='function'){
@@ -993,7 +1021,7 @@ function appendFileRenderBatch(token){
  if(token!==fileRenderToken)return;
  if(secureFileVirtualMode()){fileRenderCount=fileRenderRows.length;ShNASVault.secureFileVirtualWindow(token,true);return}
  const host=$('#fileList');if(!host)return;
- clearFileRenderObserver();host.querySelector('.file-render-sentinel')?.remove();
+ clearFileRenderObserver();host.querySelector('.file-render-sentinel')?.remove();host.querySelector('.file-more-failed')?.remove();
  const batch=fileRenderRows.slice(fileRenderCount,fileRenderCount+fileRenderBatchSize());
  if(batch.length){
   const template=document.createElement('template');template.innerHTML=batch.map(fileRowHtml).join('');
@@ -1010,14 +1038,16 @@ function listSignature(){
  return [scope,path,gallery?'g':grid?'r':'l',sortKey,ascending?'a':'d',vaultFolderId()||''].join('\u0000');
 }
 let renderedPlace=null;
-function renderFiles(){
+// `known`: the rows on the screen were drawn from these very entries, only some of them are gone.
+function renderFiles(back=null,known=false){
  // Keep the live drag source mounted during metadata scan updates.
  if(draggedVaultPaths.length&&vaultKey&&vaultDragBrowsePath===path){vaultDragRenderPending=true;return}
- const signature=listSignature(),place=scope+'\n'+path,moved=renderedPlace!==null&&renderedPlace!==place;renderedPlace=place;const incremental=signature===renderedListSignature&&secureFileVirtualMode();
+ const signature=listSignature(),place=scope+'\n'+path,moved=renderedPlace!==null&&renderedPlace!==place;renderedPlace=place;const incremental=signature===renderedListSignature&&secureFileVirtualMode(),again=!incremental&&window.ShNASFileList.same(),shown=fileRenderCount;
  renderedListSignature=signature;
  window.ShNASVault?.clearVaultGalleryVirtualizer();
  ensureVaultHomeButton();crumbs();applyScopeAccess();
  if(incremental)clearFileRenderObserver();
+ else if(again){clearFileRenderObserver();fileRenderToken++}
  else{
   clearFileRenderObserver();clearFileVirtualizer();fileRenderToken++;
   fileThumbnailObserver?.disconnect();fileThumbnailObserver=null;
@@ -1034,9 +1064,19 @@ function renderFiles(){
  if(emptyActions)emptyActions.hidden=readOnlyScope;
  if(emptyUpload)emptyUpload.hidden=readOnlyScope||!capabilities.resumable_upload;
  if(emptyFolder)emptyFolder.hidden=readOnlyScope;
- if(!incremental){$('#fileList').classList.remove('file-list-virtual');$('#fileList').replaceChildren()}
- if(rows.length||fileListCursor||secureBrowseScanPending())appendFileRenderBatch(token);else syncSelectionUi();
- if(moved)window.ShNASUX?.swap($('#fileList'));
+ if(again&&rows.length){
+  $('#fileList').querySelectorAll('.file-render-sentinel,.file-more-failed').forEach(node=>node.remove());
+  fileRenderCount=Math.min(rows.length,Math.max(shown,FILE_INITIAL_RENDER_BATCH));window.ShNASFileList.update(fileRenderCount,known);loadThumbnails();armFileRenderSentinel(token);
+ }else{
+  if(!incremental){$('#fileList').classList.remove('file-list-virtual');$('#fileList').replaceChildren()}
+  if(rows.length||fileListCursor||secureBrowseScanPending())appendFileRenderBatch(token);else syncSelectionUi();
+  if(moved||back){
+   while(back&&fileRenderCount<Math.min(back.rows,fileRenderRows.length)&&!secureFileVirtualMode())appendFileRenderBatch(token);
+   window.ShNASFileList.arrive(back);
+   // Safari corrects the scroll position by the few pixels that rows glide in, so a place one comes back to is shown at once.
+   if(moved&&!back)window.ShNASUX?.swap($('#fileList'));
+  }
+ }
  syncSort();if(!$('#viewer').classList.contains('hidden'))renderViewer();syncVaultHomeAction();
 }
 // How long a shared upload has left before the sweeper removes it.
@@ -1071,7 +1111,7 @@ function loadThumbnails(){
   fileThumbnailObserver?.unobserve(cell);cell.dataset.thumbLoaded='1';
   const image=new Image();image.alt='';image.decoding='async';
   image.onload=()=>{if(generation!==sessionGeneration||!cell.isConnected)return;cell.classList.add('has-thumb');cell.replaceChildren(image)};
-  let fallbackTried=false;image.onerror=()=>{const fallback=cell.dataset.thumbPreview;if(fallback&&!fallbackTried){fallbackTried=true;image.src=fallback;return}delete cell.dataset.thumbLoaded};
+  let fallbackTried=false;image.onerror=()=>{const fallback=cell.dataset.thumbPreview;if(fallback&&!fallbackTried){fallbackTried=true;image.src=fallback;return}delete cell.dataset.thumbLoaded;const tries=Number(cell.dataset.thumbTries||0)+1;cell.dataset.thumbTries=String(tries);if(tries<6)delete cell.dataset.thumbObserved};
   image.src=`/api/v2/files/thumbnail?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(cell.dataset.thumb)}&v=${encodeURIComponent(cell.dataset.thumbRevision||0)}`;
  };
  if(typeof IntersectionObserver==='function'){
@@ -1091,7 +1131,7 @@ async function startFileDownload(fileScope,filePath,fileName=''){return ShNASTra
 function mediaResult(data,id=''){const state=data?.state;if(state==='failed'){if(!exactDto(data,['state','error'])||typeof data.error!=='string'||!data.error)throw Error(t('preview.badFailure'));return data}const fields=state==='succeeded'?['state','derivative_id','artifact_url']:['state','derivative_id'];if(!['queued','running','cancelled','succeeded'].includes(state)||!exactDto(data,fields)||typeof data.derivative_id!=='string'||!data.derivative_id||(id&&data.derivative_id!==id))throw Error(t('preview.badResponse'));if(state==='succeeded'&&!routeUrl(data.artifact_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}\/artifact$/))throw Error(t('preview.badUrl'));return data}
 async function derivativeUrl(mediaPath,preset){const created=await post('/api/v2/media/derivatives',{v:1,scope,path:mediaPath,preset});if(!exactDto(created,['state','derivative_id','poll_url'])||created.state!=='queued'||typeof created.derivative_id!=='string'||!created.derivative_id)throw Error(t('preview.badCreate'));const poll=routeUrl(created.poll_url,/^\/api\/v2\/media\/derivatives\/[A-Za-z0-9_-]{20,128}$/);if(!poll||!poll.endsWith(`/${created.derivative_id}`))throw Error(t('preview.badPoll'));for(let attempt=0;attempt<30;attempt++){const status=await json(poll);if(status?.state==='succeeded')return mediaResult(status,created.derivative_id).artifact_url;if(status?.state==='failed')throw Error(mediaResult(status).error);const result=mediaResult(status,created.derivative_id);if(result.state==='cancelled')throw Error(t('preview.cancelled'));await new Promise(resolve=>setTimeout(resolve,1000))}throw Error(t('preview.timeout'));}
 async function loadGallery(){
- listGeneration++;listAbort?.abort();clearFileRenderObserver();
+ listGeneration++;listAbort?.abort();clearFileRenderObserver();if(!vaultBrowsePath()){selected.clear();syncSelectionUi()}
  invalidateSearch();clearSearchSurface();
  if(vaultBrowsePath())return loadVaultGallery();
  const generation=sessionGeneration,requestedScope=scope,requestedPath=path;
@@ -1102,23 +1142,40 @@ async function loadGallery(){
 async function loadVaultGallery(...args){return dispatchUI('vault','ShNASVault','loadVaultGallery',args);}
 const serverLoadGallery=loadGallery;
 loadGallery=function(){return vaultBrowsePath()?loadVaultGallery():serverLoadGallery()};
+/** What is on the screen is no folder any more: no page of one may still be added to it. */
+function endFolderList(){
+ listGeneration++;listAbort?.abort();listAbort=null;
+ fileListCursor='';fileListTotal=0;fileListFolders=0;fileListPaged=false;fileListPageLoading=false;fileListContext=null;fileListSyntheticCount=0;
+}
 async function loadNextFilePage(token,render=true){
- if(!fileListCursor||fileListPageLoading||!fileListContext||token!==fileRenderToken)return;
+ if(!fileListCursor||fileListPageLoading||!fileListContext||fileListContext.request!==listGeneration||token!==fileRenderToken)return;
  const context=fileListContext,cursor=fileListCursor;fileListPageLoading=true;
  try{
-  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(context.scope)}&path=${encodeURIComponent(context.path)}&paged=1&limit=${FILE_RENDER_BATCH}&sort=${encodeURIComponent(context.sort||'name')}&ascending=${context.ascending===false?'0':'1'}&cursor=${encodeURIComponent(cursor)}`,{signal:listAbort?.signal,sessionGeneration:context.generation});
-  if(context.generation!==sessionGeneration||context.request!==listGeneration||context.scope!==scope||context.path!==path||token!==fileRenderToken)return;
+  const d=await json(`/api/v2/files/list?scope=${encodeURIComponent(context.scope)}&path=${encodeURIComponent(context.path)}&paged=1&limit=${FILE_PAGE}&sort=${encodeURIComponent(context.sort||'name')}&ascending=${context.ascending===false?'0':'1'}&cursor=${encodeURIComponent(cursor)}`,{signal:listAbort?.signal,sessionGeneration:context.generation});
+  if(fileListContext!==context||context.generation!==sessionGeneration||context.request!==listGeneration||context.scope!==scope||context.path!==path)return;
   const added=Array.isArray(d.items)?d.items:[];items.push(...added);fileListCursor=typeof d.next_cursor==='string'?d.next_cursor:'';
   fileListTotal=Math.max(items.length,(Number(d.total)||0)+fileListSyntheticCount);fileListFolders=(Number(d.folders)||0)+fileListSyntheticCount;
   fileRenderRows=items.slice();for(const item of added)fileRenderIndex.set(item.path,item);
   $('#count').textContent=t('count.items',fileListTotal);if($('#statItems'))$('#statItems').textContent=String(fileListTotal);if($('#statFolders'))$('#statFolders').textContent=String(fileListFolders);
-  if(render)appendFileRenderBatch(token);
- }finally{if(fileListContext===context&&token===fileRenderToken)fileListPageLoading=false}
+  // The rows may have been drawn again meanwhile, after a file was renamed for example.
+  if(render||token!==fileRenderToken)appendFileRenderBatch(fileRenderToken);
+ }finally{if(fileListContext===context)fileListPageLoading=false}
 }
-async function loadAllFilePages(){
- const token=fileRenderToken;
- while(fileListCursor&&token===fileRenderToken){if(fileListPageLoading){await new Promise(resolve=>setTimeout(resolve,25));continue}await loadNextFilePage(token,false)}
- if(token===fileRenderToken){fileRenderRows=items.slice();fileRenderIndex=new Map(fileRenderRows.map(item=>[item.path,item]));armFileRenderSentinel(token)}
+/** True once every entry of this folder is known, false when another one was opened meanwhile or nobody wants it any more. */
+async function loadAllFilePages(wanted=()=>true){
+ const place=listSignature(),generation=sessionGeneration,here=()=>wanted()&&generation===sessionGeneration&&place===listSignature();
+ for(let changed=0;fileListCursor&&here();){
+  if(fileListPageLoading||fileListContext?.request!==listGeneration){await new Promise(resolve=>setTimeout(resolve,25));continue}
+  try{await loadNextFilePage(fileRenderToken,false)}
+  catch(error){
+   if(error?.name==='AbortError')continue;
+   // Whoever scrolled to the end meanwhile found this page on its way and waits there.
+   if(error?.code!=='invalid-list-cursor'||++changed>3){armFileRenderSentinel(fileRenderToken);throw error}
+   await loadFiles();
+  }
+ }
+ if(fileListPaged){fileRenderRows=items.slice();fileRenderIndex=new Map(fileRenderRows.map(item=>[item.path,item]));armFileRenderSentinel(fileRenderToken)}
+ return fileListPaged&&!fileListCursor&&here();
 }
 async function loadFiles(){
  // The list behind an open file is refreshed when the file is closed, so that the next and
@@ -1128,11 +1185,14 @@ async function loadFiles(){
  if(gallery&&!vaultBrowsePath())return loadGallery();
  window.ShNASGallery?.reset();
  const generation=sessionGeneration,request=++listGeneration;window.ShNASVault?.cancelVaultBrowse();listAbort?.abort();const controller=listAbort=new AbortController(),requestedScope=scope,requestedPath=path;
- const uxLoad=requestedScope==='home'&&vaultFolderId(requestedPath)?null:window.ShNASUX?.beginLoading($('#fileList'));
+ // The same list once more: it stays as it is until the answer is here.
+ const again=window.ShNASFileList.same(),place=requestedScope+'\n'+requestedPath,back=window.ShNASFileList.comingBack(place);
+ if(renderedPlace!==null&&renderedPlace!==place)window.ShNASFileList.leave(renderedPlace);
+ const uxLoad=again||requestedScope==='home'&&vaultFolderId(requestedPath)?null:window.ShNASUX?.beginLoading($('#fileList'));
  syncVaultBrowseProgress(0,0,'','',false);
- fileListCursor='';fileListTotal=0;fileListFolders=0;fileListPaged=false;fileListPageLoading=false;fileListContext=null;fileListSyntheticCount=0;
+ if(!again){fileListCursor='';fileListTotal=0;fileListFolders=0;fileListPaged=false;fileListPageLoading=false;fileListContext=null;fileListSyntheticCount=0}
  try{
-  selected.clear();syncSelectionUi();
+  if(again)window.ShNASFileList.marks();else{selected.clear();syncSelectionUi()}
   const requestedVaultId=requestedScope==='home'?vaultFolderId(requestedPath):'';
   if(requestedVaultId){
    if(!vaultKey||vaultSessionId!==requestedVaultId){
@@ -1150,23 +1210,24 @@ async function loadFiles(){
    if(gallery)loadVaultGallery();else renderFiles();$('#listError').classList.add('hidden');return;
   }
   const wantsVaults=requestedScope==='home'&&!requestedPath&&!me?.guest,usePaged=true;
-  const suffix=usePaged?`&paged=1&limit=${FILE_RENDER_BATCH}&sort=${encodeURIComponent(sortKey)}&ascending=${ascending?'1':'0'}`:'';
-  const listUrl=`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}${suffix}`;
-  const [vaultSummary,d]=await Promise.all([wantsVaults?loadVaultSummary({summary:true}):null,json(listUrl,{signal:controller.signal,sessionGeneration:generation})]);
+  const listUrl=`/api/v2/files/list?scope=${encodeURIComponent(requestedScope)}&path=${encodeURIComponent(requestedPath)}&paged=1&limit=${FILE_RENDER_BATCH}&sort=${encodeURIComponent(sortKey)}&ascending=${ascending?'1':'0'}`;
+  const [vaultSummary,d]=await Promise.all([wantsVaults?loadVaultSummary({summary:true}):null,window.ShNASFileList.fetchRows(listUrl,again,back,{signal:controller.signal,sessionGeneration:generation})]);
   if(generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path||gallery)return;
   if(!me?.guest&&!privacyMode)window.shnasStart?.remember([listUrl,...(wantsVaults?['/api/v2/vault?summary=1']:[])]);
   items=Array.isArray(d.items)?d.items:[];const vaultItems=vaultSummary?.vaults?.length?vaultSummary.vaults.map(vaultHomeItem):[];if(vaultItems.length)items.unshift(...vaultItems);
-  fileListPaged=usePaged;fileListSyntheticCount=vaultItems.length;fileListCursor=usePaged&&typeof d.next_cursor==='string'?d.next_cursor:'';
+  // Only what is in the list can be selected, or a button would act on files nobody sees.
+  {const there=new Set(items.map(item=>item.path));for(const chosen of [...selected])if(!there.has(chosen))selected.delete(chosen)}
+  fileListPaged=usePaged;fileListPageLoading=false;fileListSyntheticCount=vaultItems.length;fileListCursor=usePaged&&typeof d.next_cursor==='string'?d.next_cursor:'';
   fileListTotal=usePaged?(Number(d.total)||0)+fileListSyntheticCount:items.length;fileListFolders=usePaged?(Number(d.folders)||0)+fileListSyntheticCount:items.filter(item=>item.directory).length;
-  if(usePaged)fileListContext={generation,request,scope:requestedScope,path:requestedPath,sort:sortKey,ascending};renderFiles();$('#listError').classList.add('hidden')
- }catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;syncVaultBrowseProgress(0,0,'','',false);items=[];fileListPaged=false;renderFiles();const error=$('#listError'),message=document.createElement('span'),retry=document.createElement('button');message.textContent=t('files.loadFailed',e.message);retry.type='button';retry.className='quiet';retry.textContent=t('action.retry');retry.onclick=()=>{error.classList.add('hidden');void loadFiles();void loadQuota()};error.replaceChildren(message,retry);error.classList.add('notice-actions');error.classList.remove('hidden')}finally{uxLoad?.finish()}
+  if(usePaged)fileListContext={generation,request,scope:requestedScope,path:requestedPath,sort:sortKey,ascending};renderFiles(back);window.ShNASFileList.arrived();$('#listError').classList.add('hidden')
+ }catch(e){if(e.name==='AbortError'||generation!==sessionGeneration||request!==listGeneration||requestedScope!==scope||requestedPath!==path)return;syncVaultBrowseProgress(0,0,'','',false);if(again){if(fileListContext)fileListContext.request=request;fileListPageLoading=false;armFileRenderSentinel(fileRenderToken);if(e.code==='invalid-list-cursor'){window.ShNASFileList.later();return}}else{items=[];fileListPaged=false;renderFiles()}const error=$('#listError'),message=document.createElement('span'),retry=document.createElement('button');message.textContent=t('files.loadFailed',e.message);retry.type='button';retry.className='quiet';retry.textContent=t('action.retry');retry.onclick=()=>{error.classList.add('hidden');void loadFiles();void loadQuota()};error.replaceChildren(message,retry);error.classList.add('notice-actions');error.classList.remove('hidden')}finally{uxLoad?.finish()}
 }
 async function loadQuota(observationAttempt=0){
- const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();if(!observationAttempt)clearQuota();
+ const generation=sessionGeneration,requestedScope=scope;quotaAbort?.abort();const controller=quotaAbort=new AbortController();if(!observationAttempt&&quotaShown!==requestedScope)clearQuota();
  try{
   const d=await json(`/api/v2/storage?scope=${encodeURIComponent(requestedScope)}`,{signal:controller.signal,sessionGeneration:generation});
   if(generation!==sessionGeneration||requestedScope!==scope||controller!==quotaAbort)return;
-  const observation=d.usage_observation||{},state=observation.state||'fresh',known=d.used!==null&&d.used!==undefined&&Number.isFinite(Number(d.used)),used=known?Math.max(0,Number(d.used)):null,quota=Math.max(0,Number(d.quota_bytes)||0),metered=typeof d.quota_metered==='boolean'?d.quota_metered:quota>0,reserved=Math.max(0,Number(d.reserved_bytes)||0),uploadFree=Math.max(0,Number(d.upload_free_bytes)||0),reservedLabel=reserved?` · ${locale==='ko'?'업로드 예약':'Upload reserved'} ${fmt(reserved)}`:'';
+  quotaShown=requestedScope;const observation=d.usage_observation||{},state=observation.state||'fresh',known=d.used!==null&&d.used!==undefined&&Number.isFinite(Number(d.used)),used=known?Math.max(0,Number(d.used)):null,quota=Math.max(0,Number(d.quota_bytes)||0),metered=typeof d.quota_metered==='boolean'?d.quota_metered:quota>0,reserved=Math.max(0,Number(d.reserved_bytes)||0),uploadFree=Math.max(0,Number(d.upload_free_bytes)||0),reservedLabel=reserved?` · ${locale==='ko'?'업로드 예약':'Upload reserved'} ${fmt(reserved)}`:'';
   const shared=requestedScope==='shared',team=requestedScope.startsWith('team:'),policyKey=shared?(metered?'quota.sharedPolicy':'quota.sharedUnlimitedPolicy'):team?(metered?'quota.teamPolicy':'quota.teamUnlimitedPolicy'):(metered?'quota.homePolicy':'quota.homeUnlimitedPolicy');
   $('#quotaPolicy').textContent=t(policyKey);
   if(!known){
@@ -1356,28 +1417,31 @@ function viewerNeighbours(){
 // Keep decoded originals around so stepping back and forth is instant.
 const viewerCache=new Map();
 const VIEWER_CACHE_LIMIT=12;
-function cachedImage(x){
+function cachedImage(x,priority='high'){
  const key=previewUrl(x);
  let entry=viewerCache.get(key);
  if(!entry){
   entry=new Image();
   entry.decoding='async';
   entry.loading='eager';
-  try{entry.fetchPriority='high'}catch{}
+  try{entry.fetchPriority=priority}catch{}
   entry.src=key;
   viewerCache.set(key,entry);
   if(viewerCache.size>VIEWER_CACHE_LIMIT)viewerCache.delete(viewerCache.keys().next().value);
- }
+ }else if(priority==='high'&&!entry.complete)try{entry.fetchPriority=priority}catch{}
  return entry;
 }
-// Warm the neighbours in both directions so a fast click finds them ready.
-function prefetchNeighbours(){
- const {rows,index}=viewerNeighbours();
+// Warm the neighbours so a fast click finds them ready: after the photo on the screen, one at a time, and first
+// in the direction one is going. Large originals are not fetched for a photo that may never be opened.
+const NEIGHBOUR_BYTES=25<<20;let neighbourTurn=0,neighbourAt={place:'',index:-1,way:1};
+const settledImage=image=>!image||image.complete?Promise.resolve():new Promise(done=>{for(const type of ['load','error'])image.addEventListener(type,done,{once:true})});
+async function prefetchNeighbours(){
+ const {rows,index}=viewerNeighbours(),turn=++neighbourTurn;
  if(index<0)return;
- for(const offset of [1,-1,2,-2]){
-  const next=rows[index+offset];
-  if(next&&directImageViewable(next)&&!next.encrypted_vault_item)cachedImage(next);
- }
+ const place=scope+'\n'+path,last=neighbourAt,way=last.place===place&&last.index!==index?Math.sign(index-last.index):last.way;neighbourAt={place,index,way};
+ const wanted=[way,way*2,-way].map(offset=>rows[index+offset]).filter(x=>x&&directImageViewable(x)&&!x.encrypted_vault_item&&!(x.size>NEIGHBOUR_BYTES));
+ await settledImage(viewerCache.get(previewUrl(rows[index])));
+ for(const x of wanted){if(turn!==neighbourTurn||!viewerOpen())return;await settledImage(cachedImage(x,'low'))}
 }
 // One player instance owns the stage at a time. The native controls are not used
 // because their fullscreen button fights the viewer fullscreen state and their
@@ -2543,7 +2607,7 @@ function applyLocalDelete(entry){
   fileListTotal=Math.max(items.length,fileListTotal-removed);
   if(entry.directory)fileListFolders=Math.max(0,fileListFolders-1);
  }
- renderFiles();
+ renderFiles(null,true);
 }
 // In the gallery the rows live there, not in `items`; drawing the list would replace the cards.
 const baseApplyLocalDelete=applyLocalDelete;
@@ -3498,7 +3562,7 @@ async function upload(files,destination=null){
 const UPLOAD_CONCURRENCY=6,UPLOAD_BATCH_REFRESH_MS=1000;
 let uploadBatchRefreshTimer=0,uploadBatchRefreshPending=false;
 function normalUploadQueueBusy(){return uploads.some(u=>u.kind!=='vault'&&['queued','uploading','verifying','fetching','retrying'].includes(u.status))}
-function scheduleUploadBatchRefresh(immediate=false){uploadBatchRefreshPending=true;if(uploadBatchRefreshTimer&&!immediate)return;if(uploadBatchRefreshTimer)clearTimeout(uploadBatchRefreshTimer);uploadBatchRefreshTimer=setTimeout(()=>{uploadBatchRefreshTimer=0;if(!uploadBatchRefreshPending)return;uploadBatchRefreshPending=false;if(currentPage==='files'){loadFiles();loadQuota()}},immediate?100:UPLOAD_BATCH_REFRESH_MS)}
+function scheduleUploadBatchRefresh(immediate=false){uploadBatchRefreshPending=true;if(uploadBatchRefreshTimer&&!immediate)return;if(uploadBatchRefreshTimer)clearTimeout(uploadBatchRefreshTimer);uploadBatchRefreshTimer=setTimeout(()=>{uploadBatchRefreshTimer=0;if(!uploadBatchRefreshPending)return;uploadBatchRefreshPending=false;if(currentPage==='files'){loadFiles();loadQuota()}},immediate?100:UPLOAD_BATCH_REFRESH_MS*Math.max(1,Math.ceil(items.length/500)))}
 function uploadConcurrencyCost(u){
  if(u?.kind==='vault'||!u?.file)return 1;
  return uploadTransportPlan(u.file).parallel>1?2:1;
@@ -3546,7 +3610,7 @@ $('#modal').addEventListener('click',event=>{
  if(modalPointerTarget===$('#modal')&&modalPointOutside(event))$('#modal').close();
  modalPointerTarget=null;
 });
-const drawerMedia=matchMedia('(max-width:768px)');function setDrawer(open){const mobile=drawerMedia.matches,rail=$('#rail'),shown=mobile&&open;if(shown)drawerFocus=document.activeElement;rail.classList.toggle('open',shown);rail.inert=mobile&&!shown;rail.setAttribute('aria-hidden',String(mobile&&!shown));$('#menu').setAttribute('aria-expanded',String(shown));$('#menu').setAttribute('aria-label',t(shown?'tip.menuClose':'tip.menu'));const scrim=$('#scrim');if(scrim){scrim.hidden=!shown;scrim.classList.toggle('open',shown)}document.body.classList.toggle('drawer-open',shown);if(shown)rail.querySelector('button')?.focus();else if(drawerFocus){drawerFocus.focus();drawerFocus=null}}$('#menu').onclick=()=>setDrawer(!$('#rail').classList.contains('open'));$('#scrim').onclick=()=>setDrawer(false);drawerMedia.addEventListener('change',()=>setDrawer(false));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drawerMedia.matches)setDrawer(false)});setDrawer(false);$('#viewToggle').onclick=()=>{grid=!grid;$('#fileList').classList.toggle('grid',grid);$('#viewToggle').setAttribute('aria-pressed',String(grid));setIcon('#viewToggle',grid?'i-list':'i-grid');setTip('#viewToggle',grid?'tip.listView':'tip.gridView');if(vaultBrowsePath())renderFiles()};async function signOut(){const generation=sessionGeneration;try{await post('/api/v2/logout',{}, {sessionGeneration:generation})}catch(e){if(generation===sessionGeneration)toast(e.message,true)}finally{if(generation===sessionGeneration){showLogin();toast(t('toast.signedOut'))}}}
+const drawerMedia=matchMedia('(max-width:768px)');function setDrawer(open){const mobile=drawerMedia.matches,rail=$('#rail'),shown=mobile&&open;if(shown)drawerFocus=document.activeElement;rail.classList.toggle('open',shown);rail.inert=mobile&&!shown;rail.setAttribute('aria-hidden',String(mobile&&!shown));$('#menu').setAttribute('aria-expanded',String(shown));$('#menu').setAttribute('aria-label',t(shown?'tip.menuClose':'tip.menu'));const scrim=$('#scrim');if(scrim){scrim.hidden=!shown;scrim.classList.toggle('open',shown)}document.body.classList.toggle('drawer-open',shown);if(shown)rail.querySelector('button')?.focus();else if(drawerFocus){drawerFocus.focus();drawerFocus=null}}$('#menu').onclick=()=>setDrawer(!$('#rail').classList.contains('open'));$('#scrim').onclick=()=>setDrawer(false);drawerMedia.addEventListener('change',()=>setDrawer(false));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drawerMedia.matches)setDrawer(false)});setDrawer(false);$('#viewToggle').onclick=()=>{const drawn=renderedListSignature===listSignature();grid=!grid;$('#fileList').classList.toggle('grid',grid);$('#viewToggle').setAttribute('aria-pressed',String(grid));setIcon('#viewToggle',grid?'i-list':'i-grid');setTip('#viewToggle',grid?'tip.listView':'tip.gridView');if(vaultBrowsePath())renderFiles();else if(drawn)renderedListSignature=listSignature()};async function signOut(){const generation=sessionGeneration;try{await post('/api/v2/logout',{}, {sessionGeneration:generation})}catch(e){if(generation===sessionGeneration)toast(e.message,true)}finally{if(generation===sessionGeneration){showLogin();toast(t('toast.signedOut'))}}}
 // The header avatar carries identity plus the few account-level commands.
 let mentionUnread=0,mentionRefreshPromise=null;
 function mentionScope(namespace){if(namespace==='shared'||namespace?.startsWith('team:'))return namespace;if(namespace===`home:${me?.id}`)return 'home';return ''}
@@ -3881,7 +3945,7 @@ document.addEventListener('keydown',e=>{
  const shortcuts={'/':()=>{setPage('files');$('#search').focus()},
   g:()=>$('#galleryToggle').click(),v:()=>$('#viewToggle').click(),
   n:()=>$('#newFolder').click(),u:()=>$('#fileInput').click(),
-  s:()=>{ascending=!ascending;renderFiles()},',':()=>setPage('settings')};
+  s:()=>{ascending=!ascending;if(fileListPaged)loadFiles();else renderFiles()},',':()=>setPage('settings')};
  const action=shortcuts[e.key.toLowerCase()]??shortcuts[e.key];
  if(!action)return;
  if(me?.guest&&['g',',','/'].includes(e.key.toLowerCase()))return;
@@ -4030,7 +4094,7 @@ async function loadSearch(params={}){
   for(const button of $$('[data-search-open]'))button.onclick=()=>{
    if(!current())return;const entry=rows.find(x=>x.path===button.dataset.searchOpen);if(!entry)return;
    if(!entry.directory&&inlineViewable(entry)){openViewer(entry,'preview',{generation,scope:requestedScope,owner,rows,source:'search',searchSequence:sequence});return;}
-   path=entry.directory?entry.path:entry.path.split('/').slice(0,-1).join('/');syncRoute(true);$('#search').value='';exitSearch();void loadFiles();void loadQuota();
+   path=entry.directory?entry.path:entry.path.split('/').slice(0,-1).join('/');syncRoute(true);$('#search').value='';$('#searchIndexReport')?.remove();void loadFiles();void loadQuota();
   };
  }catch(error){if(!current()||error.name==='AbortError')return;status.textContent=t('search.loadFailed',error.message);$('#searchResults').replaceChildren();$('#searchEmpty').classList.add('hidden');}
  finally{if(current())$('#searchResults').removeAttribute('aria-busy');}
@@ -4050,7 +4114,7 @@ async function loadMetadataView(kind){
  const sequence=searchSequence,generation=sessionGeneration,owner=me?.id,requestedScope=scope,requestedPath=path,controller=searchAbort=new AbortController();
  const alive=()=>sequence===searchSequence&&!controller.signal.aborted&&generation===sessionGeneration&&owner===me?.id&&requestedScope===scope&&requestedPath===path&&currentPage==='files';
  const endpoints={recent:`/api/v2/recent?${query({scope:requestedScope,limit:100})}`,favorites:`/api/v2/search?${query({scope:requestedScope,favorite:true,limit:100,report:0})}`,dashboard:`/api/v2/dashboard?${query({scope:requestedScope})}`};
- try{const d=await json(endpoints[kind],{signal:controller.signal,sessionGeneration:generation});if(!alive())return;const rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));items=rows;fileListPaged=false;fileListCursor='';path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`;}}
+ try{const d=await json(endpoints[kind],{signal:controller.signal,sessionGeneration:generation});if(!alive())return;const rows=kind==='dashboard'?d.recent:d.items;if(!Array.isArray(rows))throw Error(t('error.badResponse',t('files.heading')));endFolderList();selected.clear();items=rows;path='';syncRoute();$('#fileHeading').textContent=t(kind==='recent'?'tip.recent':kind==='favorites'?'tip.favorites':'view.dashboardRecent');renderFiles();if(kind==='dashboard'&&d.storage){const {used,total}=d.storage;$('#count').textContent=`${t('view.recentCount',rows.length)} · ${fmt(used)} / ${fmt(total)}`;}}
  catch(error){if(alive()&&error.name!=='AbortError')toast(error.message,true);}
 }
 async function showVaultDuplicates(...args){return dispatchUI('vault','ShNASVault','showVaultDuplicates',args);}

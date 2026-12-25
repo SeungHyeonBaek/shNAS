@@ -851,6 +851,7 @@ Object.assign(STRINGS.en,{
  'files.selectAll':'Select all',
  'files.selectedCount':n=>`${n} selected`,
  'files.entryCount':n=>`${n} item${n===1?'':'s'}`,
+ 'files.moreFailed':'The rest of the list could not be loaded.',
  'files.loadFailed':m=>`Could not load the list: ${m}`,
  'files.heading':'Items',
  'files.loading':'Loading',

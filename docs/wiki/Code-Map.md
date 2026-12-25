@@ -166,7 +166,7 @@
 | 글 | `strings-ko-r276.js`, `strings-en-r276.js`, `locale-r276.js` |
 | 시작과 캐시 | `sw.js`, `manifest.json`, `start-guard-r272.js` |
 | 모양과 움직임 | `behavior-r205.js`, `ui-design-r220.js`, `ui-details-r215.js`, `ui-overlays-r221.js`, `shnas-polish-r194.js`, `shnas-mobile-r195.js` |
-| 파일 | `item-menu-r265.js`, `file-actions-r215.js`, `browse-position-r215.js`, `interaction-back-r215.js`, `save-file-r272.js` |
+| 파일 | `file-list-r302.js`, `item-menu-r265.js`, `file-actions-r215.js`, `browse-position-r215.js`, `interaction-back-r215.js`, `save-file-r272.js` |
 | 전송 | `transfer-upload-r216.js`, `transfer-download-r216.js` |
 | 사진과 재생 | `gallery-r215.js`, `photo-library-r273.js`, `photo-albums-r274.js`, `shnas-image-viewer-r213.js`, `shnas-player-r215.js`, `media-experience-r215.js`, `media-focus-r213.js`, `media-navigation-r215.js` |
 | 보안 폴더 | `vault-r276.js` |

@@ -43,6 +43,11 @@ function receipt(data,fileScope,origin){
   catch(error){if(view.current()){view.copy.textContent=text('복원하지 못했습니다: ','Could not restore: ')+error.message;undo.disabled=false;}}
  });undo.dataset.undoTrash='true';view.node.insertBefore(undo,view.node.lastChild);view.undoable();
 }
+// What was ticked in another folder or space meanwhile stays ticked.
+function settle(paths,origin){
+ if(scope!==origin.scope)return;for(const path of paths)selected.delete(path);
+ window.ShNASFileList.marks();void loadFiles();void loadQuota();
+}
 async function deleteFiles(entries){
  const origin=stamp();if(pendingBatch||!current(origin)||me.guest||!entries.length||entries.some(x=>!x||x.encrypted_vault||x.encrypted_vault_item||x.encrypted_vault_folder))return false;
  const description=text(entries.length+'개 항목 · '+origin.scope+'\n',''+entries.length+' items · '+origin.scope+'\n')+entries.slice(0,4).map(x=>x.name).join('\n')+(entries.length>4?'\n…':'')+'\n'+text('휴지통으로 이동합니다.','Items will be moved to trash.');
@@ -53,7 +58,7 @@ async function deleteFiles(entries){
    try{const value=await json('/api/v2/files/delete?'+new URLSearchParams({scope:origin.scope,path:entry.path}),{method:'DELETE',sessionGeneration:origin.generation});if(!current(origin))return false;succeeded++;if(scope===origin.scope)applyLocalDelete(entry);if(typeof value.trash_id==='string'&&value.trash_id.length<=256)restorable.push(value.trash_id);}
    catch(error){if(!current(origin))return false;failed.push({entry,error:error.message});}
   }
-  if(!current(origin))return false;selected.clear();if(scope===origin.scope){void loadFiles();void loadQuota();}
+  if(!current(origin))return false;settle(entries.map(x=>x.path),origin);
   const view=banner(text(succeeded+'개를 휴지통으로 옮겼습니다'+(failed.length?' · '+failed.length+'개 실패':''),succeeded+' moved to trash'+(failed.length?' · '+failed.length+' failed':'')),origin);
   if(failed.length){const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent=text('실패 내용','Failure details');details.append(summary);for(const f of failed){const p=document.createElement('p');p.textContent=f.entry.name+': '+f.error;details.append(p);}view.node.append(details);
    const retry=makeButton('실패한 항목만 다시 시도','Retry failed items',()=>{if(!view.current()||scope!==origin.scope)return;view.dismiss();void deleteFiles(failed.map(x=>x.entry));});retry.dataset.retryFailed='true';view.node.append(retry);
@@ -73,7 +78,7 @@ async function transferFiles(mode,paths,destination,retry=false){
    try{await post('/api/v2/files/'+mode,guestFileMutationBody({scope:origin.scope,path:filePath,destination},''),{sessionGeneration:origin.generation});if(!current(origin))return false;completed++;if(mode==='move'&&window.ShNASViewerActions?.file()?.path===filePath)applyLocalDelete(window.ShNASViewerActions.file());}
    catch(error){if(!current(origin))return false;failed.push({path:filePath,error:error.message});}
   }
-  if(!current(origin))return false;selected.clear();if(scope===origin.scope){void loadFiles();void loadQuota();}
+  if(!current(origin))return false;settle(paths,origin);
   const view=banner(text(completed+'개 '+(mode==='copy'?'복사':'이동')+' 완료',completed+' '+(mode==='copy'?'copied':'moved'))+(failed.length?text(' · '+failed.length+'개 실패',' · '+failed.length+' failed'):''),origin);
   if(failed.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=text('실패 내용','Failure details');details.append(summary);for(const row of failed){const line=document.createElement('p');line.textContent=row.path+': '+row.error;details.append(line);}view.node.append(details);
    const retryButton=makeButton('실패한 항목만 다시 시도','Retry failed items',()=>{if(!view.current()||scope!==origin.scope)return;view.dismiss();void transferFiles(mode,failed.map(x=>x.path),destination,true);});retryButton.dataset.retryFailed='true';view.node.append(retryButton);
