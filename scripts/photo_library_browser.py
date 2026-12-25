@@ -247,7 +247,7 @@ def main():
                         check(f'{label}: a stopped map asks again', len(asked) == 1, asked)
                         page.click('.map-bar button >> nth=1')
                         page.wait_for_timeout(600)
-                    if touch:
+                    if touch and browser.browser_type.name == 'chromium':
                         # Real fingers: one that drags, beginning on a picture, and two that move apart.
                         hand = context.new_cdp_session(page)
                         middle_of = lambda box: (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)

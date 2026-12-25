@@ -815,6 +815,8 @@ dialog[open]::backdrop{opacity:1;transition-duration:var(--t-enter)}
 
 /* settings browser (search + section tabs) */
 :is(#settingsPage,#adminPage) [data-ui-filtered=true]{display:none}
+/* Before it is known which tab a section belongs to it is not drawn, or all of them flash by. */
+:is(#settingsPage,#adminPage)>:is(.admin-section,.dashboard):not([data-ui-filtered]),#settingsPage>.settings-grid>.setting-card:not([data-ui-filtered]){display:none}
 .ui-settings-browser,.ui-settings-search{display:grid;gap:12px}
 .ui-settings-query{display:block}
 .ui-settings-query>span:first-child:not(:only-child){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

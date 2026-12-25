@@ -43,7 +43,7 @@ python3 scripts/r205_foundation_http.py --binary rust/target/debug/shnas --web w
 | Rust 시험 | `rust/src/` 안 | 임시 폴더와 임시 데이터베이스로 함수를 시험합니다 |
 | HTTP 시험 | `scripts/*_http.py` | 실제 실행 파일을 임시 폴더에서 띄우고 요청을 보냅니다 |
 | 웹 단위 시험 | `scripts/*_test.js` | Node로 웹 스크립트를 시험합니다 |
-| 브라우저 시험 | `scripts/*_browser.py` | Playwright로 실제 서버의 화면을 누릅니다 |
+| 브라우저 시험 | `scripts/*_browser.py`, `scripts/other_browsers.py` | Playwright로 실제 서버의 화면을 누릅니다. Chrome, WebKit, Firefox |
 | 끝에서 끝까지 | `scripts/install_e2e.py`, `scripts/update_test.py`, `scripts/storage_pool_e2e.py` | 설치, 업데이트, RAID를 실제 도구로 해 봅니다 |
 
 시험은 이미 실행 중인 서버나 실제 데이터를 건드리지 않게 만들어져 있습니다. 새 시험도 임시 폴더만 쓰세요.
@@ -79,7 +79,7 @@ SHNAS_FUZZ_ITERS=1000000 cargo test --release --manifest-path rust/Cargo.toml fu
 
 | 작업 | 내용 |
 | --- | --- |
-| `core` | 코드 모양, 구조 규칙, Rust 시험, 파일 주인을 되돌리는 시험, 설치 시험, 웹 파일 버전, HTTP 시험, 실제 SFTP·WebDAV·S3 백업, 실제 mdadm RAID, 브라우저 시험, HTTPS 게이트웨이, 업데이트, 동기화, 앱 센터 |
+| `core` | 코드 모양, 구조 규칙, Rust 시험, 파일 주인을 되돌리는 시험, 설치 시험, 웹 파일 버전, HTTP 시험, 실제 SFTP·WebDAV·S3 백업, 실제 mdadm RAID, 브라우저 시험(Chrome, WebKit, Firefox), HTTPS 게이트웨이, 업데이트, 동기화, 앱 센터 |
 | `network-drive` | SMB 이미지를 빌드하고 실제 클라이언트로 연결합니다 |
 | `dependency-audit` | 알려진 취약점 |
 

@@ -89,6 +89,9 @@ def main():
             check('the menu of a file is in groups', ' '.join(shown) == 'download share - rename move copy pdfDocumentTools - metadata tags versions details - delete', shown)
             check('every entry has an icon that exists', page.evaluate("[...document.querySelectorAll('#rowMenu button')].every(b=>{const use=b.querySelector('svg use');return use&&document.querySelector(use.getAttribute('href'))})"))
             check('every entry is one for a screen reader too', page.evaluate("[...document.querySelectorAll('#rowMenu button')].every(b=>b.getAttribute('role')==='menuitem')"))
+            # A list drawn anew scrolls a moment later without moving; only what really moves closes the menu.
+            page.evaluate("document.querySelector('#mainContent').dispatchEvent(new Event('scroll'));window.dispatchEvent(new Event('resize'))")
+            check('the menu stays when nothing moved', page.locator('#rowMenu').count() == 1)
             check('the whole menu is on the screen', page.evaluate("(()=>{const b=document.querySelector('#rowMenu').getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight})()"))
             reached = []
             for _ in range(len(shown) - shown.count('-')):
@@ -98,6 +101,10 @@ def main():
             page.keyboard.press('Escape')
             page.locator('.file-row[data-path="trip"] .more').click()
             check('a folder has its own', page.evaluate("[...document.querySelectorAll('#rowMenu button')].map(b=>b.id).join(' ')") == 'download request rename move copy details delete')
+            page.evaluate("document.querySelector('#fileList').style.marginTop='60px';document.querySelector('#mainContent').dispatchEvent(new Event('scroll'))")
+            page.wait_for_function("!document.querySelector('#rowMenu:not(.leaving)')")
+            check('a menu goes when the list moves away under it', True)
+            page.evaluate("document.querySelector('#fileList').style.marginTop=''")
             page.keyboard.press('Escape')
 
             page.evaluate("setLocalePreference('ko')")

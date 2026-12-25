@@ -283,6 +283,15 @@ cd scripts
 python3 settings_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
 ```
 
+같은 시험을 iPhone과 Mac의 엔진인 WebKit과 Firefox에서도 돌립니다. `scripts/other_browsers.py`가 두 엔진이 다른 점을 대신 맞추므로 시험을 따로 쓰지 않습니다.
+
+```sh
+python3 -m playwright install --with-deps webkit firefox
+python3 other_browsers.py --binary ../rust/target/debug/shnas --web ../web
+```
+
+리눅스용 WebKit으로 하는 시험이라 실제 iPhone의 Safari와 똑같지는 않습니다. 손가락 두 개로 하는 동작은 Chromium에서만 봅니다. 창을 닫을 때의 움직임은 Chromium 계열에만 있고, Safari와 Firefox에서는 바로 닫힙니다.
+
 `--shots 폴더`를 붙이면 화면 그림을 남기는 시험도 있습니다. 전체 시험은 [개발과 시험](Development.md)에 있습니다.
 
 ## 알려진 한계

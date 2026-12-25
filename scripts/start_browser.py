@@ -96,7 +96,8 @@ def main():
             opened = page.evaluate(FRAMES, "modal('<h2 id=modalTitle>x</h2><p>y</p>')")
             closed = page.evaluate(FRAMES, "document.querySelector('#modal').close()")
             check('a dialog comes in steps', opened[-1] == ['flex', 1] and any(0 < opacity < 1 for _, opacity in opened), opened)
-            check('and leaves in steps', closed[-1][0] == 'none' and any(display != 'none' and 0 < opacity < 1 for display, opacity in closed), closed)
+            # Only where a browser can keep it on top until it is gone.
+            check('and leaves in steps', not page.evaluate("CSS.supports('overlay','auto')") or closed[-1][0] == 'none' and any(display != 'none' and 0 < opacity < 1 for display, opacity in closed), closed)
             menu = "()=>document.querySelector('.file-row[data-path=\"a.txt\"] .more').click()"
             page.evaluate(menu)
             page.wait_for_selector('#rowMenu')

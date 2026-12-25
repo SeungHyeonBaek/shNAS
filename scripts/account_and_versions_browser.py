@@ -85,13 +85,13 @@ def main():
             page.evaluate("document.querySelector('#modal').close()")
 
             channels = "[...document.querySelectorAll('#notificationForm [name=channel] option')].map(x=>x.value)"
-            page.evaluate("document.querySelector('#notificationSettings').click()")
+            page.evaluate("loadTools().then(()=>document.querySelector('#notificationSettings').click())")
             page.wait_for_selector('#notificationForm')
             check('a person is offered the browser only', page.evaluate(channels) == ['web_push'], page.evaluate(channels))
             shot(page, 'notifications-user')
             page.evaluate("document.querySelector('#modal').close()")
             admin = signed_in('root1')
-            admin.evaluate("document.querySelector('#notificationSettings').click()")
+            admin.evaluate("loadTools().then(()=>document.querySelector('#notificationSettings').click())")
             admin.wait_for_selector('#notificationForm')
             check('an admin is offered mail and a webhook as well', sorted(admin.evaluate(channels)) == ['email', 'web_push', 'webhook'])
             admin.select_option('#notificationForm [name=channel]', 'email')
