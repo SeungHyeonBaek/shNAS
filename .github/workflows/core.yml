@@ -206,7 +206,7 @@ jobs:
         run: |
           python3 -m playwright install-deps webkit firefox >/dev/null
           # A download that stands still would use up the hour of this job.
-          for attempt in 1 2 3; do timeout 300 python3 -m playwright install webkit firefox >/dev/null && break; done
+          for _ in 1 2 3; do timeout 300 python3 -m playwright install webkit firefox >/dev/null && break; done
           python3 scripts/other_browsers.py --binary rust/target/debug/shnas --web web --together 3
       - name: Install for one address and reach it through the real HTTPS front end
         run: |
