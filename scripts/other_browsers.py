@@ -21,7 +21,7 @@ LEFT_OUT = {'office_conflict_browser.py', 'other_nas_browser.py'}
 def inside(engine, script, arguments):
     """One test in this process, with another browser where it asks for Chromium."""
     from playwright.sync_api import Browser, BrowserType, Page, Playwright, TimeoutError as Late
-    launch, new_context = BrowserType.launch, Browser.new_context
+    launch, new_context, listen = BrowserType.launch, Browser.new_context, Page.on
 
     def wait_for_function(self, expression, *, arg=None, timeout=15000, polling=None):
         # Playwright waits with eval() in the page, and WebKit refuses that because of the page's own rules.
@@ -47,11 +47,18 @@ def inside(engine, script, arguments):
             options.setdefault('service_workers', 'block')
         return new_context(self, **options)
 
+    def on(self, event, handler):
+        # WebKit calls a request that ended because the page was left an error of the page.
+        if event == 'pageerror':
+            return listen(self, event, lambda error: None if 'due to access control checks' in str(error) else handler(error))
+        return listen(self, event, handler)
+
     Playwright.chromium = property(lambda self: getattr(self, engine))
     BrowserType.launch = lambda self, **options: launch(self, headless=options.get('headless', True))
     Browser.new_context = context
     if engine == 'webkit':
         Page.wait_for_function = wait_for_function
+        Page.on = on
     sys.argv = [str(script), *arguments]
     sys.path.insert(0, str(HERE))
     runpy.run_path(str(script), run_name='__main__')

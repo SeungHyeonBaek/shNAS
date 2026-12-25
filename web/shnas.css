@@ -494,6 +494,7 @@ html[data-theme=dark] .type.text,html[data-theme=dark] .type.document{background
 .file-list.grid .file-row:hover .more,.file-list.grid .file-row:focus-within .more{opacity:1}
 .archive:has(.file-list.grid) .list-header{display:none}
 .file-render-sentinel,.vault-render-sentinel{height:1px}
+.file-more-failed{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;padding:16px;color:var(--muted)}
 .file-virtual-spacer{flex:none}
 
 /* gallery */
