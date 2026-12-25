@@ -5136,6 +5136,8 @@ pub fn delete(config: &Config, headers: &HeaderMap, path: &str, query: &HashMap<
                 tx.execute(&format!("DELETE FROM {table} WHERE scope=?"), params![backup_scope])?;
             }
             tx.execute("DELETE FROM folder_grants WHERE folder_id=?", params![id])?;
+            crate::uploads::forget_folder(&tx, &backup_scope)?;
+            tx.execute("DELETE FROM trash_journal WHERE scope=?", params![backup_scope])?;
             tx.execute("DELETE FROM team_folders WHERE id=?", params![id])?;
             crate::mutations::forget_quota_ledger(&tx, &format!("team:{id}"))?;
             audit_tx(

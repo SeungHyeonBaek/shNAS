@@ -274,6 +274,7 @@ node scripts/asset_version_guard.js --base origin/master --bump 20261224-r280-�
 | `scripts/on_demand_pages_browser.py` | 캘린더, 주소록, 저장소 풀 |
 | `scripts/file_list_browser.py` | 긴 파일 목록. 끊긴 쪽, 전체 선택, 다시 읽기, 보던 자리 |
 | `scripts/passkey_browser.py` | 패스키 등록, 로그인, 삭제. 가상 인증 장치를 씀 |
+| `scripts/upload_resume_browser.py` | 끊긴 연결, 만료된 세션, 닫힌 페이지 뒤에 이어지는 업로드와 화면 유지 |
 | `scripts/thumbnails_browser.py` | 미리보기 그림. 한 번에 부르는 수, 바쁜 서버, 다시 볼 때 |
 | `scripts/gallery_viewer_browser.py` | 갤러리와 열린 파일 |
 | `scripts/photo_library_browser.py` | 사진 화면 |

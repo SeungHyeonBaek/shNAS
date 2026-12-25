@@ -38,10 +38,9 @@ const THUMB_MAX: u64 = 4 * 1024 * 1024;
 const THUMB_ATTEMPT_VERSION: u32 = 2;
 const THUMB_ATTEMPT_RETRY_SECONDS: i64 = 24 * 60 * 60;
 const VAULT_METADATA_BATCH_MAX: usize = 1024;
-// A cancelled client may disappear before it can send DELETE. Do not keep
-// its reservation for the full resumable-session TTL; active PUT requests
-// heartbeat `updated` before they start writing a chunk.
-const VAULT_UPLOAD_IDLE_SECONDS: i64 = 30 * 60;
+/// How long an upload waits for its next part. Long enough for a phone that slept through the night;
+/// a client that disappeared without saying so keeps its reserved space no longer than this.
+pub const UPLOAD_TTL_SECONDS: i64 = 12 * 60 * 60;
 
 fn audit(conn: &Connection, user: &str, action: &str, path: &str, detail: Value) -> Result<()> {
     conn.execute(
@@ -687,7 +686,7 @@ pub fn create_item(config: &Config, user: &SessionUser, body: &Value) -> Result<
     let home = auth::scope_write_root(config, user, "home")?;
     let rid = mutations::check_quota(config, Some(&user.id), &home, "home", total)?;
     let now = auth::now();
-    let expires = now + 86400;
+    let expires = now + UPLOAD_TTL_SECONDS;
     let mut row = ItemRow {
         id: id.to_owned(),
         user_id: user.id.clone(),
@@ -739,7 +738,16 @@ pub fn upload_status(config: &Config, user: &SessionUser, id: &str) -> Result<Va
         let stage = staging(config, &row.user_id, &row.vault_id, &row.id, true)?;
         let ok =
             stage.is_file() && !stage.symlink_metadata()?.file_type().is_symlink() && stage.metadata()?.len() == total;
+        // Finishing moves the file to its place first and writes that down afterwards.
+        let published = !ok
+            && storage(config, &row.user_id, &row.vault_id, &row.storage)?
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() == total);
         for i in 0..row.count {
+            if published {
+                received.push(i);
+                continue;
+            }
             let m = marker(config, &row.user_id, &row.vault_id, &row.id, i, false)?;
             let l = legacy_part(config, &row.user_id, &row.vault_id, &row.id, i, false)?;
             if (ok && m.is_file() && !m.symlink_metadata()?.file_type().is_symlink())
@@ -853,7 +861,7 @@ pub async fn put_part(
     }
     fs::rename(&tmp, &mark)?;
     let now = auth::now();
-    let renewed = now + 86400;
+    let renewed = now + UPLOAD_TTL_SECONDS;
     let conn = db::open(&config.db)?;
     conn.execute(
         "UPDATE encrypted_vault_items SET updated=?,expires=? WHERE id=? AND user_id=? AND state='uploading'",
@@ -1374,11 +1382,9 @@ pub fn delete_folder(config: &Config, user: &SessionUser, id: &str) -> Result<Va
 
 pub fn sweep(config: &Config) -> Result<usize> {
     let now = auth::now();
-    let idle_before = now.saturating_sub(VAULT_UPLOAD_IDLE_SECONDS);
     let conn = db::open(&config.db)?;
-    let mut s =
-        conn.prepare("SELECT * FROM encrypted_vault_items WHERE state='uploading' AND (expires<=? OR updated<=?)")?;
-    let rows = s.query_map(params![now, idle_before], read_item)?.filter_map(Result::ok).collect::<Vec<_>>();
+    let mut s = conn.prepare("SELECT * FROM encrypted_vault_items WHERE state='uploading' AND expires<=?")?;
+    let rows = s.query_map(params![now], read_item)?.filter_map(Result::ok).collect::<Vec<_>>();
     drop(s);
     drop(conn);
     let mut removed = 0;
@@ -1393,8 +1399,8 @@ pub fn sweep(config: &Config) -> Result<usize> {
         let changed = match db::open(&config.db) {
             Ok(mut conn) => match conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) {
                 Ok(tx) => match tx.execute(
-                    "DELETE FROM encrypted_vault_items WHERE id=? AND state='uploading' AND (expires<=? OR updated<=?)",
-                    params![row.id, now, idle_before],
+                    "DELETE FROM encrypted_vault_items WHERE id=? AND state='uploading' AND expires<=?",
+                    params![row.id, now],
                 ) {
                     Ok(changed) => {
                         if changed > 0 {
@@ -1525,6 +1531,40 @@ mod metadata_batch_tests {
     }
     fn b64(bytes: &[u8]) -> String {
         B64.encode(bytes)
+    }
+
+    #[test]
+    fn an_upload_that_was_moved_but_not_written_down_counts_as_received() {
+        let temp = tempfile::tempdir().unwrap();
+        let (config, user) = (cfg(temp.path()), user());
+        crate::db::initialize(&config).unwrap();
+        let conn = db::open(&config.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,'vaultowner','user','x',0,'active',1)", params![user.id]).unwrap();
+        let (item, file) = ("i".repeat(32), format!("{}.bin", "s".repeat(32)));
+        conn.execute("INSERT INTO encrypted_vault_items(id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,storage,state,created,updated,expires) VALUES(?,?,?,x'00',x'00',10,?,1,?,'uploading',1,1,?)", params![item, user.id, user.id, VAULT_CHUNK_MIN as i64, file, auth::now() + 900]).unwrap();
+        let received = || upload_status(&config, &user, &item).unwrap()["received_parts"].clone();
+        assert_eq!(received(), json!([]));
+        let place = vault_root(&config, &user.id, &user.id, true).unwrap().join(&file);
+        fs::write(&place, vec![0; 9 + CHUNK_OVERHEAD as usize]).unwrap();
+        assert_eq!(received(), json!([]), "not all of it");
+        fs::write(&place, vec![0; 10 + CHUNK_OVERHEAD as usize]).unwrap();
+        assert_eq!(received(), json!([0]));
+    }
+
+    #[test]
+    fn an_upload_waits_for_its_next_part_until_its_deadline() {
+        let t = tempfile::tempdir().unwrap();
+        let c = cfg(t.path());
+        db::initialize(&c).unwrap();
+        let (u, now) = (user(), auth::now());
+        let vault = "11111111-1111-4111-8111-111111111111";
+        let conn = db::open(&c.db).unwrap();
+        conn.execute("INSERT INTO users(id,username,role,password_verifier,quota_bytes,state,created) VALUES(?,?,?,'x',0,'active',1)",params![u.id,u.username,u.role]).unwrap();
+        conn.execute("INSERT INTO encrypted_vault_folders(id,user_id,name,salt,iterations,check_nonce,check_ciphertext,crypto_version,key_nonce,key_ciphertext,created,updated) VALUES(?,?,?,?,?,?,?,?,NULL,NULL,1,1)",params![vault,u.id,"test",vec![1u8;16],MIN_ITER,vec![2u8;12],vec![3u8;16],1]).unwrap();
+        conn.execute("INSERT INTO encrypted_vault_items(id,user_id,vault_id,name_nonce,name_ciphertext,plaintext_size,chunk_size,chunk_count,ciphertext_size,storage,state,reservation_id,created,updated,expires) VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',?,?,?,?,1,1,1,29,'a.bin','uploading',NULL,1,?,?)",params![u.id,vault,vec![1u8;12],vec![2u8;16],now-8*3600,now+3600]).unwrap();
+        assert_eq!(sweep(&c).unwrap(), 0, "a phone that slept for hours can go on");
+        conn.execute("UPDATE encrypted_vault_items SET expires=?", params![now - 1]).unwrap();
+        assert_eq!(sweep(&c).unwrap(), 1);
     }
 
     #[test]

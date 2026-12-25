@@ -162,7 +162,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends litmus nginx-light
           python3 scripts/webdav_e2e.py --binary rust/target/debug/shnas --web web --speed
       - name: Take every file name as it is
-        run: python3 scripts/file_names_http.py --binary rust/target/debug/shnas --web web
+        run: |
+          python3 scripts/file_names_http.py --binary rust/target/debug/shnas --web web
+          python3 scripts/folder_delete_http.py --binary rust/target/debug/shnas --web web
       - name: Unpack archives of every kind and those made to do harm
         run: |
           sudo apt-get install -y --no-install-recommends libarchive-tools p7zip-full >/dev/null
@@ -180,6 +182,7 @@ jobs:
           python3 file_list_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 thumbnails_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 passkey_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
+          python3 upload_resume_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 components_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 on_demand_pages_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
           python3 recovery_kit_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
@@ -201,7 +204,9 @@ jobs:
           python3 other_nas_browser.py --binary ../rust/target/debug/shnas --web ../web --channel chrome
       - name: The same pages in the engine of iPhones and Macs, and in Firefox
         run: |
-          python3 -m playwright install --with-deps webkit firefox >/dev/null
+          python3 -m playwright install-deps webkit firefox >/dev/null
+          # A download that stands still would use up the hour of this job.
+          for _ in 1 2 3; do timeout 300 python3 -m playwright install webkit firefox >/dev/null && break; done
           python3 scripts/other_browsers.py --binary rust/target/debug/shnas --web web --together 3
       - name: Install for one address and reach it through the real HTTPS front end
         run: |

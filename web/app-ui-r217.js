@@ -26,7 +26,7 @@ function withTools(page,show,files=TOOL_FILES){const generation=sessionGeneratio
 /* r215 UI continuity. Optional features are loaded only when requested. */
 const uiFeaturePromises=new Map();
 function loadUIFeature(name){
- const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r303-thumbnails',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
+ const files={gallery:'gallery-r215.js?v=20261225-r303-thumbnails',media:'media-experience-r215.js?v=20261019-r215-continuity',actions:'file-actions-r215.js?v=20261225-r302-lists4',admin:'admin-panels-r215.js?v=20261225-r296-split3',pim:'pim-r266.js?v=20261225-r295-look9',pools:'storage-pools-r266.js?v=20261225-r295-look9',kit:'recovery-kit-r268.js?v=20261224-r279-security',vault:'vault-r276.js?v=20261225-r306-uploads',nas:'nas-sharing-r286.js?v=20261224-r286-nas',nfs:'nfs-r288.js?v=20261224-r293-parts7',unpack:'unpack-r291.js?v=20261224-r292-motion5',places:'photo-places-r291.js?v=20261225-r303-thumbnails',map:'photo-map-r300.js?v=20261225-r303-thumbnails',links:'share-links-r291.js?v=20261224-r293-parts7',tv:'tv-r292.js?v=20261224-r292-tv',pdf:'pdf-tools-r296.js?v=20261225-r296-split'};
  if(!Object.hasOwn(files,name))return Promise.reject(Error('unknown-ui-feature'));
  if(uiFeaturePromises.has(name))return uiFeaturePromises.get(name);
  const ready=()=>({gallery:!!window.ShNASGallery?.open,media:!!window.ShNASMediaExperience?.attach,actions:!!window.ShNASFileActions?.confirm,admin:!!window.ShNASAdminPanels?.loadUsers,pim:!!window.ShNASPim?.loadCalendar,pools:!!window.ShNASPools?.loadPools,kit:!!window.ShNASRecoveryKit?.open,vault:!!window.ShNASVault,nas:!!window.ShNASOtherNas,nfs:!!window.ShNASNfs,unpack:!!window.ShNASUnpack,places:!!window.ShNASPhotoPlaces,map:!!window.ShNASPhotoMap,links:!!window.ShNASLinks,tv:!!window.ShNASTv,pdf:!!window.ShNASPdfTools})[name];
@@ -484,8 +484,14 @@ async function offlineCachedApi(url){
  if(!Number.isFinite(entry.saved)||Date.now()-entry.saved>OFFLINE_API_TTL_MS){offlineDelete('api',url).catch(()=>{});return null}
  try{return new Response(entry.body,{status:200,headers:entry.headers||{'Content-Type':'application/json'}})}catch{return null}
 }
-function persistUpload(u){if(privacyMode||u?.kind==='vault'||!u?.key||!u.file)return;offlineWrite('uploads',u.key,{kind:u.kind||'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,file:u.file}).catch(()=>{})}
-function forgetUpload(u){if(u?.key)offlineDelete('uploads',u.key).catch(()=>{})}
+function persistUpload(u){
+ if(privacyMode||!u?.key||!u.file||!me)return;
+ const key=u.key,owner=me.id,item=u.itemId;
+ // Of a file for a secure folder only the number the server gave it is kept, never its name or content.
+ if(u.kind==='vault'){if(item)void ShNASUploadResume.page().then(page=>{if(u.itemId===item&&u.file&&owner===me?.id)return offlineWrite('uploads','vault:'+item,{kind:'vault',item,owner,page,saved:Date.now()})}).catch(()=>{});return}
+ void ShNASUploadResume.page().then(page=>{if(u.key===key&&u.file&&owner===me?.id)return offlineWrite('uploads',key,{kind:u.kind||'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,retain:u.retain||0,file:u.file,owner,page,saved:Date.now()})}).catch(()=>{});
+}
+function forgetUpload(u){if(u?.kind==='vault'){if(u.itemId)offlineDelete('uploads','vault:'+u.itemId).catch(()=>{})}else if(u?.key)offlineDelete('uploads',u.key).catch(()=>{})}
 
 const fmt=n=>{for(const u of ['B','KB','MB','GB','TB']){if(n<1024)return `${n.toFixed(u==='B'?0:1)} ${u}`;n/=1024}return `${n.toFixed(1)} PB`};
 const BYTES_PER_GB=1024**3;
@@ -519,7 +525,7 @@ function railStorage(){
 }
 let quotaShown='';
 function clearQuota(){ quotaShown='';$('#quota').textContent='—';$('#quotaText').textContent=t('quota.calculating');$('#quotaPolicy').textContent='';setQuotaMeter(0) }
-function clearPrincipalState(clearCsrf=true){
+function clearPrincipalState(clearCsrf=true,keepUploads=false){
  window.ShNASAppCenter?.reset();window.ShNASTransferUpload?.reset();window.ShNASTransferDownload?.reset();
  invalidateSearch();window.ShNASGallery?.reset();window.ShNASBrowsePosition?.reset();window.ShNASFileList.reset();window.ShNASMediaExperience?.reset();window.ShNASFileActions?.reset();
  mediaGalleryViewer=null;
@@ -527,18 +533,18 @@ function clearPrincipalState(clearCsrf=true){
  window.ShNASUX?.reset();
  resetDirectUploadState();
  uploadBatchSpeedStates.clear();
- window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills();offlineClear('api').catch(()=>{});offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;clearVaultMetadataMemory();vaultPageStates.clear();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
+ window.ShNASVault?.cancelVaultBrowse();window.ShNASVault?.cancelVaultThumbnailBackfills();offlineClear('api').catch(()=>{});if(!keepUploads)offlineClear('uploads').catch(()=>{});vaultDialogSession=false;vaultSessionId='';vaultFolders=[];vaultKey=null;vaultMeta=null;clearVaultMetadataMemory();vaultPageStates.clear();vaultArchiveState=null;window.ShNASVault?.clearVaultThumbnailUrls();window.ShNASVault?.clearVaultViewerUrls();window.ShNASVault?.clearVaultGalleryUrls();vaultUploadProgress={active:false,total:0,completed:0,current:0,currentName:''};privacyMode=false;document.body.classList.remove('privacy-mode');$('#newVaultFolder')?.classList.add('hidden');
  sessionStorage.removeItem('shnas-upload-metadata-v1');
  sessionStorage.removeItem('shnas-upload-metadata-v2');
  try{window.__shnasClearNativeUploadDismissals?.()}catch{}
  setUploadPanelDismissed(false);
- sessionGeneration++;ShNASThumbnails.reset();endFolderList();quotaAbort?.abort();quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#passkeyList').replaceChildren();$('#passkeyState').textContent='';$('#passkeyCard').classList.add('hidden');$('#passkeyAdd').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
+ sessionGeneration++;ShNASThumbnails.reset();endFolderList();quotaAbort?.abort();quotaAbort=null;$('#railStorage').hidden=true;uploads.forEach(u=>u.controller?.abort());uploads=[];ShNASUploadResume.keepAwake(false);uploadPanelDismissed=false;$('#fileInput').value='';$('#uploadQueue').replaceChildren();$('#uploadPanel').classList.add('hidden');document.body.classList.remove('uploads-open');if(clearCsrf)csrf='';me=null;scope='home';path='';items=[];selected.clear();grid=false;ascending=true;$('#search').value='';$('#fileList').replaceChildren();$('#fileList').classList.remove('grid');$('#count').textContent=t('count.items',0);$('#empty').classList.add('hidden');$('#listError').classList.add('hidden');$('#trashList').replaceChildren();$('#trashEmpty').classList.add('hidden');$('#trashStatus').classList.add('hidden');$('#trashError').classList.add('hidden');$('#users').replaceChildren();$('#searchResults').replaceChildren();$('#searchResults').classList.add('hidden');$('#searchEmpty').classList.add('hidden');$('#searchStatus').textContent='';$('#fileList').classList.remove('hidden');searchActive=false;$('#searchIndexReport')?.remove();$('#sessionsList').replaceChildren();$('#devicesList').replaceChildren();$('#sessionsEmpty').classList.add('hidden');$('#devicesEmpty').classList.add('hidden');$('#recoveryCard').classList.add('hidden');$('#passkeyList').replaceChildren();$('#passkeyState').textContent='';$('#passkeyCard').classList.add('hidden');$('#passkeyAdd').classList.add('hidden');$('#auditList').replaceChildren();$('#systemDashboard').replaceChildren();$('#adminNav').classList.add('hidden');$('#adminBottom').classList.add('hidden');clearQuota();const dialog=$('#modal');dialog.close();$('#modalBody').replaceChildren();$('#filesPage').classList.remove('hidden');['trashPage','settingsPage','adminPage'].forEach(id=>$('#'+id).classList.add('hidden'));currentPage='files';$('#title').dataset.i18n='page.files';$('#title').textContent=t('page.files');$('#scopeLabel').textContent='PRIVATE VAULT';$$('[data-page]').forEach(x=>{const active=x.dataset.page==='files';x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false')});$$('[data-scope]').forEach(x=>{const active=x.dataset.scope==='home';x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby','scope-home');crumbs();setDrawer(false);$('#viewer')?.classList.add('hidden');setViewerScrollLock(false);
 }
 function resetCredentials(){
  $('#loginForm').reset();$('#passwordForm').reset();$('#loginError').textContent='';$('#passwordError').textContent='';$('#bootstrapWrap').classList.add('hidden');$('#challengeWrap').classList.add('hidden');
 }
-function resetSession(view='login'){
- clearPrincipalState();syncMobileUploadStatus();resetCredentials();$('#app').classList.toggle('hidden',view!=='app');$('#login').classList.toggle('hidden',view!=='login');$('#changePassword').classList.toggle('hidden',view!=='password');if(view==='login')$('#username').focus();if(view==='password')$('#currentPassword').focus();
+function resetSession(view='login',keepUploads=false){
+ clearPrincipalState(true,keepUploads);syncMobileUploadStatus();resetCredentials();$('#app').classList.toggle('hidden',view!=='app');$('#login').classList.toggle('hidden',view!=='login');$('#changePassword').classList.toggle('hidden',view!=='password');if(view==='login')$('#username').focus();if(view==='password')$('#currentPassword').focus();
 }
 function revealShell(){$('#splash')?.classList.add('hidden');syncDocumentTitle()}
 // The shell keeps page, scope and folder in the query string so a reload lands
@@ -600,9 +606,9 @@ function restoreRoute(){
  loadFiles();loadQuota();
 }
 window.addEventListener('popstate',()=>{if(me&&!$('#app').classList.contains('hidden'))restoreRoute()});
-function showLogin(message=''){
+function showLogin(message='',keepUploads=false){
  anonymousSharedOpening=false;
- if(transitioning)return;transitioning=true;window.shnasStart?.forget();resetSession('login');transitioning=false;$('#loginForm').classList.remove('hidden');$('#signupForm').classList.add('hidden');$('#signupError').textContent='';if(message)$('#loginError').textContent=message;revealShell();refreshGuestOffer();void initOidcLogin();void initLdapLogin();void ShNASPasskeys.offer()
+ if(transitioning)return;transitioning=true;window.shnasStart?.forget();resetSession('login',keepUploads);transitioning=false;$('#loginForm').classList.remove('hidden');$('#signupForm').classList.add('hidden');$('#signupError').textContent='';if(message)$('#loginError').textContent=message;revealShell();refreshGuestOffer();void initOidcLogin();void initLdapLogin();void ShNASPasskeys.offer()
 }
 function showPassword(){
  const username=me?.username||'';clearPrincipalState(false);syncMobileUploadStatus();resetCredentials();$('#passwordUsername').value=username;$('#app').classList.add('hidden');$('#login').classList.add('hidden');$('#changePassword').classList.remove('hidden');revealShell();$('#currentPassword').focus();
@@ -779,7 +785,7 @@ function takeSyncCode(){
  url.searchParams.delete('sync_enroll');history.replaceState(history.state,'',url.pathname+url.search+url.hash);
  return /^[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(code)?code:'';
 }
-async function boot(){const generation=sessionGeneration;try{const d=await json('/api/v2/me',{sessionGeneration:generation});if(generation!==sessionGeneration)return;pdfToolsInstalled=d.pdf_tools!==false;if(d.user?.guest&&!anonymousSharedOpening){csrf=d.csrf||'';await closeAnonymousSharedSession(csrf);return}if(me&&me.id!==d.user.id){showLogin();return}applyCapabilities(d.capabilities);csrf=d.csrf;me=d.user;railStorage();const instance=clientInstanceId();if(instance)post('/api/v2/me/device/bind',{v:1},{sessionGeneration:generation}).catch(()=>{});if(generation!==sessionGeneration)return;privacyMode=!!me.privacy_mode;applyPrivacyShell();applyAccountLocale();renderAccountButton();applyGuestShell();if(me.must_change_password||me.state==='password_change_required'){showPassword();return}$('#login').classList.add('hidden');$('#changePassword').classList.add('hidden');$('#app').classList.remove('hidden');revealShell();$('#adminNav').classList.toggle('hidden',me.role!=='admin');$('#adminBottom').classList.toggle('hidden',me.role!=='admin');const queueTask=capabilities.resumable_upload&&!uploads.length?restoreQueue():Promise.resolve();
+async function boot(){const generation=sessionGeneration,running=!!me;try{const d=await json('/api/v2/me',{sessionGeneration:generation});if(generation!==sessionGeneration)return;pdfToolsInstalled=d.pdf_tools!==false;if(d.user?.guest&&!anonymousSharedOpening){csrf=d.csrf||'';await closeAnonymousSharedSession(csrf);return}if(me&&me.id!==d.user.id){showLogin();return}applyCapabilities(d.capabilities);csrf=d.csrf;me=d.user;railStorage();const instance=clientInstanceId();if(instance)post('/api/v2/me/device/bind',{v:1},{sessionGeneration:generation}).catch(()=>{});if(generation!==sessionGeneration)return;privacyMode=!!me.privacy_mode;applyPrivacyShell();applyAccountLocale();renderAccountButton();applyGuestShell();if(me.must_change_password||me.state==='password_change_required'){showPassword();return}$('#login').classList.add('hidden');$('#changePassword').classList.add('hidden');$('#app').classList.remove('hidden');revealShell();$('#adminNav').classList.toggle('hidden',me.role!=='admin');$('#adminBottom').classList.toggle('hidden',me.role!=='admin');const queueTask=capabilities.resumable_upload&&!uploads.length?restoreQueue().then(()=>ShNASUploadResume.recover()):Promise.resolve();
  // Team tabs must exist before the stored scope is validated, otherwise a
  // shared-folder URL would be discarded as unknown on every reload.
  const teamTask=loadTeamFolders();await Promise.allSettled([queueTask,teamTask]);if(generation!==sessionGeneration)return;
@@ -789,7 +795,9 @@ async function boot(){const generation=sessionGeneration;try{const d=await json(
  restoreRoute();planTools();
  if(syncCode&&!me.guest)void loadTools(PAGE_FILES).then(()=>askSyncEnrollment(syncCode,generation)).catch(error=>{if(generation===sessionGeneration)toast(error.message,true)})}catch(e){
   if(generation!==sessionGeneration)return;
-  if(['authentication-required','csrf-invalid'].includes(e.code))showLogin();else if(['password-change-required','password_change_required'].includes(e.code))showPassword();else{showLogin();toast(e.message,true)}
+  if(['authentication-required','csrf-invalid'].includes(e.code))showLogin();else if(['password-change-required','password_change_required'].includes(e.code))showPassword();
+  // Without an answer nobody has been signed out: a page in use stays, and files waiting to be sent are kept.
+  else{if(!running&&$('#app').classList.contains('hidden'))showLogin('',true);toast(e.message,true)}
  }}
 $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const generation=sessionGeneration;$('#loginError').textContent='';try{const body={username:$('#username').value,password:$('#password').value,remember:!!$('#rememberLogin')?.checked},token=$('#bootstrap').value.trim(),totp=$('#totpCode').value.trim(),recovery=$('#recoveryCode').value.trim();if(token)body.bootstrap_token=token;if(totp)body.totp_code=totp;if(recovery)body.recovery_code=recovery;const d=await json('/api/v2/login',{method:'POST',headers:{'Content-Type':'application/json',...(token?{'X-NAS-Bootstrap-Token':token}:{})},body:JSON.stringify(body),sessionGeneration:generation});if(generation!==sessionGeneration)return;csrf=d.csrf;$('#bootstrap').value='';await boot()}catch(e){if(generation!==sessionGeneration)return;$('#loginError').textContent=e.message+(e.requestId?` (${e.requestId})`:'');if(e.code==='bootstrap-token-required'){$('#bootstrapWrap').classList.remove('hidden');$('#bootstrap').focus()}if(e.code==='two-factor-required'){$('#challengeWrap').classList.remove('hidden');$('#totpCode').focus()}}});
 $('#passwordForm').addEventListener('submit',async e=>{e.preventDefault();const generation=sessionGeneration;try{await post('/api/v2/me/password',{current_password:$('#currentPassword').value,new_password:$('#newPassword').value},{sessionGeneration:generation});if(generation!==sessionGeneration)return;toast(t('toast.passwordChanged'));showLogin();$('#password').focus()}catch(e){if(generation===sessionGeneration)$('#passwordError').textContent=e.message+(e.requestId?` (${e.requestId})`:'')}});
@@ -2917,7 +2925,7 @@ function saveQueueNow(){
   if(privacyMode){sessionStorage.removeItem(QUEUE_KEY);return}
   const resumable=uploads.filter(u=>!['done','expired','revoked'].includes(u.status)&&!u.terminal).slice(-RESUME_LIMIT).map(u=>u.kind==='vault'
    ?{kind:'vault',name:u.name,size:u.size,type:u.type,scope:'vault',path:u.path,key:u.key||'',itemId:u.itemId||'',vaultId:u.vaultId||u.targetFolder?.id||'',fingerprint:u.fingerprint||'',lastModified:u.lastModified||0,offset:u.offset||0,expires:u.expires||0,status:u.status,error:u.error||'',needsFile:true}
-   :{kind:'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,id:u.id||'',key:u.key||'',url:u.url||'',offset:u.offset||0,expires:u.expires||0,partSize:u.partSize||0,partParallel:u.partParallel||1,status:u.status,error:u.error||'',completionPending:!!u.completionPending,needsFile:true});
+   :{kind:'file',name:u.name,size:u.size,type:u.type,scope:u.scope,path:u.path,id:u.id||'',key:u.key||'',url:u.url||'',offset:u.offset||0,expires:u.expires||0,partSize:u.partSize||0,partParallel:u.partParallel||1,status:u.status,error:u.error||'',retain:u.retain||0,completionPending:!!u.completionPending,needsFile:true});
   sessionStorage.setItem(QUEUE_KEY,JSON.stringify(resumable));
  }catch{}
 }
@@ -3052,12 +3060,13 @@ async function cancelUpload(index){
   catch(error){toast(error.message,true);return false}
   return true;
  }
- u.canceling=true;u.terminal=false;u.controller?.abort();u.status='cleanup';u.error='';u.speedBps=0;u.speedUpdatedAt=0;renderUploads();
+ u.canceling=true;u.lostConnection=false;u.terminal=false;u.controller?.abort();u.status='cleanup';u.error='';u.speedBps=0;u.speedUpdatedAt=0;renderUploads();
  if(!await deleteBrowserUploadRemote(u)){
   u.canceling=false;u.terminal=false;u.status='failed';u.error=t('upload.err.cleanupPending');saveQueue();renderUploads();window.ShNASVault?.syncVaultUploadProgress();return false;
  }
  u.canceling=false;u.terminal=true;forgetUpload(u);
  const position=uploads.indexOf(u);if(position>=0)uploads.splice(position,1);
+ saveQueueNow();// At once: a returning connection reads the stored list again.
  renderUploads();pumpUploads();loadQuota();window.ShNASVault?.syncVaultUploadProgress();
  return true;
 }
@@ -3226,6 +3235,8 @@ function renderUploads(){
  if(clearFailed){const available=uploads.some(u=>UPLOAD_FAILURE_STATES.has(u.status))||(Number(window.__shnasNativeFailedCount)||0)>0;clearFailed.hidden=!available;clearFailed.disabled=!available;clearFailed.setAttribute('aria-label',t('upload.clearFailed'))}
  const cancelAll=$('#uploadPanelCancelAll');
  if(cancelAll){const available=uploads.some(u=>u&&!u.terminal&&!UPLOAD_SETTLED.has(u.status));cancelAll.hidden=!available;cancelAll.disabled=!available;cancelAll.textContent=t('upload.cancelAll');cancelAll.setAttribute('aria-label',t('upload.cancelAll'))}
+ const sending=uploads.some(u=>!u.nativeId&&UPLOAD_BUSY.has(u.status));
+ ShNASUploadResume.keepAwake(sending);$('#uploadPanelHint').hidden=!sending;
  queue.innerHTML=uploadRenderIndexes().map(i=>{const u=uploads[i];
   const action=uploadAction(u),label=action==='pause'?t('upload.action.pause'):action==='check'?t('upload.action.check'):(u.status==='paused'||u.status==='offline'?t('upload.action.resume'):t('upload.action.retry')),locked=u.kind==='vault'&&!vaultKey,name=locked?t('upload.vaultFile'):u.file?.name||u.name,kind=u.kind==='vault'&&!locked?`${t('upload.vault')} · `:'',cancellable=!u.canceling&&!u.terminal&&!UPLOAD_SETTLED.has(u.status);
   return `<article class="upload-row" data-upload-index="${i}" data-kind="${u.kind==='vault'?'vault':'file'}" data-state="${esc(u.status)}">`
@@ -3368,21 +3379,6 @@ async function readDirectoryFiles(directory,prefix='',files=[]){for await(const 
 async function openFolderUploadChooser(forceVault=false){const fallback=forceVault?'#vaultFolderInput':'#folderInput',intent=captureUploadIntent(forceVault);closeRowMenu();if(typeof window.showDirectoryPicker!=='function'){toast(t('upload.folderPickerUnsupported'),true);armUploadInput($(fallback),forceVault,intent)?.click();return}markUploadPicker();try{const directory=await window.showDirectoryPicker({mode:'read'}),files=await readDirectoryFiles(directory,directory.name+'/');if(!files.length){toast(t('upload.folderEmpty'),true);return}uploadSelectedFiles(files,forceVault,intent)}catch(error){if(error?.name==='AbortError')return;toast(t('upload.folderPickerFailed'),true)}finally{finishUploadPicker()}}
 const folderUploadLabel=$('#folderInput')?.closest('label');
 folderUploadLabel?.addEventListener('click',event=>{if(event.target instanceof HTMLInputElement)return;event.preventDefault();event.stopPropagation();openFolderUploadChooser()});
-// Without the original file we can still finish an upload the server already holds.
-async function resolveWithoutFile(u){
- if(!u.id||!u.url){u.status='failed';u.error=t('upload.err.noHandle');renderUploads();return}
- u.status='verifying';u.error='';renderUploads();
- try{
-  const status=await uploadStatus(u);
-  if(['expired','revoked'].includes(status.state)){terminalUpload(u,status.state);return}
-  if(status.state==='complete'){completeUpload(u);return}
-  u.offset=status.received_bytes;
-  u.percent=u.status==='done'?100:Math.min(99,u.size?Math.floor(u.offset/u.size*100):99);
-  if(u.offset>=u.size){u.completionPending=true;await startUpload(u);return}
-  u.status='failed';u.error=t('upload.err.noHandle');
- }catch(e){u.status='failed';u.error=e.message}
- finally{renderUploads();pumpUploads()}
-}
 function uploadStatusUrl(id,parts=false){return `/api/v2/uploads/resumable/${encodeURIComponent(id)}${parts?'?parts=1':''}`}
 const UPLOAD_STATES=new Set(['created','uploading','complete','expired','revoked']);
 function uploadStatusDto(d,u){
@@ -3393,8 +3389,6 @@ function uploadStatusDto(d,u){
 }
 function terminalUpload(u,state){forgetUpload(u);u.terminal=true;u.file=null;u.needsFile=false;u.completionPending=false;u.status=state==='expired'?'expired':'revoked';u.error=t(state==='expired'?'upload.err.expired':'upload.err.revoked')}
 function completeUpload(u){forgetUpload(u);u.percent=100;u.offset=u.size;u.speedBps=0;u.speedUpdatedAt=0;u.status='done';u.error='';u.file=null;u.guestFilePassword='';u.needsFile=false;u.completionPending=false;scheduleUploadBatchRefresh()}
-async function uploadStatus(u){const d=await uploadJson(uploadStatusUrl(u.id,!!u.partSize));if(!uploadStatusDto(d,u))throw Error(t('upload.err.badStatus'));u.expires=d.expires;if(Object.hasOwn(d,'part_size')){u.partSize=d.part_size;u.receivedParts=d.received_parts||[]}return d}
-async function syncUploadOffset(u){const status=await uploadStatus(u);u.offset=status.received_bytes;u.percent=u.status==='done'?100:Math.min(99,u.size?Math.floor(u.offset/u.size*100):99);return status}
 function pendingCompletion(u,message=''){u.completionPending=true;u.needsFile=false;u.status='pending';u.error=message||t('upload.err.publishing')}
 const MIB=1024*1024;
 function uploadTransportPlan(file){
@@ -3406,106 +3400,8 @@ function uploadTransportPlan(file){
  if(file.size<=partSize)parallel=1;
  return {partSize,parallel};
 }
-const UPLOAD_CREATE_RETRY_LIMIT=8,UPLOAD_CREATE_TRANSIENT_STATUS=new Set([408,425,429,500,502,503,504,520,521,522,523,524]);
-function uploadCreateRetryable(error){return !navigator.onLine||error?.networkFailure||error?.code==='operation-failed'||UPLOAD_CREATE_TRANSIENT_STATUS.has(Number(error?.status||0))}
-async function createUploadSession(u,body){
- for(let attempt=0;;attempt++){
-  try{return await uploadPost('/api/v2/uploads/resumable',body,{signal:u.controller.signal})}
-  catch(error){
-   if(error?.name==='AbortError'||attempt>=UPLOAD_CREATE_RETRY_LIMIT||!uploadCreateRetryable(error))throw error;
-   u.status='retrying';u.error=t('upload.err.retrying',attempt+1);renderUploads();
-   await new Promise(resolve=>setTimeout(resolve,Math.min(12000,500*2**attempt)));
-   u.status='uploading';u.error='';renderUploads();
-  }
- }
-}
-function parallelUploadRetryable(error){return uploadCreateRetryable(error)||!error?.code||['upload-part-busy','upload-session-not-ready'].includes(error.code)}
-async function uploadParallelParts(u,status){
- const partSize=Number(status.part_size),partCount=Math.ceil(u.size/partSize),received=new Set(status.received_parts||[]),missing=[];
- for(let index=0;index<partCount;index++)if(!received.has(index))missing.push(index);
- let completed=status.received_bytes||0,cursor=0;const started=performance.now(),startedBytes=completed;
- u.offset=completed;u.percent=u.size?Math.floor(completed/u.size*100):100;refreshUploadProgress(u);
- async function sendPart(index){
-  const start=index*partSize,end=Math.min(u.size,start+partSize);let attempt=0;
-  for(;;){
-   if(u.controller?.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-   const slice=await readSlice(u,u.file,start,end);
-   try{
-    await uploadRequest(`${u.url}?part=${index}`,{method:'PUT',body:slice,signal:u.controller.signal,headers:{'Content-Type':'application/octet-stream','Content-Range':`bytes ${start}-${end-1}/${u.size}`}});
-    if(!received.has(index)){received.add(index);completed+=end-start}
-    const elapsed=Math.max(.05,(performance.now()-started)/1000);u.speedBps=Math.max(0,completed-startedBytes)/elapsed;u.speedUpdatedAt=Date.now();u.offset=completed;u.percent=u.size?Math.floor(completed/u.size*100):100;refreshUploadProgress(u);return;
-   }catch(error){
-    if(error?.name==='AbortError')throw error;
-    if(++attempt>8||!parallelUploadRetryable(error))throw error;
-    u.status='retrying';u.error=t('upload.err.retrying',attempt);renderUploads();await new Promise(resolve=>setTimeout(resolve,Math.min(12000,500*2**(attempt-1))));u.status='uploading';u.error='';renderUploads();
-   }
-  }
- }
- async function worker(){for(;;){const position=cursor++;if(position>=missing.length)return;await sendPart(missing[position])}}
- const workers=Array.from({length:Math.min(Math.max(1,u.partParallel||2),missing.length)},()=>worker()),results=await Promise.allSettled(workers),failed=results.find(result=>result.status==='rejected');
- if(failed)throw failed.reason;u.offset=u.size;u.percent=100;refreshUploadProgress(u);
-}
-async function finalizeUploadSession(u){
- const timeout=setTimeout(()=>{u.finalizationTimedOut=true;u.controller?.abort()},15000);let completed;
- try{completed=await uploadPost('/api/v2/uploads/resumable/complete',{v:1,id:u.id},{signal:u.controller.signal})}finally{clearTimeout(timeout)}
- if(!exactDto(completed,['id','state','path'])||completed.id!==u.id||completed.state!=='complete'||typeof completed.path!=='string')throw Error(t('upload.err.badComplete'));
- return completed;
-}
 async function startUpload(u){return window.ShNASTransferUpload.start(u);}
 
-const SLICE_READ_BUDGET_MS=180000;
-class SliceStalled extends Error{}
-// Reading one byte is enough to make iOS start the iCloud download; waiting for it
-// to finish here is what lets the photo upload straight from the picker.
-async function materialiseFile(u){
- const deadline=Date.now()+SLICE_READ_BUDGET_MS;
- let wait=350,announced=false;
- for(;;){
-  if(u.controller?.signal.aborted)return false;
-  let ready=false;
-  try{
-   const probe=await u.file.slice(0,Math.min(u.file.size,1)).arrayBuffer();
-   ready=u.file.size===0||probe.byteLength===1;
-  }catch{ready=false}
-  if(ready){
-   // The placeholder can report a different length than the original, so trust
-   // the handle only after it is readable.
-   if(u.file.size!==u.size){u.size=u.file.size;u.offset=0}
-   if(announced){u.status='uploading';u.error='';renderUploads()}
-   return true;
-  }
-  if(Date.now()>=deadline){u.status='failed';u.error=t('upload.err.icloudTimeout');renderUploads();return false}
-  if(!announced){announced=true;u.status='fetching';u.error=t('upload.err.icloud');renderUploads()}
-  await new Promise(resolve=>setTimeout(resolve,wait));
-  wait=Math.min(3000,Math.round(wait*1.6));
- }
-}
-// iOS keeps iCloud photos off-device under "Optimize iPhone Storage". Picking one
-// starts a download, and until it lands every read either throws or returns a
-// short buffer. Waiting through that here is what makes the photo upload directly
-// instead of forcing the user to open Photos and download it first.
-async function readSlice(u,file,start,end){
- const deadline=Date.now()+SLICE_READ_BUDGET_MS;
- let wait=350,announced=false;
- for(;;){
-  try{
-   const buffer=await file.slice(start,end).arrayBuffer();
-   if(buffer.byteLength===end-start){
-    if(announced){u.status='uploading';u.error='';renderUploads()}
-    return buffer;
-   }
-  }catch(error){
-   // NotReadableError and NotFoundError are exactly what a pending iCloud
-   // download looks like; anything else is a real failure.
-   if(!['NotReadableError','NotFoundError','SecurityError'].includes(error.name)&&Date.now()>=deadline)throw error;
-  }
-  if(Date.now()>=deadline)throw new SliceStalled(t('upload.err.icloudTimeout'));
-  if(!announced){announced=true;u.status='fetching';u.error=t('upload.err.icloud');renderUploads()}
-  if(u.controller?.signal.aborted)throw Object.assign(Error('aborted'),{name:'AbortError'});
-  await new Promise(resolve=>setTimeout(resolve,wait));
-  wait=Math.min(3000,Math.round(wait*1.6));
- }
-}
 function queueUploads(files,passwords=new Map(),destination=null){
  const snapshot=destination||{scope,path,generation:sessionGeneration,ownerId:me?.id||'',retain:retainSeconds};if(!uploadContextCurrent(snapshot))return;const wasEmpty=!uploads.length;uploadPanelDismissed=false;
  setUploadPanelDismissed(false);
@@ -3562,12 +3458,12 @@ function pumpUploads(){
  if(!normalUploadQueueBusy()&&uploadBatchRefreshPending)scheduleUploadBatchRefresh(true);
  if(!vaultUploadQueueBusy()){if(vaultBatchRefreshFolders.size)window.ShNASVault?.scheduleVaultBatchRefresh('',true);window.ShNASVault?.startVaultUploadThumbnailDrain()}
 }
-function resumeUploadsAfterOnline(){
- for(const u of uploads){
-  if(u.generation!==sessionGeneration||u.terminal||!u.file)continue;
-  if(u.status==='offline'){u.status='queued';u.error=''}
- }
- renderUploads();pumpUploads();
+// After the connection or the screen comes back. A pause and a real refusal stay as they are.
+function resumeLostUploads(){
+ if(!navigator.onLine)return;
+ const lost=uploads.filter(u=>u.generation===sessionGeneration&&!u.terminal&&u.file&&(u.status==='offline'||u.status==='failed'&&u.lostConnection));
+ for(const u of lost){u.status='queued';u.error='';u.lostConnection=false}
+ if(lost.length){renderUploads();pumpUploads()}
 }
 function navigateHome(){window.ShNASPhotoLibrary.leave(false);lockVault(false);scope='home';path='';selected.clear();$('#search').value='';setPage('files');$$('[data-scope]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.scope==='home')));$('#scopeLabel').textContent='PRIVATE VAULT';syncRoute();loadFiles();loadQuota()}
 function scopeAccess(){if(!scope.startsWith('team:'))return 'write';const folder=teamFolders.find(f=>'team:'+f.id===scope);return folder?folder.access:'write'}function applyScopeAccess(){syncRetentionBar();const readOnly=scopeAccess()==='read';for(const id of ['#newFolder','#deleteSelected'])$(id)?.classList.toggle('hidden',readOnly);for(const node of $$('.upload'))node.classList.toggle('hidden',readOnly||!capabilities.resumable_upload);$('#readOnlyBadge')?.classList.toggle('hidden',!readOnly)}function selectScope(next,focus=false){const library=window.ShNASPhotoLibrary.active();scope=next;if(library)window.ShNASPhotoLibrary.follow();else galleryLibrary='';path='';selected.clear();$$('[data-scope]').forEach(x=>{const active=x.dataset.scope===scope;x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});$('#fileList').setAttribute('aria-labelledby',scope.startsWith('team:')?'fileHeading':`scope-${scope}`);const folder=teamFolders.find(f=>'team:'+f.id===scope);$('#scopeLabel').textContent=folder?folder.name.toUpperCase():(scope==='home'?'PRIVATE VAULT':'SHARED ARCHIVE');applyScopeAccess();if(currentPage==='trash')renderTrashScopes();if(focus)$(`[data-scope="${scope}"]`)?.focus();syncRoute(true);if(currentPage==='trash')loadTrash();else{loadFiles();loadQuota()}}function bindScopeTabs(){$$('[data-scope]').forEach(b=>{b.onclick=()=>selectScope(b.dataset.scope);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectScope(e.currentTarget.dataset.scope,true);return}if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=$$('#scopeTabs [data-scope]'),index=tabs.indexOf(e.currentTarget),target=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;selectScope(tabs[target].dataset.scope,true)}})}bindScopeTabs();$('#emptyUpload')?.addEventListener('click',()=>$('#fileInput')?.click());$('#emptyNewFolderAction')?.addEventListener('click',()=>$('#newFolder')?.click());$('#refreshFiles')?.addEventListener('click',()=>{const button=$('#refreshFiles');button.disabled=true;button.setAttribute('aria-busy','true');Promise.allSettled([loadFiles(),loadQuota()]).finally(()=>{button.disabled=false;button.removeAttribute('aria-busy')})});$('#search').oninput=event=>{invalidateSearch();if(searchComposing||event.isComposing)return;if(!$('#search').value.trim()){exitSearch();return;}searchTimer=setTimeout(headerSearch,280)};
@@ -3946,7 +3842,7 @@ const shnasSignOut=signOut;
 signOut=function(){anonymousSharedOpening=false;return shnasSignOut()};
 const shnasSetPage=setPage;
 setPage=function(page){if(me?.guest&&page!=='files')page='files';shnasSetPage(page)};
-document.addEventListener('shnas:locale',()=>{syncSort();railStorage();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))void withTools('settings',()=>loadSettings(),PAGE_FILES);});applyLocale();syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeUploadsAfterOnline()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
+document.addEventListener('shnas:locale',()=>{syncSort();railStorage();setTheme(preferredTheme());const title=$('#title');if(title?.dataset.i18n)title.textContent=t(title.dataset.i18n);syncDocumentTitle();if(items.length)renderFiles();else $('#count').textContent=t('count.items',0);if(currentPage==='settings'&&!$('#settingsPage').classList.contains('hidden'))void withTools('settings',()=>loadSettings(),PAGE_FILES);});applyLocale();syncSort();setTheme(preferredTheme());window.addEventListener('online',()=>{$('#offline').classList.add('hidden');boot();resumeLostUploads()});window.addEventListener('offline',()=>$('#offline').classList.remove('hidden'));boot();
 $('#modal').addEventListener('close',()=>{if(vaultDialogSession){window.ShNASVault?.clearVaultModalRender();vaultDialogSession=false;lockVault(false);vaultSessionId='';vaultMeta=null}});
 // A service-worker update must never reload the page behind an active upload.
 // The new worker can take control immediately; the current document continues

@@ -1388,9 +1388,16 @@ pub fn reconcile_trash_journal(config: &Config) -> Result<()> {
         .collect::<rusqlite::Result<Vec<_>>>()?
     };
     for (id, actor, scope, operation, trash_id, source_path, target_path) in rows {
-        let root = mutation_root(config, &actor, &scope, &tx)?;
-        let source = paths::safe_path(&root, &&source_path)?;
-        let target = paths::safe_path(&root, &&target_path)?;
+        // One entry whose folder cannot be reached must not keep the whole server from starting.
+        let places = mutation_root(config, &actor, &scope, &tx)
+            .and_then(|root| Ok((paths::safe_path(&root, &&source_path)?, paths::safe_path(&root, &&target_path)?)));
+        let (source, target) = match places {
+            Ok(places) => places,
+            Err(error) => {
+                eprintln!("trash {id} could not be finished: {error:#}");
+                continue;
+            }
+        };
         let source_exists = fs::symlink_metadata(&source).is_ok();
         let target_exists = fs::symlink_metadata(&target).is_ok();
         let tracked: i64 = tx.query_row(
